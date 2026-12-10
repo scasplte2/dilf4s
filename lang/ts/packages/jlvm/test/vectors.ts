@@ -6,7 +6,7 @@ import { compareCodePoints } from "@kd5ujc/dilf4s-core/internal";
 
 import { expect } from "vitest";
 
-import { Bindings, evaluate, parse, parseValue, toWire, type JlvmError, type Outcome } from "../src/index.js";
+import { Bindings, evaluate, NOT_A_JLVM_ERROR, parse, parseValue, toWire, type JlvmError, type Outcome } from "../src/index.js";
 
 type Codec<T> = codec.Codec<T>;
 
@@ -17,7 +17,7 @@ export const readRepoFile = (path: string): string => readFileSync(repoDir + pat
 
 /** The value of a success; a failure fails the test with its error. */
 export function expectOk<T, E>(r: Result<T, E>, what: string): T {
-  if (!r.ok) throw new Error(`${what}: ${JSON.stringify(r.error, (_, x: unknown) => (typeof x === "bigint" ? x.toString() : x))}`);
+  if (!r.ok) throw new Error(`${what}: ${JSON.stringify(r.error, (_, x: unknown) => (typeof x === "bigint" ? x.toString() : x))}`, { cause: r.error });
   return r.value;
 }
 
@@ -31,7 +31,7 @@ export function expectErr<T, E>(r: Result<T, E>, what: string): E {
 export function loadVectors<T>(file: string, c: Codec<T>): T {
   const value = expectOk(json.parse(readRepoFile(`shared/vectors/${file}`)), `${file} is canonical JSON`);
   const decoded = c.decode(value);
-  if (!decoded.ok) throw new Error(`${file} does not fit its schema: ${describeFailure(decoded.error)}`);
+  if (!decoded.ok) throw new Error(`${file} does not fit its schema: ${describeFailure(decoded.error)}`, { cause: decoded.error });
   return decoded.value;
 }
 
@@ -113,8 +113,15 @@ const wireValue = (e: models.jlvmErrors.JlvmError): Value => expectOk(models.jlv
 export const expected = (o: models.jlvmVectors.JlvmOutcome): Compared =>
   "cbor" in o ? { kind: "value", cbor: o.cbor } : { kind: "error", cbor: canonicalHex(wireValue(o.error)) };
 
+/** `e`'s wire view ({@link toWire}): an evaluator's error always has one; one without is thrown on, kept as the cause. */
+export function wireView(e: JlvmError): models.jlvmErrors.JlvmError {
+  const w = toWire(e);
+  if (w === NOT_A_JLVM_ERROR) throw new Error("an evaluator's error has no wire view", { cause: e });
+  return w;
+}
+
 /** A JLVM error, through its wire view ({@link toWire}), as compared. */
-export const refused = (e: JlvmError): Compared => ({ kind: "error", cbor: canonicalHex(wireValue(toWire(e))) });
+export const refused = (e: JlvmError): Compared => ({ kind: "error", cbor: canonicalHex(wireValue(wireView(e))) });
 
 /** A value, as compared. */
 export const valued = (v: Value): Compared => ({ kind: "value", cbor: canonicalHex(v) });

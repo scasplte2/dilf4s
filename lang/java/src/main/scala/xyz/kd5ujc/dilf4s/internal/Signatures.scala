@@ -55,7 +55,7 @@ object Signatures {
     key:     Array[Byte],
     message: Array[Byte]
   ): Result[Array[Byte], JCryptoError] =
-    crypto(codec.signingKey(bv(key)).map(k => signer.sign(k, bv(message)).bytes.toArray))
+    crypto(codec.signingKey(bv(key)).flatMap(k => signer.sign(k, bv(message))).map(_.bytes.toArray))
 
   private def publicKeyWith[S](codec: SchemeCodec[S], p: PublicKeyOf[S])(key: Array[Byte]): Result[Array[Byte], JCryptoError] =
     crypto(codec.signingKey(bv(key)).map(k => p.verifyingKey(k).bytes.toArray))
@@ -372,21 +372,25 @@ object Signatures {
   // ---- KES (docs/specs/kes.md): dilf4s's sum and product compositions over any hash, and Cardano's sum. Keys cross the
   // boundary as their bytes and period, so no key is tied to a scheme instance outside this object.
 
-  private def kes[A](e: Either[xyz.kd5ujc.crypto.kes.KesError, A]): Result[A, JKesError] = Values.result(e.left.map(Errors.kesError))
+  private def kes[A](e: Either[KesRefusal, A]): Result[A, JKesError] = Values.result(e.left.map(Errors.kesRefusal))
 
-  /** One KES construction, its key type closed over. */
+  /**
+   * One KES construction, its key type closed over. An operation that signs with a leaf (a signature, a product's key
+   * certified by its super leaf) may be refused as the leaf's signer refuses ([[KesRefusal]]).
+   */
   final private case class Kes(
     total:     Long,
     keyLength: Long,
     sigLength: Long,
     verify:    (ByteVector, Long, ByteVector, ByteVector) => Either[KesErr, Boolean],
-    generate:  ByteVector => Either[KesErr, (ByteVector, Long, ByteVector)],
-    sign:      (ByteVector, Long, ByteVector) => Either[KesErr, ByteVector],
-    evolve:    (ByteVector, Long) => Either[KesErr, (ByteVector, Long, ByteVector)],
+    generate:  ByteVector => Either[KesRefusal, (ByteVector, Long, ByteVector)],
+    sign:      (ByteVector, Long, ByteVector) => Either[KesRefusal, ByteVector],
+    evolve:    (ByteVector, Long) => Either[KesRefusal, (ByteVector, Long, ByteVector)],
     load:      (ByteVector, Long) => Either[KesErr, (ByteVector, Long, ByteVector)]
   )
 
   private type KesErr = xyz.kd5ujc.crypto.kes.KesError
+  private type KesRefusal = xyz.kd5ujc.crypto.kes.KesRefusal
 
   private def sum[H](h: Hasher[H], height: Int): Either[KesErr, Kes] =
     KesSum[H](height)(using h).map { k =>
@@ -427,7 +431,7 @@ object Signatures {
         k.signatureLength,
         k.verify,
         seed => k.generate(seed).map(out),
-        (raw, period, m) => k.load(raw, period).map(k.sign(_, m)),
+        (raw, period, m) => k.load(raw, period).flatMap(k.sign(_, m)),
         (raw, period) => k.load(raw, period).flatMap(k.evolve).map(out),
         (raw, period) => k.load(raw, period).map(out)
       )

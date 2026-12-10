@@ -18,7 +18,7 @@ import { argumentType, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { bn254 } from "@noble/curves/bn254.js";
 
 import { encodeG1, exact, g1Of, g2Of, G1_BYTES, G2_BYTES, measured, pairingIsOne, word, WORD_BYTES, wrongWidth, type G1Point, type G2Point, type ZkError } from "./bn254.js";
-import { exactCopy, readArray, readPair } from "./check.js";
+import { exactBytes, readArray, readPair } from "./check.js";
 
 export { G1_BYTES, G2_BYTES, WORD_BYTES, type ZkError } from "./bn254.js";
 export * as groth16 from "./groth16.js";
@@ -76,9 +76,9 @@ export function pairing(pairs: readonly (readonly [Uint8Array, Uint8Array])[]): 
     if (pair === undefined) return err(argumentType("pointPair", 0, i));
     // each read guarded (a Proxy's trap may revoke the pair) and, at its width, copied before the next read runs
     // caller code; at another width, only measured (nothing copied)
-    const a = exactCopy(readGuarded(pair, 0), G1_BYTES);
+    const a = exactBytes(readGuarded(pair, 0), G1_BYTES);
     if (a === undefined) return err(argumentType("pointPair", 0, i));
-    const b = exactCopy(readGuarded(pair, 1), G2_BYTES);
+    const b = exactBytes(readGuarded(pair, 1), G2_BYTES);
     return b === undefined ? err(argumentType("pointPair", 0, i)) : ok([a, b] as const);
   });
   if (!given.ok) return given;

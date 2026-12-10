@@ -3,7 +3,7 @@ import { checkedLimit, tooLarge } from "./budget.js";
 import { encodeIntoWithin, encodeWithin, Feeding, MAX_ENCODED_BYTES, type Absorber, type EncodeError } from "./cbor.js";
 import { argumentType, type TypeMismatch } from "./error.js";
 import { isAlgorithm, startHashOf, type HashAlgorithm } from "./hash.js";
-import { isArrayGuarded, readGuarded } from "./guard.js";
+import { isArrayGuarded, isReadableArray, readGuarded } from "./guard.js";
 import { isArrayLength } from "./iterator.js";
 import { err, ok, type Result } from "./result.js";
 import { ownCopy, UNBOUNDED } from "./bytes.js";
@@ -56,7 +56,7 @@ export function valueCommitmentWithin(value: Value, maxBytes: number): Result<Ui
  * prefix is a few tags, so copying them costs nothing that matters.
  */
 function prefixParts(prefix: unknown): Result<readonly Uint8Array[], TypeMismatch> {
-  const length: unknown = isArrayGuarded(prefix) ? prefix.length : undefined;
+  const length: unknown = isReadableArray(prefix) ? prefix.length : undefined;
   if (!isArrayLength(length) || !isArrayGuarded(prefix)) return err(argumentType("array", 1));
   const parts: Uint8Array[] = [];
   for (let i = 0; i < length; i++) {

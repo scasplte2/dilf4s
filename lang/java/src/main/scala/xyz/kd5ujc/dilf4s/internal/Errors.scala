@@ -299,6 +299,7 @@ object Errors {
       case SC.KeyReason.BlsSubgroup               => new JC.KeyReason.BlsSubgroup()
       case SC.KeyReason.Eip2333SeedLength(actual) => new JC.KeyReason.Eip2333SeedLength(actual)
       case SC.KeyReason.Eip2333Index(actual)      => new JC.KeyReason.Eip2333Index(actual)
+      case SC.KeyReason.ZeroNonce                 => new JC.KeyReason.ZeroNonce()
       case SC.KeyReason.Recovery(cause)           => new JC.KeyReason.Recovery(recoveryError(cause))
     }
 
@@ -338,6 +339,7 @@ object Errors {
       case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsHashToCurve => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_HASH_TO_CURVE
       case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsMaster      => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_MASTER
       case xyz.kd5ujc.crypto.signing.CryptoError.Operation.BlsChild       => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.BLS_CHILD
+      case xyz.kd5ujc.crypto.signing.CryptoError.Operation.EcdsaSign      => xyz.kd5ujc.dilf4s.error.CryptoError.Operation.ECDSA_SIGN
     }
 
   def keyError(e: xyz.kd5ujc.crypto.keys.KeyError): xyz.kd5ujc.dilf4s.error.KeyError =
@@ -431,6 +433,17 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveReason.Elligator2NoPoint()
       case xyz.kd5ujc.crypto.vrf.VrfError.HashToCurveReason.PointDecode(cause) =>
         new xyz.kd5ujc.dilf4s.error.VrfError.HashToCurveReason.PointDecode(cause)
+    }
+
+  /**
+   * A refusal of a KES operation that signs with a leaf: the scheme's own, or the leaf signer's `InvalidKey` (a nonce of
+   * zero), kept whole as the Java `CryptoError.InvalidKey` its wire form is.
+   */
+  def kesRefusal(e: xyz.kd5ujc.crypto.kes.KesRefusal): xyz.kd5ujc.dilf4s.error.KesError =
+    e match {
+      case k: xyz.kd5ujc.crypto.kes.KesError => kesError(k)
+      case l: xyz.kd5ujc.crypto.signing.CryptoError.InvalidKey =>
+        new xyz.kd5ujc.dilf4s.error.KesError.LeafRefused(new xyz.kd5ujc.dilf4s.error.CryptoError.InvalidKey(keyReason(l.reason)))
     }
 
   def kesError(e: xyz.kd5ujc.crypto.kes.KesError): xyz.kd5ujc.dilf4s.error.KesError =

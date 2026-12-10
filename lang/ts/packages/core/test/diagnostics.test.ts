@@ -31,7 +31,7 @@ describe("a preview keeps the first 32 code points and the UTF-8 length, the sam
   it.each(vectors.previews.map((c) => [c.json, c] as const))("%s", (_, c) => {
     const r = json.parse(c.json);
     expect(r.ok).toBe(false);
-    if (r.ok || r.error.kind !== "DuplicateKey") throw new Error("a duplicate key");
+    if (r.ok || r.error.kind !== "DuplicateKey") throw new Error("a duplicate key", { cause: r });
     expect(r.error.key.head).toBe(c.head);
     expect(BigInt(r.error.key.length)).toBe(c.length);
     expect(r.error.key.truncated).toBe(c.truncated);
@@ -73,7 +73,7 @@ describe("bounded refusals", () => {
       [key, int(2n)],
     ]);
     for (const r of [parsed, built]) {
-      if (r.ok || r.error.kind !== "DuplicateKey") throw new Error("a duplicate key");
+      if (r.ok || r.error.kind !== "DuplicateKey") throw new Error("a duplicate key", { cause: r });
       kept(r.error.key);
       expect(r.error.key.length).toBe(HUGE);
       bounded("DuplicateKey", rendered(r.error));

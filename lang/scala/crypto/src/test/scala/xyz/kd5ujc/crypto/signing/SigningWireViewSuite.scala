@@ -57,7 +57,7 @@ object SigningWireViewSuite extends FunSuite {
         schemes.map(_.wire)
       )
       .and(expect.same(wire.SigningScheme.values.toSet, schemes.toSet))
-      // each of the reference's calls, in its order; the Rust SDK's HKDF and ECDSA signing are the schema's rest
+      // each of the reference's calls, in its order; the Rust SDK's HKDF is the schema's rest
       .and(
         expect.same(
           Vector(
@@ -78,7 +78,8 @@ object SigningWireViewSuite extends FunSuite {
             "blsPairing",
             "blsHashToCurve",
             "blsMasterKey",
-            "blsChildKey"
+            "blsChildKey",
+            "ecdsaSign"
           ),
           operations.map(_.wire)
         )
@@ -120,6 +121,7 @@ object SigningWireViewSuite extends FunSuite {
       KeyReason.BlsSubgroup            -> wire.CryptoKeyReason.NotInGroup(wire.SigningScheme.Bls12381Pop),
       KeyReason.Eip2333SeedLength(31)  -> wire.CryptoKeyReason.Eip2333SeedLength(31),
       KeyReason.Eip2333Index(1L << 32) -> wire.CryptoKeyReason.Eip2333Index,
+      KeyReason.ZeroNonce              -> wire.CryptoKeyReason.ZeroNonce,
       KeyReason.Recovery(Ecrecover.Error.InvalidPublicKey(Ecrecover.KeyFault.NotOnCurve(foreign))) ->
       wire.CryptoKeyReason.Recovery(wire.EcrecoverError.InvalidPublicKey(wire.EcrecoverKeyFault.NotOnCurve))
     )

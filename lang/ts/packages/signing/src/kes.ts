@@ -3,15 +3,15 @@
  * Keys are immutable values: evolving returns a new key. Their bytes never print.
  */
 import { err, models, ok, type Err, type HashAlgorithm, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, isAlgorithm, mint, outputSizeOf, ownCopy, receiverType } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, bytesLength, isAlgorithm, mint, outputSizeOf, ownCopy, receiverType } from "@kd5ujc/dilf4s-core/internal";
 import { ed25519 as noble } from "@noble/curves/ed25519.js";
 import { blake2b } from "@noble/hashes/blake2.js";
 
-import { verifyLibsodiumRule, verifyZip215 } from "./ed25519.js";
-import type { KesError } from "./errors.js";
+import { signSeed, verifyLibsodiumRule, verifyZip215 } from "./ed25519.js";
+import type { KesError, ZeroNonce } from "./errors.js";
 import { INSPECT } from "./keys.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
-import { movedTo, signedOf, verdict, viewOf } from "./internal/check.js";
+import { messageOf, movedTo, verdict } from "./internal/check.js";
 import { concat, copy, equal, isZero } from "./internal/bytes.js";
 import { literalTaggedHash, TAGS } from "./internal/tags.js";
 
@@ -22,7 +22,8 @@ const CARDANO_MAX_DEPTH = models.limits.CARDANO_KES_MAX_DEPTH;
 
 const ZERO32 = new Uint8Array(32);
 const leafVk = (seed: Uint8Array): Uint8Array => noble.getPublicKey(seed);
-const leafSign = (seed: Uint8Array, message: Uint8Array): Uint8Array => noble.sign(message, seed);
+// Ed25519's own signer, which refuses a nonce of zero (ZeroNonce): a leaf's signature with it gives the leaf key away
+const leafSign = (seed: Uint8Array, message: Uint8Array): Uint8Array | Err<ZeroNonce> => signSeed(seed, message);
 
 type KesMalformedReason = models.cryptoErrors.KesMalformedReason;
 type KesInconsistency = models.cryptoErrors.KesInconsistency;
@@ -44,8 +45,8 @@ const erasedLeaf = (tree: KesTree): KesError => inconsistent({ kind: "ErasedLeaf
  */
 const integerError = (x: unknown, position: number): TypeMismatch | undefined => (typeof x === "number" && Number.isSafeInteger(x) ? undefined : argumentType("wholeNumber", position));
 
-/** A KES refusal, or an argument of the wrong type. */
-export type KesRefusal = KesError | TypeMismatch;
+/** A KES refusal, an argument of the wrong type, or a leaf's Ed25519 nonce of zero, which no input is known to reach. */
+export type KesRefusal = KesError | TypeMismatch | ZeroNonce;
 
 /**
  * The caller's bytes, measured by their internal length and copied once if it is `expected` (the copy itself, no
@@ -59,18 +60,17 @@ function sized(subject: KesSubject, expected: number, bytes: unknown, position: 
   return typeof own !== "number" && got === expected ? own : err(sizeError(subject, expected, got));
 }
 
-/** A scheme's verification of checked arguments: a key and a signature of their lengths (copies), a period in range, a message's plain view. */
+/** A scheme's verification of checked arguments: a key and a signature of their lengths (copies), a period in range, a message's snapshot. */
 type KesCheck<S> = (scheme: S, vk: Uint8Array, period: number, message: Uint8Array, signature: Uint8Array) => boolean;
 
 /**
- * A KES verification: the message (a plain view), the period (a number), the key and the signature (each measured,
- * then copied), the period's range, in that order, then `check`'s verdict, shared and frozen. A passing check
- * allocates the message's view and the two copies, nothing else.
+ * A KES verification: the message (its type, in O(1), unread), the period (a number), the key and the signature (each
+ * measured, then copied), the period's range, in that order, then the message copied once, last, and `check`'s
+ * verdict, shared and frozen. A passing check allocates the three copies, nothing else.
  */
 function verifyChecked<S>(scheme: S, vkLength: number, sigLength: number, total: number, check: KesCheck<S>, vk: unknown, period: unknown, message: unknown, signature: unknown): Result<boolean, KesRefusal> {
   // `verify(vk, period, message, signature)`: the arguments at 0 to 3
-  const m = viewOf(message);
-  if (m === undefined) return err(argumentType("bytes", 2));
+  if (bytesLength(message) === undefined) return err(argumentType("bytes", 2));
   const notInteger = integerError(period, 1);
   if (notInteger !== undefined) return err(notInteger);
   const p = period as number;
@@ -78,7 +78,9 @@ function verifyChecked<S>(scheme: S, vkLength: number, sigLength: number, total:
   if (!(k instanceof Uint8Array)) return k;
   const s = sized("signature", sigLength, signature, 3);
   if (!(s instanceof Uint8Array)) return s;
-  return inRange(p, total) ? verdict(check(scheme, k, p, m, s)) : err(outOfRange(p, 0, total));
+  if (!inRange(p, total)) return err(outOfRange(p, 0, total));
+  const m = messageOf(message);
+  return m === undefined ? err(argumentType("bytes", 2)) : verdict(check(scheme, k, p, m, s));
 }
 
 const SUM_KEY = mint();
@@ -184,12 +186,16 @@ class MerkleKesOps {
     return { leaf: false, active: sub, rightSeed: r1, left: this.root(sub), right: this.root(this.gen(r1, d - 1)) };
   }
 
-  /** `vk || sig || witnesses (bottom-up)`, or undefined once the active leaf is erased. */
-  sign(t: Tree, d: number, period: number, message: Uint8Array): Uint8Array | undefined {
-    if (t.leaf) return t.seed === undefined ? undefined : concat(t.vk, leafSign(t.seed, message));
+  /** `vk || sig || witnesses (bottom-up)`; undefined once the active leaf is erased, or the leaf's refusal. */
+  sign(t: Tree, d: number, period: number, message: Uint8Array): Uint8Array | undefined | Err<ZeroNonce> {
+    if (t.leaf) {
+      if (t.seed === undefined) return undefined;
+      const leaf = leafSign(t.seed, message);
+      return leaf instanceof Uint8Array ? concat(t.vk, leaf) : leaf;
+    }
     const half = 2 ** (d - 1);
     const inner = this.sign(t.active, d - 1, period % half, message);
-    return inner === undefined ? undefined : concat(inner, period < half ? t.right : t.left);
+    return inner instanceof Uint8Array ? concat(inner, period < half ? t.right : t.left) : inner;
   }
 
   /** The tree for `period + 1`; activating a right half regenerates it from its seed and checks its stored root. */
@@ -310,10 +316,11 @@ export class KesSumKey extends KesKey {
   /** A signature at this key's period; a message that is not a `Uint8Array` is a `TypeMismatch`. */
   sign(message: Uint8Array): Result<Uint8Array, KesRefusal> {
     if (!SUM_KEY.has(this)) return err(NOT_KEY);
-    const m = signedOf(message);
+    const m = messageOf(message);
     if (m === undefined) return err(argumentType("bytes", 0));
     const s = this.#ops.sign(this.#tree, this.scheme.height, this.period, m);
-    return s === undefined ? err(erasedLeaf("sum")) : ok(s);
+    if (s === undefined) return err(erasedLeaf("sum"));
+    return s instanceof Uint8Array ? ok(s) : s;
   }
 
   /** The key for the next period. */
@@ -449,13 +456,12 @@ interface ProductParts {
 }
 
 /** Certifies a fresh sub tree from a chain seed with the super tree at `superPeriod`, then erases the super leaf. */
-function certify(scheme: KesProduct, ops: MerkleKesOps, superTree: Tree, superPeriod: number, chainSeed: Uint8Array, period: number): Result<KesProductKey, KesError> {
+function certify(scheme: KesProduct, ops: MerkleKesOps, superTree: Tree, superPeriod: number, chainSeed: Uint8Array, period: number): Result<KesProductKey, KesError | ZeroNonce> {
   const [subSeed, nextSeed] = ops.expand(chainSeed);
   const subTree = ops.gen(subSeed, scheme.subHeight);
   const superSig = ops.sign(superTree, scheme.superHeight, superPeriod, ops.productMessage(ops.root(subTree)));
-  return superSig === undefined
-    ? err(erasedLeaf("super"))
-    : ok(new KesProductKey(INTERNAL, scheme, ops, { superTree: eraseActiveLeaf(superTree), subTree, nextSeed, superSig }, period));
+  if (superSig === undefined) return err(erasedLeaf("super"));
+  return superSig instanceof Uint8Array ? ok(new KesProductKey(INTERNAL, scheme, ops, { superTree: eraseActiveLeaf(superTree), subTree, nextSeed, superSig }, period)) : superSig;
 }
 
 /** A `KesProduct` signing key: super tree (active leaf erased), sub tree, next chain seed, and the super signature. */
@@ -484,11 +490,12 @@ export class KesProductKey extends KesKey {
   /** `superSig || subRoot || subSig`; a message that is not a `Uint8Array` is a `TypeMismatch`. */
   sign(message: Uint8Array): Result<Uint8Array, KesRefusal> {
     if (!PRODUCT_KEY.has(this)) return err(NOT_KEY);
-    const m = signedOf(message);
+    const m = messageOf(message);
     if (m === undefined) return err(argumentType("bytes", 0));
     const { subTree, superSig } = this.#parts;
     const sub = this.#ops.sign(subTree, this.scheme.subHeight, this.period % 2 ** this.scheme.subHeight, m);
-    return sub === undefined ? err(erasedLeaf("sub")) : ok(concat(superSig, this.#ops.root(subTree), sub));
+    if (sub === undefined) return err(erasedLeaf("sub"));
+    return sub instanceof Uint8Array ? ok(concat(superSig, this.#ops.root(subTree), sub)) : sub;
   }
 
   /** Within a sub tree, evolve it; at its end, evolve the super tree and certify the next sub tree. */
@@ -660,10 +667,11 @@ function cardanoGen(seed: Uint8Array, d: number): Uint8Array {
   return concat(sk0, r1, cardanoVk(sk0, d - 1), cardanoVk(cardanoGen(r1, d - 1), d - 1));
 }
 
-function cardanoSign(sk: Uint8Array, d: number, t: number, message: Uint8Array): Uint8Array {
+function cardanoSign(sk: Uint8Array, d: number, t: number, message: Uint8Array): Uint8Array | Err<ZeroNonce> {
   if (d === 0) return leafSign(sk, message);
   const half = 2 ** (d - 1);
-  return concat(cardanoSign(sk.subarray(0, skLen(d - 1)), d - 1, t < half ? t : t - half, message), sk.subarray(skLen(d - 1) + 32, skLen(d)));
+  const inner = cardanoSign(sk.subarray(0, skLen(d - 1)), d - 1, t < half ? t : t - half, message);
+  return inner instanceof Uint8Array ? concat(inner, sk.subarray(skLen(d - 1) + 32, skLen(d))) : inner;
 }
 
 /** `updateKES`: undefined once the last period is reached; an error if the key is inconsistent. */
@@ -721,11 +729,13 @@ export class CardanoSumKesKey extends KesKey {
     return CARDANO_KEY.has(this) ? cardanoVk(this.bytes, this.scheme.depth) : new Uint8Array(0);
   }
 
-  /** A signature at this key's period; a message that is not a `Uint8Array` is a `TypeMismatch`. */
-  sign(message: Uint8Array): Result<Uint8Array, TypeMismatch> {
+  /** A signature at this key's period; a message that is not a `Uint8Array` is a `TypeMismatch`, a leaf's zero nonce a {@link ZeroNonce}. */
+  sign(message: Uint8Array): Result<Uint8Array, TypeMismatch | ZeroNonce> {
     if (!CARDANO_KEY.has(this)) return err(NOT_KEY);
-    const m = signedOf(message);
-    return m === undefined ? err(argumentType("bytes", 0)) : ok(cardanoSign(this.bytes, this.scheme.depth, this.period, m));
+    const m = messageOf(message);
+    if (m === undefined) return err(argumentType("bytes", 0));
+    const s = cardanoSign(this.bytes, this.scheme.depth, this.period, m);
+    return s instanceof Uint8Array ? ok(s) : s;
   }
 
   /** The key for the next period (`updateKES`); the last period cannot evolve. */
@@ -815,7 +825,7 @@ export class CardanoSumKes {
   }
 
   /** {@link CardanoSumKesKey.sign} of `key`; a key not made by this package is a `TypeMismatch`. */
-  sign(key: CardanoSumKesKey, message: Uint8Array): Result<Uint8Array, TypeMismatch> {
+  sign(key: CardanoSumKesKey, message: Uint8Array): Result<Uint8Array, TypeMismatch | ZeroNonce> {
     if (!CARDANO.has(this)) return err(NOT_CARDANO);
     return isCardanoKey(key) ? movedTo(key.sign(message), 1) : err(NOT_KEY_ARG);
   }

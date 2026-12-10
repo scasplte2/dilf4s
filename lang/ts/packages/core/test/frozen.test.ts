@@ -8,7 +8,7 @@ import { typeMismatch as mismatchOf } from "../src/internal.js";
 import { expectOk, int } from "./vectors.js";
 
 const { jlvm, jlvmErrors } = models;
-const { alternative, intEnum, record, required, text, uint, union } = codec;
+const { alternative, family, intEnum, record, required, text, uint, union } = codec;
 
 const textValue = (s: string): Value => expectOk(Value.text(s), "text");
 
@@ -233,6 +233,17 @@ describe("schema arguments that are not of their types make a codec that refuses
   };
 
 
+  /** `target` behind a Proxy whose keys' trap revokes it, then lists the keys: `Object.keys` would throw asking the first's descriptor. */
+  const revokedListingKeys = (target: object): object => {
+    const p = Proxy.revocable(target, {
+      ownKeys: (t) => {
+        p.revoke();
+        return Reflect.ownKeys(t);
+      },
+    });
+    return p.proxy;
+  };
+
   it("a union's name, alternatives and texts", () => {
     refuses(union(bad(1), [], ["a"]), "schemaName");
     refuses(union("U", bad(null), ["a"]), "schemaNames");
@@ -248,6 +259,25 @@ describe("schema arguments that are not of their types make a codec that refuses
     refuses(record(bad(null)), "schemaFields");
     refuses(record(bad({ x: { key: 1, codec: text, optional: false } })), "schemaFields");
     refuses(record(bad({ x: { key: "x", codec: text, optional: "no" } })), "schemaFields");
+    refuses(record(bad(revokedListingKeys({ x: { key: "x", codec: text, optional: false } }))), "schemaFields");
+  });
+
+  it("a family's cases revoked as their kinds are listed", () => {
+    refuses(family("F", bad(revokedListingKeys({ A: record({}) }))), "schemaCases");
+  });
+
+  it("lets the engine's TypeError for a keys trap that revokes its own target propagate, as that trap's (§1, Caller code)", () => {
+    const targetRevokedByTrap = (): object => {
+      const inner = Proxy.revocable({}, {});
+      return new Proxy(inner.proxy, {
+        ownKeys: () => {
+          inner.revoke();
+          return [];
+        },
+      });
+    };
+    expect(() => record(bad(targetRevokedByTrap())), "a record's fields").toThrow(TypeError);
+    expect(() => family("F", bad(targetRevokedByTrap())), "a family's cases").toThrow(TypeError);
   });
 
   it("an enumeration's name and cases", () => {

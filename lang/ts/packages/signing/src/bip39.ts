@@ -1,12 +1,13 @@
 /** BIP-39 (`signing.md` 2.1): entropy to mnemonic and back, and mnemonic to seed. */
 import { err, ok, Preview, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, isArrayGuarded, isRevokedProxy, mint, readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, isReadableArray, isRevokedProxy, mint, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
-import { randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
+import { utf8ToBytes } from "@noble/hashes/utils.js";
 
 import type { KeyError, MnemonicReason, WordListReason } from "./errors.js";
 import { INSPECT, ownSecret, secretBytes, type Secret } from "./keys.js";
+import { freshBytes } from "./internal/check.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 import { assignedText } from "./unicode15.js";
 import { ENGLISH } from "./wordlists/english.js";
@@ -86,7 +87,7 @@ export class WordList {
   static of(words: readonly string[], separator = " "): Result<WordList, Bip39Refusal> {
     // each argument's type first, in argument order, in O(1) and unread: a JavaScript caller's words that are not an
     // array, then a separator that is not a string
-    if (!isArrayGuarded(words)) return err(argumentType("array", 0));
+    if (!isReadableArray(words)) return err(argumentType("array", 0));
     if (typeof (separator as unknown) !== "string") return err(argumentType("text", 1));
     // the separator joins generated phrases, so it must be one that parsing splits on. It is one code point: other text
     // is refused by its length and at most its first two units, and named by no preview
@@ -217,20 +218,23 @@ function mnemonicOf(ent: Uint8Array, words: WordList): Result<Mnemonic, KeyError
 }
 
 /**
- * A fresh mnemonic from `entropyBytes` (16, 20, 24, 28 or 32) of randomness (by default `@noble/hashes` `randomBytes`).
- * A count that is not a number, a word list not made by `WordList.of`, a `random` that is not a function, or randomness
- * it gives that is not bytes, is a `TypeMismatch`; randomness of another length than asked is `InvalidEntropy`.
+ * A fresh mnemonic from `entropyBytes` (16, 20, 24, 28 or 32) of randomness: `random`'s, or else the host's
+ * (`@noble/hashes` `randomBytes`). A count that is not a number, a word list not made by `WordList.of`, a `random` that
+ * is not a function, or randomness it gives that is not bytes, is a `TypeMismatch`, as is a host with no randomness
+ * when `random` is not given (what was thrown kept: core's `thrownCause`); randomness of another length than asked is
+ * `InvalidEntropy`. An exception `random` raises is the caller's own, and propagates.
  */
-export function generateMnemonic(
-  entropyBytes: number,
-  words: WordList = WordList.english,
-  random: (n: number) => Uint8Array = randomBytes,
-): Result<Mnemonic, Bip39Refusal> {
+export function generateMnemonic(entropyBytes: number, words: WordList = WordList.english, random?: (n: number) => Uint8Array): Result<Mnemonic, Bip39Refusal> {
   if (typeof (entropyBytes as unknown) !== "number") return err(argumentType("number", 0));
   const list = wordListArg(words);
   if (!list.ok) return list;
-  if (typeof (random as unknown) !== "function" || isRevokedProxy(random)) return err(argumentType("randomness", 2));
+  if (random !== undefined && (typeof (random as unknown) !== "function" || isRevokedProxy(random))) return err(argumentType("randomness", 2));
   if (!ENTROPY_SIZES.includes(entropyBytes)) return err(invalidEntropy(entropyBytes));
+  if (random === undefined) {
+    // the host's: exactly the bytes asked, fresh and the SDK's own
+    const fresh = freshBytes(entropyBytes, 2);
+    return fresh instanceof Uint8Array ? mnemonicOf(fresh, list.value) : fresh;
+  }
   const ent = secretBytes(random(entropyBytes), entropyBytes);
   // the randomness the source gave is not bytes: the source is not one (host type `randomness` names both)
   if (ent === undefined) return err(argumentType("randomness", 2));

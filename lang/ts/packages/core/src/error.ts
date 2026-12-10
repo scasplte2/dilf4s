@@ -1,5 +1,5 @@
 import { bitLengthOf } from "./bigint.js";
-import { isArrayGuarded, isRevokedProxy, readGuarded } from "./guard.js";
+import { isReadableArray, isRevokedProxy, readGuarded } from "./guard.js";
 import { isArrayLength } from "./iterator.js";
 import { isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview, previewRefusal } from "./preview.js";
 
@@ -247,14 +247,22 @@ export const describePath = (path: readonly PathSegment[]): string =>
  * of path segments ({@link readSegments}) and its reason a decode reason ({@link readReason}), each read once.
  */
 export function describeFailure(failure: DecodeFailure): string {
-  const given: unknown = failure;
-  if (typeof given !== "object" || given === null || isRevokedProxy(given)) return NOT_A_FAILURE;
-  const path: unknown = Reflect.get(given, "path");
+  const read = readDecodeFailure(failure);
+  return read === undefined ? NOT_A_FAILURE : `${describePath(read.path)}: ${describeReason(read.reason)}`;
+}
+
+/**
+ * `x` read as a {@link DecodeFailure} into a snapshot: its path, an array of path segments ({@link readSegments}), and
+ * its reason, a decode reason ({@link readReason}), each read once; `undefined` for anything else. The snapshot keeps
+ * no retained cause. Internal to this SDK's packages.
+ */
+export function readDecodeFailure(x: unknown): DecodeFailure | undefined {
+  if (typeof x !== "object" || x === null || isRevokedProxy(x)) return undefined;
+  const path: unknown = Reflect.get(x, "path");
   // guarded, as is each segment's read: a getter run by an earlier read may have revoked what is read next
-  const reason = readReason(readGuarded(given, "reason"));
+  const reason = readReason(readGuarded(x, "reason"));
   const segments = readSegments(path);
-  if (segments === undefined || reason === undefined) return NOT_A_FAILURE;
-  return `${describePath(segments)}: ${describeReason(reason)}`;
+  return segments === undefined || reason === undefined ? undefined : { path: segments, reason };
 }
 
 /** What each misuse of a codec says (the reason a TypeScript caller's schema or argument gives, never an input's). */
@@ -692,7 +700,7 @@ const PATH_SEGMENT: Readonly<Record<PathSegmentKind, (x: object) => PathSegment 
  * once, each step once and read as {@link PATH_SEGMENT} reads one) of at most `max` steps. Internal to this package.
  */
 export function readSegments(x: unknown, max: number = Number.MAX_SAFE_INTEGER): readonly PathSegment[] | undefined {
-  const length: unknown = isArrayGuarded(x) ? (x as readonly unknown[]).length : undefined;
+  const length: unknown = isReadableArray(x) ? (x as readonly unknown[]).length : undefined;
   if (!isArrayLength(length) || length > max) return undefined;
   const out: PathSegment[] = [];
   for (let i = 0; i < length; i++) {
@@ -934,7 +942,7 @@ const CANONICAL_ERROR: Readonly<Record<CanonicalErrorKind, (x: object) => Canoni
 
 /** A value-kind array of 1 to 8 members, read by index (its length once), as a fresh copy. */
 function readKinds(x: unknown): readonly ValueKind[] | undefined {
-  const length: unknown = isArrayGuarded(x) ? (x as readonly unknown[]).length : undefined;
+  const length: unknown = isReadableArray(x) ? (x as readonly unknown[]).length : undefined;
   if (!isArrayLength(length) || length < 1 || length > 8) return undefined;
   const out: ValueKind[] = [];
   for (let i = 0; i < length; i++) {

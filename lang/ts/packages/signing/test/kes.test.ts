@@ -6,6 +6,7 @@ import { describeSchemaReason, digest, models, parseHashAlgorithm, type HashAlgo
 import { sha256 } from "@noble/hashes/sha2.js";
 
 import { CardanoSumKes, KesProduct, KesSum, type CardanoSumKesKey, type KesError, type KesProductKey, type KesRefusal, type KesSumKey } from "../src/index.js";
+import { ZERO_NONCE } from "../src/errors.js";
 import { concat } from "../src/internal/bytes.js";
 import { expectOk, h, loadVectors, readDocBytes, tsv, hexOf } from "./vectors.js";
 
@@ -75,10 +76,22 @@ function schemeOf(construction: models.kesVectors.KesConstruction, p: models.kes
 
 const faceOf = (v: models.kesVectors.KesVector): Face => expectOk(schemeOf(v.construction, v.parameters), "scheme");
 
-/** A refusal as a vector row holds it, whole: a vector's input is always of its type, so it is never a TypeMismatch. */
+/**
+ * A refusal as a vector row holds it, whole: a vector's input is always of its type, so it is never a TypeMismatch, and
+ * no vector reaches a leaf's zero nonce. Either is thrown on, the refusal kept as the cause.
+ */
 const kesKind = (e: KesRefusal): models.kesVectors.KesOutcome => {
-  if (e.kind === "TypeMismatch") throw new Error(describeSchemaReason(e.reason));
-  return { error: e };
+  switch (e.kind) {
+    case "TypeMismatch":
+      throw new Error(describeSchemaReason(e.reason), { cause: e });
+    case "InvalidKey":
+      throw new Error("a leaf's zero nonce, which no vector reaches", { cause: e });
+    case "Exhausted":
+    case "InconsistentKey":
+    case "Malformed":
+    case "PeriodOutOfRange":
+      return { error: e };
+  }
 };
 
 /** What a `refusals` row's call gives. */
@@ -217,6 +230,26 @@ describe("Cardano Sum6 KES fixtures", { timeout: 300_000 }, () => {
       return verdict === o[2] ? [] : [o.slice(0, 3).join(" ")];
     });
     expect(mismatches.slice(0, 3)).toEqual([]);
+  });
+});
+
+describe("the vector adapter", () => {
+  test("throws on a refusal no row holds, keeping it as the cause, itself", async () => {
+    const zero: KesRefusal = ZERO_NONCE.error;
+    const mismatch: KesRefusal = { kind: "TypeMismatch", reason: { kind: "ValueType", expected: "bytes" } };
+    for (const [label, refusal] of [
+      ["a leaf's zero nonce", zero],
+      ["a TypeMismatch", mismatch],
+    ] as const) {
+      const thrown = await Promise.resolve()
+        .then(() => kesKind(refusal))
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      expect(thrown, label).toBeInstanceOf(Error);
+      expect(thrown instanceof Error ? thrown.cause : undefined, `${label}: the refusal itself`).toBe(refusal);
+    }
   });
 });
 

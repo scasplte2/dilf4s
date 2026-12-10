@@ -8,6 +8,8 @@ import cats.effect.{IO, Resource}
 import cats.mtl.Handle
 import cats.syntax.all._
 
+import xyz.kd5ujc.test.fixture
+
 import io.circe.parser
 import org.scalacheck.Gen
 import scodec.bits.{ByteVector, hex}
@@ -40,15 +42,18 @@ object SignatureSuite extends IOSuite with Checkers {
           d.fromSeed(seed) match {
             case Left(_) => success // out-of-range seed for this scheme
             case Right(KeyPair(sk, vk)) =>
-              val sig = si.sign(sk, msg)
-              val other = d.fromSeed(flip(seed, 0)).toOption
-              expect(v.verify(vk, msg, sig), "a fresh signature verifies")
-                .and(expect.same(sig, si.sign(sk, msg)))
-                .and(expect(!v.verify(vk, msg ++ hex"00", sig), "an extended message is rejected"))
-                .and(expect(c.signature(flip(sig.bytes, 5)).forall(s => !v.verify(vk, msg, s)), "a tampered signature is rejected"))
-                .and(expect(other.forall(kp => kp.verifying == vk || !v.verify(kp.verifying, msg, sig)), "another key is rejected"))
-                .and(expect.same(Right(vk), c.verifyingKey(vk.bytes)))
-                .and(expect.same(Right(sig), c.signature(sig.bytes)))
+              si.sign(sk, msg) match {
+                case Left(refusal) => failure(s"an honest key's signature is refused: $refusal")
+                case Right(sig) =>
+                  val other = d.fromSeed(flip(seed, 0)).toOption
+                  expect(v.verify(vk, msg, sig), "a fresh signature verifies")
+                    .and(expect.same(Right(sig), si.sign(sk, msg)))
+                    .and(expect(!v.verify(vk, msg ++ hex"00", sig), "an extended message is rejected"))
+                    .and(expect(c.signature(flip(sig.bytes, 5)).forall(s => !v.verify(vk, msg, s)), "a tampered signature is rejected"))
+                    .and(expect(other.forall(kp => kp.verifying == vk || !v.verify(kp.verifying, msg, sig)), "another key is rejected"))
+                    .and(expect.same(Right(vk), c.verifyingKey(vk.bytes)))
+                    .and(expect.same(Right(sig), c.signature(sig.bytes)))
+              }
           }
       }
     }
@@ -70,7 +75,9 @@ object SignatureSuite extends IOSuite with Checkers {
       def hx(path: String*) = ByteVector.fromValidHex(path.foldLeft(c: io.circe.ACursor)(_.downField(_)).as[String].toOption.get)
       val kp = Ed25519.seedDerivation.fromSeed(hx("inputs", "secretKey")).toOption.get
       val sig = Ed25519.signer.sign(kp.signing, hx("inputs", "message"))
-      expect.same(hx("outputs", "verificationKey"), kp.verifying.bytes).and(expect.same(hx("outputs", "signature"), sig.bytes))
+      expect
+        .same(hx("outputs", "verificationKey"), kp.verifying.bytes)
+        .and(expect.same(Right(hx("outputs", "signature")), sig.map(_.bytes)))
     }.reduce(_ and _)
   }
 
@@ -84,7 +91,7 @@ object SignatureSuite extends IOSuite with Checkers {
       Handle
         .allowF[IO, CryptoError] { implicit h =>
           KeyGen[IO, Ed25519].generate
-            .map(kp => expect(Ed25519.verifier.verify(kp.verifying, hex"01", Ed25519.signer.sign(kp.signing, hex"01"))))
+            .map(kp => expect(Ed25519.signer.sign(kp.signing, hex"01").exists(Ed25519.verifier.verify(kp.verifying, hex"01", _))))
         }
         .rescue(e => IO.pure(failure(s"unexpected $e")))
     }
@@ -107,22 +114,26 @@ object SignatureSuite extends IOSuite with Checkers {
       val s = BigInt(1, sig.drop(32).toArray)
       sig.take(32) ++ ByteVector.view((if (s > n / 2) n - s else s).toByteArray).takeRight(32).padLeft(32)
     }
-    val sample = P256Ecdsa.signer.sign(sk, ByteVector("sample".getBytes(UTF_8))).bytes
-    val testMsg = P256Ecdsa.signer.sign(sk, ByteVector("test".getBytes(UTF_8))).bytes
+    val sample = P256Ecdsa.signer.sign(sk, ByteVector("sample".getBytes(UTF_8))).map(_.bytes)
+    val testMsg = P256Ecdsa.signer.sign(sk, ByteVector("test".getBytes(UTF_8))).map(_.bytes)
     expect
       .same(hex"0360fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6", P256Ecdsa.publicKeyOf.verifyingKey(sk).bytes)
       .and(
         expect.same(
-          low(
-            hex"efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8"
+          Right(
+            low(
+              hex"efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8"
+            )
           ),
           sample
         )
       )
       .and(
         expect.same(
-          low(
-            hex"f1abb023518351cd71d881567b1ea663ed3efcf6c5132b354f28d3b0b7d38367019f4113742a2b14bd25926b49c649155f267e60d3814b4c0cc84250e46f0083"
+          Right(
+            low(
+              hex"f1abb023518351cd71d881567b1ea663ed3efcf6c5132b354f28d3b0b7d38367019f4113742a2b14bd25926b49c649155f267e60d3814b4c0cc84250e46f0083"
+            )
           ),
           testMsg
         )
@@ -142,8 +153,10 @@ object SignatureSuite extends IOSuite with Checkers {
       val sk = backend.ecdsaCodec.signingKey(ByteVector.fromLong(1).padLeft(32)).toOption.get
       val sig = backend.ecdsaSigner.sign(sk, ByteVector("Satoshi Nakamoto".getBytes(UTF_8)))
       expect.same(
-        hex"934b1ea10a4b3c1757e2b0c017d0b6143ce3c9a7e6a4a49860d7a6ab210ee3d82442ce9d2b916064108014783e923ec36b49743e2ffa1c4496f01a512aafd9e5",
-        sig.bytes
+        Right(
+          hex"934b1ea10a4b3c1757e2b0c017d0b6143ce3c9a7e6a4a49860d7a6ab210ee3d82442ce9d2b916064108014783e923ec36b49743e2ffa1c4496f01a512aafd9e5"
+        ),
+        sig.map(_.bytes)
       )
     }
   }
@@ -152,7 +165,7 @@ object SignatureSuite extends IOSuite with Checkers {
     IO {
       val n = BigInt("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141", 16)
       val sk = backend.ecdsaCodec.signingKey(ByteVector.fromLong(1).padLeft(32)).toOption.get
-      val sig = backend.ecdsaSigner.sign(sk, hex"0102").bytes
+      val sig = backend.ecdsaSigner.sign(sk, hex"0102").fixture.bytes
       val highS = sig.take(32) ++ ByteVector.view((n - BigInt(1, sig.drop(32).toArray)).toByteArray).takeRight(32).padLeft(32)
       val vk = backend.ecdsaPublicKeyOf.verifyingKey(sk)
       val forged = Signature[Secp256k1Ecdsa](highS)
@@ -229,9 +242,9 @@ object SignatureSuite extends IOSuite with Checkers {
           (backend.taggedSchnorrSeedDerivation.fromSeed(seed), backend.bip340SeedDerivation.fromSeed(seed)) match {
             case (Right(KeyPair(sk, vk)), Right(KeyPair(sk2, vk2))) =>
               val m32 = Message32.from(xyz.kd5ujc.core.hash.Hasher[xyz.kd5ujc.core.hash.Sha256].digest(msg).bytes).toOption.get
-              (backend.taggedSchnorrSigner[IO].sign(sk, msg), backend.bip340Sign[IO](sk2, m32)).mapN { (sig, sig2) =>
-                expect(backend.taggedSchnorrVerifier.verify(vk, msg, sig))
-                  .and(expect(!backend.taggedSchnorrVerifier.verify(vk, msg ++ hex"00", sig)))
+              (backend.taggedSchnorrSigner[IO].sign(sk, msg), backend.bip340Sign[IO](sk2, m32)).mapN { (signed, sig2) =>
+                expect(signed.exists(backend.taggedSchnorrVerifier.verify(vk, msg, _)), "the tagged signature verifies")
+                  .and(expect(signed.exists(sig => !backend.taggedSchnorrVerifier.verify(vk, msg ++ hex"00", sig)), "tampering rejected"))
                   .and(expect(backend.bip340Verify(vk2, m32, sig2)))
               }
             case _ => IO.pure(success)

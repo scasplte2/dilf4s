@@ -147,9 +147,20 @@ mod signing {
     use subtle::ConstantTimeEq as _;
     use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-    use super::{SCHEME, Signature, VerifyingKey, hash_to_scalar};
+    use super::{CONTEXT, SCHEME, Signature, VerifyingKey, hash_to_scalar};
     use crate::error::{CryptoError, CryptoKeyReason, CryptoSubject};
     use crate::util::{exact, invalid_key, join, sha512};
+
+    /// The hash the signer reduces its nonce from: SHA-512, or, in a test, one that gives zero.
+    type NonceHash = fn(&[&[u8]]) -> [u8; 64];
+
+    /// The nonce `Hn(parts) = H(ctx || "hedged-nonce-v1" || parts...) mod L`, as [`hash_to_scalar`] makes it, with
+    /// `H` = `nonce_hash` (SHA-512 but in a test).
+    pub(super) fn nonce(nonce_hash: NonceHash, parts: &[&[u8]]) -> Scalar {
+        let mut all: alloc::vec::Vec<&[u8]> = alloc::vec![CONTEXT, b"hedged-nonce-v1"];
+        all.extend_from_slice(parts);
+        Scalar::from_bytes_mod_order_wide(&nonce_hash(&all))
+    }
 
     /// A canonical, non-zero scalar.
     #[derive(Clone, Zeroize, ZeroizeOnDrop)]
@@ -182,28 +193,43 @@ mod signing {
 
         /// Signing with explicit nonce randomness `a` (32 bytes, fresh per signature in production):
         /// `k = Hn(a || sk || M)`, `R = [k]G`, `c = H2(R || PK || M)`, `z = k + c sk` (`signing.md` 1.5). The nonce is
-        /// bound to the message, so repeating `a` for another message no longer forces a repeated nonce.
-        pub fn sign(&self, message: &[u8], randomness: &[u8; 32]) -> Signature {
+        /// bound to the message, so repeating `a` for another message no longer forces a repeated nonce. A nonce of
+        /// zero, which no input is known to reach, is refused (`InvalidKey` of reason `ZeroNonce`) before anything is
+        /// multiplied: its signature would give the key away (and its `R`, the identity, no decoder accepts).
+        pub fn sign(&self, message: &[u8], randomness: &[u8; 32]) -> Result<Signature, CryptoError> {
+            self.sign_with(sha512, message, randomness)
+        }
+
+        /// [`Self::sign`] with `nonce_hash` in SHA-512's place for `Hn`: the seam a test makes give zero.
+        pub(crate) fn sign_with(
+            &self,
+            nonce_hash: NonceHash,
+            message: &[u8],
+            randomness: &[u8; 32],
+        ) -> Result<Signature, CryptoError> {
             let sk = self.to_bytes();
-            let k = Zeroizing::new(hash_to_scalar(b"hedged-nonce-v1", &[randomness, &*sk, message]));
+            let k = Zeroizing::new(nonce(nonce_hash, &[randomness, &*sk, message]));
+            if *k == Scalar::ZERO {
+                return Err(invalid_key(CryptoKeyReason::ZeroNonce));
+            }
             let r = RistrettoPoint::mul_base(&k);
             let r_bytes = r.compress().to_bytes();
             let pk = self.verifying_key();
             let c = hash_to_scalar(b"chal", &[&r_bytes, &pk.bytes, message]);
             let z = *k + c * self.scalar;
-            Signature { bytes: join(&r_bytes, &z.to_bytes()), r, z }
+            Ok(Signature { bytes: join(&r_bytes, &z.to_bytes()), r, z })
         }
 
-        /// Signing with nonce randomness drawn from `rng`. Signing itself cannot fail, so the one error is the
-        /// generator's own, as it gave it.
+        /// Signing with nonce randomness drawn from `rng`: a generator that fails is `Randomness`, holding its error;
+        /// a nonce of zero is refused, as by [`Self::sign`].
         pub fn sign_with_rng<R: rand_core::CryptoRng + rand_core::RngCore + ?Sized>(
             &self,
             message: &[u8],
             rng: &mut R,
-        ) -> Result<Signature, rand_core::Error> {
+        ) -> Result<Signature, crate::error::RngError<CryptoError>> {
             let mut a = Zeroizing::new([0u8; 32]);
-            rng.try_fill_bytes(&mut *a)?;
-            Ok(self.sign(message, &a))
+            rng.try_fill_bytes(&mut *a).map_err(crate::error::RngError::Randomness)?;
+            Ok(self.sign(message, &a)?)
         }
     }
 
@@ -229,5 +255,45 @@ mod signing {
         let sk = SigningKey::from_bytes(&*Zeroizing::new(scalar.to_bytes()))?;
         let vk = sk.verifying_key();
         Ok((sk, vk))
+    }
+}
+
+#[cfg(all(test, feature = "sign"))]
+mod zero_nonce {
+    #![allow(clippy::unwrap_used, reason = "tests")]
+
+    use super::signing::nonce;
+    use super::{SigningKey, from_seed, hash_to_scalar, verify};
+    use crate::ed25519::NonceHash;
+    use crate::util::sha512;
+    use crate::util::zero_nonce::{REFUSAL, one, order, zero};
+
+    fn key() -> SigningKey {
+        from_seed(&[9; 32]).unwrap().0
+    }
+
+    /// `k = Hn(a || sk || M)` of zero (zero, or L itself, reduced) is refused, exactly, before `[k]G` is computed.
+    #[test]
+    fn a_nonce_reducing_to_zero_is_refused_typed() {
+        let hashes: [NonceHash; 2] = [zero, order];
+        for hash in hashes {
+            assert_eq!(key().sign_with(hash, b"a nonce of zero", &[7; 32]), Err(REFUSAL));
+        }
+    }
+
+    /// Only zero is refused: a nonce of one signs, and the signature verifies.
+    #[test]
+    fn a_nonce_of_one_signs_and_verifies() {
+        let signature = key().sign_with(one, b"m", &[7; 32]).unwrap();
+        assert!(verify(&key().verifying_key(), b"m", &signature));
+    }
+
+    /// With SHA-512, the seam's nonce is `Hn` and the seam is the public signer, byte for byte.
+    #[test]
+    fn the_seam_with_sha512_is_the_signer() {
+        let sk = key().to_bytes();
+        let parts: [&[u8]; 3] = [&[7; 32], sk.as_slice(), b"m"];
+        assert_eq!(nonce(sha512, &parts), hash_to_scalar(b"hedged-nonce-v1", &parts));
+        assert_eq!(key().sign_with(sha512, b"m", &[7; 32]), key().sign(b"m", &[7; 32]));
     }
 }

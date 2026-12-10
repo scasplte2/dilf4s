@@ -14,7 +14,7 @@ import { stdioTransport } from "../src/stdio.js";
 export const repoDir = fileURLToPath(new URL("../../../", import.meta.url));
 
 export function expectOk<T, E>(r: Result<T, E>, what: string): T {
-  if (!r.ok) throw new Error(`${what}: ${JSON.stringify(r.error, (_, x: unknown) => (typeof x === "bigint" ? x.toString() : x))}`);
+  if (!r.ok) throw new Error(`${what}: ${JSON.stringify(r.error, (_, x: unknown) => (typeof x === "bigint" ? x.toString() : x))}`, { cause: r.error });
   return r.value;
 }
 
@@ -22,7 +22,7 @@ export function expectOk<T, E>(r: Result<T, E>, what: string): T {
 export function loadVectors<T>(file: string, c: codec.Codec<T>): T {
   const value = expectOk(json.parse(readFileSync(`${repoDir}shared/vectors/${file}`, "utf8")), `${file} is canonical JSON`);
   const decoded = c.decode(value);
-  if (!decoded.ok) throw new Error(`${file} does not fit its schema: ${describeFailure(decoded.error)}`);
+  if (!decoded.ok) throw new Error(`${file} does not fit its schema: ${describeFailure(decoded.error)}`, { cause: decoded.error });
   return decoded.value;
 }
 
@@ -68,7 +68,7 @@ export interface Called {
 /** A client connected in memory to a new server, its tools listed first so that it validates every result. */
 export async function connected(options?: ServerOptions): Promise<{ readonly call: (name: string, args?: unknown) => Promise<Called>; readonly close: () => Promise<void> }> {
   const made = createServer(options);
-  if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`);
+  if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`, { cause: made.error });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await made.value.connect(serverSide);
   const client = new Client({ name: "dilf4s-mcp-test", version: "0.0.0" });
@@ -107,7 +107,7 @@ export async function serve(maxLineBytes = 1 << 20, options?: ServerOptions): Pr
     },
   });
   const made = createServer(options);
-  if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`);
+  if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`, { cause: made.error });
   await made.value.connect(admitted(stdioTransport(input, out, maxLineBytes), input));
   const replies = (): readonly Reply[] =>
     written

@@ -10,9 +10,9 @@ import { utf8ToBytes } from "@noble/hashes/utils.js";
 
 import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject, type CryptoError } from "./errors.js";
 import { signatureBytes, signingKeyBytes, verifyingKeyBytes } from "./keys.js";
-import { readArray, verdict, viewOf } from "./internal/check.js";
+import { messageOf, readArray, verdict } from "./internal/check.js";
 import type { KeyPair, Signature, SigningKey, VerifyingKey } from "./keys.js";
-import { argumentType, isArrayGuarded, ownBytes, ownCopy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, attempt, bytesLength, isReadableArray, keepThrown, ownCopy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
 /** A message copied (kept, or in use while caller code runs): a message has no length bound in the spec. */
 function messageCopy(x: unknown): Uint8Array | undefined {
@@ -20,7 +20,6 @@ function messageCopy(x: unknown): Uint8Array | undefined {
   return typeof b === "number" ? undefined : b;
 }
 
-import { attempt } from "./internal/attempt.js";
 import { beToBig, bigToBE, concat, u32be } from "./internal/bytes.js";
 import {
   checkedPublicKey,
@@ -58,21 +57,29 @@ const G2_INFINITY = concat(Uint8Array.of(0xc0), new Uint8Array(95));
 
 /**
  * KeyValidate: a compressed point of G1's subgroup (`NotInGroup`: noble checks the subgroup while decoding, so a point
- * outside it is one coarse reason with a non-point), then not the identity.
+ * outside it is one coarse reason with a non-point, what noble threw kept beside the refusal), then not the identity.
  */
 function g1(bytes: Uint8Array): Result<G1Point, CryptoError> {
   if (bytes.length !== 48) return err(lengthError(verifyingKeySubject(NAME), 48, bytes.length));
-  const p = attempt(() => G1.fromBytes(bytes));
-  if (p === undefined || attempt(() => p.isTorsionFree()) !== true) return err(invalidKey({ kind: "NotInGroup", scheme: NAME }));
-  return p.is0() ? err(invalidKey({ kind: "Identity", scheme: NAME })) : ok(p);
+  const p = attempt("bls12381G1FromBytes", () => G1.fromBytes(bytes));
+  if (!p.ok) return err(keepThrown(invalidKey({ kind: "NotInGroup", scheme: NAME }), p.error));
+  const inGroup = attempt("bls12381G1TorsionFree", () => p.value.isTorsionFree());
+  if (!inGroup.ok) return err(keepThrown(invalidKey({ kind: "NotInGroup", scheme: NAME }), inGroup.error));
+  if (!inGroup.value) return err(invalidKey({ kind: "NotInGroup", scheme: NAME }));
+  return p.value.is0() ? err(invalidKey({ kind: "Identity", scheme: NAME })) : p;
 }
 
 /** A compressed G2 point in the subgroup; the identity decodes (and never verifies). */
 function g2(bytes: Uint8Array): Result<G2Point, CryptoError> {
   if (bytes.length !== 96) return err(lengthError(signatureSubject(NAME), 96, bytes.length));
-  const p = attempt(() => sigs.Signature.fromBytes(bytes));
-  // noble checks the subgroup while decoding: a point outside it is one coarse reason with a non-point
-  return p !== undefined && (p.is0() || attempt(() => p.isTorsionFree()) === true) ? ok(p) : err(invalidEncoding(signatureSubject(NAME), { kind: "NotInGroup" }));
+  // noble checks the subgroup while decoding: a point outside it is one coarse reason with a non-point, what noble
+  // threw kept beside the refusal
+  const p = attempt("bls12381G2FromBytes", () => sigs.Signature.fromBytes(bytes));
+  if (!p.ok) return err(keepThrown(invalidEncoding(signatureSubject(NAME), { kind: "NotInGroup" }), p.error));
+  if (p.value.is0()) return p;
+  const inGroup = attempt("bls12381G2TorsionFree", () => p.value.isTorsionFree());
+  if (!inGroup.ok) return err(keepThrown(invalidEncoding(signatureSubject(NAME), { kind: "NotInGroup" }), inGroup.error));
+  return inGroup.value ? p : err(invalidEncoding(signatureSubject(NAME), { kind: "NotInGroup" }));
 }
 
 const encodeG2 = (p: G2Point): Uint8Array => (p.is0() ? G2_INFINITY.slice() : sigs.Signature.toBytes(p));
@@ -113,8 +120,11 @@ function verifyWith(key: Uint8Array, message: Uint8Array, signature: Uint8Array,
   const pk = g1(key);
   const sig = g2(signature);
   if (!pk.ok || !sig.ok || sig.value.is0()) return false;
-  // noble's verify returns false when the pairing check fails, and catches pairing errors itself
-  return attempt(() => sigs.verify(sig.value, sigs.hash(message, dst), pk.value)) === true;
+  // noble's verify returns false when the pairing check fails, and catches pairing errors itself: what it can throw
+  // before that are its argument assertions, which the checked points and hashed message pass, so a throw is the
+  // verdict false noble gives its own pairing failures, and is not kept
+  const verified = attempt("bls12381Verify", () => sigs.verify(sig.value, sigs.hash(message, dst), pk.value));
+  return verified.ok && verified.value;
 }
 
 const verifyRaw = (key: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean => verifyWith(key, message, signature, SIGNATURE_DST_BYTES);
@@ -138,16 +148,17 @@ const keysArg = (keys: unknown): Result<Uint8Array[], TypeMismatch> =>
 
 /**
  * A caller's array of tuples (argument 0), each read by index: its items checked by `items`, in order, a tuple refused
- * by its place in the array and the host type of its first item not of its type (`array` for one that is no array).
+ * by its place in the array and the host type of its first item not of its type (`array` for one that is no array, or
+ * whose prototypes reach a revoked Proxy, as every array reader refuses it).
  */
 function tuplesArg<T>(x: unknown, items: (tuple: readonly unknown[]) => Result<T, HostType>): Result<T[], TypeMismatch> {
   return readArray(x, "array", 0, (t, i) => {
-    const checked: Result<T, HostType> = isArrayGuarded(t) ? items(t) : err("array");
+    const checked: Result<T, HostType> = isReadableArray(t) ? items(t) : err("array");
     return checked.ok ? checked : { ok: false, error: argumentType(checked.error, 0, i) };
   });
 }
 
-/** The bytes of a key, message or signature in a tuple: this scheme's key or signature, or a message's plain view. */
+/** The bytes of a key, message or signature in a tuple: this scheme's key or signature, or a message's copy. */
 const keyIn = (x: unknown): Uint8Array | undefined => {
   const b = verifyingKeyBytes(x, NAME, 0);
   return b.ok ? b.value : undefined;
@@ -214,9 +225,9 @@ export interface BlsScheme extends SchemeCodec<typeof NAME>, Verifier<typeof NAM
 
 /** EIP-2333 `derive_master_SK`: the seed measured by its internal length, and read once, as a copy. */
 function deriveMasterSk(seed: Uint8Array): Result<SigningKey<typeof NAME>, CryptoRefusal> {
-  const view = viewOf(seed);
-  if (view === undefined) return err(argumentType("bytes", 0));
-  return view.length >= 32 ? codec.signingKey(bigToBE(hkdfModR(Uint8Array.from(view)), 32)) : err(invalidKey({ kind: "Eip2333SeedLength", actual: BigInt(view.length) }));
+  const own = messageOf(seed);
+  if (own === undefined) return err(argumentType("bytes", 0));
+  return own.length >= 32 ? codec.signingKey(bigToBE(hkdfModR(own), 32)) : err(invalidKey({ kind: "Eip2333SeedLength", actual: BigInt(own.length) }));
 }
 
 
@@ -252,7 +263,9 @@ export const blsPop: BlsScheme = Object.freeze({
     const sum = ks.value.length === 0 ? undefined : sumG1(ks.value);
     const sig = g2(sb.value);
     if (sum === undefined || sum.is0() || !sig.ok || sig.value.is0()) return verdict(false);
-    return verdict(attempt(() => sigs.verify(sig.value, sigs.hash(m, SIGNATURE_DST_BYTES), sum)) === true);
+    // a throw is the verdict false, as in verifyWith
+    const verified = attempt("bls12381Verify", () => sigs.verify(sig.value, sigs.hash(m, SIGNATURE_DST_BYTES), sum));
+    return verdict(verified.ok && verified.value);
   },
   aggregateVerify: (pairs: readonly (readonly [VerifyingKey<typeof NAME>, Uint8Array])[], signature: Signature<typeof NAME>) => {
     const given = tuplesArg(pairs, (t): Result<readonly [Uint8Array, Uint8Array], HostType> => {
@@ -274,7 +287,9 @@ export const blsPop: BlsScheme = Object.freeze({
       if (!pk.ok) return verdict(false);
       items.push({ message: sigs.hash(m, SIGNATURE_DST_BYTES), publicKey: pk.value });
     }
-    return verdict(attempt(() => sigs.verifyBatch(sig.value, items)) === true);
+    // a throw is the verdict false, as in verifyWith (noble's verifyBatch catches its own pairing failures too)
+    const verified = attempt("bls12381VerifyBatch", () => sigs.verifyBatch(sig.value, items));
+    return verdict(verified.ok && verified.value);
   },
   batchVerify: (triples: readonly (readonly [VerifyingKey<typeof NAME>, Uint8Array, Signature<typeof NAME>])[]) => {
     const given = tuplesArg(triples, (t): Result<readonly [Uint8Array, Uint8Array, Uint8Array], HostType> => {
@@ -299,13 +314,16 @@ export const blsPop: BlsScheme = Object.freeze({
     return p.ok ? verdict(verifyWith(k.value, k.value, p.value, POP_DST_BYTES)) : p;
   },
   hashToG2: (message: Uint8Array, dst: Uint8Array) => {
-    const m = viewOf(message);
+    // the message's type in O(1), unread: it is copied last, once the DST has passed
+    const messageIsBytes = bytesLength(message) !== undefined;
     // within its bound: a DST longer than 255 bytes is refused uncopied
-    const d = ownBytes(dst, 255);
-    if (m === undefined) return err(argumentType("bytes", 0));
+    const d = ownCopy(dst, 255);
+    if (!messageIsBytes) return err(argumentType("bytes", 0));
     if (d === undefined) return err(argumentType("bytes", 1));
     if (typeof d === "number" || d.length === 0) return err(invalidEncoding({ kind: "HashToCurveDst" }, { kind: "InvalidDst" }));
-    const p = bls12_381.G2.hashToCurve(m, { DST: Uint8Array.from(d) });
+    const m = messageOf(message);
+    if (m === undefined) return err(argumentType("bytes", 0));
+    const p = bls12_381.G2.hashToCurve(m, { DST: d });
     return ok(p.toBytes(false));
   },
   deriveMasterSk,

@@ -145,7 +145,7 @@ object CanonicalWireSuite extends SimpleIOSuite {
         expect.same(r.name -> r.outcome, r.name -> outcome)
       }
       (json ++ cbor ++ render ++ limits).foldLeft(
-        expect.same((67, 62, 3, 19), (json.size, cbor.size, render.size, limits.size))
+        expect.same((67, 80, 3, 19), (json.size, cbor.size, render.size, limits.size))
       )(_ and _)
     }
   }

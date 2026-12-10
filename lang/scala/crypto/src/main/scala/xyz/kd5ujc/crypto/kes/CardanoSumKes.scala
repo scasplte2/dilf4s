@@ -3,7 +3,7 @@ package xyz.kd5ujc.crypto.kes
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.hash.{Blake2b256, Hasher}
-import xyz.kd5ujc.crypto.signing.{Ed25519, Signature, SigningKey, VerifyingKey}
+import xyz.kd5ujc.crypto.signing.{CryptoError, Ed25519, Signature, SigningKey, VerifyingKey}
 
 import scodec.bits.ByteVector
 
@@ -20,7 +20,7 @@ import scodec.bits.ByteVector
  * Keys are immutable values: evolution returns a new key and the old one becomes garbage. Erasure of the old value's
  * memory is best effort (the JVM gives no guarantee), so callers must drop references to past keys.
  */
-final class CardanoSumKes private (val depth: Int) {
+final class CardanoSumKes private (val depth: Int, leaf: KesLeaf.Signer) {
 
   val totalPeriods: Long = 1L << depth
   val signingKeyLength: Long = 32L + 96L * depth
@@ -58,12 +58,13 @@ final class CardanoSumKes private (val depth: Int) {
       sk0 ++ r1 ++ vkOf(sk0, d - 1) ++ vkOf(gen(r1, d - 1), d - 1)
     }
 
-  private def sign(sk: ByteVector, d: Int, t: Long, msg: ByteVector): ByteVector =
-    if (d == 0) Ed25519.signer.sign(new SigningKey[Ed25519](sk), msg).bytes
+  /** `sigma || vk0 || vk1`, recursively; refused as the leaf's signer refuses (a nonce of zero). */
+  private def sign(sk: ByteVector, d: Int, t: Long, msg: ByteVector): Either[CryptoError.InvalidKey, ByteVector] =
+    if (d == 0) leaf(sk, msg)
     else {
       val half = 1L << (d - 1)
       val inner = sk.take(skLen(d - 1))
-      sign(inner, d - 1, if (t < half) t else t - half, msg) ++ sk.slice(skLen(d - 1) + 32, skLen(d))
+      sign(inner, d - 1, if (t < half) t else t - half, msg).map(_ ++ sk.slice(skLen(d - 1) + 32, skLen(d)))
     }
 
   /**
@@ -130,7 +131,8 @@ final class CardanoSumKes private (val depth: Int) {
 
   def verifyingKey(key: Key): ByteVector = vkOf(key.tree, depth)
 
-  def sign(key: Key, message: ByteVector): ByteVector = sign(key.tree, depth, key.period, message)
+  /** The signature at the key's period (`signKES`); the leaf's nonce of zero is refused ([[KesRefusal]]). */
+  def sign(key: Key, message: ByteVector): Either[KesRefusal, ByteVector] = sign(key.tree, depth, key.period, message)
 
   /** The key for the next period (`updateKES`); the last period cannot evolve. */
   def evolve(key: Key): Either[KesError, Key] =
@@ -166,13 +168,16 @@ object CardanoSumKes {
   val MaxDepth: Int = xyz.kd5ujc.models.limits.CardanoKesMaxDepth
 
   /** `SumKES` of depth 0..7 (`Sum0KES` .. `Sum7KES`). */
-  def apply(depth: Int): Either[KesError, CardanoSumKes] =
+  def apply(depth: Int): Either[KesError, CardanoSumKes] = withLeaf(depth, KesLeaf.ed25519)
+
+  /** [[apply]] with a leaf that signs with `leaf`: a test's seam. */
+  private[crypto] def withLeaf(depth: Int, leaf: KesLeaf.Signer): Either[KesError, CardanoSumKes] =
     Either.cond(
       depth >= 0 && depth <= MaxDepth,
-      new CardanoSumKes(depth),
+      new CardanoSumKes(depth, leaf),
       KesError.Malformed(KesError.MalformedReason.Depth(depth, MaxDepth))
     )
 
   /** The Praos hot-key scheme. */
-  val Sum6: CardanoSumKes = new CardanoSumKes(6)
+  val Sum6: CardanoSumKes = new CardanoSumKes(6, KesLeaf.ed25519)
 }

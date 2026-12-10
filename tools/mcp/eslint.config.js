@@ -1,9 +1,4 @@
 import shared from "../../lang/ts/eslint.config.js";
 
-export default [
-  ...shared,
-  {
-    files: ["src/stdio.ts"],
-    rules: { "no-restricted-syntax": ["error", { selector: "ThrowStatement", message: "Library code returns a Result; it never throws." }] },
-  },
-];
+// no file of the server's is sanctioned to catch: it calls JSON.parse through core's attempt, the one catch
+export default [...shared];
