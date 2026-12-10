@@ -6,7 +6,7 @@
  * extended keys and indices must be this package's own, of the scheme at hand.
  */
 import { err, models, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, mint, ownBytes, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, attempt, keepThrown, mint, ownBytes, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
@@ -18,10 +18,9 @@ import { ed25519, ed25519Bip32 } from "./ed25519.js";
 import type { CryptoError, DerivationReason, InvalidPath, KeyError, PathRefusal } from "./errors.js";
 import { INSPECT, secretBytes, signingKeyBytes, signingKeySchemeOf, verifyingKeyBytes, type Secret, type SchemeName, type SigningKey, type VerifyingKey } from "./keys.js";
 import { secp256k1Ecdsa } from "./ecdsa.js";
-import { attempt } from "./internal/attempt.js";
 import { beToBig, bigToBE, bigToLE, concat, copy, leToBig, u32be, u32le } from "./internal/bytes.js";
 import { readArray } from "./internal/check.js";
-import { decodeStrict, mulBase } from "./internal/edwards.js";
+import { decodeStrict, keepingFault, mulBase } from "./internal/edwards.js";
 import { extendedPublicKey } from "./ed25519.js";
 import { verifyingKeyOf } from "./scheme.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
@@ -32,7 +31,10 @@ export type KeyRefusal = KeyError | TypeMismatch;
 const invalid = (reason: DerivationReason): KeyError => ({ kind: "InvalidDerivation", reason });
 /** A derived key its scheme refuses, kept whole. */
 const refused = (error: CryptoError): KeyError => invalid({ kind: "Crypto", error });
-/** A refusal shared by every call that gives it, so frozen whole: no caller can change what the next one is given. */
+/**
+ * A refusal frozen whole: one shared by every call that gives it (no caller can change what the next one is given), or
+ * one made for a single call, to keep a foreign cause beside it.
+ */
 const shared = (reason: DerivationReason): KeyError => Object.freeze({ kind: "InvalidDerivation", reason: Object.freeze(reason) });
 const INDEX_RANGE = shared({ kind: "IndexRange" });
 const HARDENED = 0x80000000;
@@ -368,9 +370,12 @@ export const bip32Secp256k1 = Object.freeze({
     const il = beToBig(i.subarray(0, 32));
     // only I_L >= n is skipped (BIP32, signing.md 2.3), as in CKDpriv; I_L = 0 adds nothing
     if (il >= N) return err(TWEAK_RANGE);
-    const parent = attempt(() => secp256k1.Point.fromBytes(kb));
-    const child = il === 0n ? parent : parent?.add(secp256k1.Point.BASE.multiply(il));
-    if (child === undefined || child.is0()) return err(ZERO_KEY);
+    // the parent is a verifying key this package checked, so it decodes; were the decoder to throw, the refusal is the
+    // one an identity child gets, keeping what it threw
+    const parent = attempt("secp256k1PointFromBytes", () => secp256k1.Point.fromBytes(kb));
+    if (!parent.ok) return err(keepThrown(shared({ kind: "ZeroKey" }), parent.error));
+    const child = il === 0n ? parent.value : parent.value.add(secp256k1.Point.BASE.multiply(il));
+    if (child.is0()) return err(ZERO_KEY);
     return ok({ key: verifyingKeyOf("secp256k1-ECDSA", child.toBytes(true)), chainCode: i.slice(32) });
   },
   /** The key at `path` from the seed; a path that is not an array of `ChildIndex`es is a `TypeMismatch`. */
@@ -444,10 +449,10 @@ export const icarus = Object.freeze({
     if (!args.ok) return args;
     const [a, cc, i] = args.value;
     const point = decodeStrict(a);
-    if (point === undefined) return err(invalid({ kind: "NonCanonicalPoint" }));
+    if (!point.ok) return err(keepingFault(shared({ kind: "NonCanonicalPoint" }), point.error));
     const idx = u32le(i.serialized);
     const z = hmac512(cc, concat(Uint8Array.of(0x02), a, idx));
-    const child = mulBase(times8(z)).add(point);
+    const child = mulBase(times8(z)).add(point.value);
     return ok({ key: verifyingKeyOf("Ed25519-BIP32", child.toBytes()), chainCode: hmac512(cc, concat(Uint8Array.of(0x03), a, idx)).slice(32) });
   },
   /** The key at `path` from the root; a root or path not of this package's is a `TypeMismatch`. */

@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 
 import { describe, expect, test, vi } from "vitest";
 
-import { digest, models, Preview, type HostType, type Result } from "@kd5ujc/dilf4s-core";
+import { digest, models, Preview, thrownCause, type HostType, type Result } from "@kd5ujc/dilf4s-core";
 
 import {
   bip32Secp256k1,
@@ -442,7 +442,9 @@ describe("BIP32-Ed25519 (Icarus)", { timeout: 60_000 }, () => {
     expect(refusalOf(icarus.publicChild(vk, root.chainCode, expectOk(ChildIndex.hardened(0), "0'")))).toStrictEqual(derivation({ kind: "PrivateKeyRequired" }));
     // y = p + 1 decodes (to the identity) under ZIP-215 but is not canonical
     const nonCanonical = expectOk(ed25519Bip32.verifyingKey(h("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")), "vk");
-    expect(refusalOf(icarus.publicChild(nonCanonical, root.chainCode, expectOk(ChildIndex.soft(0), "0")))).toStrictEqual(derivation({ kind: "NonCanonicalPoint" }));
+    const refused = refusalOf(icarus.publicChild(nonCanonical, root.chainCode, expectOk(ChildIndex.soft(0), "0")));
+    expect(refused).toStrictEqual(derivation({ kind: "NonCanonicalPoint" }));
+    expect(thrownCause(refused), "refused for its encoding, which no decoder threw on: nothing kept").toBeUndefined();
     expect(refusalOf(icarus.root(new Uint8Array(95)))).toStrictEqual(derivation({ kind: "RootLength", actual: 95n }));
     const raw = new Uint8Array(96).fill(0xff);
     const clamped = expectOk(icarus.root(raw), "clamped");

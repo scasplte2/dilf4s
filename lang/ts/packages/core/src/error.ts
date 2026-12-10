@@ -258,14 +258,22 @@ export const describePath = (path: readonly PathSegment[]): string =>
  * of path segments ({@link readSegments}) and its reason a decode reason ({@link readReason}), each read once.
  */
 export function describeFailure(failure: DecodeFailure): string {
-  const given: unknown = failure;
-  if (typeof given !== "object" || given === null || isRevokedProxy(given)) return NOT_A_FAILURE;
-  const path: unknown = Reflect.get(given, "path");
+  const read = readDecodeFailure(failure);
+  return read === undefined ? NOT_A_FAILURE : `${describePath(read.path)}: ${describeReason(read.reason)}`;
+}
+
+/**
+ * `x` read as a {@link DecodeFailure} into a snapshot: its path, an array of path segments ({@link readSegments}), and
+ * its reason, a decode reason ({@link readReason}), each read once; `undefined` for anything else. The snapshot keeps
+ * no retained cause. Internal to this SDK's packages.
+ */
+export function readDecodeFailure(x: unknown): DecodeFailure | undefined {
+  if (typeof x !== "object" || x === null || isRevokedProxy(x)) return undefined;
+  const path: unknown = Reflect.get(x, "path");
   // guarded, as is each segment's read: a getter run by an earlier read may have revoked what is read next
-  const reason = readReason(readGuarded(given, "reason"));
+  const reason = readReason(readGuarded(x, "reason"));
   const segments = readSegments(path);
-  if (segments === undefined || reason === undefined) return NOT_A_FAILURE;
-  return `${describePath(segments)}: ${describeReason(reason)}`;
+  return segments === undefined || reason === undefined ? undefined : { path: segments, reason };
 }
 
 /** What each misuse of a codec says (the reason a TypeScript caller's schema or argument gives, never an input's). */

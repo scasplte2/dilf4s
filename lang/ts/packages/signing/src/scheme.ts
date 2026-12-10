@@ -6,7 +6,7 @@
  * empty, and never a verdict. A key or signature must be one this package made for the scheme at hand (a private-brand
  * check, then its scheme): a key of another scheme is refused, not verified under rules it was not decoded by.
  */
-import { err, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { err, ok, type Err, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { argumentType, bytesLength, ownCopy } from "@kd5ujc/dilf4s-core/internal";
 
 import { lengthError, signatureSubject, verifyingKeySubject, type CryptoError, type CryptoSubject, type SigningScheme } from "./errors.js";
@@ -216,14 +216,20 @@ export function checkedPublicKey<S extends SchemeName>(scheme: S, of: (secret: U
  * `sign` for a scheme: the key must be this scheme's `SigningKey` (a copy of its bytes read, as `keys.ts` gives no
  * instance's own), and the message is copied once (see `signedOf`): the two allocations a passing check makes.
  */
-export function checkedSign<S extends SchemeName>(scheme: S, raw: (secret: Uint8Array, message: Uint8Array) => Uint8Array): (key: SigningKey<S>, message: Uint8Array) => Result<Signature<S>, TypeMismatch> {
+export function checkedSign<S extends SchemeName, E = never>(
+  scheme: S,
+  raw: (secret: Uint8Array, message: Uint8Array) => Uint8Array | Err<E>,
+): (key: SigningKey<S>, message: Uint8Array) => Result<Signature<S>, TypeMismatch | E> {
   const notKey = Object.freeze(err(argumentType("signingKey", 0)));
   const notMessage = Object.freeze(err(argumentType("bytes", 1)));
   return (key, message) => {
     const k = ownSigningKey(key, scheme);
     if (k === undefined) return notKey;
     const m = signedOf(message);
-    return m === undefined ? notMessage : ok(signatureOf(scheme, raw(k, m)));
+    if (m === undefined) return notMessage;
+    // the signer's bytes, or its own refusal once the arguments passed (a scheme's backend failure)
+    const signed = raw(k, m);
+    return signed instanceof Uint8Array ? ok(signatureOf(scheme, signed)) : signed;
   };
 }
 

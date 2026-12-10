@@ -63,7 +63,7 @@ fn literals_pay_per_unit_of_exponent() {
 
 #[test]
 fn a_result_pays_per_byte_of_its_encoding() {
-    assert_eq!(IoCharges::V2.result(1), Gas::new(44));
-    assert_eq!(IoCharges::V2.result(165_000_000), Gas::new(44 * 165_000_000));
+    assert_eq!(IoCharges::V2.result(1), Gas::new(27));
+    assert_eq!(IoCharges::V2.result(165_000_000), Gas::new(27 * 165_000_000));
     assert_eq!(IoCharges::V2.result(u64::MAX), Gas::MAX);
 }

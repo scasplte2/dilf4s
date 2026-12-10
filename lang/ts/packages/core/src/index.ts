@@ -67,6 +67,7 @@ export {
   type HashErrorOf,
   type Hashing,
 } from "./hash.js";
+export { thrownCause, type ForeignCall, type Thrown } from "./foreign.js";
 export { fromHex, toHex } from "./hex.js";
 export { MAX_PREVIEW_CODE_POINTS, Preview } from "./preview.js";
 export { all, andThen, err, map, ok, type Err, type Ok, type Result } from "./result.js";

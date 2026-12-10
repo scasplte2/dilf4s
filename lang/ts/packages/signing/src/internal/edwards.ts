@@ -1,8 +1,9 @@
 /** edwards25519 helpers over noble's `ed25519.Point`: decoding profiles, scalars and multiplications. */
+import { err, type Result, type Thrown } from "@kd5ujc/dilf4s-core";
+import { attempt, keepThrown } from "@kd5ujc/dilf4s-core/internal";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 
-import { attempt } from "./attempt.js";
 import { concat, leToBig, bigToLE, equal, mod } from "./bytes.js";
 
 export const Point = ed25519.Point;
@@ -21,21 +22,40 @@ function encodedY(b: Uint8Array): bigint {
 
 export const canonicalY = (b: Uint8Array): boolean => b.length === 32 && encodedY(b) < P;
 
+/**
+ * Why bytes are no point a decoding profile accepts: noble's decoder refused them (by their length, or as no curve
+ * point), what it threw kept; or they decode, but not in the profile's canonical form.
+ */
+export type EdDecodeFault = { readonly kind: "NotAPoint"; readonly thrown: Thrown<"ed25519PointFromBytes"> } | { readonly kind: "NonCanonical" };
+
+const NON_CANONICAL: Result<never, EdDecodeFault> = Object.freeze(err(Object.freeze({ kind: "NonCanonical" as const })));
+
+/**
+ * `refusal`, built for `fault` alone, keeping what the decoder threw when it threw: for a decoding a refusal reports.
+ * Where bytes that are no point are the answer (a verification's `false`, a try-and-increment candidate), only the
+ * decoding's `ok` is read, and nothing is kept.
+ */
+export const keepingFault = <E extends object>(refusal: E, fault: EdDecodeFault): E => (fault.kind === "NotAPoint" ? keepThrown(refusal, fault.thrown) : refusal);
+
 /** ZIP-215 decoding: any `y` (including `y >= p`) and negative zero, rejecting encodings not on the curve. */
-export function decodeZip215(b: Uint8Array): EdPoint | undefined {
-  return b.length === 32 ? attempt(() => Point.fromBytes(b, true)) : undefined;
+export function decodeZip215(b: Uint8Array): Result<EdPoint, EdDecodeFault> {
+  const pt = attempt("ed25519PointFromBytes", () => Point.fromBytes(b, true));
+  return pt.ok ? pt : err({ kind: "NotAPoint", thrown: pt.error });
 }
 
 /** RFC 8032 section 5.1.3 strict decoding: the re-encoding must equal the input (canonical `y`, no negative zero). */
-export function decodeStrict(b: Uint8Array): EdPoint | undefined {
+export function decodeStrict(b: Uint8Array): Result<EdPoint, EdDecodeFault> {
   const pt = decodeZip215(b);
-  return pt !== undefined && equal(pt.toBytes(), b) ? pt : undefined;
+  return !pt.ok || equal(pt.value.toBytes(), b) ? pt : NON_CANONICAL;
 }
 
 /** libsodium's draft-03 decoding: canonical `y`; `x = 0` with the sign bit set decodes to the positive point. */
-export function decodeDraft03(b: Uint8Array): EdPoint | undefined {
-  return canonicalY(b) ? decodeZip215(b) : undefined;
+export function decodeDraft03(b: Uint8Array): Result<EdPoint, EdDecodeFault> {
+  return b.length !== 32 || canonicalY(b) ? decodeZip215(b) : NON_CANONICAL;
 }
+
+/** A decoding's point, where bytes that are none are the answer (see {@link keepingFault}). */
+export const pointOf = (r: Result<EdPoint, EdDecodeFault>): EdPoint | undefined => (r.ok ? r.value : undefined);
 
 export const isSmallOrder = (pt: EdPoint): boolean => pt.clearCofactor().is0();
 

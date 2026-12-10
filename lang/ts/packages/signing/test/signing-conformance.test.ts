@@ -9,6 +9,7 @@ import {
   blsPop,
   type ChildIndex,
   ecrecover,
+  type NoRecoveredKey,
   ed25519,
   ed25519Bip32,
   icarus,
@@ -361,14 +362,18 @@ describe("signing_v2.json", { timeout: 60_000 }, () => {
   });
 
   test("ecrecover: each recovery gives the row's address, noKey or its whole refusal", () => {
+    const noKey = (none: NoRecoveredKey): "noKey" => {
+      expect(none.kind).toBe("NoRecoveredKey");
+      return "noKey";
+    };
     const { recoveries } = vectors.ecrecover;
     expect(recoveries.length).toBe(38);
     const outcomes = recoveries.map((c) => {
       const r = ecrecover(h(c.digest), h(c.signature));
       const result: models.signingVectors.EcrecoverRecovered | CryptoRefusal = r.ok
-        ? r.value === undefined
-          ? "noKey"
-          : { address: hexOf(r.value) }
+        ? r.value instanceof Uint8Array
+          ? { address: hexOf(r.value) }
+          : noKey(r.value)
         : r.error.kind === "TypeMismatch"
           ? r.error
           : { error: r.error };

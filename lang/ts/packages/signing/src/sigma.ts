@@ -17,11 +17,10 @@
  * JavaScript, or a cast) is core's `TypeMismatch`, checked for every argument, in order, before anything is decoded.
  */
 import { err, isValue, models, ok, type MapValue, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, bytesLength, hashPartsOf, mint, ownBytes } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, attempt, bytesLength, hashPartsOf, keepThrown, mint, ownBytes } from "@kd5ujc/dilf4s-core/internal";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 
 import type { SigmaError } from "./errors.js";
-import { attempt } from "./internal/attempt.js";
 import { beToBig, equal, isZero } from "./internal/bytes.js";
 import { verdict, viewOf } from "./internal/check.js";
 import { evaluate, fromBytes as element192, toBytes, type Gf2_192 } from "./internal/gf2_192.js";
@@ -126,7 +125,8 @@ const encode = (p: CurvePoint): Uint8Array => (p.is0() ? new Uint8Array(ELEMENT_
 /**
  * A group element from its canonical encoding (section 1); `undefined` is the identity. Only canonical encodings
  * decode: 33 bytes, prefix `02` or `03` with `x` below the field modulus and on the curve, or 33 zero bytes. Each of
- * these is checked before noble sees the bytes; its decompression is the one call that may throw.
+ * these is checked before noble sees the bytes; its decompression is the one call that may throw, and what it throws is
+ * the `NotOnCurve` refusal's kept cause.
  */
 function decodeElement(role: SigmaPointRole, bytes: Uint8Array): Result<Element | undefined, SigmaError> {
   if (bytes.length !== ELEMENT_LENGTH) return err(wrongLength(role, bytes.length));
@@ -134,9 +134,9 @@ function decodeElement(role: SigmaPointRole, bytes: Uint8Array): Result<Element 
   const prefix = bytes[0] ?? 0;
   if (prefix !== 0x02 && prefix !== 0x03) return err(invalidPoint(role, { kind: "InvalidPrefix", actual: prefix }));
   if (beToBig(bytes.subarray(1)) >= P) return err(invalidPoint(role, { kind: "CoordinateRange" }));
-  const point = attempt(() => Point.fromBytes(bytes));
-  if (point === undefined) return err(invalidPoint(role, { kind: "NotOnCurve" }));
-  return equal(encode(point), bytes) ? ok({ bytes, point }) : err(invalidPoint(role, { kind: "NonCanonicalEncoding" }));
+  const point = attempt("secp256k1PointFromBytes", () => Point.fromBytes(bytes));
+  if (!point.ok) return err(keepThrown(invalidPoint(role, { kind: "NotOnCurve" }), point.error));
+  return equal(encode(point.value), bytes) ? ok({ bytes, point: point.value }) : err(invalidPoint(role, { kind: "NonCanonicalEncoding" }));
 }
 
 /**
