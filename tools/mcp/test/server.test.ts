@@ -30,7 +30,7 @@ const hexId = (text: string): string => Buffer.from(expectOk(expectOk(parse(text
 
 /** The JLVM error `r` fails with: never a success or a `TypeMismatch`. */
 function jlvmError<T>(r: Result<T, JlvmError | TypeMismatch>, what: string): JlvmError {
-  if (r.ok || r.error.kind === "TypeMismatch") throw new Error(`${what}: no JLVM error`);
+  if (r.ok || r.error.kind === "TypeMismatch") throw new Error(`${what}: no JLVM error`, { cause: r });
   return r.error;
 }
 

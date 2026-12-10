@@ -1,5 +1,5 @@
 import { bitLengthOf } from "./bigint.js";
-import { isArrayGuarded, isRevokedProxy, readGuarded } from "./guard.js";
+import { isReadableArray, isRevokedProxy, readGuarded } from "./guard.js";
 import { isArrayLength } from "./iterator.js";
 import { isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview, previewRefusal } from "./preview.js";
 
@@ -700,7 +700,7 @@ const PATH_SEGMENT: Readonly<Record<PathSegmentKind, (x: object) => PathSegment 
  * once, each step once and read as {@link PATH_SEGMENT} reads one) of at most `max` steps. Internal to this package.
  */
 export function readSegments(x: unknown, max: number = Number.MAX_SAFE_INTEGER): readonly PathSegment[] | undefined {
-  const length: unknown = isArrayGuarded(x) ? (x as readonly unknown[]).length : undefined;
+  const length: unknown = isReadableArray(x) ? (x as readonly unknown[]).length : undefined;
   if (!isArrayLength(length) || length > max) return undefined;
   const out: PathSegment[] = [];
   for (let i = 0; i < length; i++) {
@@ -942,7 +942,7 @@ const CANONICAL_ERROR: Readonly<Record<CanonicalErrorKind, (x: object) => Canoni
 
 /** A value-kind array of 1 to 8 members, read by index (its length once), as a fresh copy. */
 function readKinds(x: unknown): readonly ValueKind[] | undefined {
-  const length: unknown = isArrayGuarded(x) ? (x as readonly unknown[]).length : undefined;
+  const length: unknown = isReadableArray(x) ? (x as readonly unknown[]).length : undefined;
   if (!isArrayLength(length) || length < 1 || length > 8) return undefined;
   const out: ValueKind[] = [];
   for (let i = 0; i < length; i++) {

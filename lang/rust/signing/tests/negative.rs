@@ -221,7 +221,7 @@ fn non_canonical_r_zip215_accepts_libsodium_rejects() {
 fn non_canonical_s_is_rejected_by_every_rule() {
     let f = fixture();
     let (sk, _) = ed25519::from_seed(&[0x42; 32]).unwrap();
-    let sig = sk.sign(f.message);
+    let sig = sk.sign(f.message).unwrap();
     let s = Scalar::from_canonical_bytes(sig.as_bytes()[32..].try_into().unwrap()).unwrap();
     // S + L, as a 256-bit little-endian integer (it fits: S < L < 2^253)
     let l = b32("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010");
@@ -261,7 +261,7 @@ fn ed25519_signing_matches_ed25519_dalek() {
         let theirs = ed25519_dalek::SigningKey::from_bytes(&seed);
         assert_eq!(vk.as_bytes(), theirs.verifying_key().as_bytes());
         use ed25519_dalek::Signer as _;
-        assert_eq!(sk.sign(b"abc").as_bytes(), &theirs.sign(b"abc").to_bytes());
+        assert_eq!(sk.sign(b"abc").unwrap().as_bytes(), &theirs.sign(b"abc").to_bytes());
     }
 }
 
@@ -398,7 +398,7 @@ fn ristretto255_identity_and_non_canonical_encodings() {
     let identity = [0u8; 32];
     assert!(matches!(ristretto255::VerifyingKey::from_bytes(&identity), Err(CryptoError::InvalidKey { .. })));
     let (sk, vk) = ristretto255::from_seed(&[1; 32]).unwrap();
-    let sig = sk.sign(b"m", &[0x42; 32]);
+    let sig = sk.sign(b"m", &[0x42; 32]).unwrap();
     assert!(ristretto255::verify(&vk, b"m", &sig));
     let mut r_identity = *sig.as_bytes();
     r_identity[..32].copy_from_slice(&identity);
@@ -484,8 +484,8 @@ fn rng_conveniences_draw_explicit_randomness() {
     assert_eq!(via_rng, sk.sign(b"m", &aux).unwrap());
     assert!(schnorr::tagged::verify(&vk, b"m", &via_rng));
     let (rsk, rvk) = ristretto255::from_seed(&[5; 32]).unwrap();
-    let r = rsk.sign_with_rng(b"m", &mut Counter(0));
-    assert_eq!(r, rsk.sign(b"m", &aux));
+    let r = rsk.sign_with_rng(b"m", &mut Counter(0)).unwrap();
+    assert_eq!(r, rsk.sign(b"m", &aux).unwrap());
     assert!(ristretto255::verify(&rvk, b"m", &r));
     let words = dilf4s_signing::keys::bip39::WordList::english();
     let m = dilf4s_signing::keys::bip39::generate(16, &words, &mut Counter(0)).unwrap();

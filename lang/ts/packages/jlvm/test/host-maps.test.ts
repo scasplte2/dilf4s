@@ -43,7 +43,7 @@ describe("updating a host map", { timeout: 120_000 }, () => {
     ] as const) {
       const program = expectOk(parse(p), p);
       const o = expectOk(evaluate(program, data), "evaluates");
-      if (!o.result.ok || o.result.value.kind !== "map") throw new Error(`${p}: a map`);
+      if (!o.result.ok || o.result.value.kind !== "map") throw new Error(`${p}: a map`, { cause: o.result });
       expect(unsharedNodes(host, o.result.value), `${p}: the nodes it built`).toBeLessThanOrEqual(updates * perUpdate);
       // a removal can take whole subtrees away, so only a set's own node is certain: at least one node either way
       if (updates > 0) expect(unsharedNodes(host, o.result.value), `${p}: the count is not vacuous`).toBeGreaterThan(0);
@@ -57,7 +57,7 @@ describe("updating a host map", { timeout: 120_000 }, () => {
     // with no listing of the host map at all (the overlay this replaces read its depths once per evaluation)
     const p = expectOk(parse('{"reduce": [{"var": "xs"}, {"unset": [{"var": "$accumulator"}, {"cat": ["k", {"var": "$index"}]}]}, {"var": "n"}]}'), "unsets");
     const o = expectOk(evaluate(p, data), "evaluates");
-    if (!o.result.ok || o.result.value.kind !== "map") throw new Error("a map");
+    if (!o.result.ok || o.result.value.kind !== "map") throw new Error("a map", { cause: o.result });
     expect([o.result.value.size, o.result.value.depth]).toEqual([500, 2]);
     expect(treeStats(nested).listed).toBe(false);
     // a host map one level within the limit, its deepest value hidden, nested twice: its exact depth lets the arrays be
@@ -137,7 +137,7 @@ describe("updating a host map", { timeout: 120_000 }, () => {
       const op = next(3);
       const v = op === 1 ? deep(next(6)) : expectOk(Value.text("v".repeat(next(40))), "text");
       const o = expectOk(evaluate(op === 0 ? unset : set, map([["m", m], ["k", expectOk(Value.text(key), "key")], ["v", v]])), "evaluates");
-      if (!o.result.ok || o.result.value.kind !== "map") throw new Error(`step ${step.toString()}: a map`);
+      if (!o.result.ok || o.result.value.kind !== "map") throw new Error(`step ${step.toString()}: a map`, { cause: o.result });
       m = o.result.value;
       if (op === 0) model.delete(key);
       else model.set(key, v);

@@ -6,12 +6,12 @@
  * the public functions of the same name).
  */
 // the boundary for caller byte arguments: proofs and signing take their bytes through these alone (a test scans for it)
-export { bytesLength, copyBytes, isBytes, isLocalBuffer, isStableBuffer, ownAny, ownBytes, ownCopy, ownCopyAny, ownCopyPrefix, UNBOUNDED } from "./bytes.js";
+export { bytesLength, copyBytes, isBytes, isStableBuffer, onePassView, ownCopy, ownCopyPrefix, UNBOUNDED } from "./bytes.js";
 export { bitLengthOf, magnitudeBitsOf } from "./bigint.js";
 export { blockSizeOf, digestOf, hashPartsOf, isAlgorithm, isDomainTag, MAX_OUTPUT_SIZE, outputSizeOf, startHashOf, type RawHash } from "./hash.js";
 // the refusals of caller input outside its host type, and the typed path steps of a decode failure, as core builds them
 export { argumentType, givenRefusal, indexSegment, keepGiven, keySegment, misused, readDecodeFailure, receiverType, typeMismatch, valueType } from "./error.js";
-export { isArrayGuarded, isRevokedProxy, readGuarded, REVOKED } from "./guard.js";
+export { isArrayGuarded, isReadableArray, isRevokedProxy, readGuarded, REVOKED } from "./guard.js";
 // the one sanctioned catch: a foreign call that refuses only by throwing, its throw kept under the call's closed tag,
 // and beside the refusal it leads to
 export { attempt, keepThrown } from "./foreign.js";

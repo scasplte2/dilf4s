@@ -88,7 +88,7 @@ fn rfc8032_ed25519() {
         let m = hx(c, &["inputs", "message"]);
         let vk = sk.verifying_key();
         assert_eq!(vk.as_bytes().to_vec(), hx(c, &["outputs", "verificationKey"]));
-        let sig = sk.sign(&m);
+        let sig = sk.sign(&m).unwrap();
         assert_eq!(sig.as_bytes().to_vec(), hx(c, &["outputs", "signature"]));
         assert!(ed25519::verify(&vk, &m, &sig));
         assert!(ed25519::verify_libsodium(&vk, &m, &sig));
@@ -112,7 +112,7 @@ fn bip32_ed25519_signing_known_answers() {
         let m = hx(c, &["inputs", "message"]);
         let vk = sk.verifying_key();
         assert_eq!(vk.as_bytes().to_vec(), hx(c, &["outputs", "verificationKey"])[..32].to_vec());
-        let sig = sk.sign(&m);
+        let sig = sk.sign(&m).unwrap();
         assert!(ed25519::verify(&vk, &m, &sig), "our signature verifies");
         let published = ed25519::Signature::from_bytes(&hx(c, &["outputs", "signature"])).unwrap();
         if i == 2 {

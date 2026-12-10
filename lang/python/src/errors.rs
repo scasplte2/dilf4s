@@ -34,6 +34,7 @@ use dilf4s_core::generated::proofs_errors::{
 };
 use dilf4s_core::generated::store_errors::{StoreConfigReason, StoreCorruptionReason, StoreEncodingReason, StoreError};
 use dilf4s_core::{BigInt, Preview};
+use dilf4s_signing::kes::KesRefusal;
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 
@@ -620,6 +621,17 @@ impl Refusal for KesError {
             Self::PeriodOutOfRange { period, first, total } => kind!(py, m, k, period, first, total),
             Self::Exhausted { period } => kind!(py, m, k, period),
             Self::InconsistentKey { reason } => kind!(py, m, k, reason),
+        }
+    }
+}
+
+/// A KES operation that signs with a leaf: the scheme's own refusal as `KesError`, and a leaf signer's (a zero nonce)
+/// as the `CryptoError` it is, as TypeScript gives it.
+impl Refusal for KesRefusal {
+    fn py<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, Fault> {
+        match self {
+            Self::Kes(e) => e.py(py),
+            Self::Leaf(e) => e.py(py),
         }
     }
 }
@@ -1413,5 +1425,76 @@ impl Refusal for JlvmCryptoCause {
             Self::Poseidon { error } => kind!(py, m, k, error),
             Self::PoseidonMerkle { error } => kind!(py, m, k, error),
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::panic, reason = "unit tests fail with diagnostics")]
+mod tests {
+    use dilf4s_core::generated::crypto_errors::{CryptoError, CryptoKeyReason, KesError};
+    use dilf4s_signing::kes::KesRefusal;
+    use pyo3::prelude::*;
+    use pyo3::types::{PyDict, PyList, PyModule};
+
+    use super::Refusal;
+
+    /// `dilf4s` as a bare package over its sources, so its error modules (pure Python) import without the native
+    /// module, of which a unit test of this crate has no build.
+    fn sources(py: Python<'_>) -> PyResult<()> {
+        let package = PyModule::new(py, "dilf4s")?;
+        package.setattr("__path__", PyList::new(py, [concat!(env!("CARGO_MANIFEST_DIR"), "/python/dilf4s")])?)?;
+        py.import("sys")?.getattr("modules")?.set_item("dilf4s", package)
+    }
+
+    /// `module.name(**fields)`.
+    fn built<'py>(
+        py: Python<'py>,
+        module: &str,
+        name: &str,
+        fields: &[(&str, Bound<'py, PyAny>)],
+    ) -> Bound<'py, PyAny> {
+        let kwargs = PyDict::new(py);
+        for (k, v) in fields {
+            kwargs.set_item(*k, v).unwrap_or_else(|e| panic!("{name}'s {k}: {e}"));
+        }
+        py.import(module)
+            .and_then(|m| m.getattr(name))
+            .and_then(|class| class.call((), Some(&kwargs)))
+            .unwrap_or_else(|e| panic!("{module}.{name}: {e}"))
+    }
+
+    /// The Python value of `refusal`.
+    fn python<'py>(py: Python<'py>, refusal: &impl Refusal) -> Bound<'py, PyAny> {
+        let Ok(value) = refusal.py(py) else { panic!("the refusal has no Python value") };
+        value
+    }
+
+    /// Whether `value` is exactly an instance of `module.name` and equals `expected` (the dataclasses' own equality,
+    /// field by field).
+    fn is_exactly(value: &Bound<'_, PyAny>, module: &str, name: &str, expected: &Bound<'_, PyAny>) -> bool {
+        let py = value.py();
+        let class = py.import(module).and_then(|m| m.getattr(name)).unwrap_or_else(|e| panic!("{module}.{name}: {e}"));
+        value.get_type().is(&class) && value.eq(expected).unwrap_or_else(|e| panic!("{name}'s equality: {e}"))
+    }
+
+    #[test]
+    fn a_kes_leaf_refusal_is_the_leaf_signer_s_crypto_error_and_the_scheme_s_own_its_kes_error() {
+        Python::initialize();
+        Python::attach(|py| {
+            sources(py).unwrap_or_else(|e| panic!("the dilf4s sources: {e}"));
+            let zero_nonce = CryptoError::InvalidKey { reason: CryptoKeyReason::ZeroNonce };
+            let reason = built(py, "dilf4s.errors.crypto_key_reason", "ZeroNonce", &[]);
+            let invalid_key = built(py, "dilf4s.errors.crypto", "InvalidKey", &[("reason", reason)]);
+            let leaf = python(py, &KesRefusal::Leaf(zero_nonce.clone()));
+            assert!(is_exactly(&leaf, "dilf4s.errors.crypto", "InvalidKey", &invalid_key), "a leaf's refusal");
+            assert!(
+                is_exactly(&python(py, &zero_nonce), "dilf4s.errors.crypto", "InvalidKey", &invalid_key),
+                "the signers' own refusal, which a KES leaf's is"
+            );
+            let period = 3u64.into_pyobject(py).unwrap_or_else(|e| panic!("period: {e}")).into_any();
+            let exhausted = built(py, "dilf4s.errors.kes", "Exhausted", &[("period", period)]);
+            let own = python(py, &KesRefusal::Kes(KesError::Exhausted { period: 3 }));
+            assert!(is_exactly(&own, "dilf4s.errors.kes", "Exhausted", &exhausted), "the scheme's own refusal");
+        });
     }
 }

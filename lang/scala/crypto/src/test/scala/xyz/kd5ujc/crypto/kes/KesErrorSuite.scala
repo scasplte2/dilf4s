@@ -4,6 +4,7 @@ import xyz.kd5ujc.core.canonical.ByteSource
 import xyz.kd5ujc.core.hash.{Blake2b256, Digest, HashAlgorithm, Hasher}
 import xyz.kd5ujc.crypto.kes.KesError.{Inconsistency, MalformedReason, Subject, TreeRole}
 import xyz.kd5ujc.models.crypto_errors.KesErrorKind
+import xyz.kd5ujc.test.fixture
 
 import scodec.bits.{ByteVector, hex}
 import weaver.{Expectations, SimpleIOSuite}
@@ -46,7 +47,7 @@ object KesErrorSuite extends SimpleIOSuite {
 
   /** One construction's refusals of widths and periods, from its period-0 key. */
   private def bounds(
-    generate:        ByteVector => Either[KesError, ByteVector],
+    generate:        ByteVector => Either[KesRefusal, ByteVector],
     load:            (ByteVector, Long) => Either[KesError, ?],
     verify:          (ByteVector, Long, ByteVector, ByteVector) => Either[KesError, Boolean],
     vk:              ByteVector,
@@ -98,7 +99,7 @@ object KesErrorSuite extends SimpleIOSuite {
         cardano.load,
         cardano.verify,
         cardano.verifyingKey(c0),
-        cardano.sign(c0, message),
+        cardano.sign(c0, message).fixture,
         cardano.signingKeyLength,
         cardano.signatureLength,
         4

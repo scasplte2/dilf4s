@@ -8,7 +8,6 @@ import xyz.kd5ujc.crypto.signing.CryptoError.{KeyReason, Scheme, Subject}
 import xyz.kd5ujc.crypto.signing._
 
 import cafe.cryptography.curve25519.{CompressedEdwardsY, Constants, Scalar}
-import org.bouncycastle.crypto.digests.SHA512Digest
 import scodec.bits.ByteVector
 
 /**
@@ -21,10 +20,6 @@ import scodec.bits.ByteVector
 sealed trait Ed25519Bip32
 
 object Ed25519Bip32 {
-
-  private def sha512(b: ByteVector): Array[Byte] = {
-    val d = new SHA512Digest(); val out = new Array[Byte](64); d.update(b.toArray, 0, b.size.toInt); d.doFinal(out, 0); out
-  }
 
   /** `kL` must be a multiple of 8 below 2^255 (clamped, and kept so by derivation). */
   private def validKL(kL: ByteVector): Boolean = kL.size == 32L && (kL(0) & 0x07) == 0 && (kL(31) & 0x80) == 0
@@ -53,13 +48,29 @@ object Ed25519Bip32 {
       ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(scalarOf(key.bytes.take(32))).compress().toByteArray)
     )
 
-  /** RFC 8032 signing with an expanded key: r = H(kR || M), S = r + H(R || A || M) kL. */
-  implicit val signer: Signer[Ed25519Bip32] = (key: SigningKey[Ed25519Bip32], message: ByteVector) => {
-    val a = publicKeyOf.verifyingKey(key).bytes
-    val r = Scalar.fromBytesModOrderWide(sha512(key.bytes.drop(32) ++ message))
-    val rPoint = ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(r).compress().toByteArray)
-    val k = Scalar.fromBytesModOrderWide(sha512(rPoint ++ a ++ message))
-    Signature[Ed25519Bip32](rPoint ++ ByteVector.view(k.multiplyAndAdd(scalarOf(key.bytes.take(32)), r).toByteArray))
+  /**
+   * RFC 8032 signing with an expanded key: `r = H(kR || M)`, `S = r + H(R || A || M) kL`, through Ed25519's own expanded
+   * signer, which refuses a nonce of zero ([[CryptoError.KeyReason.ZeroNonce]]).
+   */
+  implicit val signer: Signer[Ed25519Bip32] = (key: SigningKey[Ed25519Bip32], message: ByteVector) => signWith(Ed25519.sha512)(key, message)
+
+  /** [[signer]] with the nonce hash `nonceHash` (SHA-512 in the signer; a test's seam). */
+  private[crypto] def signWith(nonceHash: ByteVector => Array[Byte])(
+    key:     SigningKey[Ed25519Bip32],
+    message: ByteVector
+  ): Either[CryptoError.InvalidKey, Signature[Ed25519Bip32]] = {
+    // one copy of the key, from which the scalar, the nonce prefix and the public key all come: a key may view an
+    // array its caller still writes, and one signature must use one key
+    val sk = ByteVector.view(key.bytes.toArray)
+    val s = scalarOf(sk.take(32))
+    Ed25519
+      .signExpanded(nonceHash)(
+        s,
+        sk.drop(32),
+        ByteVector.view(Constants.ED25519_BASEPOINT_TABLE.multiply(s).compress().toByteArray),
+        message
+      )
+      .map(Signature[Ed25519Bip32](_))
   }
 
   implicit val verifier: Verifier[Ed25519Bip32] =

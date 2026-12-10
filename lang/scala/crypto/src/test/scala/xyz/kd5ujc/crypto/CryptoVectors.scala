@@ -278,16 +278,16 @@ object CryptoVectors {
     val accountPath = "m/1852'/1815'/0'"
     val account = get(ChildIndex.path(accountPath).flatMap(Ed25519Bip32.derive(icarusRoot, _)))
     val address = get(ChildIndex.path("m/0/0").flatMap(Ed25519Bip32.derive(account, _)))
-    val icarusSign = (k: SigningKey[Ed25519Bip32], m: ByteVector) => Ed25519Bip32.signer.sign(k, m)
+    val icarusSign = (k: SigningKey[Ed25519Bip32], m: ByteVector) => get(Ed25519Bip32.signer.sign(k, m))
 
     Json.obj(
       "spec"       -> "docs/specs/signing.md".asJson,
       "version"    -> 2.asJson,
       "randomness" -> randomness.toHex.asJson,
       "signing" -> List(
-        scheme[Ed25519]("Ed25519", Ed25519.signer.sign),
-        scheme[P256Ecdsa]("P-256-ECDSA", P256Ecdsa.signer.sign),
-        scheme[Secp256k1Ecdsa]("secp256k1-ECDSA", secp.ecdsaSigner.sign),
+        scheme[Ed25519]("Ed25519", (k, m) => get(Ed25519.signer.sign(k, m))),
+        scheme[P256Ecdsa]("P-256-ECDSA", (k, m) => get(P256Ecdsa.signer.sign(k, m))),
+        scheme[Secp256k1Ecdsa]("secp256k1-ECDSA", (k, m) => get(secp.ecdsaSigner.sign(k, m))),
         scheme[Bip340]("BIP-340", (k, m) => get(Message32.from(m).flatMap(secp.bip340SignWithAux(k, _, randomness))), messages32),
         scheme[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", (k, m) => get(secp.taggedSchnorrSignWithAux(k, m, randomness))),
         scheme[Ristretto255Schnorr]("ristretto255-Schnorr", (k, m) => get(Ristretto255Schnorr.signWithRandomness(k, m, randomness))),

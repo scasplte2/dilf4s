@@ -63,6 +63,18 @@ export function isRevokedProxy(x: unknown): boolean {
 }
 
 /**
+ * Whether `x` is an array a reader may take: {@link isArrayGuarded}, and not {@link isRevokedProxy}. An array whose
+ * prototypes reach a revoked Proxy is refused as one that is not an array even when it has no item to read (an empty
+ * one, whose items a reader never reads through the guard): every object whose prototypes reach one is refused alike
+ * (`docs/specs/canonical-encoding.md` §1), whether or not a read would meet it. Every caller-facing reader of an array's
+ * items asks this first. Its prototypes' walk may run a Proxy's `getPrototypeOf` trap, as every guarded read does; at
+ * most {@link MAX_PROTOTYPES} links, and O(1) beyond `Array.prototype` for an ordinary array.
+ */
+export function isReadableArray(x: unknown): x is unknown[] {
+  return isArrayGuarded(x) && !isRevokedProxy(x);
+}
+
+/**
  * What {@link readGuarded} gives for a read of an object that is now a revoked Proxy: a symbol of this module's own,
  * which no check of a caller's value accepts as a type the SDK takes. A reader that takes any value (a version, a
  * decoded value, a field handed to a codec) compares with it before keeping what it read.
