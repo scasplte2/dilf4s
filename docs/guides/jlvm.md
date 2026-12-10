@@ -11,7 +11,7 @@ The JLVM is a strict, metered, total expression language for ledgers, written in
 or a typed refusal, with the gas used) is a function of exactly the program, the input data, the host bindings, the
 language version and the gas-schedule version (`jlvm.md`, introduction). Scala is the reference implementation; Rust
 and TypeScript implement it independently; Java binds Scala and Python binds Rust. The shared vectors
-(`shared/vectors/jlvm_v2.json`) pin every value, refusal and gas amount across them.
+vectors (`shared/vectors/jlvm_v2.json`) pin every value, refusal and gas amount across them.
 
 A program is a JSON expression:
 
@@ -112,6 +112,8 @@ The JLVM is first-order and total:
 | Functions as values | no (internal calls are jumps) | yes: closures | no: values are data only |
 | Iteration | jumping backwards | recursion through fixpoint combinators | callbacks over a finite array |
 | Termination | the gas limit only | the execution budget only | every program terminates; gas prices the work |
+| Metering | gas per opcode, plus dynamic costs: memory expansion, per word copied or hashed, cold and warm state access, storage writes (partly refunded), calls and contract creation; and per transaction, a base charge and per byte of calldata | a CPU and a memory budget, charged a constant per CEK machine step (by kind of step) and, per builtin call, cost-model functions of its arguments' sizes | gas at each node evaluated, with an operation's charge scaled by its arguments' sizes (weight, elements, squared limbs), from a versioned schedule; every charge covers the work's measured time on a validating node (below) |
+| State and effects | persistent and (from Cancun) transient storage, reads of the block context and of other accounts' state, value transfers, calls to and creation of contracts, logs | none: a script is a pure function of its arguments (in V1 and V2, the redeemer and the script context, and a datum for a spending script; from Plutus V3, one script context that carries them all), and it succeeds or fails | none: a result is a function of the program, the input data, the host bindings, the gas limit and the language and gas-schedule versions (§1); an evaluation ends with a value or a typed refusal, and any effect is the host's (a host may act on `_`-prefixed keys of the result, such as `_emit`) |
 | On-chain form | opcodes | `flat`-encoded term: de Bruijn indices, names erased, data types lowered to `constr`/`case` (Plutus V3) or to functions | canonical CBOR of the syntax tree, names kept |
 | Written by people? | rarely: compiled from Solidity, Vyper | rarely: compiled from Plutus Tx, Aiken, Plutarch | yes: the text is the program |
 | Turing-complete language? | yes, bounded by gas | yes, bounded by the budget | no, by construction |
@@ -122,6 +124,10 @@ Plutus Core is itself a tree with a textual form that matches its binary form, b
 are erased, data types are lowered to constructor tags or to functions, and recursion is a fixpoint, so reading
 on-chain UPLC is decompiling it. Both are Turing-complete languages whose executions are bounded from outside, by gas
 or by a budget; the JLVM is total as a language.
+
+JLVM gas is priced against one anchor, `secp256k1_verify`: each charge is at least the work's time as a ratio to the
+anchor's on the same backend, times the anchor's charge, at the higher of the JVM's and Rust's ratios, so neither node
+backend is underpaid (`jlvm.md` §7).
 
 ## 6. Claims, stated so they hold
 
