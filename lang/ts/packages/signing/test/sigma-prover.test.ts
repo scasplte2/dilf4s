@@ -576,6 +576,12 @@ describe("the prover's arguments of the wrong type are a TypeMismatch, in argume
     for (const x of [null, undefined, 0, "", {}, { length: 1, 0: secrets[0] }, m, revoked([])]) {
       expect(call(proposition, x, m, last), "the secrets").toStrictEqual(mismatch("array", 1));
     }
+    // an array whose prototype is a revoked Proxy is no array even when empty, never read as no secrets
+    const emptyOnRevoked: unknown[] = [];
+    Object.setPrototypeOf(emptyOnRevoked, revoked({}));
+    expect(call(proposition, emptyOnRevoked, m, last), "secrets on a revoked prototype").toStrictEqual(mismatch("array", 1));
+    expect(call(proposition, emptyOnRevoked, null, last), "secrets on a revoked prototype, before the message").toStrictEqual(mismatch("array", 1));
+    expect(call(proposition, [], m, last), "an ordinary empty array: refused for its own reason").toStrictEqual({ ok: false, error: { kind: "UnsatisfiedProposition" } });
     for (const x of notBytes()) {
       expect(call(proposition, [secret(42n), x], m, last), "a secret").toStrictEqual(mismatch("bytes", 1, 1));
       expect(call(proposition, secrets, x, last), "the message").toStrictEqual(mismatch("bytes", 2));

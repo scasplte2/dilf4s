@@ -133,18 +133,19 @@ describe("what the prover copies, and when", () => {
     expect([copies(message), copies(DRAW)], "the message, draws").toEqual([0, 0]);
   });
 
-  it("a proof copies the message once and the seed once; a drawing call copies the message before the source runs", () => {
+  it("a proof copies each secret, the message and the seed once; a drawing call copies the message before the source runs", () => {
     expectOk(sigma.proveWithSeed(proposition, secrets, message, seed), "proveWithSeed");
-    expect([copies(message), copies(seed)], "proveWithSeed").toEqual([1, 1]);
+    expect([copies(secrets[0]), copies(message), copies(seed)], "proveWithSeed: the secret, the message, the seed").toEqual([1, 1, 1]);
     hook.events = [];
     expectOk(sigma.proveValueWithSeed(form, secrets, message, seed), "proveValueWithSeed");
-    expect([copies(message), copies(seed)], "proveValueWithSeed").toEqual([1, 1]);
+    expect([copies(secrets[0]), copies(message), copies(seed)], "proveValueWithSeed: the secret, the message, the seed").toEqual([1, 1, 1]);
     for (const [name, call] of [
       ["prove", () => sigma.prove(proposition, secrets, message, source)],
       ["proveValue", () => sigma.proveValue(form, secrets, message, source)],
     ] as const) {
       hook.events = [];
       expectOk(call(), name);
+      expect(copies(secrets[0]), `${name}: the secret copied once`).toBe(1);
       expect(hook.events.filter((e) => e === message || e === DRAW), `${name}: the message copied, then the draw`).toEqual([message, DRAW]);
     }
   });

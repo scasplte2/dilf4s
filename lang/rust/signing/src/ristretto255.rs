@@ -227,9 +227,19 @@ mod signing {
             message: &[u8],
             rng: &mut R,
         ) -> Result<Signature, crate::error::RngError<CryptoError>> {
+            self.sign_with_rng_using(sha512, message, rng)
+        }
+
+        /// [`Self::sign_with_rng`] with `nonce_hash` in SHA-512's place for `Hn`: the seam a test makes give zero.
+        pub(crate) fn sign_with_rng_using<R: rand_core::CryptoRng + rand_core::RngCore + ?Sized>(
+            &self,
+            nonce_hash: NonceHash,
+            message: &[u8],
+            rng: &mut R,
+        ) -> Result<Signature, crate::error::RngError<CryptoError>> {
             let mut a = Zeroizing::new([0u8; 32]);
             rng.try_fill_bytes(&mut *a).map_err(crate::error::RngError::Randomness)?;
-            Ok(self.sign(message, &a)?)
+            Ok(self.sign_with(nonce_hash, message, &a)?)
         }
     }
 
@@ -265,6 +275,7 @@ mod zero_nonce {
     use super::signing::nonce;
     use super::{SigningKey, from_seed, hash_to_scalar, verify};
     use crate::ed25519::NonceHash;
+    use crate::error::RngError;
     use crate::util::sha512;
     use crate::util::zero_nonce::{REFUSAL, one, order, zero};
 
@@ -295,5 +306,50 @@ mod zero_nonce {
         let parts: [&[u8]; 3] = [&[7; 32], sk.as_slice(), b"m"];
         assert_eq!(nonce(sha512, &parts), hash_to_scalar(b"hedged-nonce-v1", &parts));
         assert_eq!(key().sign_with(sha512, b"m", &[7; 32]), key().sign(b"m", &[7; 32]));
+    }
+
+    /// A generator that gives sevens, and counts the bytes it gave.
+    struct Sevens(usize);
+
+    impl rand_core::RngCore for Sevens {
+        fn next_u32(&mut self) -> u32 {
+            rand_core::impls::next_u32_via_fill(self)
+        }
+        fn next_u64(&mut self) -> u64 {
+            rand_core::impls::next_u64_via_fill(self)
+        }
+        fn fill_bytes(&mut self, dest: &mut [u8]) {
+            dest.fill(7);
+            self.0 = self.0.saturating_add(dest.len());
+        }
+        fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
+            self.fill_bytes(dest);
+            Ok(())
+        }
+    }
+
+    impl rand_core::CryptoRng for Sevens {}
+
+    /// Through `sign_with_rng`, a nonce reducing to zero is the signer's refusal, `Refused` holding exactly
+    /// `InvalidKey` of reason `ZeroNonce`, never the generator's: the 32 bytes are drawn, then the nonce refused.
+    #[test]
+    fn a_zero_nonce_from_drawn_randomness_is_the_signer_s_refusal() {
+        let hashes: [NonceHash; 2] = [zero, order];
+        for hash in hashes {
+            let mut rng = Sevens(0);
+            match key().sign_with_rng_using(hash, b"a nonce of zero", &mut rng) {
+                Err(RngError::Refused(e)) => assert_eq!(e, REFUSAL),
+                other => panic!("expected the zero nonce's refusal, got {other:?}"),
+            }
+            assert_eq!(rng.0, 32, "the randomness was drawn first");
+        }
+        let signature = key().sign_with_rng_using(one, b"m", &mut Sevens(0)).unwrap();
+        assert!(verify(&key().verifying_key(), b"m", &signature), "a nonce of one signs");
+        assert_eq!(
+            key().sign_with_rng_using(sha512, b"m", &mut Sevens(0)).unwrap(),
+            key().sign_with_rng(b"m", &mut Sevens(0)).unwrap(),
+            "with SHA-512 the seam is the public signer"
+        );
+        assert_eq!(key().sign_with_rng(b"m", &mut Sevens(0)).unwrap(), key().sign(b"m", &[7; 32]).unwrap());
     }
 }
