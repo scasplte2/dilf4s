@@ -128,8 +128,8 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
    * The codec of `f`, a field of a record or of the error kind `kind`, as its companion's encoder and decoder name it: a
    * built codec is built once, by the companion ([[builtCodecs]]), so what is found from how it was built (its misuse,
    * `CanonicalDecoder.misuse`, a walk of every decoder it reaches) is found once, never again for each value encoded or
-   * decoded; one the core holds is named as it is. No rule, kind or field is named with an underscore ([[words]]), so
-   * `field_`, the kind and the field name one codec, and no other member.
+   * decoded; one the core holds is named as it is. No rule or field has an underscore ([[words]]), nor any kind
+   * (`Profile` admits `[A-Z][A-Za-z0-9]*`), so `field_`, the kind and the field name one codec, and no other member.
    */
   private def codecOf(kind: Option[String], f: Field): String =
     if (f.built) s"field_${kind.fold("")(k => s"${k}_")}${f.name.stripPrefix("`").stripSuffix("`")}" else f.codec
