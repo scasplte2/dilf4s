@@ -104,15 +104,15 @@ smaller stack, or a longer tag, can make them throw `StackOverflowError` (or, th
 `ExceptionInInitializerError`):
 
 - **The JLVM's program reader.** `Jlvm.parse` walks program text nested up to the JSON bound (256 levels) before the
-  program's own depth bound refuses it (`lang/scala/jlvm/src/main/scala/xyz/kd5ujc/jlvm/Parser.scala:87-113`). Cold, that needs
+  program's own depth bound refuses it (`lang/scala/jlvm/src/main/scala/xyz/kd5ujc/jlvm/Parser.scala:78-125`). Cold, that needs
   between 768 KB and 1 MB of stack. `Jlvm.decode` and `Jlvm.fromCanonical` recurse over the canonical form of the
   deepest program, 126 levels (`Parser.fromWire`); that needs between 512 and 768 KB.
-- **The domain-tag grammar** (`lang/scala/core/src/main/scala/xyz/kd5ujc/core/hash/TaggedHash.scala:14-17`). It is a regex whose
+- **The domain-tag grammar** (`lang/scala/core/src/main/scala/xyz/kd5ujc/core/hash/TaggedHash.scala:21-39`). It is a regex whose
   repeated group `(/[a-z0-9][a-z0-9._-]*)*` recurses once per segment. Measured cold at 1 MB, a valid tag overflows at
   about 1,245 segments (about 2,500 characters) and an invalid one at about 1,350. No stack is enough for every
   length: the 1 MB guarantee holds for `Hashing.domainTag` only on tags shorter than that, so a caller passing
   untrusted tags should bound their length first. The library's own tags have a few segments.
-- **PBKDF2** (`lang/scala/crypto/src/main/scala/xyz/kd5ujc/crypto/keys/Hmac.scala:21-44`). Each round's `xor` is lazy, so the
+- **PBKDF2** (`lang/scala/crypto/src/main/scala/xyz/kd5ujc/crypto/keys/Hmac.scala:21-42`). Each round's `xor` is lazy, so the
   output is a chain as deep as the rounds, and reading it recurses that deep. That is 2048 rounds for BIP-39's seed and
   4096 for Icarus. This layer offers neither derivation; see above.
 
