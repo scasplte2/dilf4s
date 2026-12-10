@@ -395,11 +395,23 @@ object DiffFuzzSuite extends IOSuite {
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
         (CaseSource.Text, JlvmErrorKind.Malformed)         -> 204,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        // 3 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
-        (CaseSource.Form, JlvmErrorKind.Malformed) -> 334,
-        (CaseSource.Form, JlvmErrorKind.Limit)     -> 28
+        // 39 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
+        (CaseSource.Form, JlvmErrorKind.Malformed) -> 357,
+        (CaseSource.Form, JlvmErrorKind.Limit)     -> 25
       )
-      // each refusal for a literal with no surface form, by the index of its case and its whole reason
+      // each refusal for a literal with no surface form, by the index of its case and its whole reason: the generator
+      // places rationals at the digit and scale bounds and with no terminating decimal, and hex text, in literals,
+      // defaults and whole programs, so every JLVM's check meets them
+      val overLong: xyz.kd5ujc.jlvm.JlvmError.MalformedReason = xyz.kd5ujc.jlvm.JlvmError.MalformedReason.Render(
+        xyz.kd5ujc.core.canonical.CanonicalJson.RenderError
+          .Canonical(xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable(xyz.kd5ujc.core.canonical.NotJson.OverLongNumber))
+      )
+      val nonTerminating: xyz.kd5ujc.jlvm.JlvmError.MalformedReason = xyz.kd5ujc.jlvm.JlvmError.MalformedReason.Render(
+        xyz.kd5ujc.core.canonical.CanonicalJson.RenderError.Canonical(
+          xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable(xyz.kd5ujc.core.canonical.NotJson.NonTerminatingRational)
+        )
+      )
+      val hexText: xyz.kd5ujc.jlvm.JlvmError.MalformedReason = xyz.kd5ujc.jlvm.JlvmError.MalformedReason.HexTextSurface
       val unwritable = read.zipWithIndex.collect {
         case ((_, Left(xyz.kd5ujc.jlvm.JlvmError.Malformed(r: xyz.kd5ujc.jlvm.JlvmError.MalformedReason.Render))), i) => (i, r)
         case ((_, Left(xyz.kd5ujc.jlvm.JlvmError.Malformed(xyz.kd5ujc.jlvm.JlvmError.MalformedReason.HexTextSurface))), i) =>
@@ -410,8 +422,47 @@ object DiffFuzzSuite extends IOSuite {
         .and(expect.same(expected, refused))
         .and(
           expect.same(
-            List(297, 3640, 3665)
-              .map(_ -> (xyz.kd5ujc.jlvm.JlvmError.MalformedReason.HexTextSurface: xyz.kd5ujc.jlvm.JlvmError.MalformedReason)),
+            List(
+              263  -> overLong,
+              280  -> overLong,
+              336  -> overLong,
+              545  -> hexText,
+              559  -> hexText,
+              701  -> overLong,
+              796  -> nonTerminating,
+              884  -> hexText,
+              1067 -> overLong,
+              1172 -> hexText,
+              1201 -> overLong,
+              1221 -> overLong,
+              1257 -> overLong,
+              1329 -> hexText,
+              1600 -> overLong,
+              1847 -> overLong,
+              1981 -> hexText,
+              2014 -> hexText,
+              2128 -> hexText,
+              2179 -> overLong,
+              2343 -> overLong,
+              2519 -> overLong,
+              2534 -> overLong,
+              2617 -> nonTerminating,
+              2648 -> overLong,
+              3191 -> overLong,
+              3406 -> hexText,
+              3493 -> overLong,
+              3496 -> hexText,
+              3505 -> overLong,
+              3591 -> hexText,
+              3618 -> overLong,
+              3627 -> overLong,
+              3640 -> hexText,
+              3693 -> overLong,
+              3703 -> overLong,
+              3745 -> hexText,
+              3844 -> overLong,
+              3895 -> overLong
+            ),
             unwritable.toList
           )
         )
