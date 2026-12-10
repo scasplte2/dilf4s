@@ -956,13 +956,15 @@ function scalarAt(key: Uint8Array, purpose: Purpose, path: readonly number[]): b
 /** A challenge: the first 24 bytes of block 0. */
 const challengeAt = (key: Uint8Array, purpose: Purpose, path: readonly number[]): Uint8Array => block(key, purpose, 0, path).slice(0, CHALLENGE_LENGTH);
 
+/** The prover's multiplier, made by its first multiplication: loading this module (the verifier) makes none. */
+let secretMultiplier: ScalarMultiplier<typeof Point> | undefined;
+
 /**
  * Constant-time multiplication by a secret scalar in `[1, q)` (a witness or a nonce): noble's `mulCT`, without the
  * blinding `Point.multiply` adds, which draws from the platform's generator on every call and throws when that is
  * unavailable, as a deterministic prover never may. Its tables are this module's own, built on first use.
  */
-const SECRET = new ScalarMultiplier(Point);
-const secretTimes = (p: CurvePoint, k: bigint): CurvePoint => SECRET.mulCT(p, k).p;
+const secretTimes = (p: CurvePoint, k: bigint): CurvePoint => (secretMultiplier ??= new ScalarMultiplier(Point)).mulCT(p, k).p;
 
 /** The witness of a leaf among the usable secrets, if any. */
 type Finder = (leaf: Leaf) => bigint | undefined;
