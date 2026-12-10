@@ -258,14 +258,15 @@ class CheckedHashing implements Hashing {
       return ok(this);
     }
     const view = dataOf(data);
-    if (view === undefined) return err(argumentType("bytes", 0));
-    // its length taken with it, before any caller code runs: absorbing what is queued may run some, which may detach it
-    const total = view.length;
-    const pending = this.#last;
+    // its length taken with it, through the intrinsic getter, before any caller code runs: absorbing what is queued may
+    // run some, which may detach it
+    const total = view === undefined ? undefined : bytesLength(view);
+    if (view === undefined || total === undefined) return err(argumentType("bytes", 0));
     this.#running = true;
     try {
-      // what a throw left queued, then this data, then the updates made meanwhile; a throw stops here and propagates
-      if (pending !== undefined) this.#drain(pending);
+      // what a throw left queued (through its last, read here and held by nothing once absorbed, so none of the updates
+      // made meanwhile is kept by it), then this data, then the updates made meanwhile; a throw stops here and propagates
+      if (this.#last !== undefined) this.#drain(this.#last);
       const absorbed = this.#absorb(view, total);
       this.#drain();
       return absorbed ? ok(this) : err(argumentType("bytes", 0));
@@ -285,8 +286,11 @@ class CheckedHashing implements Hashing {
     for (let first = this.#first; first !== undefined; first = this.#first) {
       const h = this.#hash.clone();
       if (absorb(h, first.data, first.data.length)) this.#hash = h;
-      this.#first = first.next;
-      if (first.next === undefined) this.#last = undefined;
+      const next = first.next;
+      this.#first = next;
+      if (next === undefined) this.#last = undefined;
+      // unlinked both ways, so a node absorbed reaches none after it, whatever still holds it
+      first.next = undefined;
       if (first === through) return;
     }
   }
