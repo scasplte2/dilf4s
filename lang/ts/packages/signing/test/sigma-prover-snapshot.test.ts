@@ -1,8 +1,9 @@
 // The sigma prover reads its own copy of the message (`docs/specs/sigma.md` section 7 hashes it twice: into the
 // randomness key and into the root challenge). Node's asynchronous I/O can write a caller's unshared buffer from another
 // thread between the two reads; here the write is made from inside the key's hash, so it lands between them every time,
-// and every entry point must still prove the message as it was given. Core's copy is watched too: a call the prover
-// refuses copies neither the message nor the seed, and a drawing call copies the message before the source runs.
+// and every entry point must still prove the message as it was given. Core's copy is watched too: a call refused before
+// step 1 copies neither the message nor the seed, a fixed-seed call copies them only once the secrets satisfy the
+// proposition, and a drawing call copies the message, then draws and copies the seed, before step 1.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type * as Internal from "@kd5ujc/dilf4s-core/internal";

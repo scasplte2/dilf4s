@@ -6153,8 +6153,8 @@ func DecodeSigmaPropositionType(v core.Value) (SigmaPropositionType, error) {
 
 // SigmaProverError is `sigma-prover-error` (shared/schemas/crypto-errors.cddl): an error family, by kind (SigmaProverErrorKind).
 //
-// Why a sigma prover refused to prove (sigma.md section 7): the reference's (Scala's SigmaProver) or the Rust SDK's,
-// which Python binds. A node path is the child indices from the root, at most 63 below it.
+// Why a sigma prover refused to prove (sigma.md section 7): the reference's (Scala's SigmaProver), the Rust SDK's,
+// which Python binds, or the TypeScript SDK's. A node path is the child indices from the root, at most 63 below it.
 type SigmaProverError interface {
 	error
 	// Kind is the error's kind.

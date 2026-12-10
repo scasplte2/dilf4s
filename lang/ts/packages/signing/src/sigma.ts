@@ -972,7 +972,7 @@ type Finder = (leaf: Leaf) => bigint | undefined;
 /**
  * Leaves' witnesses: `dlog(pk)` by `w·G = pk`, each usable secret's key computed once (and only if a `dlog` leaf
  * needs it); `dhtuple(g, h, u, v)` by the first usable secret with `w·g = u` and `w·h = v`. Secret scalars multiply by
- * noble's constant-time `multiply`.
+ * noble's constant-time `mulCT` ({@link secretTimes}).
  */
 function finder(p: Proposition, secrets: readonly Usable[]): Finder {
   const keys = new Map<bigint, bigint>();
@@ -1143,7 +1143,7 @@ function simulatedChild(t: Tree, w: Walk): Simulated {
 
 /**
  * Step 2 over the real nodes, in pre-order: each real leaf draws its nonce `r` and commits to `r·G`, or `(r·g, r·h)`,
- * by noble's constant-time `multiply`; each simulated child is simulated under its drawn challenge. At most
+ * by noble's constant-time `mulCT` ({@link secretTimes}); each simulated child is simulated under its drawn challenge. At most
  * {@link MAX_DEPTH} deep.
  */
 function commit(plan: Real, w: Walk): Committed {
@@ -1333,7 +1333,7 @@ function drawn(p: Proposition, secrets: readonly Usable[], message: unknown, ran
  * a proposition this package decoded, an array of bytes, the message and the seed bytes (a seed of any length is hashed
  * as given); what is not is a `TypeMismatch`. Then the secrets are copied, each as it is read, and the message and
  * the seed only once the secrets satisfy the proposition: the prover reads only its own copies. Those of the secrets
- * and the seed, and the key, are zeroed when it returns. Not side-channel hardened (see the package's notes): nonces multiply by noble's constant-time `multiply`,
+ * and the seed, and the key, are zeroed when it returns. Not side-channel hardened (see the package's notes): nonces multiply by noble's constant-time `mulCT`,
  * but scalar arithmetic is `bigint`.
  */
 export function proveWithSeed(proposition: Proposition, secrets: readonly Uint8Array[], message: Uint8Array, seed: Uint8Array): Result<Uint8Array, SigmaProverRefusal> {

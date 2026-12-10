@@ -3127,8 +3127,8 @@ object SigmaPropositionType {
 /**
  * `sigma-prover-error` (`shared/schemas/crypto-errors.cddl`): an error family, by kind ([[SigmaProverErrorKind]]).
  *
- * Why a sigma prover refused to prove (sigma.md section 7): the reference's (Scala's SigmaProver) or the Rust SDK's,
- * which Python binds. A node path is the child indices from the root, at most 63 below it.
+ * Why a sigma prover refused to prove (sigma.md section 7): the reference's (Scala's SigmaProver), the Rust SDK's,
+ * which Python binds, or the TypeScript SDK's. A node path is the child indices from the root, at most 63 below it.
  *
  * The wire view of the reference's native `xyz.kd5ujc.crypto.sigma.SigmaProver.Error`, which projects onto it through a
  * `xyz.kd5ujc.core.canonical.WireProjection[xyz.kd5ujc.crypto.sigma.SigmaProver.Error, SigmaProverError]` (conformance.md section 6).
