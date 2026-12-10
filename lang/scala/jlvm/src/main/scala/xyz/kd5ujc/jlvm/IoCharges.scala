@@ -74,12 +74,14 @@ object IoCharges {
    * Schedule v2's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02,
    * `resultByte` in those of 2026-12-05 and `inputRationalLimbs2` in those of 2026-12-10 (GasRatios against the
    * anchor, jlvm.md §7 "Calibration"), rounded up: the JVM is the higher backend for each, Rust about 1.7 to 1.8 times
-   * lower for exponents, 1.8 to 3.7 for rationals and about 3 to 9 times lower per byte.
+   * lower for exponents, 1.8 to 3.8 for rationals of bignum parts (more for wider ones) and 1.8 to 10 for parts in
+   * their heads, and about 3 to 9 times lower per byte.
    *   - `programByte`: 100,000 integer literals parsed and compiled, 207.5 a byte (EPYC 9V74; job median 189);
    *   - `dataByte`: a map of 46,656 short keys parsed as data, 48.8 a byte (decoded data at most 46.3);
    *   - `inputRationalLimbs2`: rationals of consecutive Jacobsthal numbers at the widest parts of their charge
    *     decoded, 4.26 a unit at 72-byte parts (Xeon 6975P-C, run 48648228233), 4.23 without that job, each CPU model's
-   *     highest 4.05 to 4.26; on their 64 units, parts in their heads at most 2.19;
+   *     highest 4.05 to 4.26; on their 64 units, parts in their heads at most 4.12, `-(2^64 - 3)/(2^63 + 3)` (63
+   *     binary gcd iterations; run 48667793456, whose bignum parts measure at most 4.21);
    *   - `literalExponent`: `7e-9999` in a program's text, 5.62 a unit (Xeon 6973P-C; other models 3.7 to 4.6); `7e-9`
    *     measures 12.9 a unit, a fixed cost of about 116 gas a literal that its 4 bytes pay at `programByte`;
    *   - `resultByte`: 1024 chains of 250 nested arrays, built a level at a time, encoded, 26.2 a byte (Xeon 6975P-C),

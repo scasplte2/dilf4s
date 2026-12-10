@@ -948,10 +948,11 @@ Schedule v2 adds five rates, each charged before the work it pays for, from a si
   or 3) byte-string length, or the head argument's width (0, 1, 2, 4 or 8) for a part of major type 0 or 1, as the
   encoding states them. `L(w)` is 0 for `w ≤ 8`, a value below 2^64 held in its head, and `⌈w/8⌉` otherwise, a
   bignum's payload in whole limbs of 8 bytes rounded up: a canonical bignum has at least 9 bytes (a shorter one is
-  `BignumInRange`), so `L` is 2 or more for one, and payloads of `8k + 1` to `8k + 8` bytes count `k + 1`. A part in
-  its head counts no limbs because `GcdLimbs`' fixed 8 pays for a gcd of word-sized parts: on those 64 units,
-  rationals of two 8-byte parts measure at most 2.19 gas a unit and `1/3` 1.15 (run 48648228233), under half the
-  rate. Charged when the decoder reaches the rational, before it is built or its gcd taken.
+  `BignumInRange`), so `L` is 2 or more for one, and payloads of `8k + 1` to `8k + 8` bytes count `k + 1`. A part in its
+  head counts no limbs because `GcdLimbs`' fixed 8 covers the slowest gcd of two such parts: on its 64 units,
+  `−(2^64 − 3)/(2^63 + 3)`, whose parts take the JVM's binary gcd 63 iterations, measures at most 4.12 gas a unit (run
+  48667793456, whose bignum parts measure at most 4.21), `(2^63 + 1)/2^63` 2.40 and `1/3` 1.23. Charged when the decoder
+  reaches the rational, before it is built or its gcd taken.
 - **Exponents.** `literalExponent` per unit of each number literal's exponent magnitude in a program's or the data's
   text (the units the JSON exponent budget counts, `canonical-encoding.md` §3). Charged when the parser reaches the
   literal, before it is converted.
@@ -974,22 +975,23 @@ The rates are provisional until schedule v2 activates. They come from the hosted
 node's own work on an input or result of that kind (a program parsed or decoded and compiled, data parsed or decoded, a
 result measured and encoded), timed against the anchor as Calibration describes, and each rate is the highest process's
 gas per unit at the higher backend, rounded up. The JVM is the higher backend for every rate: Rust is about 1.7 to 1.8
-times lower for exponents, 1.8 to 3.7 times lower for rationals (more for wider parts), and about 3 to 9 times lower per
-byte. `programByte` is 100,000 integer literals parsed and compiled, 207.5 a byte (a map expression decoded, 192.6);
-`dataByte` a map of 46,656 short keys parsed, 48.8 a byte (decoded data at most 46.3); `inputRationalLimbs2` rationals
-of consecutive Jacobsthal numbers decoded (a worst case of the binary gcd, which the JVM and Rust run on parts this
-close in length), each at the widest parts of its charge, 4.26 a unit at 72-byte parts (Xeon 6975P-C; run 48648228233,
-16 JVM jobs of three processes). Without that job the highest is 4.23, and each CPU model's highest lies between 4.05
-and 4.26; parts of 64 to 112 bytes all measure 4.20 to 4.26, wider and narrower ones less. Run 48634846174, which timed
-parts one byte narrower besides the 32- and 512-byte ones, gives 4.07 counted the same way; `literalExponent` 64
-`7e-9999` literals in a program, 5.62 a unit (`7e-9` measures 12.9 a unit, but that is a fixed cost of about 116 gas a
-literal, which its 4 bytes pay at `programByte`); `resultByte` 1024 chains of 250 nested arrays, built a level at a
-time, encoded, 26.2 a byte (Xeon 6975P-C). That figure is the highest of 360 JVM processes on seven CPU models (runs
-47580313205 and 47583292770, 120 jobs of three processes), with no model above it. The slowest shape is a deep value
-whose nodes lie in memory a level at a time, walked depth first as the encoding's order requires (likely poor cache
-locality; the runners expose no cache counters to confirm it): the Xeon models measure about 10 to 26 a byte on it and
-the EPYC models at most 13.9, and every other result shape at most 8.2. Schedule v1 is unchanged: its evaluations charge
-none of these.
+times lower for exponents, 1.8 to 3.8 times lower for rationals of bignum parts (more for wider parts) and 1.8 to 10
+times for parts held in their heads (least for their slowest gcd), and about 3 to 9 times lower per byte. `programByte`
+is 100,000 integer literals parsed and compiled, 207.5 a byte (a map expression decoded, 192.6); `dataByte` a map of
+46,656 short keys parsed, 48.8 a byte (decoded data at most 46.3); `inputRationalLimbs2` rationals of consecutive
+Jacobsthal numbers decoded (a worst case of the binary gcd, which the JVM and Rust run on parts this close in length),
+each at the widest parts of its charge, 4.26 a unit at 72-byte parts (Xeon 6975P-C; run 48648228233, 16 JVM jobs of
+three processes). Without that job the highest is 4.23, and each CPU model's highest lies between 4.05 and 4.26; parts
+of 64 to 112 bytes all measure 4.20 to 4.26, wider and narrower ones less. Run 48634846174, which timed parts one byte
+narrower besides the 32- and 512-byte ones, gives 4.07 counted the same way, and run 48667793456, which adds the slowest
+gcd of parts in their heads, 4.21 (80-byte parts, Xeon 6973P-C); `literalExponent` 64 `7e-9999` literals in a program,
+5.62 a unit (`7e-9` measures 12.9 a unit, but that is a fixed cost of about 116 gas a literal, which its 4 bytes pay at
+`programByte`); `resultByte` 1024 chains of 250 nested arrays, built a level at a time, encoded, 26.2 a byte (Xeon
+6975P-C). That figure is the highest of 360 JVM processes on seven CPU models (runs 47580313205 and 47583292770, 120
+jobs of three processes), with no model above it. The slowest shape is a deep value whose nodes lie in memory a level at
+a time, walked depth first as the encoding's order requires (likely poor cache locality; the runners expose no cache
+counters to confirm it): the Xeon models measure about 10 to 26 a byte on it and the EPYC models at most 13.9, and every
+other result shape at most 8.2. Schedule v1 is unchanged: its evaluations charge none of these.
 
 <!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
 
