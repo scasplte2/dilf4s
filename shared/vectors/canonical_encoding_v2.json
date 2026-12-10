@@ -1921,6 +1921,190 @@
         "kind" : "UnexpectedEnd",
         "offset" : 2
       }
+    },
+    {
+      "cbor" : "bf616101ff",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 0
+      }
+    },
+    {
+      "cbor" : "7f6161ff",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 0
+      }
+    },
+    {
+      "cbor" : "82019fff",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 2
+      }
+    },
+    {
+      "cbor" : "a161619f01ff",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 3
+      }
+    },
+    {
+      "cbor" : "ff",
+      "error" : {
+        "item" : {
+          "info" : 31,
+          "kind" : "FloatOrSimple"
+        },
+        "kind" : "Unsupported",
+        "offset" : 0
+      }
+    },
+    {
+      "cbor" : "1f",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 0
+      }
+    },
+    {
+      "cbor" : "3f",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 0
+      }
+    },
+    {
+      "cbor" : "df",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 0
+      }
+    },
+    {
+      "cbor" : "9f",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 0
+      }
+    },
+    {
+      "cbor" : "d81e9f0102ff",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 2
+      }
+    },
+    {
+      "cbor" : "c25f41014800000000000000000000ff",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 1
+      }
+    },
+    {
+      "cbor" : "c29fff",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 1
+      }
+    },
+    {
+      "cbor" : "c19fff",
+      "error" : {
+        "item" : {
+          "kind" : "Tag",
+          "tag" : 1
+        },
+        "kind" : "Unsupported",
+        "offset" : 0
+      }
+    },
+    {
+      "cbor" : "818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181819fff",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 256
+      }
+    },
+    {
+      "cbor" : "81ff",
+      "error" : {
+        "item" : {
+          "info" : 31,
+          "kind" : "FloatOrSimple"
+        },
+        "kind" : "Unsupported",
+        "offset" : 1
+      }
+    },
+    {
+      "cbor" : "815f4100ff",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 1
+      }
+    },
+    {
+      "cbor" : "a1bfff01",
+      "error" : {
+        "item" : {
+          "kind" : "IndefiniteLength"
+        },
+        "kind" : "Unsupported",
+        "offset" : 1
+      }
+    },
+    {
+      "cbor" : "fc",
+      "error" : {
+        "item" : {
+          "info" : 28,
+          "kind" : "FloatOrSimple"
+        },
+        "kind" : "Unsupported",
+        "offset" : 0
+      }
     }
   ],
   "taggedHash" : [

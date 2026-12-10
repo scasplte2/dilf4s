@@ -9,7 +9,7 @@
  * rejects every call it waits on, never left waiting for a reply that will not come.
  */
 import type { Thrown } from "@kd5ujc/dilf4s-core";
-import { attempt } from "@kd5ujc/dilf4s-core/internal";
+import { attempt, ownCopy, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 
@@ -88,7 +88,8 @@ function describeFault(fault: TransportFault): string {
  * What the transport reads: a readable stream's events (Node's `Readable` is one). Its `error` event is reported as its
  * own while the transport is open and, once `close` has destroyed it, until the error it has (`errored`, given before
  * the close or by destroying it) has reached the transport's listener, or it closes; a destroying still under way (not
- * yet `closed`) is waited for the same way. A Node stream emits `error` at most once, and sets `errored` and `closed`
+ * yet `closed`) is waited for the same way, and one that gives no event when it succeeds (`emitClose: false`) is looked
+ * at again until it is `closed` ({@link Later}). A Node stream emits `error` at most once, and sets `errored` and `closed`
  * before the events it has queued: so an error not yet heard at the close, though `errored` is already set, is still
  * to come.
  */
@@ -111,7 +112,8 @@ export interface Input {
  * pending, before or after `close` (a reply admitted before the close may be written after it); and, once a write the
  * stream could still report has failed, or while it has an error (`errored`, perhaps still queued at the close) or is
  * being destroyed (`destroyed` but not yet `closed`: an asynchronous `_destroy` may still fail), until its `error` or
- * `close` event. A Node stream emits `error` at most once,
+ * `close` event, or, after close, until it is `closed` with no error (a stream made with `emitClose: false` gives no
+ * `close` event, so it is looked at again, {@link Later}). A Node stream emits `error` at most once,
  * and nothing after `close`; one already `destroyed` or `errored` when a write begins reports none of that write's
  * failure, nor does one destroyed without an error by the time it fails it (it fails the writes it held). Its `closed`
  * flag is no such sign: Node sets it before the `error` event it has queued.
@@ -139,8 +141,21 @@ const isClosed = (s: { readonly closed: boolean }): boolean => s.closed;
 /** Whether an output is being destroyed: `destroyed`, and its `_destroy` not yet done (it may still fail). */
 const isTearingDown = (s: Output): boolean => s.destroyed && !isClosed(s);
 
-/** A transport over `input` and `output`, reading lines of at most `maxLineBytes`. */
-export function stdioTransport(input: Input, output: Output, maxLineBytes: number): StdioTransport {
+/**
+ * The capability to look again later, which only the edge has (no module here names a clock): it calls `look` once,
+ * some time after it is asked. A stream made with `emitClose: false` gives no event when its asynchronous `_destroy`
+ * succeeds, so its `closed` flag, read anew, is then the only sign that it can report nothing more: a closed transport
+ * still listening to one asks to look at it again, until it can stop. The bin gives none: its process streams always
+ * emit `close`.
+ */
+export type Later = (look: () => void) => void;
+
+/**
+ * A transport over `input` and `output`, reading lines of at most `maxLineBytes`. Given `later`, once closed it looks
+ * again at a stream it still listens to that may never give the event it waits for ({@link Later}); without it, it
+ * keeps listening to such a stream until the stream is collected (no event can reach the listeners).
+ */
+export function stdioTransport(input: Input, output: Output, maxLineBytes: number, later?: Later): StdioTransport {
   // the line read so far, in one buffer grown by doubling: what it holds depends on the bytes, never on how many
   // pieces they came in (a client sending one byte at a time holds no more than one sending the line at once)
   let line = new Uint8Array(0);
@@ -152,16 +167,19 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
   let pending = 0;
   let awaiting = false;
   let silent = false;
-  // the input's error listener, kept after close while the input may still report (Input), and whether it has heard
-  // the input's error
-  let inputAwaiting = false;
-  let inputErrorHeard = false;
+  // whether a look asked of `later` is still to come: at most one at a time
+  let looking = false;
+  // the input's listeners, kept after close while the input may still report (Input), and whether it has given its
+  // `error` or `close` event, after which it reports nothing
+  let inputListening = false;
+  let inputHeard = false;
   const transport: StdioTransport = {
     start: () => {
       input.on("data", onData);
       input.on("error", onInputError);
       input.on("close", onInputClose);
       input.on("end", onEnd);
+      inputListening = true;
       listen();
       return Promise.resolve();
     },
@@ -187,6 +205,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
             reject(error);
           }
           release();
+          arm();
         });
       }).finally(() => {
         // a write that threw before it took its callback (an output's own exception, the sender's rejection as it is)
@@ -194,6 +213,7 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
         if (called) return;
         pending -= 1;
         release();
+        arm();
       });
     },
     close: () => {
@@ -204,30 +224,50 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
       // listened to while it may still report: an error it has, given before now (perhaps still queued) or by
       // destroying it, until the listener has heard it, and a destroying under way until it closes
       input.destroy();
-      inputAwaiting = (hasErrored(input) && !inputErrorHeard) || !isClosed(input);
       releaseInput();
       line = new Uint8Array(0);
       held = 0;
       release();
+      // a stream that gives no event once destroyed (`emitClose: false`) is looked at again until it can report nothing
+      arm();
       transport.onclose?.();
       return Promise.resolve();
     },
   };
+  /**
+   * Once closed, asks `later` for a look while the transport still listens to a stream and no look is to come: at close,
+   * and after each write a send made (one made after close listens again, and may leave a stream being destroyed).
+   */
+  function arm(): void {
+    if (!closed || later === undefined || looking || (!inputListening && !listening)) return;
+    looking = true;
+    later(lookAgain);
+  }
+  /** Stops listening to either stream that can report nothing more, and asks to look again while it still listens. */
+  function lookAgain(): void {
+    looking = false;
+    releaseInput();
+    release();
+    arm();
+  }
   function onInputError(e: Error): void {
-    inputErrorHeard = true;
-    inputAwaiting = false;
+    inputHeard = true;
     transport.onerror?.(e);
     releaseInput();
   }
   function onInputClose(): void {
-    inputAwaiting = false;
+    inputHeard = true;
     releaseInput();
   }
-  /** Stops listening to the input once closed and destroying it can report nothing more. */
+  /**
+   * Stops listening to the input once closed and destroying it can report nothing more: it has given its `error` or
+   * `close` event, or it has neither an error still to come (set, perhaps queued) nor a destroying under way.
+   */
   function releaseInput(): void {
-    if (!closed || inputAwaiting) return;
+    if (!closed || !inputListening || (!inputHeard && (hasErrored(input) || !isClosed(input)))) return;
     input.off("error", onInputError);
     input.off("close", onInputClose);
+    inputListening = false;
   }
   function onOutputError(e: Error): void {
     silent = true;
@@ -270,7 +310,13 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
     held += part.length;
   }
   function onData(chunk: Uint8Array): void {
-    for (let rest = chunk; rest.length > 0 && !closed; ) {
+    // one copy, the chunk read once (core's boundary, `ownCopy`, where a Buffer's `slice` would only view it): where a
+    // line ends and what it holds come from that one read, and no view of the chunk is kept while a message runs caller
+    // code. A chunk an earlier listener detached has no bytes (its length read from its slots, never throwing as
+    // `new Uint8Array` would), and so has one that is not bytes at all, which an `Input` never gives
+    const copied = ownCopy(chunk, UNBOUNDED);
+    const own = copied instanceof Uint8Array ? copied : NO_BYTES;
+    for (let rest = own; rest.length > 0 && !closed; ) {
       const end = rest.indexOf(0x0a);
       const part = end < 0 ? rest : rest.subarray(0, end);
       rest = end < 0 ? rest.subarray(rest.length) : rest.subarray(end + 1);
@@ -309,3 +355,5 @@ export function stdioTransport(input: Input, output: Output, maxLineBytes: numbe
 }
 
 const decoder = new TextDecoder();
+/** The bytes of a chunk that has none. */
+const NO_BYTES: Uint8Array = Object.freeze(new Uint8Array(0));

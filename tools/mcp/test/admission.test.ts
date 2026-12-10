@@ -62,7 +62,7 @@ describe("admission", { timeout: 60_000 }, () => {
     const input = new PassThrough();
     const { out, lines, release } = stallable();
     const made = createServer();
-    if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`);
+    if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`, { cause: made.error });
     await made.value.connect(admitted(new StdioServerTransport(input, out), input));
     const n = 300;
     input.write(Array.from({ length: n }, (_, i) => request(i + 1)).join(""));
@@ -83,7 +83,7 @@ describe("admission", { timeout: 60_000 }, () => {
     const { out, lines, release } = stallable();
     release();
     const made = createServer();
-    if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`);
+    if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`, { cause: made.error });
     await made.value.connect(admitted(new StdioServerTransport(input, out), input));
     const cancel = `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } })}\n`;
     // before: the SDK would handle it after admitting request 1, abort that and never reply (Codex's sequence)
@@ -100,7 +100,7 @@ describe("admission", { timeout: 60_000 }, () => {
     const { out, lines, release } = stallable();
     release();
     const made = createServer();
-    if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`);
+    if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`, { cause: made.error });
     await made.value.connect(admitted(new StdioServerTransport(input, out), input));
     // Codex's request: a JSON-RPC request named like the notification must get MethodNotFound, not silence
     input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "notifications/cancelled", params: { requestId: 99 } })}\n` + request(2));
@@ -116,7 +116,7 @@ describe("admission", { timeout: 60_000 }, () => {
     const { out, lines, release } = stallable();
     release();
     const made = createServer();
-    if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`);
+    if (!made.ok) throw new Error(`no server: ${JSON.stringify(made.error)}`, { cause: made.error });
     await made.value.connect(admitted(new StdioServerTransport(input, out), input));
     // Codex's request: 25,000 nulls in clientInfo.icons made a 6 MB error reply from 125 KB
     const icons = Array.from({ length: 25_000 }, () => null);
@@ -232,7 +232,7 @@ describe("admission", { timeout: 60_000 }, () => {
       close: () => Promise.resolve(),
     };
     const made = createServer();
-    if (!made.ok) throw new Error("a server");
+    if (!made.ok) throw new Error("a server", { cause: made.error });
     const reported: Error[] = [];
     const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
     await made.value.connect(outer);
@@ -434,7 +434,7 @@ describe("admission", { timeout: 60_000 }, () => {
   it("names a reply by the stdio transport's rule: an envelope with an id and no method is answered, a fractional id is not", async () => {
     const { inner, replies } = recording();
     const made = createServer();
-    if (!made.ok) throw new Error("a server");
+    if (!made.ok) throw new Error("a server", { cause: made.error });
     const reported: Error[] = [];
     const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
     await made.value.connect(outer);
@@ -454,7 +454,7 @@ describe("admission", { timeout: 60_000 }, () => {
   it("validates each snapshot before admitting it: one the SDK could not dispatch is answered or reported, and the server goes on", async () => {
     const { inner, replies } = recording();
     const made = createServer();
-    if (!made.ok) throw new Error("a server");
+    if (!made.ok) throw new Error("a server", { cause: made.error });
     const reported: Error[] = [];
     const outer = admitted(inner, { pause: () => undefined, resume: () => undefined });
     await made.value.connect(outer);

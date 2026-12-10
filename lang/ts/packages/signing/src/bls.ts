@@ -10,9 +10,9 @@ import { utf8ToBytes } from "@noble/hashes/utils.js";
 
 import { invalidEncoding, invalidKey, lengthError, signatureSubject, signingKeySubject, verifyingKeySubject, type CryptoError } from "./errors.js";
 import { signatureBytes, signingKeyBytes, verifyingKeyBytes } from "./keys.js";
-import { readArray, verdict, viewOf } from "./internal/check.js";
+import { messageOf, readArray, verdict } from "./internal/check.js";
 import type { KeyPair, Signature, SigningKey, VerifyingKey } from "./keys.js";
-import { argumentType, attempt, isArrayGuarded, keepThrown, ownBytes, ownCopy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, attempt, bytesLength, isReadableArray, keepThrown, ownCopy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
 /** A message copied (kept, or in use while caller code runs): a message has no length bound in the spec. */
 function messageCopy(x: unknown): Uint8Array | undefined {
@@ -148,16 +148,17 @@ const keysArg = (keys: unknown): Result<Uint8Array[], TypeMismatch> =>
 
 /**
  * A caller's array of tuples (argument 0), each read by index: its items checked by `items`, in order, a tuple refused
- * by its place in the array and the host type of its first item not of its type (`array` for one that is no array).
+ * by its place in the array and the host type of its first item not of its type (`array` for one that is no array, or
+ * whose prototypes reach a revoked Proxy, as every array reader refuses it).
  */
 function tuplesArg<T>(x: unknown, items: (tuple: readonly unknown[]) => Result<T, HostType>): Result<T[], TypeMismatch> {
   return readArray(x, "array", 0, (t, i) => {
-    const checked: Result<T, HostType> = isArrayGuarded(t) ? items(t) : err("array");
+    const checked: Result<T, HostType> = isReadableArray(t) ? items(t) : err("array");
     return checked.ok ? checked : { ok: false, error: argumentType(checked.error, 0, i) };
   });
 }
 
-/** The bytes of a key, message or signature in a tuple: this scheme's key or signature, or a message's plain view. */
+/** The bytes of a key, message or signature in a tuple: this scheme's key or signature, or a message's copy. */
 const keyIn = (x: unknown): Uint8Array | undefined => {
   const b = verifyingKeyBytes(x, NAME, 0);
   return b.ok ? b.value : undefined;
@@ -224,9 +225,9 @@ export interface BlsScheme extends SchemeCodec<typeof NAME>, Verifier<typeof NAM
 
 /** EIP-2333 `derive_master_SK`: the seed measured by its internal length, and read once, as a copy. */
 function deriveMasterSk(seed: Uint8Array): Result<SigningKey<typeof NAME>, CryptoRefusal> {
-  const view = viewOf(seed);
-  if (view === undefined) return err(argumentType("bytes", 0));
-  return view.length >= 32 ? codec.signingKey(bigToBE(hkdfModR(Uint8Array.from(view)), 32)) : err(invalidKey({ kind: "Eip2333SeedLength", actual: BigInt(view.length) }));
+  const own = messageOf(seed);
+  if (own === undefined) return err(argumentType("bytes", 0));
+  return own.length >= 32 ? codec.signingKey(bigToBE(hkdfModR(own), 32)) : err(invalidKey({ kind: "Eip2333SeedLength", actual: BigInt(own.length) }));
 }
 
 
@@ -313,13 +314,16 @@ export const blsPop: BlsScheme = Object.freeze({
     return p.ok ? verdict(verifyWith(k.value, k.value, p.value, POP_DST_BYTES)) : p;
   },
   hashToG2: (message: Uint8Array, dst: Uint8Array) => {
-    const m = viewOf(message);
+    // the message's type in O(1), unread: it is copied last, once the DST has passed
+    const messageIsBytes = bytesLength(message) !== undefined;
     // within its bound: a DST longer than 255 bytes is refused uncopied
-    const d = ownBytes(dst, 255);
-    if (m === undefined) return err(argumentType("bytes", 0));
+    const d = ownCopy(dst, 255);
+    if (!messageIsBytes) return err(argumentType("bytes", 0));
     if (d === undefined) return err(argumentType("bytes", 1));
     if (typeof d === "number" || d.length === 0) return err(invalidEncoding({ kind: "HashToCurveDst" }, { kind: "InvalidDst" }));
-    const p = bls12_381.G2.hashToCurve(m, { DST: Uint8Array.from(d) });
+    const m = messageOf(message);
+    if (m === undefined) return err(argumentType("bytes", 0));
+    const p = bls12_381.G2.hashToCurve(m, { DST: d });
     return ok(p.toBytes(false));
   },
   deriveMasterSk,

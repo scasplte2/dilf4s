@@ -150,14 +150,13 @@ export const extendedPublicKey = (kL: Uint8Array): Uint8Array => mulBase(leToBig
 
 /**
  * `r = SHA-512(prefix || M) mod L`, `R = [r]B`, `A = [a]B`, `S = r + SHA-512(R || A || M) a mod L`, for a secret
- * scalar `a` reduced mod L: RFC 8032's signing (section 5.1.6). The message is copied once, before anything else, and
- * both hashes read the copy: the multiplications may ask the host's generator to blind them, which caller code can
- * replace, and two messages under one nonce give the key away. A nonce of zero is refused ({@link ZeroNonce}) before
- * anything is multiplied: its signature would give the key away too.
+ * scalar `a` reduced mod L: RFC 8032's signing (section 5.1.6). `m` is the signer's own snapshot of the message (the
+ * boundary's one copy, `messageOf`), which both hashes read: the caller's buffer may change between them (another
+ * thread, the host's I/O, or the host's generator, caller code, which the multiplications may ask to blind them), and
+ * two messages under one nonce give the key away. A nonce of zero is refused ({@link ZeroNonce}) before anything is
+ * multiplied: its signature would give the key away too.
  */
-function signExpanded(a: bigint, prefix: Uint8Array, message: Uint8Array): Uint8Array | Err<ZeroNonce> {
-  // its internal slots copied, never through an iterator or a method caller code can replace
-  const m = new Uint8Array(message);
+function signExpanded(a: bigint, prefix: Uint8Array, m: Uint8Array): Uint8Array | Err<ZeroNonce> {
   const r = hashToScalar(prefix, m);
   if (r === 0n) return ZERO_NONCE;
   const pub = mulBase(a).toBytes();

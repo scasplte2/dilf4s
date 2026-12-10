@@ -7,7 +7,7 @@
  */
 import { ArrayValue, codec, err, IntValue, MapValue, models, ok, type CanonicalError, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 
-import { argumentType, isArrayGuarded, isArrayLength, mint, readGuarded } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, isArrayLength, isReadableArray, mint, readGuarded } from "@kd5ujc/dilf4s-core/internal";
 
 import { bigintArg, readIterable, readPair, valueArg } from "./check.js";
 
@@ -133,7 +133,7 @@ const BY_INPUTS: readonly PoseidonParams[] = [WIDTH2, WIDTH3, WIDTH4, WIDTH5];
  * before any item is read (`tooMany` then), each item read once, by index.
  */
 function frsArg<E>(x: unknown, position: number, max: number, tooMany: (count: number) => E): Result<Fr[], E | TypeMismatch> {
-  if (!isArrayGuarded(x)) return err(argumentType("array", position));
+  if (!isReadableArray(x)) return err(argumentType("array", position));
   const count: unknown = (x as readonly unknown[]).length;
   if (!isArrayLength(count)) return err(argumentType("array", position));
   if (count > max) return err(tooMany(count));

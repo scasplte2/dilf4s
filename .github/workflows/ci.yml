@@ -385,8 +385,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@263313d2989f864a2b8613f97277288638e7d8f8 # 1.99.1 branch
         with:
           components: rustfmt, clippy
-      # sp1-sdk's build compiles protobuf definitions that import google/protobuf/empty.proto
-      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libprotobuf-dev
+      # sp1-sdk's build compiles protobuf definitions that import google/protobuf/empty.proto. protoc comes from its
+      # upstream release, the 21.12 the image's apt packaged, checked against a pinned digest: some runners of the
+      # ubuntu-26.04 image start with no Ubuntu archive in their apt sources. protoc finds the well-known types in the
+      # release's include/, beside its bin/
+      - name: Install protoc 21.12
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL --retry 3 -o protoc.zip https://github.com/protocolbuffers/protobuf/releases/download/v21.12/protoc-21.12-linux-x86_64.zip
+          echo "3a4c1e5f2516c639d3079b1586e703fc7bcfa2136d58bda24d1d54f949c315e8  protoc.zip" | sha256sum --check --strict -
+          unzip -q protoc.zip -d protoc
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+          echo "PROTOC=$RUNNER_TEMP/protoc/bin/protoc" >> "$GITHUB_ENV"
       # sp1up at the v6.10.0 commit (a SHA, as tags can move), installing cargo-prove v6.10.0, which installs its pinned
       # succinct toolchain; check-toolchain.sh then checks both
       - name: Install the SP1 toolchain v6.10.0
@@ -400,6 +410,8 @@ jobs:
         run: ./check-toolchain.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # keyed by the protoc that generated sp1-prover-types' code: its build script does not rerun when PROTOC changes
+          key: protoc-21.12
           # the guest's workspace root is lang/rust/, so its target directory is lang/rust/target
           workspaces: |
             lang/rust/zk/cases

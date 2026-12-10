@@ -1,5 +1,5 @@
 /** Hexadecimal text, as the conformance vectors write bytes. */
-import { ownBytes, UNBOUNDED } from "./bytes.js";
+import { onePassView, UNBOUNDED } from "./bytes.js";
 import { argumentType, type TypeMismatch } from "./error.js";
 import type { HashErrorOf } from "./hash.js";
 import { err, ok, type Result } from "./result.js";
@@ -15,11 +15,12 @@ export function toHexOf(bytes: Uint8Array): string {
 
 /**
  * Lowercase hexadecimal of `bytes`, read through a plain view of their own memory (their own `length` and iterator are
- * not believed). What is not a `Uint8Array` (from a JavaScript caller, or a cast) is a `TypeMismatch`, unread.
+ * not believed), in one pass, each byte once (core's `onePassView`). What is not a `Uint8Array` (from a JavaScript
+ * caller, or a cast) is a `TypeMismatch`, unread.
  */
 export function toHex(bytes: Uint8Array): Result<string, TypeMismatch> {
-  // bytes of any length render
-  const view = ownBytes(bytes, UNBOUNDED);
+  // bytes of any length render, each byte read once
+  const view = onePassView(bytes, UNBOUNDED);
   return view === undefined || typeof view === "number" ? err(argumentType("bytes", 0)) : ok(toHexOf(view));
 }
 

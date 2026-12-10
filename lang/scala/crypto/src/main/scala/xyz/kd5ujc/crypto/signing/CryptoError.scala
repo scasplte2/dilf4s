@@ -23,6 +23,13 @@ enum CryptoError {
 }
 
 object CryptoError {
+
+  /**
+   * The refusal of a signature whose nonce is zero ([[KeyReason.ZeroNonce]]): one value for every signer that makes
+   * it, typed as the `InvalidKey` it is, so a KES leaf's refusal is known to be one.
+   */
+  val zeroNonce: CryptoError.InvalidKey = new CryptoError.InvalidKey(KeyReason.ZeroNonce)
+
   private[crypto] def describe(cause: Throwable): String = Option(cause.getMessage).getOrElse(cause.getClass.getName)
 
   enum Scheme(val label: String, val keyLabel: String) {
@@ -79,6 +86,9 @@ object CryptoError {
     case BlsHashToCurve extends Operation("blst hash_to")
     case BlsMaster extends Operation("blst derive_master_eip2333")
     case BlsChild extends Operation("blst derive_child_eip2333")
+
+    /** An ECDSA signer's call (libsecp256k1's for secp256k1, BouncyCastle's for P-256). */
+    case EcdsaSign extends Operation("ECDSA sign")
   }
 
   enum DecodeFailure {
@@ -127,6 +137,13 @@ object CryptoError {
     case BlsSubgroup
     case Eip2333SeedLength(actual: Long)
     case Eip2333Index(actual: Long)
+
+    /**
+     * A signature whose nonce, reduced mod the group order, is zero (Ed25519, Ed25519-BIP32 and KES leaves,
+     * ristretto255): its `R` is the identity and its `S` the challenge times the secret scalar, which gives the key
+     * away, so none is made. No input is known to reach it.
+     */
+    case ZeroNonce
     case Recovery(cause: Ecrecover.Error)
 
     def message: String = this match {
@@ -145,6 +162,7 @@ object CryptoError {
       case BlsSubgroup                            => "BLS public key is outside G1"
       case Eip2333SeedLength(_)                   => "EIP-2333 seeds are at least 32 bytes"
       case Eip2333Index(_)                        => "EIP-2333 indices are 32-bit"
+      case ZeroNonce                              => "the nonce is zero: its signature would give the secret key away"
       case Recovery(cause)                        => cause.message
     }
   }
@@ -217,6 +235,7 @@ object CryptoError {
     case Operation.BlsHashToCurve  => wire.CryptoBackendOperation.BlsHashToCurve
     case Operation.BlsMaster       => wire.CryptoBackendOperation.BlsMasterKey
     case Operation.BlsChild        => wire.CryptoBackendOperation.BlsChildKey
+    case Operation.EcdsaSign       => wire.CryptoBackendOperation.EcdsaSign
   }
 
   /**
@@ -249,6 +268,7 @@ object CryptoError {
     case KeyReason.BlsSubgroup               => notAPoint(Scheme.Bls)
     case KeyReason.Eip2333SeedLength(actual) => wire.CryptoKeyReason.Eip2333SeedLength(actual)
     case KeyReason.Eip2333Index(_)           => wire.CryptoKeyReason.Eip2333Index
+    case KeyReason.ZeroNonce                 => wire.CryptoKeyReason.ZeroNonce
     case KeyReason.Recovery(cause)           => wire.CryptoKeyReason.Recovery(Ecrecover.Error.view(cause))
   }
 

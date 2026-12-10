@@ -74,6 +74,6 @@ of a single-key object outside a `{"literal": ...}` is checked, aliases included
 never its expected outcome. A program whose text is not JSON is in scope, since its outcome is the parser's alone.
 
 Current shared-corpus checks:
-- encoding: 271 of 271 checks pass;
+- encoding: 289 of 289 checks pass;
 - `jlvm_v2.json`: 3498 cases, 876 in scope, 2622 excluded by the operation/binding scope filter. Of those, 468 expect a value and 408 an error, 10 of them `OutOfGas`.
   All 876 pass.

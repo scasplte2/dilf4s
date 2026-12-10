@@ -76,13 +76,21 @@ object P256Ecdsa {
       ByteVector.view(new FixedPointCombMultiplier().multiply(curve.getG, scalar(key.bytes).bigInteger).normalize().getEncoded(true))
     )
 
-  implicit val signer: Signer[P256Ecdsa] = (key: SigningKey[P256Ecdsa], message: ByteVector) => {
-    val s = new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
-    s.init(true, new ECPrivateKeyParameters(scalar(key.bytes).bigInteger, domain))
-    val rs = s.generateSignature(sha256.digest(message).bytes.toArray)
-    val (r, sv) = (BigInt(rs(0)), BigInt(rs(1)))
-    Signature[P256Ecdsa](fixed32(r) ++ fixed32(if (sv > n / 2) n - sv else sv))
-  }
+  /**
+   * RFC 6979 ECDSA through BouncyCastle, low `S`. A failure BouncyCastle throws (a key whose bytes changed after it was
+   * decoded, outside `[1, n)`) is `BackendFailure`, its throw kept.
+   */
+  implicit val signer: Signer[P256Ecdsa] = (key: SigningKey[P256Ecdsa], message: ByteVector) =>
+    Either.catchNonFatal {
+      val s = new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
+      s.init(true, new ECPrivateKeyParameters(scalar(key.bytes).bigInteger, domain))
+      s.generateSignature(sha256.digest(message).bytes.toArray)
+    }
+      .leftMap(e => CryptoError.BackendFailure(CryptoError.Operation.EcdsaSign, e))
+      .map { rs =>
+        val (r, sv) = (BigInt(rs(0)), BigInt(rs(1)))
+        Signature[P256Ecdsa](fixed32(r) ++ fixed32(if (sv > n / 2) n - sv else sv))
+      }
 
   implicit val verifier: Verifier[P256Ecdsa] = (key: VerifyingKey[P256Ecdsa], message: ByteVector, signature: Signature[P256Ecdsa]) =>
     codec.signature(signature.bytes).isRight && point(key.bytes).exists { q =>

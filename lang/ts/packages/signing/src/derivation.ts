@@ -6,7 +6,7 @@
  * extended keys and indices must be this package's own, of the scheme at hand.
  */
 import { err, models, ok, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, attempt, keepThrown, mint, ownBytes, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, attempt, keepThrown, mint, ownCopy, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
@@ -173,9 +173,9 @@ export class ExtendedKey<S extends SchemeName> {
   static of<S extends SchemeName>(key: SigningKey<S>, chainCode: Uint8Array): Result<ExtendedKey<S>, KeyRefusal> {
     if (signingKeySchemeOf(key) === undefined) return err(argumentType("signingKey", 0));
     // within its width: a longer one is refused uncopied
-    const view = ownBytes(chainCode, 32);
-    if (view === undefined) return err(argumentType("bytes", 1));
-    return typeof view !== "number" && view.length === 32 ? ok(new ExtendedKey(INTERNAL, key, view)) : err(chainCodeLength(typeof view === "number" ? view : view.length));
+    const own = ownCopy(chainCode, 32);
+    if (own === undefined) return err(argumentType("bytes", 1));
+    return typeof own !== "number" && own.length === 32 ? ok(new ExtendedKey(INTERNAL, key, own)) : err(chainCodeLength(typeof own === "number" ? own : own.length));
   }
 
   get chainCode(): Uint8Array {
@@ -343,13 +343,14 @@ function bip32Child(parent: Parts<"secp256k1-ECDSA">, index: ChildIndex): Result
 function publicChildArgs(scheme: SchemeName, key: unknown, chainCode: unknown, index: unknown): Result<readonly [Uint8Array, Uint8Array, ChildIndex], KeyRefusal> {
   const k = verifyingKeyBytes(key, scheme, 0);
   if (!k.ok) return k;
-  const view = ownBytes(chainCode, 32);
-  if (view === undefined) return err(argumentType("bytes", 1));
+  // one snapshot, the chain code the child is derived from
+  const own = ownCopy(chainCode, 32);
+  if (own === undefined) return err(argumentType("bytes", 1));
   const i = indexArg(index, 2);
   if (!i.ok) return i;
   // in argument order (conformance.md section 5): the chain code's length, then the index's hardening
-  if (typeof view === "number" || view.length !== 32) return err(chainCodeLength(typeof view === "number" ? view : view.length));
-  return i.value.hardened ? err(invalid({ kind: "PrivateKeyRequired" })) : ok([k.value, Uint8Array.from(view), i.value]);
+  if (typeof own === "number" || own.length !== 32) return err(chainCodeLength(typeof own === "number" ? own : own.length));
+  return i.value.hardened ? err(invalid({ kind: "PrivateKeyRequired" })) : ok([k.value, own, i.value]);
 }
 
 /** BIP32 for secp256k1 (private CKDpriv and public CKDpub). */

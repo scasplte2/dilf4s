@@ -31,13 +31,20 @@ object Ristretto255Schnorr {
   val RandomnessLength: Int = 32
   private val contextString = "FROST-RISTRETTO255-SHA512-v1"
 
-  private def hashToScalar(label: String, parts: ByteVector*): Scalar = {
+  /** SHA-512 of `bytes`: the hash the nonce and the challenge are taken from. */
+  private def sha512(bytes: ByteVector): Array[Byte] = {
     val d = new SHA512Digest()
     val out = new Array[Byte](64)
-    (ByteVector(s"$contextString$label".getBytes(US_ASCII)) +: parts).foreach(p => d.update(p.toArray, 0, p.size.toInt))
+    d.update(bytes.toArray, 0, bytes.size.toInt)
     d.doFinal(out, 0)
-    Scalar.fromBytesModOrderWide(out)
+    out
   }
+
+  /** `hash(contextString || label || parts) mod L`. */
+  private def hashToScalarWith(hash: ByteVector => Array[Byte])(label: String, parts: ByteVector*): Scalar =
+    Scalar.fromBytesModOrderWide(hash((ByteVector(s"$contextString$label".getBytes(US_ASCII)) +: parts).foldLeft(ByteVector.empty)(_ ++ _)))
+
+  private def hashToScalar(label: String, parts: ByteVector*): Scalar = hashToScalarWith(sha512)(label, parts*)
 
   private def canonicalScalar(b: ByteVector): Either[DecodeFailure, Scalar] =
     Either.catchNonFatal(Scalar.fromCanonicalBytes(b.toArray)).leftMap(DecodeFailure.Foreign(_))
@@ -92,32 +99,56 @@ object Ristretto255Schnorr {
   implicit val publicKeyOf: PublicKeyOf[Ristretto255Schnorr] = (key: SigningKey[Ristretto255Schnorr]) =>
     VerifyingKey(ByteVector.view(Constants.RISTRETTO_GENERATOR_TABLE.multiply(secret(key)).compress().toByteArray))
 
-  private def signWith(
+  /**
+   * The signature with nonce `k = Hn(randomness || sk || message)`, whose hash is `nonceHash` (SHA-512 in every signer;
+   * a test's seam). A nonce of zero is refused before anything is multiplied ([[CryptoError.zeroNonce]]): its signature,
+   * the identity as `R` and the challenge times the secret scalar as `z`, would give the key away (and this scheme's
+   * own decoder refuses that `R`).
+   */
+  private[crypto] def signWith(nonceHash: ByteVector => Array[Byte])(
     key:        SigningKey[Ristretto255Schnorr],
     message:    ByteVector,
     randomness: ByteVector
-  ): Signature[Ristretto255Schnorr] = {
-    val k = hashToScalar("hedged-nonce-v1", randomness, key.bytes, message)
-    val r = ByteVector.view(Constants.RISTRETTO_GENERATOR_TABLE.multiply(k).compress().toByteArray)
-    val c = hashToScalar("chal", r, publicKeyOf.verifyingKey(key).bytes, message)
-    Signature(r ++ ByteVector.view(c.multiplyAndAdd(secret(key), k).toByteArray))
+  ): Either[CryptoError.InvalidKey, Signature[Ristretto255Schnorr]] = {
+    // one copy of the key and one of the message, each read by both hashes (the key also for the public key and the
+    // response): a ByteVector may view an array its caller still writes, and one signature must use one key and message
+    val sk = key.bytes.toArray
+    val x = Scalar.fromBytesModOrder(sk)
+    val m = ByteVector.view(message.toArray)
+    val k = hashToScalarWith(nonceHash)("hedged-nonce-v1", randomness, ByteVector.view(sk), m)
+    Either.cond(
+      !k.equals(Scalar.ZERO), {
+        val r = ByteVector.view(Constants.RISTRETTO_GENERATOR_TABLE.multiply(k).compress().toByteArray)
+        val a = ByteVector.view(Constants.RISTRETTO_GENERATOR_TABLE.multiply(x).compress().toByteArray)
+        val c = hashToScalar("chal", r, a, m)
+        Signature[Ristretto255Schnorr](r ++ ByteVector.view(c.multiplyAndAdd(x, k).toByteArray))
+      },
+      CryptoError.zeroNonce
+    )
   }
 
-  /** Signing with caller-supplied nonce randomness (32 bytes): pure, for known-answer tests and external RNGs. */
+  /**
+   * Signing with caller-supplied nonce randomness (32 bytes): pure, for known-answer tests and external RNGs. Randomness
+   * of another length is `InvalidEncoding`; a nonce of zero, which no input is known to reach, is refused
+   * ([[CryptoError.KeyReason.ZeroNonce]]).
+   */
   def signWithRandomness(
     key:        SigningKey[Ristretto255Schnorr],
     message:    ByteVector,
     randomness: ByteVector
   ): Either[CryptoError, Signature[Ristretto255Schnorr]] =
-    Either.cond(
-      randomness.size == RandomnessLength.toLong,
-      signWith(key, message, randomness),
-      CryptoError.InvalidEncoding(Subject.NonceRandomness, EncodingReason.Length(RandomnessLength.toLong, randomness.size))
-    )
+    Either
+      .cond(
+        randomness.size == RandomnessLength.toLong,
+        randomness,
+        CryptoError.InvalidEncoding(Subject.NonceRandomness, EncodingReason.Length(RandomnessLength.toLong, randomness.size))
+      )
+      .flatMap(signWith(sha512)(key, message, _))
 
+  /** Signing with fresh nonce randomness; a nonce of zero is refused as by [[signWithRandomness]]. */
   def signer[F[_]: Functor](implicit R: SecureRandom[F]): RandomizedSigner[F, Ristretto255Schnorr] =
     (key: SigningKey[Ristretto255Schnorr], message: ByteVector) =>
-      R.nextBytes(RandomnessLength).map(rand => signWith(key, message, ByteVector.view(rand)))
+      R.nextBytes(RandomnessLength).map(rand => signWith(sha512)(key, message, ByteVector.view(rand)).leftWiden[CryptoError])
 
   implicit val verifier: Verifier[Ristretto255Schnorr] =
     (key: VerifyingKey[Ristretto255Schnorr], message: ByteVector, signature: Signature[Ristretto255Schnorr]) =>

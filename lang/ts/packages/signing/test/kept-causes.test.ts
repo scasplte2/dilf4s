@@ -91,7 +91,7 @@ describe("a refusal keeps what noble's decoder threw", () => {
     expect(key).toStrictEqual({ kind: "InvalidPublicKey" });
     expectThrown(key, "ed25519PointFromBytes");
     const pair = ecvrfTai.fromSeed(new Uint8Array(32).fill(7));
-    if (!pair.ok) throw new Error("a key pair from a seed");
+    if (!pair.ok) throw new Error("a key pair from a seed", { cause: pair.error });
     const proof = new Uint8Array(80);
     proof.set(bytes(32, 2, 0));
     const gamma = refusal(ecvrfTai.verifyBytes(pair.value.verifying.bytes, new Uint8Array(0), proof));
@@ -120,7 +120,7 @@ describe("the SDK's own randomness, from a host with none: the randomness refuse
   // keys and a message made while the host has randomness: noble blinds a key's multiplication with it
   const seed = new Uint8Array(32).fill(7);
   const keyOf = <K>(r: Result<{ readonly signing: K }, unknown>): K => {
-    if (!r.ok) throw new Error("a key pair from a seed");
+    if (!r.ok) throw new Error("a key pair from a seed", { cause: r.error });
     return r.value.signing;
   };
   const bipKey = keyOf(bip340.fromSeed(seed));
@@ -128,7 +128,7 @@ describe("the SDK's own randomness, from a host with none: the randomness refuse
   const ristKey = keyOf(ristretto255.fromSeed(seed));
   const message = ((): Message32 => {
     const m = Message32.of(new Uint8Array(32));
-    if (!m.ok) throw new Error("a 32-byte message");
+    if (!m.ok) throw new Error("a 32-byte message", { cause: m.error });
     return m.value;
   })();
 

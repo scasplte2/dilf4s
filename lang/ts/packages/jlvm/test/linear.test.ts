@@ -99,7 +99,7 @@ const avlHeight = (n: number): number => Math.floor(1.4405 * Math.log2(n + 2) - 
 /** The map a program gives on `data`, within the gas limit. */
 function mapOf(program: string, data: V, env?: MapValue): MapValue {
   const o = expectOk(evaluate(expectOk(parse(program), program.slice(0, 60)), data, { env, gasLimit: 1e12 }), "evaluates");
-  if (!o.result.ok || o.result.value.kind !== "map") throw new Error(`${program}: ${JSON.stringify(o.result.ok ? o.result.value.kind : o.result.error)}`);
+  if (!o.result.ok || o.result.value.kind !== "map") throw new Error(`${program}: a map`, { cause: o.result });
   return o.result.value;
 }
 

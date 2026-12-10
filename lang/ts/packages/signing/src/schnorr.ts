@@ -20,7 +20,7 @@ import {
 } from "./errors.js";
 import { ownSigningKey, type Signature, type SigningKey } from "./keys.js";
 import { beToBig, bigToBE, concat, copy } from "./internal/bytes.js";
-import { freshBytes, signedOf, type RandomnessSource } from "./internal/check.js";
+import { freshBytes, messageOf, type RandomnessSource } from "./internal/check.js";
 import { INTERNAL, type Internal } from "./internal/token.js";
 import { literalTaggedHash, TAGS } from "./internal/tags.js";
 import {
@@ -108,8 +108,8 @@ interface SignedMessages extends MessageReader<Uint8Array> {
   readonly is: (m: unknown) => boolean;
 }
 
-/** A message to sign, read once into memory only this thread can change (see `signedOf`): the one copy signing makes. */
-const signedMessages: SignedMessages = Object.freeze({ read: signedOf, is: (m: unknown) => bytesLength(m) !== undefined, refusal: argumentType("bytes", 1) });
+/** A message to sign, copied once (see `messageOf`): the one snapshot signing reads. */
+const signedMessages: SignedMessages = Object.freeze({ read: messageOf, is: (m: unknown) => bytesLength(m) !== undefined, refusal: argumentType("bytes", 1) });
 
 type SchnorrName = "BIP-340" | "secp256k1-tagged-Schnorr";
 const N = secp256k1.Point.Fn.ORDER;
