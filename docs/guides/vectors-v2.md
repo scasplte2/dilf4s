@@ -47,6 +47,11 @@ Counts are rows, version 1 → version 2.
 | `zk_jlvm_v2.json` | renamed | The same 8 calls and the same statement shapes. `contract multisig_wallet: 2 of 3 owners sign` uses 72,426 gas, not 72,084 (`unique` repriced), so its statement, public values and pinned proof change. The guest's key and ELF digest change with every guest build. |
 | `diagnostics_v1.json`, `poseidon_v1.json`, `sigma_v1.json`, `sigma_dilf4s_v1.json` | unchanged | The bytes match version 1. |
 
+Since version 2, the sigma prover draws its randomness under a framed key (`sigma.md` §7), so the proofs it made were
+made again in place, with the same row counts and outcomes: every `proof` of `sigma_dilf4s_v1.json` (120 rows; Ergo's
+verifier accepts the 20 valid ones, and its verdict on every row is unchanged) and of `sigma_refusals_v2.json`'s
+`cases` (20 of 21 rows; `empty-proof` holds none). Their names move with the next version sweep.
+
 ## The bit-length rows
 
 Each field that reports a bit length has rows for -1, 0, 1, `2^k` and `-2^k`, wherever some input can produce that

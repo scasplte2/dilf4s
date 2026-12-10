@@ -209,16 +209,49 @@ The prover holds secrets for some leaves and proceeds in these steps:
      challenges.
 5. **Answer** at each real leaf, `z = r + e·w mod q`.
 
-Simulated and real transcripts are identically distributed, so a proof does not reveal which branches were real.
+Simulated and real transcripts are distributed alike up to a negligible distance, so a proof does not reveal which
+branches were real. At one leaf, with ideal draws, they differ only in the one response each can never be (a
+simulated `z` is never 0, a real one never `e·w`): a statistical distance below 2^-255. Reducing a 512-bit draw modulo
+`q − 1` adds below 2^-256 per draw. A proof's distance is at most the sum over its leaves, below 2^-254 for each.
 
 **Randomness.**
-- Every random value is drawn from
-  `Blake2b-256(K ‖ purpose ‖ block ‖ node path)`, where
-  `K = Blake2b-256("dilf4s/sigma/prover/v1" ‖ seed ‖ secrets ‖ statement ‖ message)` and `seed` is 32 fresh bytes.
-  Scalars take two blocks, reduced into `[1, q)`.
-- A nonce therefore never repeats across messages, even under a repeated seed, so the key cannot leak that way.
+- Every random value is a hash of a key
+  `K = Blake2b-256(D ‖ len(seed) ‖ seed ‖ count ‖ secrets ‖ len(statement) ‖ statement ‖ len(message) ‖ message)`,
+  where:
+  - `D` is the 22 ASCII bytes `dilf4s/sigma/prover/v2`;
+  - `len(x)` is the length of `x` in bytes, and `count` the number of usable secrets, each 8 bytes big-endian;
+  - `seed` is 32 fresh bytes from a cryptographic generator (a seed of another length is hashed the same way, as the
+    vectors' seeds are);
+  - `secrets` is every usable secret, in the order given, each as 32 bytes big-endian. A secret is a non-negative
+    integer; it is usable if it lies in `[1, q)`, and any other is left out, is not counted and witnesses no leaf;
+  - `statement` is the §4 transcript with every commitment empty, so each leaf ends `00 00`.
+
+  Each part after `D` is preceded by its length or count, and each secret has a fixed width, so the input reads back
+  in one way only: two calls hash the same input exactly when they have the same seed, the same ordered usable
+  secrets, the same proposition and the same message. A secret that is not usable changes neither the input nor the
+  proof.
+- A value is drawn for a node and a purpose: nonce `00`, response `01`, child challenge `02`, coefficient `03`. The
+  node is given by its path, its child indices from the root, each 4 bytes big-endian (the root's path is empty). A
+  path numbers a node's children from 0, in array order; a threshold's evaluation points (§5) number them from 1. Block
+  `b` is `Blake2b-256(K ‖ purpose ‖ b ‖ path)`, with `purpose` and `b` one byte each.
+  - A scalar is blocks 0 and 1 read as one 64-byte big-endian integer, reduced modulo `q − 1`, plus 1, so it lies in
+    `[1, q)`. A real leaf draws its nonce `r` at its path, and a simulated leaf its response `z`.
+  - A challenge is the first 24 bytes of block 0. A simulated child of a real node draws its challenge at its own
+    path, as does every child of a simulated `or` but the last. A simulated `threshold` draws the coefficient of `x^d`
+    in `Q` (`d = 1 … n − k`, read as in §1) at its own path followed by `d` as one more step (4 bytes big-endian).
+- So under a repeated seed, two calls that differ in their ordered usable secrets, their proposition or their message
+  hash different inputs, and their nonces are independent but for a negligible chance (a Blake2b-256 collision, or
+  two draws equal after reduction): the key cannot leak that way. Otherwise a nonce repeats only in a proof that
+  repeats whole, which reveals nothing new. (Version 1 of `K` hashed the same parts unframed: a call given more
+  secrets, each equal to 32 bytes of the other call's statement and message, could hash the same bytes for another
+  message and repeat a nonce. Version 2 replaces it; nothing derives `K` the old way.)
 - Simulated challenges cannot be predicted from public data: they depend on the secrets and the seed.
-- `SigmaProver.prove` draws the seed from `SecureRandom`. The fixed-seed entry point is test-only.
+- The same seed, secrets, proposition and message give the same proof, which is how `sigma_dilf4s_v1.json` pins every
+  prover. An entry point that draws the seed itself takes it from a cryptographic generator: Scala's
+  `SigmaProver.prove` from `SecureRandom`, Rust's `sigma::prove` (feature `sign`) from the caller's `CryptoRng`, and
+  TypeScript's `sigma.prove` from the caller's source of randomness. The fixed-seed forms (Scala's `proveWith`, for
+  tests and the vectors; Rust's `sigma::prove_with_seed`, Python's `sigma_prove` and TypeScript's
+  `sigma.proveWithSeed`) take it from the caller, who passes 32 fresh bytes for every proof.
 
 ## 8. Using proofs
 

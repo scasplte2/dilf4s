@@ -2,7 +2,7 @@
 // elements as `bigint` polynomials, reduced modulo the pentanomial.
 import { describe, expect, it } from "vitest";
 
-import { add, BYTES, evaluate, fromByte, fromBytes, mul, mulByte, toBytes, ZERO, type Gf2_192 } from "../src/internal/gf2_192.js";
+import { add, BYTES, evaluate, fromByte, fromBytes, interpolate, inverse, mul, mulByte, ONE, toBytes, ZERO, type Gf2_192 } from "../src/internal/gf2_192.js";
 import { bigToLE, leToBig } from "../src/internal/bytes.js";
 
 const xPow = (n: number): Gf2_192 => Array.from({ length: n }).reduce<Gf2_192>((p) => mul(p, fromByte(2)), fromByte(1));
@@ -85,5 +85,29 @@ describe("GF(2^192)", { timeout: 60_000 }, () => {
     expect(evaluate([c0, c1], 0)).toEqual(c0);
     expect(evaluate([c0, c1], 1)).toEqual(add(c0, c1));
     expect(evaluate([c0, c1], 3)).toEqual(add(c0, mul(c1, fromByte(3))));
+  });
+
+  it("every non-zero element times its inverse is one", () => {
+    for (const a of [...fixed().slice(1), ...pseudoRandom(0x1234_5678_9abc_def1n, 16)]) expect(mul(a, inverse(a)), toBytes(a).toString()).toEqual(ONE);
+    expect(inverse(fromByte(1))).toEqual(ONE);
+  });
+
+  it("interpolation through m points gives the polynomial of degree below m through them", () => {
+    for (const m of [1, 2, 3, 7, 32]) {
+      // a polynomial of degree m - 1, sampled at 0 and m - 1 distinct non-zero bytes spread over the range
+      const coefficients = pseudoRandom(0x5151_aaaa_0f0f_3c3cn ^ BigInt(m), m);
+      const xs = Array.from({ length: m }, (_, i) => (i === 0 ? 0 : (i * 37) % 255) + (i === 0 ? 0 : 1));
+      expect(new Set(xs).size, `${String(m)} distinct points`).toBe(m);
+      const ys = xs.map((x) => evaluate(coefficients, x));
+      expect(interpolate(xs, ys), `degree ${String(m - 1)}`).toEqual(coefficients);
+    }
+  });
+
+  it("interpolation through 255 points: the widest real threshold's", () => {
+    const xs = Array.from({ length: 255 }, (_, i) => i);
+    const ys = pseudoRandom(0x0ddb_a11c_afe0_0001n, 255);
+    const q = interpolate(xs, ys);
+    expect(q.length).toBe(255);
+    for (const [j, x] of xs.entries()) expect(evaluate(q, x), `at ${String(x)}`).toEqual(ys[j]);
   });
 });

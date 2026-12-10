@@ -1,24 +1,30 @@
 """`vrf_v2.json`, `kes_v2.json`, `sigma_v1.json`, `sigma_dilf4s_v1.json` and `sigma_refusals_v2.json` through the
 Python API."""
 
-from typing import Final, get_args
+from enum import Enum
+from typing import TYPE_CHECKING, Final, get_args
 
 from dilf4s import Err, Ok, Value
 from dilf4s.core import Data, cbor_decode
 from dilf4s.errors import kes as kes_errors
 from dilf4s.errors import kes_malformed_reason
 from dilf4s.errors import sigma as sigma_errors
+from dilf4s.errors import sigma_prover as sigma_prover_errors
 from dilf4s.errors import vrf as vrf_errors
 from dilf4s.signing import (
     VRF_SUITES,
     Kes,
     SigmaProposition,
     VrfSigningKey,
+    sigma_prove,
     sigma_verify,
     sigma_verify_dlog,
     vrf_verify,
 )
-from tests.support import Json, Mismatch, differs, err, failures, load, ok, refusal
+from tests.support import Json, Mismatch, differs, err, failures, load, ok, refusal, wire
+
+if TYPE_CHECKING:
+    from dilf4s._native_types import Buffer
 
 VRF: Final = load("vrf_v2.json")
 KES: Final = load("kes_v2.json")
@@ -232,12 +238,23 @@ def sigma_outcome(r: Ok[bool] | Err[object]) -> Json:
             return refusal(e)
 
 
+class SigmaKind(Enum):
+    """A sigma vector case's kind (`sigma-kind`, shared/schemas/sigma-vectors.cddl), read from its wire name."""
+
+    VALID = "valid"
+    OTHER_MESSAGE = "other-message"
+    FLIPPED_RESPONSE = "flipped-response"
+    FLIPPED_CHALLENGE = "flipped-challenge"
+    TRAILING_BYTE = "trailing-byte"
+    TRUNCATED = "truncated"
+
+
 def run_sigma(file: str, outcomes: list[Json]) -> None:
     cases = load(file)["cases"]
     assert len(cases) == len(outcomes) == 120, f"{file}: one outcome per case"
     tally = {"valid": 0, "wrong_length": 0}
     for c, expected in zip(cases, outcomes, strict=True):
-        what = f"{file} {c['name']} ({c['kind']})"
+        what, kind = f"{file} {c['name']} ({c['kind']})", SigmaKind(c["kind"])
         value = to_value(c["proposition"])
         prop = ok(SigmaProposition.from_value(value), f"{what}: proposition")
         assert build(c["proposition"]) == Ok(prop), f"{what}: the constructors build the same proposition"
@@ -247,15 +264,15 @@ def run_sigma(file: str, outcomes: list[Json]) -> None:
         if c["proposition"]["type"] == "dlog":
             assert sigma_verify_dlog(hex0x(c["proposition"]["pk"]), message, proof) == ours, f"{what}: dlog"
         assert sigma_outcome(ours) == expected, f"{what}: expected {expected}, got {ours}"
-        if c["kind"] == "valid" and c["ergo"]:
+        if kind is SigmaKind.VALID and c["ergo"]:
             assert ours == Ok(True), f"{what}: valid"
             assert len(proof) == prop.proof_length, f"{what}: proof length"
             tally["valid"] += 1
-        if c["kind"] in {"trailingByte", "truncated"} and isinstance(ours, Err):
+        if kind in {SigmaKind.TRAILING_BYTE, SigmaKind.TRUNCATED} and isinstance(ours, Err):
             assert isinstance(ours.error, sigma_errors.ProofLength), f"{what}: a length refusal"
             assert ours.error.expected == prop.proof_length, f"{what}: the expected length"
             tally["wrong_length"] += 1
-    assert tally["valid"] == 20, f"{file}: valid proofs"
+    assert tally == {"valid": 20, "wrong_length": 40}, f"{file}: valid proofs and length refusals"
 
 
 def test_ergo_proofs() -> None:
@@ -275,3 +292,168 @@ def test_sigma_refusals_whole() -> None:
     assert failures(SIGMA_REFUSALS["cases"], check) == 21
     outcomes = {row_kind(c["outcome"]) for c in SIGMA_REFUSALS["cases"]}
     assert {"accepted", "rejected", *get_args(sigma_errors.SigmaErrorKind)} <= outcomes, "every outcome has a row"
+
+
+# ------------------------------------------------------------------------------------------------ sigma proving
+
+
+def vector_seed(name: str) -> bytes:
+    """The seed the reference proves a case under (`SigmaVectors.seed`): its name, after a prefix."""
+    return f"dilf4s sigma vector: {name}".encode()
+
+
+VALID_NAMES: Final = frozenset(
+    {
+        "dlog",
+        "dhtuple",
+        "and of two",
+        "and of one",
+        "ring of two, the first signs",
+        "ring of three, the middle signs",
+        "ring of three, the last signs",
+        "or of one",
+        "2-of-3, the first two",
+        "2-of-3, the outer two",
+        "1-of-2 threshold",
+        "2-of-2 threshold",
+        "3-of-5",
+        "and with or",
+        "or with and",
+        "or of a threshold and a key",
+        "threshold over connectives and a DH tuple",
+        "ZeroJoin half-mix, Bob spends",
+        "ZeroJoin full-mix, Alice spends",
+        "ZeroJoin full-mix, Bob spends",
+    }
+)
+"""The 20 cases whose proofs the reference made (`SigmaProofsGen`), each from the seed its name gives."""
+
+
+def test_every_valid_dilf4s_proof_is_proved_again_from_its_seed() -> None:
+    """Each valid proof of sigma_dilf4s_v1.json, byte for byte, from the proposition and from its form. Each of the
+    other 100 cases tampers with a valid one once in each way, holding its proposition and secrets: `other-message` is
+    proved for its own message, and the 80 others keep their valid case's message."""
+    cases = [(SigmaKind(c["kind"]), c) for c in load("sigma_dilf4s_v1.json")["cases"]]
+    assert len(cases) == 120
+    valid = {c["name"]: c for kind, c in cases if kind is SigmaKind.VALID}
+    assert set(valid) == VALID_NAMES, "the valid cases, by name"
+    for name, c in valid.items():
+        value = to_value(c["proposition"])
+        prop = ok(SigmaProposition.from_value(value), name)
+        secrets = [hex0x(w) for w in c["secrets"]]
+        message, proof = hex0x(c["message"]), hex0x(c["proof"])
+        assert sigma_prove(value, secrets, message, vector_seed(name)) == Ok(proof), f"{name}: from its form"
+        assert sigma_prove(prop, tuple(secrets), message, vector_seed(name)) == Ok(proof), name
+    tampered: list[tuple[str, SigmaKind]] = []
+    for kind, c in ((kind, c) for kind, c in cases if kind is not SigmaKind.VALID):
+        what, of = f"{c['name']} ({c['kind']})", valid[c["name"]]
+        assert (c["proposition"], c["secrets"]) == (of["proposition"], of["secrets"]), what
+        assert (c["message"] == of["message"]) == (kind is not SigmaKind.OTHER_MESSAGE), what
+        if kind is SigmaKind.OTHER_MESSAGE:
+            value, message = to_value(c["proposition"]), hex0x(c["message"])
+            secrets = [hex0x(w) for w in c["secrets"]]
+            proof = ok(sigma_prove(value, secrets, message, vector_seed(c["name"])), what)
+            assert sigma_verify(value, proof, message) == Ok(True), f"{what}: the verifier accepts it"
+        tampered.append((c["name"], kind))
+    every = {(name, kind) for name in VALID_NAMES for kind in SigmaKind if kind is not SigmaKind.VALID}
+    assert len(tampered) == len(set(tampered)) == 100, "each tampering once"
+    assert set(tampered) == every, "each valid case tampered once in each way"
+
+
+FORTY_TWO: Final = bytes([42])
+"""The secret of every refusal row's proposition that decodes: dlog(42·G)."""
+
+REFUSED_PROPOSITIONS: Final = frozenset(
+    {
+        "not-an-object",
+        "unknown-type",
+        "missing-field",
+        "extra-field",
+        "pk-not-bytes",
+        "identity-pk",
+        "empty-and",
+        "threshold-k-0",
+        "threshold-k-over-n",
+        "pk-32-bytes",
+        "pk-prefix-05",
+        "pk-x-equal-to-p",
+        "pk-off-curve",
+        "bad-proposition-and-short-proof",
+        "bad-point-and-short-proof",
+    }
+)
+PROVABLE: Final = frozenset(
+    {
+        "valid",
+        "other-message",
+        "short-proof",
+        "long-proof",
+        "empty-proof",
+        "response-out-of-range",
+    }
+)
+
+
+def test_the_prover_refuses_every_refusal_row_whose_proposition_it_reaches() -> None:
+    """A row whose proposition does not decode is `InvalidProposition`, holding the row's refusal whole. The others
+    refuse a proof, which the prover does not read: each proves from 42, and `valid`'s proof is the row's own."""
+    refused: set[str] = set()
+    proved: set[str] = set()
+    for row in SIGMA_REFUSALS["cases"]:
+        name = row["name"]
+        form = ok(cbor_decode(bytes.fromhex(row["proposition"])), name)
+        message = bytes.fromhex(row["message"])
+        ours = sigma_prove(form, [FORTY_TWO], message, vector_seed("refusals"))
+        expected = wire(sigma_errors.SigmaError, row["outcome"]["error"]) if isinstance(row["outcome"], dict) else None
+        if isinstance(expected, sigma_errors.InvalidProposition | sigma_errors.InvalidPoint):
+            assert ours == Err(sigma_prover_errors.InvalidProposition(error=expected)), name
+            refused.add(name)
+        else:
+            proof = ok(ours, name)
+            assert sigma_verify(form, proof, message) == Ok(True), f"{name}: the verifier accepts it"
+            assert name != "valid" or proof.hex() == row["proof"], "valid: the row's proof"
+            proved.add(name)
+    assert refused == REFUSED_PROPOSITIONS
+    assert proved == PROVABLE
+
+
+ORDER: Final = bytes.fromhex("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141")
+"""secp256k1's group order q."""
+
+
+def test_secrets_that_satisfy_nothing_are_refused() -> None:
+    """A secret is a big-endian integer of any length; outside `[1, q)` it witnesses nothing."""
+    valid = next(c for c in SIGMA_REFUSALS["cases"] if c["name"] == "valid")
+    form = ok(cbor_decode(bytes.fromhex(valid["proposition"])), "dlog(42·G)")
+    unsatisfied = Err(sigma_prover_errors.UnsatisfiedProposition())
+    for secrets in ([], [b""], [bytes(32)], [ORDER], [bytes([7])], [b"\x01" + ORDER]):
+        assert sigma_prove(form, secrets, b"m", b"seed") == unsatisfied, secrets
+    one = ok(sigma_prove(form, [FORTY_TWO], b"m", b"seed"), "42")
+    assert sigma_prove(form, [bytes(39) + FORTY_TWO], b"m", b"seed") == Ok(one), "leading zeros"
+    assert sigma_prove(form, [ORDER, FORTY_TWO], b"m", b"seed") == Ok(one), "q is left out"
+    assert ok(sigma_prove(form, [FORTY_TWO], b"m", b"another seed"), "another seed") != one, "another seed"
+
+
+def test_secrets_and_the_seed_read_alike_from_any_bytes_buffer() -> None:
+    """A secret or the seed is the same from `bytes`, a `bytearray` (copied once however often it is named) or a
+    `memoryview`, of bytes or of another format, contiguous or strided."""
+    valid = next(c for c in SIGMA_REFUSALS["cases"] if c["name"] == "valid")
+    form = ok(cbor_decode(bytes.fromhex(valid["proposition"])), "dlog(42·G)")
+    padded = bytes(31) + FORTY_TWO
+    one = ok(sigma_prove(form, [FORTY_TWO], b"m", b"seed"), "bytes")
+    buffers: tuple[tuple[str, Buffer], ...] = (
+        ("a bytearray", bytearray(FORTY_TWO)),
+        ("a memoryview of bytes", memoryview(bytearray(padded))),
+        ("a memoryview of 32-bit words", memoryview(padded).cast("I")),
+    )
+    for what, secret in buffers:
+        assert sigma_prove(form, [secret], b"m", b"seed") == Ok(one), what
+    for what, seed in (("a bytearray", bytearray(b"seed")), ("a memoryview", memoryview(b"xseed")[1:])):
+        assert sigma_prove(form, [FORTY_TWO], b"m", seed) == Ok(one), f"the seed as {what}"
+    shared = bytearray(FORTY_TWO)
+    twice = ok(sigma_prove(form, [FORTY_TWO, FORTY_TWO], b"m", b"seed"), "42 twice")
+    assert twice != one, "each usable secret enters the randomness"
+    assert sigma_prove(form, [shared, shared], b"m", b"seed") == Ok(twice), "one bytearray named twice"
+    strided: list[Buffer] = [memoryview(bytes([0, 7, 0, 0]))[1::2], FORTY_TWO]
+    in_order = ok(sigma_prove(form, [bytes([7, 0]), FORTY_TWO], b"m", b"seed"), "7·256 and 42")
+    assert sigma_prove(form, strided, b"m", b"seed") == Ok(in_order), "a strided view's bytes in order"

@@ -31,6 +31,8 @@ pyo3 = { version = "=0.30.1", default-features = false, features = ["macros", "a
 unicode-normalization = { version = "0.1", default-features = false }
 # A checked trie proof borrows the proof it checked: the cell holds both, so a proof is hashed once, when it is checked
 self_cell = { version = "1.3", default-features = false }
+# A sigma prover's secrets and seed, copied from a mutable buffer, are wiped when the call ends
+zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
 
 # lang/rust's lints, as strict
 [lints.rust]

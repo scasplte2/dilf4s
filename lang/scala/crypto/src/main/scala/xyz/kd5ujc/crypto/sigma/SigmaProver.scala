@@ -23,9 +23,11 @@ import scodec.bits.ByteVector
  *      XOR with the simulated siblings, through a threshold by the polynomial interpolating them;
  *   4. answer at each real leaf `z = r + e·w mod q`.
  *
- * Simulated and real transcripts are identically distributed, so the proof does not reveal which branches were real.
- * All randomness is derived from a fresh seed together with the secrets, the proposition and the message: a nonce
- * never repeats across messages even if a seed did, and nothing is predictable from public data.
+ * Simulated and real transcripts are distributed alike (sigma.md section 7 bounds the difference), so the proof does
+ * not reveal which branches were real. All randomness is derived from a fresh seed together with the ordered usable
+ * secrets, the proposition and the message, each framed by its length or count: even under a repeated seed, another
+ * message, proposition or list of usable secrets draws independent nonces but for a negligible chance (sigma.md section
+ * 7), only a proof that repeats whole repeats one, and nothing is predictable from public data.
  */
 object SigmaProver {
 
@@ -130,6 +132,22 @@ object SigmaProver {
     def challenge(path: Vector[Int], purpose: Int): Either[Error, Challenge] =
       Challenge.fromBytes(bytes(path, purpose, 0).take(Sigma.ChallengeSize.toLong))
   }
+
+  /** The prefix of the key every random value is drawn under (sigma.md section 7). */
+  private val Domain = ByteVector.view("dilf4s/sigma/prover/v2".getBytes(US_ASCII))
+
+  /** A length or count: 8 bytes, big-endian. */
+  private def count(n: Long): ByteVector = ByteVector.fromLong(n)
+
+  /**
+   * The key's input: the domain, then the seed, the usable secrets (32 bytes each), the statement and the message, each
+   * after its length or count, so no two calls share an input unless every part is equal.
+   */
+  private def keyInput(seed: ByteVector, usable: Vector[BigInt], statement: ByteVector, message: ByteVector): ByteVector =
+    Domain ++ count(seed.size) ++ seed ++ count(usable.size.toLong) ++ usable.foldLeft(ByteVector.empty)(
+      _ ++ Secp256k1Group.scalarBytes(_)
+    ) ++
+    count(statement.size) ++ statement ++ count(message.size) ++ message
 
   private val Nonce = 0
   private val Response = 1
@@ -327,16 +345,13 @@ object SigmaProver {
       case DhTuple(g, h, u, v) => usable.find(w => g * w == u && h * w == v)
     }
     val planned = prune(plan(prop, Vector.empty, witness))
-    val secretBytes = usable.foldLeft(ByteVector.empty)(_ ++ Secp256k1Group.scalarBytes(_))
-    val coins = Coins(
-      hasher
-        .digest(
-          ByteVector.view("dilf4s/sigma/prover/v1".getBytes(US_ASCII)) ++ seed ++ secretBytes ++ Sigma.statementBytes(prop) ++ message
-        )
-        .bytes
-    )
     for {
-      _      <- Either.cond(planned.real, (), Error.UnsatisfiedProposition)
+      // the key only once the secrets satisfy the proposition: a refusal hashes nothing
+      coins <- Either.cond(
+        planned.real,
+        Coins(hasher.digest(keyInput(seed, usable, Sigma.statementBytes(prop), message)).bytes),
+        Error.UnsatisfiedProposition
+      )
       draft  <- real(planned, coins)
       e0     <- Challenge.fromBytes(Sigma.challenge(Sigma.fiatShamir(prop, commitments(draft)), message))
       proved <- settle(draft, e0)

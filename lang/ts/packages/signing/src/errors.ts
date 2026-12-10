@@ -101,6 +101,13 @@ export type KesError = models.cryptoErrors.KesError;
 /** Malformed sigma input (`sigma.md` section 6); a well-formed proof that fails is `false`, never one of these. */
 export type SigmaError = models.cryptoErrors.SigmaError;
 
+/**
+ * Why the sigma prover refused (`sigma.md` section 7): a proposition that does not decode (`InvalidProposition`,
+ * holding the decoder's `SigmaError`) or secrets that do not satisfy it (`UnsatisfiedProposition`). The schema's
+ * other kinds are checks of the prover's own state, which no input reaches.
+ */
+export type SigmaProverError = models.cryptoErrors.SigmaProverError;
+
 export const invalidEncoding = (subject: CryptoSubject, reason: CryptoEncodingReason): InvalidEncoding => ({ kind: "InvalidEncoding", subject, reason });
 export const invalidKey = (reason: CryptoKeyReason): CryptoError => ({ kind: "InvalidKey", reason });
 export const lengthError = (subject: CryptoSubject, expected: number, actual: number): InvalidEncoding =>

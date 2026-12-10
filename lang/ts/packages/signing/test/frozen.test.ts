@@ -257,6 +257,9 @@ describe("a refusal signing gives more than one caller cannot change what the ne
     ["not a KES key", () => key.sign(bad(null), message)],
     ["not bytes to decode", () => ed25519.verifyingKey(bad(1))],
     ["a ristretto255 key of the wrong type", () => ristretto255Schnorr.sign(bad(1), message, seed)],
+    ["not a sigma proposition to prove", () => sigma.proveWithSeed(bad(null), [], message, seed)],
+    ["secrets that satisfy no sigma proposition", () => sigma.proveWithSeed(expectOk(sigma.Proposition.fromValue(dlogValue()), "dlog(G)"), [], message, seed)],
+    ["a sigma prover's source that is no source", () => sigma.prove(expectOk(sigma.Proposition.fromValue(dlogValue()), "dlog(G)"), [], message, bad(null))],
   ];
 
   for (const [what, probe] of probes) {
