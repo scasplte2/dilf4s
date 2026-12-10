@@ -415,4 +415,34 @@ object CanonicalEmitterSuite extends FunSuite {
       // a record between them breaks the cycle: each alias names a type
       .and(expect(gen("a = [* b]\nb = [* r]\nr = { \"a\": a }\n").isRight, "an alias cycle through a record is generated"))
   }
+
+  test("a record's built field codecs are built once, by its companion; a codec the core holds is named as it is") {
+    val companion =
+      "object R {\n" +
+      "  private lazy val field_a: Codec[Int] = Codec.intIn(0, 9)\n" +
+      "  private lazy val field_c: Codec[S] = Codec.defer(S.codec)\n" +
+      "  private lazy val field_type: Codec[Vector[String]] = Codec.vector(Codec.text, 0, None)\n" +
+      "  lazy val codec: Codec[R] = Codec.leveled(\n" +
+      "    (a, level) =>\n" +
+      "      Codec.record(level)(inner => List(\n" +
+      "        Codec.field(\"a\", field_a, a.a, inner),\n" +
+      "        Codec.field(\"b\", Codec.text, a.b, inner),\n" +
+      "        Codec.optionalField(\"c\", field_c, a.c, inner),\n" +
+      "        Codec.field(\"d\", Codec.any, a.d, inner),\n" +
+      "        Codec.field(\"type\", field_type, a.`type`, inner)\n" +
+      "      )),\n" +
+      "    CanonicalDecoder.record(Set(\"a\", \"b\", \"c\", \"d\", \"type\")) { fields$ =>\n" +
+      "      for {\n" +
+      "        a <- fields$.required(\"a\")(using field_a.decoder)\n" +
+      "        b <- fields$.required(\"b\")(using Codec.text.decoder)\n" +
+      "        c <- fields$.optional(\"c\")(using field_c.decoder)\n" +
+      "        d <- fields$.required(\"d\")(using Codec.any.decoder)\n" +
+      "        `type` <- fields$.required(\"type\")(using field_type.decoder)\n" +
+      "      } yield R(a, b, c, d, `type`)\n" +
+      "    }\n" +
+      "  )\n"
+    val out = gen("r = { \"a\": uint .le 9, \"b\": text, ? \"c\": s, \"d\": any, \"type\": [* text] }\ns = { \"x\": text }\n")
+    expect(out.exists(_.contains(companion)), out.map(identity).fixtureAt("the generated sources"))
+      .and(expect(out.exists(_.contains("object S {\n  lazy val codec: Codec[S] = Codec.leveled(")), "a record of held codecs builds none"))
+  }
 }

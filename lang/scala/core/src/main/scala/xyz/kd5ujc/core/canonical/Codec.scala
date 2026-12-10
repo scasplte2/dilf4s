@@ -301,8 +301,9 @@ object Codec {
    * from a misused part ([[vector]], [[textMap]], [[sizedMatching]], [[Codec.imap]], [[CanonicalDecoder.family]], a
    * [[defer]]red reference, a decoder's [[choice]] of a misused alternative, found when the codec is first used) is
    * misused as it is, so no empty array or map hides it; a record's field ([[optionalField]],
-   * [[CanonicalDecoder.Fields]]) is built as it is encoded or decoded, and its misuse is refused before the field is
-   * looked up.
+   * [[CanonicalDecoder.Fields]]) is no part of the record's codec: its misuse is refused as the field is encoded or
+   * decoded, before the field is looked up (a generated record's companion builds each field's codec once, on first use,
+   * so its misuse is found once).
    */
   def misused[A](how: CodecMisuse): Codec[A] =
     Codec(_ => mismatch(SchemaReason.Misuse(how)).asLeft, CanonicalDecoder.misused(how))

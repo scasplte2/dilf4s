@@ -764,15 +764,18 @@ object SdkSourcesSuite extends SimpleIOSuite {
         expect(
           scala.exists(
             _.contains(
+              "  private lazy val field_Bad_what: Codec[String] = Codec.matching(xyz.kd5ujc.core.canonical.TextPattern.Hex)\n" +
+              "  private lazy val field_Bad_count: Codec[Int] = Codec.intIn(0, 10)\n" +
+              "  private lazy val field_Hit_r: Codec[p.t.Refusal] = Codec.defer(p.t.Refusal.codec)\n" +
               "  lazy val codec: Codec[E] = Codec.leveled(\n    (value, level) =>\n      value match {\n        case a: E.Bad =>\n" +
               "          Codec.record(level)(inner => List(\n" +
               "            Codec.field(\"kind\", Codec.text, \"Bad\", inner),\n" +
-              "            Codec.field(\"what\", Codec.matching(xyz.kd5ujc.core.canonical.TextPattern.Hex), a.what, inner),\n" +
-              "            Codec.optionalField(\"count\", Codec.intIn(0, 10), a.count, inner)\n          ))\n        case E.Gone =>\n" +
+              "            Codec.field(\"what\", field_Bad_what, a.what, inner),\n" +
+              "            Codec.optionalField(\"count\", field_Bad_count, a.count, inner)\n          ))\n        case E.Gone =>\n" +
               "          Codec.record(level)(inner => List(\n            Codec.field(\"kind\", Codec.text, \"Gone\", inner)\n          ))"
             )
           ),
-          "the Scala encoder: the kind, then the fields"
+          "the Scala encoder: each built field codec built once by the companion, then the kind, then the fields"
         )
       )
       .and(

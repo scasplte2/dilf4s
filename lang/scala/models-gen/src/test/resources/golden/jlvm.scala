@@ -20,16 +20,18 @@ final case class JlvmApply(op: JlvmOp, args: Vector[JlvmExpr]) {
 }
 
 object JlvmApply {
+  private lazy val field_op: Codec[JlvmOp] = Codec.defer(JlvmOp.codec)
+  private lazy val field_args: Codec[Vector[JlvmExpr]] = Codec.vector(Codec.defer(JlvmExpr.codec), 0, None)
   lazy val codec: Codec[JlvmApply] = Codec.leveled(
     (a, level) =>
       Codec.record(level)(inner => List(
-        Codec.field("op", Codec.defer(JlvmOp.codec), a.op, inner),
-        Codec.field("args", Codec.vector(Codec.defer(JlvmExpr.codec), 0, None), a.args, inner)
+        Codec.field("op", field_op, a.op, inner),
+        Codec.field("args", field_args, a.args, inner)
       )),
     CanonicalDecoder.record(Set("op", "args")) { fields$ =>
       for {
-        op <- fields$.required("op")(using Codec.defer(JlvmOp.codec).decoder)
-        args <- fields$.required("args")(using Codec.vector(Codec.defer(JlvmExpr.codec), 0, None).decoder)
+        op <- fields$.required("op")(using field_op.decoder)
+        args <- fields$.required("args")(using field_args.decoder)
       } yield JlvmApply(op, args)
     }
   )
@@ -54,14 +56,15 @@ final case class JlvmArray(arr: Vector[JlvmExpr]) {
 }
 
 object JlvmArray {
+  private lazy val field_arr: Codec[Vector[JlvmExpr]] = Codec.vector(Codec.defer(JlvmExpr.codec), 0, None)
   lazy val codec: Codec[JlvmArray] = Codec.leveled(
     (a, level) =>
       Codec.record(level)(inner => List(
-        Codec.field("arr", Codec.vector(Codec.defer(JlvmExpr.codec), 0, None), a.arr, inner)
+        Codec.field("arr", field_arr, a.arr, inner)
       )),
     CanonicalDecoder.record(Set("arr")) { fields$ =>
       for {
-        arr <- fields$.required("arr")(using Codec.vector(Codec.defer(JlvmExpr.codec), 0, None).decoder)
+        arr <- fields$.required("arr")(using field_arr.decoder)
       } yield JlvmArray(arr)
     }
   )
@@ -244,14 +247,15 @@ final case class JlvmMap(map: JlvmFields) {
 }
 
 object JlvmMap {
+  private lazy val field_map: Codec[JlvmFields] = Codec.defer(JlvmFields.codec)
   lazy val codec: Codec[JlvmMap] = Codec.leveled(
     (a, level) =>
       Codec.record(level)(inner => List(
-        Codec.field("map", Codec.defer(JlvmFields.codec), a.map, inner)
+        Codec.field("map", field_map, a.map, inner)
       )),
     CanonicalDecoder.record(Set("map")) { fields$ =>
       for {
-        map <- fields$.required("map")(using Codec.defer(JlvmFields.codec).decoder)
+        map <- fields$.required("map")(using field_map.decoder)
       } yield JlvmMap(map)
     }
   )
@@ -491,16 +495,18 @@ object JlvmOp {
 final case class JlvmProgram(jlvm: 1, expr: JlvmExpr)
 
 object JlvmProgram {
+  private lazy val field_jlvm: Codec[1] = Codec.literalInt[1](1)
+  private lazy val field_expr: Codec[JlvmExpr] = Codec.defer(JlvmExpr.codec)
   lazy val codec: Codec[JlvmProgram] = Codec.leveled(
     (a, level) =>
       Codec.record(level)(inner => List(
-        Codec.field("jlvm", Codec.literalInt[1](1), a.jlvm, inner),
-        Codec.field("expr", Codec.defer(JlvmExpr.codec), a.expr, inner)
+        Codec.field("jlvm", field_jlvm, a.jlvm, inner),
+        Codec.field("expr", field_expr, a.expr, inner)
       )),
     CanonicalDecoder.record(Set("jlvm", "expr")) { fields$ =>
       for {
-        jlvm <- fields$.required("jlvm")(using Codec.literalInt[1](1).decoder)
-        expr <- fields$.required("expr")(using Codec.defer(JlvmExpr.codec).decoder)
+        jlvm <- fields$.required("jlvm")(using field_jlvm.decoder)
+        expr <- fields$.required("expr")(using field_expr.decoder)
       } yield JlvmProgram(jlvm, expr)
     }
   )
@@ -530,16 +536,18 @@ final case class JlvmSpread(spread: JlvmOp, arg: JlvmExpr) {
 }
 
 object JlvmSpread {
+  private lazy val field_spread: Codec[JlvmOp] = Codec.defer(JlvmOp.codec)
+  private lazy val field_arg: Codec[JlvmExpr] = Codec.defer(JlvmExpr.codec)
   lazy val codec: Codec[JlvmSpread] = Codec.leveled(
     (a, level) =>
       Codec.record(level)(inner => List(
-        Codec.field("spread", Codec.defer(JlvmOp.codec), a.spread, inner),
-        Codec.field("arg", Codec.defer(JlvmExpr.codec), a.arg, inner)
+        Codec.field("spread", field_spread, a.spread, inner),
+        Codec.field("arg", field_arg, a.arg, inner)
       )),
     CanonicalDecoder.record(Set("spread", "arg")) { fields$ =>
       for {
-        spread <- fields$.required("spread")(using Codec.defer(JlvmOp.codec).decoder)
-        arg <- fields$.required("arg")(using Codec.defer(JlvmExpr.codec).decoder)
+        spread <- fields$.required("spread")(using field_spread.decoder)
+        arg <- fields$.required("arg")(using field_arg.decoder)
       } yield JlvmSpread(spread, arg)
     }
   )
@@ -586,15 +594,16 @@ final case class JlvmVarAt(path: JlvmExpr, default: Option[CanonicalValue]) {
 }
 
 object JlvmVarAt {
+  private lazy val field_path: Codec[JlvmExpr] = Codec.defer(JlvmExpr.codec)
   lazy val codec: Codec[JlvmVarAt] = Codec.leveled(
     (a, level) =>
       Codec.record(level)(inner => List(
-        Codec.field("path", Codec.defer(JlvmExpr.codec), a.path, inner),
+        Codec.field("path", field_path, a.path, inner),
         Codec.optionalField("default", Codec.any, a.default, inner)
       )),
     CanonicalDecoder.record(Set("path", "default")) { fields$ =>
       for {
-        path <- fields$.required("path")(using Codec.defer(JlvmExpr.codec).decoder)
+        path <- fields$.required("path")(using field_path.decoder)
         default <- fields$.optional("default")(using Codec.any.decoder)
       } yield JlvmVarAt(path, default)
     }
