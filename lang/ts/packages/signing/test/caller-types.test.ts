@@ -2,7 +2,8 @@ import { once } from "node:events";
 import { runInNewContext } from "node:vm";
 import { Worker } from "node:worker_threads";
 
-import type { HostType } from "@kd5ujc/dilf4s-core";
+import { BytesValue, MapValue, TextValue, type HostType, type Value } from "@kd5ujc/dilf4s-core";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -32,6 +33,7 @@ import {
   ristretto255Schnorr,
   secp256k1Ecdsa,
   Secret,
+  sigma,
   Signature,
   SigningKey,
   slip10Ed25519,
@@ -615,7 +617,7 @@ describe("a revoked Proxy is refused as a TypeMismatch at every array argument, 
     return bad(proxy);
   };
 
-  it("BLS aggregates, derivation paths and word lists", () => {
+  it("BLS aggregates, derivation paths, word lists and the sigma prover's secrets", () => {
     const b = expectOk(blsPop.fromSeed(seed), "bls");
     const sig = expectOk(blsPop.sign(b.signing, empty), "sig");
     expect(blsPop.aggregate(revoked())).toStrictEqual(mismatch("array", 0));
@@ -627,8 +629,28 @@ describe("a revoked Proxy is refused as a TypeMismatch at every array argument, 
     const { proxy: random, revoke } = Proxy.revocable((n: number) => new Uint8Array(n), {});
     revoke();
     expect(generateMnemonic(16, WordList.english, random)).toStrictEqual(mismatch("randomness", 2));
+    const [proposition, form] = sigmaDlog();
+    expect(sigma.proveWithSeed(proposition, revoked(), empty, seed)).toStrictEqual(mismatch("array", 1));
+    expect(sigma.proveValueWithSeed(form, revoked(), empty, seed)).toStrictEqual(mismatch("array", 1));
+    expect(sigma.prove(proposition, revoked(), empty, (n) => new Uint8Array(n))).toStrictEqual(mismatch("array", 1));
+    expect(sigma.proveValue(form, revoked(), empty, (n) => new Uint8Array(n))).toStrictEqual(mismatch("array", 1));
+    expect(sigma.proveWithSeed(proposition, bad([revoked()]), empty, seed)).toStrictEqual(mismatch("bytes", 1, 0));
+    expect(sigma.prove(proposition, [], empty, random)).toStrictEqual(mismatch("randomness", 3));
+    expect(sigma.proveValue(form, [], empty, random)).toStrictEqual(mismatch("randomness", 3));
   });
 });
+
+/** `dlog(G)`, decoded, and its canonical form. */
+function sigmaDlog(): readonly [sigma.Proposition, Value] {
+  const form = expectOk(
+    MapValue.of([
+      ["type", expectOk(TextValue.of("dlog"), "text")],
+      ["pk", expectOk(BytesValue.of(secp256k1.Point.BASE.toBytes(true)), "bytes")],
+    ]),
+    "a map",
+  );
+  return [expectOk(sigma.Proposition.fromValue(form), "dlog(G)"), form];
+}
 
 /** A Proxy of `target` that revokes itself as its first read returns: every later read of it would throw. */
 function revokingAfterFirstRead<T extends object>(target: T): T {
@@ -643,7 +665,7 @@ function revokingAfterFirstRead<T extends object>(target: T): T {
 }
 
 describe("an array or tuple a getter revokes while it is read is refused, never thrown on", () => {
-  it("BLS aggregates and tuples, derivation paths and word lists", () => {
+  it("BLS aggregates and tuples, derivation paths, word lists and the sigma prover's secrets", () => {
     const b = expectOk(blsPop.fromSeed(seed), "bls");
     const sig = expectOk(blsPop.sign(b.signing, empty), "sig");
     expect(blsPop.aggregate(revokingAfterFirstRead([sig, sig]))).toStrictEqual(mismatch("array", 0));
@@ -654,6 +676,11 @@ describe("an array or tuple a getter revokes while it is read is refused, never 
     const index = expectOk(ChildIndex.hardened(0), "index");
     expect(slip10Ed25519.derive(seed, revokingAfterFirstRead([index]))).toStrictEqual(mismatch("array", 1));
     expect(WordList.of(revokingAfterFirstRead([...Array<string>(2048).keys()].map((i) => `w${i.toString()}`)))).toStrictEqual(mismatch("text", 0, 0));
+    const [proposition, form] = sigmaDlog();
+    expect(sigma.proveWithSeed(proposition, revokingAfterFirstRead([Uint8Array.of(1)]), empty, seed)).toStrictEqual(mismatch("array", 1));
+    expect(sigma.proveValueWithSeed(form, revokingAfterFirstRead([Uint8Array.of(1)]), empty, seed)).toStrictEqual(mismatch("array", 1));
+    expect(sigma.prove(proposition, revokingAfterFirstRead([Uint8Array.of(1)]), empty, (n) => new Uint8Array(n))).toStrictEqual(mismatch("array", 1));
+    expect(sigma.proveValue(form, revokingAfterFirstRead([Uint8Array.of(1)]), empty, (n) => new Uint8Array(n))).toStrictEqual(mismatch("array", 1));
   });
 });
 

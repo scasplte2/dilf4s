@@ -29,6 +29,7 @@ export type {
   PassphraseReason,
   PathRefusal,
   SigmaError,
+  SigmaProverError,
   SignerFailure,
   SigningScheme,
   VrfError,
@@ -64,6 +65,9 @@ export {
 export { ecvrfDraft03, ecvrfEll2, ecvrfTai, VrfOutput, VrfProof, type Vrf, type VrfSuiteName } from "./vrf.js";
 export { CardanoSumKes, CardanoSumKesKey, KesProduct, KesProductKey, KesSum, KesSumKey } from "./kes.js";
 
-/** Sigma protocols over secp256k1, byte-compatible with Ergo (`sigma.md`): `sigma.verify`, `sigma.Proposition`, ... */
+/**
+ * Sigma protocols over secp256k1, byte-compatible with Ergo (`sigma.md`): propositions, the verifier and the prover
+ * (`sigma.Proposition`, `sigma.verify`, `sigma.prove`, `sigma.proveWithSeed`, ...).
+ */
 export * as sigma from "./sigma.js";
-export type { SigmaRefusal } from "./sigma.js";
+export type { SigmaProverRefusal, SigmaRefusal } from "./sigma.js";

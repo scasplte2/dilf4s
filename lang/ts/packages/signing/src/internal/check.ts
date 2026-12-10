@@ -50,6 +50,27 @@ export function readArray<T, E>(x: unknown, expected: HostType, position: number
 }
 
 /**
+ * {@link readArray} for a check that keeps nothing of the items: the same guards, each item read once by index and
+ * given to `item`, whose first refusal (anything but `undefined`) is the result. Nothing is collected, so a call that
+ * is refused costs no memory per item.
+ */
+export function readEach<E>(x: unknown, expected: HostType, position: number, item: (v: unknown, i: number) => E | undefined): Result<undefined, E | TypeMismatch> {
+  if (!isReadableArray(x)) return err(argumentType(expected, position));
+  const length: unknown = (x as readonly unknown[]).length;
+  if (!isArrayLength(length)) return err(argumentType(expected, position));
+  for (let i = 0; i < length; i++) {
+    // guarded, as readArray's: an earlier read may have revoked the array
+    const v: unknown = readGuarded(x, i);
+    if (v === REVOKED) return err(argumentType(expected, position));
+    const refused = item(v, i);
+    if (refused !== undefined) return err(refused);
+  }
+  return EACH_READ;
+}
+
+const EACH_READ: Result<undefined, never> = Object.freeze({ ok: true, value: undefined });
+
+/**
  * `r`, the result of a check that takes the argument it refuses first (a scheme's decoder, a key's method), as the call
  * that delegated to it refuses: an argument refusal names the argument at `position` of the caller's own call. Any
  * other refusal is passed on as it is.

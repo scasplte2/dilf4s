@@ -39,10 +39,12 @@ pub mod sigma;
 mod util;
 pub mod vrf;
 
+#[cfg(feature = "sign")]
+pub use error::RngError;
 pub use error::{
     CryptoBackendOperation, CryptoEncodingReason, CryptoError, CryptoErrorKind, CryptoKeyReason, CryptoSubject,
     DerivationReason, EcrecoverError, EcrecoverKeyFault, KesError, KesErrorKind, KeyError, KeyErrorKind,
-    MnemonicReason, PassphraseReason, PathError, PathRefusal, SigmaError, SigmaErrorKind, SigningScheme, VrfError,
-    VrfErrorKind, WordListReason,
+    MnemonicReason, PassphraseReason, PathError, PathRefusal, SigmaError, SigmaErrorKind, SigmaProverError,
+    SigmaProverErrorKind, SigningScheme, VrfError, VrfErrorKind, WordListReason,
 };
 pub use scheme::{Scheme, SchemeId};
