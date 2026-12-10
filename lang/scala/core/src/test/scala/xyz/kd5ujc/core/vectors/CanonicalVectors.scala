@@ -221,7 +221,8 @@ object CanonicalVectors {
       )
       .fixture,
     // the widest parts a rational has (CanonicalValue.MaxRationalBits), for either sign; the last pair
-    // is consecutive Fibonacci numbers, coprime and the slowest gcd of its width
+    // is consecutive Fibonacci numbers, coprime and Euclid's worst case for its width (the binary gcd that
+    // the JVM and Rust run on parts this close in length is slowest on consecutive Jacobsthal numbers)
     s"rational((2^$RationalBits-1)/2)"                     -> rational(Edge - 1, 2),
     s"rational(-2^$RationalBits/3)"                        -> rational(-Edge, 3),
     s"rational(2/(2^$RationalBits-1))"                     -> rational(2, Edge - 1),

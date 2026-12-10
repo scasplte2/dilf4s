@@ -148,6 +148,17 @@ object IoCases {
   }
 
   /**
+   * The two consecutive Jacobsthal numbers `(J(k + 1), J(k))`, `J(k + 1) = J(k) + 2 J(k - 1)`, whose larger has `bits`
+   * bits: the worst case for the binary gcd, which the JVM's `BigInteger.gcd` and the Rust core run on operands of
+   * near-equal length. Each of its iterations subtracts, shifts out one bit and leaves the pair before.
+   */
+  private[benchmarks] def jacobsthal(bits: Int): (BigInt, BigInt) = {
+    @scala.annotation.tailrec
+    def go(a: BigInt, b: BigInt): (BigInt, BigInt) = if ((b + 2 * a).bitLength > bits) (b, a) else go(b, b + 2 * a)
+    go(BigInt(1), BigInt(1))
+  }
+
+  /**
    * `decode rationals`: `n` copies of the rational `p/q` decoded, against the empty array's encoding, as `decode data`
    * is. The difference is the whole decoding: reading the parts, building them and the lowest-terms check the rational
    * charge pays for. An upper bound on that work, since `dataByte` also pays for the bytes, and one that holds on
@@ -170,15 +181,25 @@ object IoCases {
     )
   }
 
-  private def rationalCases: List[GasCase] = {
+  /**
+   * Each width's Fibonacci pair (Euclid's worst case) beside its Jacobsthal pair (the binary gcd's), charged alike: the
+   * JVM's and Rust's gcds run the binary gcd on parts this close in length.
+   */
+  private[benchmarks] def rationalCases: List[GasCase] = {
     val (f33219, g33219) = fibonacci(CanonicalValue.MaxRationalBits)
+    val (j33219, k33219) = jacobsthal(CanonicalValue.MaxRationalBits)
     val (f4096, g4096) = fibonacci(4096)
+    val (j4096, k4096) = jacobsthal(4096)
     val (f256, g256) = fibonacci(256)
+    val (j256, k256) = jacobsthal(256)
     List(
       rationals("one Fibonacci rational of 33,219-bit parts", 1, f33219, g33219),
+      rationals("one Jacobsthal rational of 33,219-bit parts", 1, j33219, k33219),
       rationals("one hashed rational of 33,219-bit parts", 1, GasCases.word(33219, 1), GasCases.word(33219, 2)),
       rationals("64 Fibonacci rationals of 4096-bit parts", 64, f4096, g4096),
+      rationals("64 Jacobsthal rationals of 4096-bit parts", 64, j4096, k4096),
       rationals("4096 Fibonacci rationals of 256-bit parts", 4096, f256, g256),
+      rationals("4096 Jacobsthal rationals of 256-bit parts", 4096, j256, k256),
       rationals("4096 rationals of 64-bit parts", 4096, (BigInt(1) << 63) + 1, BigInt(1) << 63),
       rationals("65,536 rationals 1/3", 1 << 16, BigInt(1), BigInt(3))
     )

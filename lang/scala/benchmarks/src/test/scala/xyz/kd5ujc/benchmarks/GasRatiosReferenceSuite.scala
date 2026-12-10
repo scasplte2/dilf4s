@@ -11,6 +11,7 @@ import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, JsonSynt
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, LimitReason, MalformedReason}
 import xyz.kd5ujc.jlvm.{IoCharges, Jlvm, JlvmError, JsonSurface, Op, Parser, Program}
 import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
+import xyz.kd5ujc.numerics.Ratio
 
 import scodec.bits.ByteVector
 import weaver.SimpleIOSuite
@@ -34,7 +35,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       allowedCpus = Some(1)
     )
 
-  test("the export holds exactly 421 cases, and both nested results are 1024 chains of 250 arrays, 257,027 bytes") {
+  test("the export holds exactly 424 cases, and both nested results are 1024 chains of 250 arrays, 257,027 bytes") {
     // 1024 chains in an array (a 3-byte head), each 250 one-element arrays around a zero: 251 one-byte heads. A result
     // case is charged its bytes past its baseline's, `null`'s one
     val chains = (ByteVector(0x99, 0x04, 0x00) +: Vector.fill(1024)(ByteVector.fill(250)(0x81) :+ 0.toByte)).reduce(_ ++ _)
@@ -52,7 +53,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           }
         }
         expect
-          .same(421, cases.size)
+          .same(424, cases.size)
           .and(expect.same(257027L, chains.size))
           .and(
             expect.same(
@@ -60,6 +61,52 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
               encoded
             )
           )
+    }
+  }
+
+  pureTest("each width's Jacobsthal rationals beside its Fibonacci ones: consecutive, coprime, that wide and charged alike") {
+    // J(n) = (2^n - (-1)^n) / 3 is n - 1 bits wide, so the pair whose larger is `bits` wide is (J(bits + 1), J(bits))
+    def j(n: Int): BigInt = ((BigInt(1) << n) - (if (n % 2 == 0) 1 else -1)) / 3
+    val cases = IoCases.rationalCases
+    def named(name: String) = cases.find(_.name == s"decode rationals: $name")
+    def decoded(c:  GasCase) = ByteVector.fromHex(c.program).map(Cbor.decode(_))
+    // each shape: how many rationals, their larger part's width, and the units charged for them, (8 + 2⌊b/8⌋)^2 a
+    // rational whose parts are both b bytes (4153, 512 and 32), the same for its Fibonacci and Jacobsthal pairs
+    val shapes = List(
+      ("one", "rational", 1, CanonicalValue.MaxRationalBits, 1046L * 1046L),
+      ("64", "rationals", 64, 4096, 64L * 136L * 136L),
+      ("4096", "rationals", 4096, 256, 4096L * 16L * 16L)
+    )
+    val names = expect.same(
+      List(
+        "one Fibonacci rational of 33,219-bit parts",
+        "one Jacobsthal rational of 33,219-bit parts",
+        "one hashed rational of 33,219-bit parts",
+        "64 Fibonacci rationals of 4096-bit parts",
+        "64 Jacobsthal rationals of 4096-bit parts",
+        "4096 Fibonacci rationals of 256-bit parts",
+        "4096 Jacobsthal rationals of 256-bit parts",
+        "4096 rationals of 64-bit parts",
+        "65,536 rationals 1/3"
+      ).map(n => s"decode rationals: $n"),
+      cases.map(_.name)
+    )
+    shapes.foldLeft(names) {
+      case (acc, (count, noun, n, bits, units)) =>
+        val width = if (bits == CanonicalValue.MaxRationalBits) "33,219" else bits.toString
+        val (jacobsthal, fibonacci) =
+          (named(s"$count Jacobsthal $noun of $width-bit parts"), named(s"$count Fibonacci $noun of $width-bit parts"))
+        val pair = (j(bits + 1), j(bits))
+        val rational = FixtureFailure.get(CanonicalValue.number(FixtureFailure.get(Ratio.of(pair._1, pair._2))))
+        val value = FixtureFailure.get(CanonicalValue.array(Vector.fill(n)(rational)))
+        val charged = Some((IoCharges.V2.inputRationalLimbs2.value * units, "inputRationalLimbs2", Work.DecodeData))
+        acc
+          .and(expect.same(pair, IoCases.jacobsthal(bits)))
+          .and(expect.same((bits, bits - 1), (pair._1.bitLength, pair._2.bitLength)))
+          .and(expect.same(BigInt(1), pair._1.gcd(pair._2)))
+          .and(expect.same(Some(Some(Right(value))), jacobsthal.map(decoded)))
+          .and(expect.same(charged, jacobsthal.map(c => (c.adjust, c.group, c.work))))
+          .and(expect.same(charged, fibonacci.map(c => (c.adjust, c.group, c.work))))
     }
   }
 
@@ -366,7 +413,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           outcome(jlvm, fields.mkString("\t")).map(got => (fields.headOption, expected(out, charge, fields.headOption.getOrElse("")), got))
         case other => IO.pure((other.headOption, None, None))
       }.map { results =>
-        results.foldLeft(expect.same(23, results.size)) {
+        results.foldLeft(expect.same(24, results.size)) {
           case (acc, (name, want, got)) => acc.and(expect(want.isDefined, s"$name: unreadable outcome")).and(expect.same(want, got))
         }
       }
