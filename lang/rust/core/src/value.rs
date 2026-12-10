@@ -610,13 +610,26 @@ fn strip_fives(n: BigUint, cap: usize) -> (BigUint, usize) {
     })
 }
 
-/// `gcd(|a|, |b|)`. One Euclidean step comes first: num-bigint's binary gcd is quadratic in the wider operand's length
-/// even against a narrow one, while `wide mod narrow` costs a division by the narrow one and leaves a gcd of operands no
-/// wider than it. Of two equally wide operands, the step is one cheap division.
-fn gcd(a: &BigInt, b: &BigInt) -> BigUint {
+/// `|a|` and `|b|`, wider first, after Euclidean steps while the wider is more than a limb wider than the other: the
+/// operands left for num-bigint's binary gcd, `(g, 0)` if a step leaves no remainder. The binary gcd is quadratic in the
+/// wider operand's length even against a narrow one, while a step costs a division by the narrower and drops the wider
+/// by more than a limb, as Java's `BigInteger.gcd` does. Between two operands within a limb of each other's width the
+/// binary gcd's own worst case is unchanged: a pair of consecutive Jacobsthal numbers, from which each iteration
+/// removes one bit.
+fn balanced(a: &BigInt, b: &BigInt) -> (BigUint, BigUint) {
     let (a, b) = (a.magnitude(), b.magnitude());
-    let (wide, narrow) = if a >= b { (a, b) } else { (b, a) };
-    if narrow.is_zero() { wide.clone() } else { narrow.gcd(&(wide % narrow)) }
+    let (mut wide, mut narrow) = if a >= b { (a.clone(), b.clone()) } else { (b.clone(), a.clone()) };
+    while !narrow.is_zero() && wide.bits() > narrow.bits().saturating_add(u64::from(u64::BITS)) {
+        let rest = &wide % &narrow;
+        wide = core::mem::replace(&mut narrow, rest);
+    }
+    (wide, narrow)
+}
+
+/// `gcd(|a|, |b|)`: the binary gcd of the [`balanced`] operands.
+fn gcd(a: &BigInt, b: &BigInt) -> BigUint {
+    let (wide, narrow) = balanced(a, b);
+    if narrow.is_zero() { wide } else { wide.gcd(&narrow) }
 }
 
 /// A fraction in lowest terms with a positive denominator, of any width: a number before [`Fraction::to_value`] checks
@@ -730,11 +743,13 @@ impl Rational {
     }
 
     /// `n/d` exactly as given, if it already satisfies the invariants (as a decoder must check): `d >= 2`, both within
-    /// [`MAX_RATIONAL_BITS`] (checked first, so a wide one runs no gcd), and in lowest terms.
+    /// [`MAX_RATIONAL_BITS`] (checked first, so a wide one runs no gcd), and in lowest terms, by the one [`gcd`] that
+    /// takes Euclidean steps first: a narrow part beside a wide one costs divisions and a gcd no wider than the narrow
+    /// part, not a gcd quadratic in the wide one.
     pub fn new(numerator: BigInt, denominator: BigInt) -> Option<Self> {
         let valid = denominator > BigInt::one()
             && within_rational_bits(&numerator, &denominator)
-            && numerator.gcd(&denominator).is_one();
+            && gcd(&numerator, &denominator).is_one();
         valid.then(|| Self::checked(numerator, denominator)).flatten()
     }
 
@@ -1195,9 +1210,12 @@ mod fraction_tests {
     #![allow(clippy::unwrap_used, reason = "tests fail by panicking")]
 
     use num_integer::Integer;
-    use num_traits::{One, Signed, Zero};
+    use num_traits::{One, Signed, ToPrimitive, Zero};
 
-    use super::{BigInt, Fraction, MAX_INTEGER_BITS, MAX_RATIONAL_BITS, NumberError, Rational, Value};
+    use super::{
+        BigInt, BigUint, Fraction, MAX_INTEGER_BITS, MAX_RATIONAL_BITS, NumberError, Rational, Value, balanced,
+        bit_length, gcd,
+    };
 
     /// `n / d` reduced by num-bigint's binary gcd alone: the reference [`Fraction::reduce`] must equal.
     fn by_gcd(n: &BigInt, d: &BigInt) -> (BigInt, BigInt) {
@@ -1220,8 +1238,8 @@ mod fraction_tests {
         }
     }
 
-    /// Wide over narrow, narrow over wide, equal widths, shared factors, signs and zero: the Euclidean step first
-    /// gives the plain gcd's reduction; a value built from the fraction is [`Value::number`]'s; inverse and power
+    /// Wide over narrow, narrow over wide, equal widths, shared factors, signs and zero: the Euclidean steps first
+    /// give the plain gcd's reduction; a value built from the fraction is [`Value::number`]'s; inverse and power
     /// built with no gcd are the reductions of the swapped and raised parts.
     #[test]
     fn a_fraction_is_the_plain_gcd_reduction() {
@@ -1264,6 +1282,105 @@ mod fraction_tests {
             Fraction::reduce(&BigInt::zero(), &BigInt::from(-3)).unwrap().inverse(),
             Err(NumberError::DivisionByZero)
         );
+    }
+
+    /// The binary gcd is left operands within a limb of each other's width: Euclidean steps take a narrow part beside a
+    /// wide one to operands no wider than the narrow part, one step or several, and two operands already within a limb
+    /// are left as they are, wider first. A step that divides exactly leaves `(g, 0)`. Exact values computed
+    /// independently: `2^33219 - 1 = 2^65 (2^33154 - 1) + 2^65 - 1`, and `2^16000 + 1` divides `2^32000 - 1`.
+    #[test]
+    fn the_binary_gcd_is_left_operands_within_a_limb_of_each_other() {
+        let near = BigInt::from(2u8) * num_traits::pow(BigInt::from(10u8), 9999) - BigInt::one();
+        let five = num_traits::pow(BigInt::from(5u8), 14306);
+        let ones = (BigInt::one() << 33219u32) - BigInt::one();
+        let sparse = (BigInt::one() << 16000u32) + BigInt::one();
+        let mag = |n: &BigInt| n.magnitude().clone();
+        let small = |n: u64| BigUint::from(n);
+        assert_eq!(balanced(&near, &BigInt::from(2u8)), (small(2), small(1)), "(2 * 10^9999 - 1) / 2");
+        assert_eq!(balanced(&BigInt::from(-2), &near), (small(2), small(1)), "-2 / (2 * 10^9999 - 1)");
+        assert_eq!(balanced(&BigInt::one(), &five), (small(1), small(0)), "1 / 5^14306");
+        assert_eq!(balanced(&BigInt::from(5u8), &-five.clone()), (small(5), small(0)), "5 / -5^14306");
+        assert_eq!(balanced(&BigInt::zero(), &near), (mag(&near), small(0)), "0 / (2 * 10^9999 - 1)");
+        assert_eq!(
+            balanced(&ones, &(&ones >> 65u32)),
+            (small(u64::MAX) * 2u8 + 1u8, small(15)),
+            "two steps, then 65 and 4 bits"
+        );
+        assert_eq!(
+            balanced(&sparse, &ones),
+            (mag(&((BigInt::one() << 153u32) + BigInt::one())), mag(&(BigInt::from(31u8) << 148u32))),
+            "three steps, then 154 and 153 bits"
+        );
+        // 64 bits apart is within a limb, exactly at the threshold; 65 apart took a step above
+        for (a, b) in [
+            (near.clone(), &near - BigInt::from(2u8)),
+            (ones.clone(), &ones >> 63u32),
+            (ones.clone(), &ones >> 64u32),
+            (five.clone(), five.clone()),
+        ] {
+            assert_eq!(
+                balanced(&b, &a),
+                (mag(&a), mag(&b)),
+                "{} and {} bits are within a limb",
+                bit_length(&a),
+                bit_length(&b)
+            );
+        }
+        assert_eq!(gcd(&ones, &sparse), small(1));
+        assert_eq!(gcd(&-ones.clone(), &((BigInt::one() << 15u32) - BigInt::one())), small(7), "2^gcd(33219, 15) - 1");
+        assert_eq!(gcd(&five, &BigInt::from(-10)), small(5));
+        assert_eq!(gcd(&BigInt::zero(), &BigInt::zero()), small(0));
+    }
+
+    /// A rational is read exactly as given when its denominator is at least 2 and its parts are coprime, and refused
+    /// otherwise. Each part at or within two bits of the width bound is set beside each narrow one, either way round
+    /// and with either sign (where num-bigint's binary gcd alone is quadratic in the wide part): coprimality is decided
+    /// independently, from `wide mod narrow`. A zero numerator, and a denominator of 1, 0 or below, are refused.
+    #[test]
+    fn a_rational_is_read_as_given_exactly_when_its_parts_are_coprime() {
+        fn small_gcd(a: u64, b: u64) -> u64 {
+            if b == 0 { a } else { small_gcd(b, a % b) }
+        }
+        let near = BigInt::from(2u8) * num_traits::pow(BigInt::from(10u8), 9999) - BigInt::one();
+        let wide = [
+            near.clone(),
+            num_traits::pow(BigInt::from(5u8), 14306),
+            num_traits::pow(BigInt::from(3u8), 20958),
+            &near * BigInt::from(3u8),
+        ];
+        assert_eq!(wide.each_ref().map(bit_length), [33217, 33218, 33218, MAX_RATIONAL_BITS]);
+        let (mut read, mut refused) = (0usize, 0usize);
+        for w in &wide {
+            for narrow in [1u64, 2, 3, 5, 6, 7, 10, 15, 4_294_967_291] {
+                let coprime = small_gcd(narrow, (w % narrow).to_u64().unwrap()) == 1;
+                let s = BigInt::from(narrow);
+                for (n, d) in
+                    [(w.clone(), s.clone()), (-w.clone(), s.clone()), (s.clone(), w.clone()), (-s.clone(), w.clone())]
+                {
+                    let expected = (d > BigInt::one() && coprime).then(|| (n.clone(), d.clone()));
+                    let built =
+                        Rational::new(n.clone(), d.clone()).map(|r| (r.numerator().clone(), r.denominator().clone()));
+                    assert_eq!(built, expected, "{} / {} bits", bit_length(&n), bit_length(&d));
+                    if expected.is_some() { read += 1 } else { refused += 1 }
+                }
+            }
+        }
+        assert_eq!((read, refused), (100, 44), "coprime pairs read; pairs sharing a factor, and over 1, refused");
+        for d in [BigInt::from(2u8), near.clone()] {
+            assert_eq!(Rational::new(BigInt::zero(), d.clone()), None, "0 / {} bits", bit_length(&d));
+        }
+        for n in [BigInt::one(), BigInt::from(-3), near.clone()] {
+            for d in [BigInt::one(), BigInt::zero(), BigInt::from(-1), BigInt::from(-2), -near.clone()] {
+                assert_eq!(
+                    Rational::new(n.clone(), d.clone()),
+                    None,
+                    "{} bits / {:?} {} bits",
+                    bit_length(&n),
+                    d.sign(),
+                    bit_length(&d)
+                );
+            }
+        }
     }
 
     /// At the data model's bounds a fraction's value is the rational or integer, and one bit past them the exact

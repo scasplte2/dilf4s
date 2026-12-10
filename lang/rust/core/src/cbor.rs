@@ -799,12 +799,14 @@ mod tests {
     use crate::error::{CanonicalError, NonCanonicalReason};
     use crate::value::{IntegerTooWide, MAX_DEPTH, NumberError, bit_length};
 
-    /// The consecutive Fibonacci numbers `(F(k + 1), F(k))` with `F(k + 1)` exactly `bits` wide: coprime, and the
-    /// pair whose gcd takes the most steps for its width.
-    fn fibonacci(bits: u64) -> (BigInt, BigInt) {
+    /// The consecutive Jacobsthal numbers `(J(k + 1), J(k))`, `J(k + 1) = J(k) + 2 J(k - 1)`, with `J(k + 1)` exactly
+    /// `bits` wide: coprime, and the binary gcd's worst case for their width, since each of its iterations subtracts,
+    /// shifts out one bit and leaves the pair before. (Fibonacci neighbours, Euclid's worst case, take about 0.7 times
+    /// as long.)
+    fn jacobsthal(bits: u64) -> (BigInt, BigInt) {
         let (mut a, mut b) = (BigInt::one(), BigInt::one());
-        while b.bits() < bits {
-            let next = &a + &b;
+        while (&a * 2u8 + &b).bits() <= bits {
+            let next = &a * 2u8 + &b;
             a = core::mem::replace(&mut b, next);
         }
         (b, a)
@@ -869,12 +871,12 @@ mod tests {
         assert!((BigInt::one() << MAX_RATIONAL_BITS) < ten_to_the_bound);
     }
 
-    /// Decoding `k` maximal rationals runs exactly `k` gcds, each of parts within the bound: its work is at most `k`
-    /// gcds of [`MAX_RATIONAL_BITS`]-bit numbers, linear in the input (each takes over 8 KiB). A wider part is refused
-    /// before any gcd.
+    /// Decoding `k` maximal rationals, of the pair the binary gcd takes longest on, runs exactly `k` gcds, each of parts
+    /// within the bound: its work is at most `k` gcds of [`MAX_RATIONAL_BITS`]-bit numbers, linear in the input (each
+    /// takes over 8 KiB). A wider part is refused before any gcd.
     #[test]
     fn decoding_a_rational_runs_one_gcd_of_bounded_parts() {
-        let (n, d) = fibonacci(MAX_RATIONAL_BITS);
+        let (n, d) = jacobsthal(MAX_RATIONAL_BITS);
         assert_eq!((bit_length(&n), bit_length(&d)), (MAX_RATIONAL_BITS, MAX_RATIONAL_BITS - 1));
         let k = 8;
         let maximal = Value::array((0..k).map(|_| rational(&n, &d)).collect()).unwrap();
