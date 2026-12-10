@@ -303,7 +303,7 @@ The vector columns above say what is gated. These tables say where each capabili
 | §2 `encodeWithin`, `encodedLengthWithin` (`TooLarge`) | `lang/scala/core/m/canonical/Cbor.scala:89`, `:103` | `rs/core/src/cbor.rs:181`, `:189` | `ts/core/src/cbor.ts:341`, `:356` |
 | §3 JSON parse: exact numbers, digit and scale bounds, refusal order | `lang/scala/core/m/canonical/CanonicalJson.scala:43` | `rs/core/src/json.rs:34` | `ts/core/src/json.ts:55` |
 | §3 JSON render within a limit (`MaxRenderBytes` 2^29 − 24) | `lang/scala/core/m/canonical/CanonicalJson.scala:340`; `render` at `:326` is `renderWithin` at the ceiling | `rs/core/src/json.rs:444`; no unlimited `render`, and a limit past the ceiling is the ceiling (`conformance.md` §4) | `ts/core/src/json.ts:403`, `renderInto` at `:424` |
-| §4 Tagged hash and content hash | `lang/scala/core/m/hash/TaggedHash.scala:79` (`TaggedHash(tag)`), `:56` (apply), `content` at `:74` | `rs/core/src/hash.rs:473`, `:480` | `ts/core/src/hash.ts:661`, `:678` |
+| §4 Tagged hash and content hash | `lang/scala/core/m/hash/TaggedHash.scala:79` (`TaggedHash(tag)`), `:56` (apply), `content` at `:74` | `rs/core/src/hash.rs:473`, `:480` | `ts/core/src/hash.ts:661`, `:676` |
 | §4 Seven algorithms by name (`UnknownAlgorithm`) | `lang/scala/core/m/hash/Hasher.scala:109` | `rs/core/src/hash.rs:397` | `ts/core/src/hash.ts:357` |
 | §4 Domain tags (`InvalidDomainTag`) | `lang/scala/core/m/hash/TaggedHash.scala:21` | `rs/core/src/hash.rs:299` | `ts/core/src/hash.ts:545` (`DomainTag.of`) |
 | §4 Digest from hex (`InvalidHex` with `offset`, `InvalidLength`) | `lang/scala/core/m/hash/Hasher.scala:43`; hex reader private | `rs/core/src/hash.rs:429`; hex itself public at `rs/core/src/hex.rs:25` | `ts/core/src/hash.ts:385`; hex itself at `ts/core/src/hex.ts:43` |
@@ -840,10 +840,12 @@ SP1 guest's sample, compares a row's refusal whole as a typed value, never by it
 by design: a proved call's statement (`zk_jlvm_v2.json`) commits a refusal's kind, `op` and cause only (`zk-jlvm.md`
 §2), and the Lean model checks a refusal's kind and site, not its reason (`formal/README.md`). The gaps that work closed
 are GAP-18, GAP-26 and GAP-27. Each open gap names its owner, a lane after this one:
-- **the SDK lane**: a missing producer, port or SDK call (GAP-3 and 42), TypeScript's VRF and Groth16 host-type
-  order (GAP-53), and one rule for a signer's zero nonce (GAP-37);
-- **the TypeScript lane**: `evaluate`'s refusal of a host binding's name that is not text, after the limit and
-  before compiling (GAP-66);
+- **the SDK lane**: a missing producer, port or SDK call (GAP-3 and 42), and TypeScript's VRF and Groth16 host-type
+  order (GAP-53);
+- **the JVM lane**: Scala's BIP-340 zero nonce, hidden by libsecp256k1 (GAP-63);
+- **the TypeScript lane**: the guard's engine `TypeError` kept as a cause (GAP-64), a host randomness failure of its
+  own, once the lead decides its form (GAP-65), and `evaluate`'s refusal of a host binding's name that is not text,
+  after the limit and before compiling (GAP-66);
 - **a decision first**: whether `canonical-encoding.md` §2 fixes the order in which a typed encoder encodes a
   text-keyed map's values (GAP-60).
 
@@ -864,10 +866,6 @@ encoding budget) and GAP-52 (Java's other double reads of a caller list) for the
 and Groth16 host-type order) for the SDK lane. It also made Python's older list readers (`claims`, `bn254_pairing`,
 `Groth16VerifyingKey.from_bytes`, `groth16_verify`) check each element as they take it, every argument's host type
 before any width.
-- **the SDK lane**: a missing producer, port or SDK call (GAP-3, 7, 8, 9 and 10);
-- **the JVM lane**: Scala's BIP-340 zero nonce, hidden by libsecp256k1 (GAP-63);
-- **the TypeScript lane**: the guard's engine `TypeError` kept as a cause (GAP-64), and a host randomness failure of its
-  own, once the lead decides its form (GAP-65);
 
 | # | Rank | Gap | Evidence | Owner and fix |
 |---|---|---|---|---|

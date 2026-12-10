@@ -661,14 +661,12 @@ Object.freeze(TaggedHash.prototype);
 export function taggedHash(algorithm: HashAlgorithm, tag: DomainTag, message: Uint8Array): Result<Uint8Array, AlgorithmError> {
   // TaggedHash.of's refusals, then the message taken, all before the tag is hashed (a replaced method of the hash may
   // detach the message meanwhile)
-  const refused = refuseAlgorithm(algorithm);
+  const refused = taggedRefusal(algorithm, tag);
   if (refused !== undefined) return refused;
-  if (!isTag(tag)) return err(argumentType("domainTag", 1));
   const view = dataOf(message);
   if (view === undefined) return err(argumentType("bytes", 2));
   const total = view.length;
-  const t = TaggedHash.of(algorithm, tag);
-  return t.ok ? hashAt(t.value, view, total, 2) : t;
+  return hashAt(taggedOf(algorithm, tag), view, total, 2);
 }
 
 /**
