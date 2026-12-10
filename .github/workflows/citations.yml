@@ -1,7 +1,9 @@
 name: citations
 
-# A push carries the docs' citations from the commit it replaced, so two pull requests merged in a race, each green
-# against its own base, are checked together.
+# A push to main or guest/v2 is followed from the commit it replaced and, for a merge commit, from each parent, so a
+# citation a pull request wrote that a pull request merged before it made stale is caught after a merge commit. A
+# squash or rebase merge has one parent: a race through one is caught only by the pull request's own run, and only
+# when that run merged onto the target as it was merged onto (an up-to-date branch).
 on:
   push:
     branches: [main, guest/v2]
@@ -10,19 +12,17 @@ permissions:
   contents: read
 
 jobs:
-  follow:
+  citations:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # all history: the commit before the push, and the Citation-Confirmed lines of the commits pushed
+          fetch-depth: 0
+      - run: python3 tools/docs/citations.py --selftest
+      - run: python3 tools/docs/citations.py check
+      # a new branch, or a commit before the push that the remote no longer has, is followed from the commit's parent;
+      # a remote that does not answer fails the step
       - env:
           BEFORE: ${{ github.event.before }}
-        run: |
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
-            echo "no commit before this push: nothing to follow from"
-            exit 0
-          fi
-          if ! git fetch --no-tags --depth=1 origin "$BEFORE"; then
-            echo "::notice::$BEFORE is not on the remote (a forced push?): nothing to follow from"
-            exit 0
-          fi
-          python3 tools/docs/citations.py follow "$BEFORE"
+        run: python3 tools/docs/citations.py pushed "$BEFORE"
