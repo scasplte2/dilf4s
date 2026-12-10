@@ -38,11 +38,12 @@ repeated `return out;`) is carried only when the diff leaves it untouched, and m
 it and writes it again, even at its own number; the diff may leave an identical line untouched in its place; a short
 line edited a little may read as replaced, or a different short line as an edit of it. In a hunk that writes more than
 65 lines, the pieces of a split cited line are looked for within 64 lines of its place, scaled to the hunk, and one
-split farther away reads as deleted. Where follow is wrong that a cited line was deleted or moved, write the citation's
-path another way: that makes it a new citation, checked as written. A citation a change writes is checked as written,
-not carried: a later commit of the same change that moves its line, with no merge between them, is not seen. A warning
-fails nothing, and nothing records that someone looked at it. A squash or rebase landing has one parent: it is checked
-only by its pull request's run, against the target as it was then.
+split farther away reads as deleted; a long cited line among many short new lines may run out the search's budget, and
+then reads as rewritten. Where follow is wrong that a cited line was deleted or moved, write the citation's path another
+way: that makes it a new citation, checked as written. A citation a change writes is checked as written, not carried: a
+later commit of the same change that moves its line, with no merge between them, is not seen. A warning fails nothing,
+and nothing records that someone looked at it. A squash or rebase landing has one parent: it is checked only by its pull
+request's run, against the target as it was then.
 
 usage: citations.py check | citations.py follow <base> [--fix] | citations.py races <base> | citations.py --selftest
 """
@@ -794,32 +795,51 @@ def collapsed(line):
 # A formatter writes the pieces of a line it splits where the line was. The runs tried as a split line start within this
 # many new lines of the cited line's place in its hunk, scaled to the hunk's new length, so a large rewritten hunk (a
 # regenerated file) costs a bounded search; a hunk of up to JOIN_WINDOW + 1 new lines is searched whole. The usage text
-# names both numbers.
+# names both numbers. The runs are tried nearest first, and the search stops after about JOIN_BUDGET units of work, a
+# unit about what one character pair costs difflib's full ratio: a quick ratio costs five times its two lengths, a full
+# ratio their product. A long cited line among many short new lines can run it out (one of 1073 characters in a
+# regenerated hunk of 1740 lines took two minutes without it); such a line may be like a run not tried, so it is taken
+# as like one, and reads as rewritten, a warning.
 JOIN_WINDOW = 64
+JOIN_BUDGET = 1 << 25
 
 
-def like_any(h, offset, besides=None):
+def like_any(h, offset, besides=None, budget=JOIN_BUDGET):
     """
     Whether the line at offset among a hunk's removed lines is like one of the hunk's new lines, or like a run of two
-    or more of them joined, whitespace collapsed: a line a formatter split. A join longer than 2 / SIMILAR - 1 times
-    the line cannot be like it. besides, the offset of a new line, leaves that line out.
+    or more of them joined, whitespace collapsed: a line a formatter split. A join shorter than SIMILAR / (2 - SIMILAR)
+    times the line, or longer than 2 / SIMILAR - 1 times it, cannot be like it. besides, the offset of a new line,
+    leaves that line out. A search that would spend more than budget is taken as finding one.
     """
     old = h.old_lines[offset]
     new_lines = h.new_lines if besides is None else h.new_lines[:besides] + h.new_lines[besides + 1:]
     if any(similar(old, new) for new in new_lines):
         return True
     cited, news = collapsed(old), {}
-    longest = len(cited) * (2 / SIMILAR - 1)
+    shortest, longest = len(cited) * SIMILAR / (2 - SIMILAR), len(cited) * (2 / SIMILAR - 1)
     near = offset * len(new_lines) // len(h.old_lines)
-    for i in range(max(0, near - JOIN_WINDOW), min(len(new_lines), near + JOIN_WINDOW + 1)):
+    starts = sorted(range(max(0, near - JOIN_WINDOW), min(len(new_lines), near + JOIN_WINDOW + 1)),
+                    key=lambda i: (abs(i - near), i))
+    spent = 0
+    for i in starts:
         joined = news.setdefault(i, collapsed(new_lines[i]))
         for j in range(i + 1, len(new_lines)):
             new = news.setdefault(j, collapsed(new_lines[j]))
             joined = f'{joined} {new}' if joined and new else joined or new
             if len(joined) > longest:
                 break
+            if len(joined) < shortest:
+                continue
+            spent += 5 * (len(cited) + len(joined))
+            if spent > budget:
+                return True
             matcher = difflib.SequenceMatcher(None, cited, joined, autojunk=False)
-            if matcher.quick_ratio() >= SIMILAR and matcher.ratio() >= SIMILAR:
+            if matcher.quick_ratio() < SIMILAR:
+                continue
+            spent += len(cited) * len(joined)
+            if spent > budget:
+                return True
+            if matcher.ratio() >= SIMILAR:
                 return True
     return False
 
@@ -2055,6 +2075,9 @@ def selftest_carry():
     for news, like in ((filler[:100] + [p.encode() for p in pieces] + filler[100:], True),
                        ([p.encode() for p in pieces] + filler, False)):
         assert like_any(Hunk(1, len(olds), 1, len(news), olds, tuple(news)), 50) == like, like
+    # a search that would spend more than its budget is taken as finding a like run: the same far pieces, on a budget
+    far = (*[p.encode() for p in pieces], *filler)
+    assert like_any(Hunk(1, len(olds), 1, len(far), olds, far), 50, budget=10 ** 4)
     # a cited line deleted whose text is on one line of the file before and after is ELSEWHERE, with that line (M1);
     # one with a line like it left in its hunk is rewritten, wherever its text went (M2); not when the text is on two
     # lines (M3), the line was re-indented (M4), or the span is a range (M5); without the files, it is deleted
