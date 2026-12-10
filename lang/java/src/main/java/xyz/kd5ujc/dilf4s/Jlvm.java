@@ -71,10 +71,9 @@ public final class Jlvm {
   }
 
   /**
-   * A program from its JSON surface text, bounded in size and depth. The reference's reader recurses once per nesting
-   * level of the text, up to the JSON bound, before the program's own bound refuses it: on a thread stack under the
-   * JVM's default 1 MB, text nested near that bound can overflow it (the README's "Thread stacks"), as can {@link
-   * #decode} and {@link #fromCanonical} on the deepest program under about 768 KB.
+   * A program from its JSON surface text, bounded in size and depth. The reference reads it on a stack of its own,
+   * never recursing once per nesting level of the text, and so do {@link #decode} and {@link #fromCanonical} (the
+   * README's "Thread stacks").
    *
    * @param text the program
    * @return the program, or the refusal ({@code Malformed}, {@code Limit})
