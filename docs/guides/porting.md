@@ -285,7 +285,7 @@ Pin exact versions in `go.mod`, and check the rows named here before you trust a
   - implicit and given instances (`Hasher[H]`, `MerkleHashing[H]`, `TrieHashing[H]`, `VersionKey[V]`) are passed
     explicitly;
   - Scala 3 `enum`s are not `java.lang.Enum`;
-  - cats-mtl `Raise` parameters appear on a few constructors (`crypto/m/signing/Capabilities.scala:61`).
+  - cats-mtl `Raise` parameters appear on a few constructors (`crypto/m/signing/Capabilities.scala:64`).
 - **Purity.** The claim that "Scala's core, crypto and JLVM APIs are pure (`Either`), so there's no effect runtime,
   and `unsafeRunSync` is never needed" is not true as it stands. `parity.md` section 7 lists the exceptions:
   - the native loaders: `Jlvm.load`, `Secp256k1.load`, `Bls12381.load` and `Bn254Engine.gnark`, without which there
@@ -325,8 +325,8 @@ Pin exact versions in `go.mod`, and check the rows named here before you trust a
   builds; decide separately whether to support those.
 - **Vectors.** Every vector file runs through the **Python** API, loaded with the binding's own canonical JSON parser
   and the generated Python vector types. That tests the binding layer itself, not only Rust.
-- **Inheritance.** Python inherits Rust's gaps (`parity.md`): no sigma prover, no Merkle or trie proof producers, no
-  Poseidon builder, no JLVM render, no encoding ceiling. Close them in Rust, not in Python.
+- **Inheritance.** Python inherits Rust's gaps (`parity.md`): no Merkle or trie proof producers, no Poseidon builder,
+  no JLVM render, no encoding ceiling. Close them in Rust, not in Python.
 - **CI.** A `python` job filtered on `lang/python/**`, `lang/rust/**`, `shared/**` and `ci.yml`. It runs:
   - the pinned Rust toolchain;
   - `cargo fmt` and `clippy` on the binding crate;

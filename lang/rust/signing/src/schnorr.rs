@@ -151,15 +151,15 @@ macro_rules! schnorr_scheme {
                     super::super::sign_raw(SCHEME, &self.bytes, &$prepare(message), aux).map(Signature)
                 }
 
-                /// Signing with auxiliary randomness drawn from `rng`.
+                /// Signing with auxiliary randomness drawn from `rng`: a generator that fails is `Randomness`.
                 pub fn sign_with_rng<R: rand_core::CryptoRng + rand_core::RngCore + ?Sized>(
                     &self,
                     message: &$message,
                     rng: &mut R,
-                ) -> Result<Signature, CryptoError> {
+                ) -> Result<Signature, crate::error::RngError<CryptoError>> {
                     let mut aux = zeroize::Zeroizing::new([0u8; 32]);
-                    rng.fill_bytes(&mut *aux);
-                    self.sign(message, &aux)
+                    rng.try_fill_bytes(&mut *aux).map_err(crate::error::RngError::Randomness)?;
+                    Ok(self.sign(message, &aux)?)
                 }
             }
 

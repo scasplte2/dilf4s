@@ -465,23 +465,50 @@ object SigmaSuite extends SimpleIOSuite with Checkers {
     }
   }
 
-  pureTest("wide thresholds prove byte for byte as the cubic interpolation and branching multiply did") {
-    // SHA-256 of fixed-seed proofs recorded from the prover before batched interpolation (#57)
+  pureTest("a repeated seed with extra secrets draws another nonce: the framed key closes GAP-40") {
+    // under the unframed key H(D ‖ seed ‖ secrets ‖ statement ‖ message), the secret w with M1 = T ‖ S ‖ M2, and w with
+    // the extra secrets S ‖ T (in 32-byte scalars) with M2, hash the same bytes: one nonce for two messages reveals w
+    val q = Secp256k1Group.Order
+    val w = BigInt(4242424242L)
+    val prop = key(Secp256k1Group.base(w))
+    val statement = Sigma.statementBytes(prop)
+    val padding = ByteVector.fill(20)(0x5a)
+    val extra = (statement ++ padding).grouped(32).map(b => BigInt(1, b.toArray)).toVector
+    val m2 = ByteVector.view("pay bob".getBytes(US_ASCII))
+    val m1 = padding ++ statement ++ m2
+    val seed = ByteVector.fill(32)(9)
+    def unframed(secrets: Vector[BigInt], message: ByteVector): ByteVector =
+      ByteVector.view("dilf4s/sigma/prover/v1".getBytes(US_ASCII)) ++ seed ++
+      secrets.foldLeft(ByteVector.empty)(_ ++ Secp256k1Group.scalarBytes(_)) ++ statement ++ message
+    def nonce(proof: ByteVector): BigInt = (BigInt(1, proof.drop(24L).toArray) - BigInt(1, proof.take(24L).toArray) * w).mod(q)
+    val a = SigmaProver.proveWith(prop, Vector(w), m1, seed)
+    val b = SigmaProver.proveWith(prop, w +: extra, m2, seed)
+    expect(statement.size == 44L && extra.size == 2, s"a 44-byte statement in two extra secrets, got ${statement.size}")
+      .and(expect(extra.forall(x => x > 0 && x < q), "each extra secret is usable"))
+      .and(expect(unframed(Vector(w), m1) == unframed(w +: extra, m2), "the unframed key's input is one for both"))
+      .and(expect.same(Right(true), a.flatMap(Sigma.check(prop, _, m1))))
+      .and(expect.same(Right(true), b.flatMap(Sigma.check(prop, _, m2))))
+      .and(expect(a.map(_.take(24L)) != b.map(_.take(24L)), "two messages, two challenges"))
+      .and(expect(a.map(nonce) != b.map(nonce), "and two nonces"))
+  }
+
+  pureTest("wide thresholds prove byte for byte as recorded") {
+    // SHA-256 of fixed-seed proofs under the framed key (sigma.md section 7); the Rust and TypeScript provers' tests pin the same
     val ws = Vector.tabulate(ChildPoint.Max)(i => BigInt(1000 + i))
     val ks = ws.map(w => key(Secp256k1Group.base(w)))
     val seed = ByteVector.fill(32)(7)
     val message = ByteVector.view("bench".getBytes(US_ASCII))
     val cases = List(
-      ("1-of-255", p(SigmaProp.threshold(1, ks)), ws.take(1), hex"a905d66c265efa326ae50b557850ea2afabaa5c987e5e74be4e8a5f2beac6283"),
-      ("128-of-255", p(SigmaProp.threshold(128, ks)), ws.take(128), hex"0f6e0117e15b24914f5ffde566a3ee3425bb7c8852f8e0d4340911ab6c9e0953"),
-      ("255-of-255", p(SigmaProp.threshold(255, ks)), ws, hex"0fcba7f98236184c0d6ba934e7f093465dad0fefa2367b326ce6545ccd986e47"),
+      ("1-of-255", p(SigmaProp.threshold(1, ks)), ws.take(1), hex"6e0efc7fbc2f53bf4edee173cf1b28f960ab61cf50c0fcb17329b1fb37e9cefd"),
+      ("128-of-255", p(SigmaProp.threshold(128, ks)), ws.take(128), hex"d3a70688e86ca8b9e6e5461d91400289c22a4fc9a52c3c641c661b1aeb2a3ccd"),
+      ("255-of-255", p(SigmaProp.threshold(255, ks)), ws, hex"542ccfc4708049be53ae4da7ba2b64109e1353abf4efc4dccd62c2e168fb7a17"),
       (
         "or(2-of-6, key), by the key",
         p(SigmaProp.or(Vector(p(SigmaProp.threshold(2, ks.take(6))), ks(200)))),
         Vector(ws(200)),
-        hex"1ded6f01bcc5b1b3f1abb2c7c80f12a1767ccf208ecd58abfdfb73ebd2501aa9"
+        hex"d30f4f25f747c0ed5daa1b05d094992b1aecbc89211cd4d59911cdb743b40304"
       ),
-      ("2-of-6", p(SigmaProp.threshold(2, ks.take(6))), ws.take(2), hex"4537be9646a5d8a1ee8b664160b27f3e58721f91671f1b8e389040eed7aea7bd")
+      ("2-of-6", p(SigmaProp.threshold(2, ks.take(6))), ws.take(2), hex"3fa4ef7e97f3fbdcf9b326cf29ceadccdd8783cbce81486392c32ccd3a8037e8")
     )
     cases.foldLeft(success) {
       case (acc, (name, prop, known, digest)) =>
