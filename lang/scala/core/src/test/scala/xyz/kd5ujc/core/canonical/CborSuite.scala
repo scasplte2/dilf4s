@@ -114,36 +114,33 @@ object CborSuite extends SimpleIOSuite with Checkers {
     }
   }
 
-  private val rejected: List[(String, ByteVector, CanonicalError => Boolean)] = List(
-    ("non-shortest uint", hex"1817", { case NonCanonical(_, _) => true; case _ => false }),
-    ("non-shortest length", hex"780161", { case NonCanonical(_, _) => true; case _ => false }),
-    ("indefinite array", hex"9f01ff", { case Unsupported(_, _) => true; case _ => false }),
-    ("half float", hex"f93c00", { case Unsupported(_, _) => true; case _ => false }),
-    ("double", hex"fb3ff0000000000000", { case Unsupported(_, _) => true; case _ => false }),
-    ("undefined", hex"f7", { case Unsupported(_, _) => true; case _ => false }),
-    ("unknown tag", hex"c11a514b67b0", { case Unsupported(_, _) => true; case _ => false }),
-    ("bignum in 64-bit range", hex"c24101", { case NonCanonical(_, _) => true; case _ => false }),
-    ("bignum leading zero", hex"c2490001000000000000000000", { case NonCanonical(_, _) => true; case _ => false }),
-    ("rational with denominator 1", hex"d81e820101", { case NonCanonical(_, _) => true; case _ => false }),
-    ("unreduced rational", hex"d81e820204", { case NonCanonical(_, _) => true; case _ => false }),
-    ("unsorted map keys", hex"a2616201616101", { case NonCanonical(_, _) => true; case _ => false }),
-    ("duplicate map keys", hex"a2616101616102", { case NonCanonical(_, _) => true; case _ => false }),
-    ("null map value", hex"a16161f6", { case NonCanonical(_, _) => true; case _ => false }),
-    ("non-text key", hex"a10101", { case Unsupported(_, _) => true; case _ => false }),
-    ("surrogate in UTF-8", hex"63eda080", { case InvalidUtf8(_) => true; case _ => false }),
-    ("overlong UTF-8", hex"62c0af", { case InvalidUtf8(_) => true; case _ => false }),
-    ("trailing bytes", hex"0000", { case TrailingBytes(_) => true; case _ => false }),
-    ("truncated", hex"1a0001", { case UnexpectedEnd(_) => true; case _ => false }),
-    ("huge claimed length", hex"9bffffffffffffffff", { case UnexpectedEnd(_) => true; case _ => false })
+  private val rejected: List[(String, ByteVector, CanonicalError)] = List(
+    ("non-shortest uint", hex"1817", NonCanonical(0, NonCanonicalReason.NonShortestArgument)),
+    ("non-shortest length", hex"780161", NonCanonical(0, NonCanonicalReason.NonShortestArgument)),
+    ("indefinite array", hex"9f01ff", Unsupported(0, UnsupportedItem.IndefiniteLength)),
+    ("half float", hex"f93c00", Unsupported(0, UnsupportedItem.FloatOrSimple(25))),
+    ("double", hex"fb3ff0000000000000", Unsupported(0, UnsupportedItem.FloatOrSimple(27))),
+    ("undefined", hex"f7", Unsupported(0, UnsupportedItem.SimpleValue(23))),
+    ("unknown tag", hex"c11a514b67b0", Unsupported(0, UnsupportedItem.Tag(1))),
+    ("bignum in 64-bit range", hex"c24101", NonCanonical(0, NonCanonicalReason.BignumInRange)),
+    ("bignum leading zero", hex"c2490001000000000000000000", NonCanonical(0, NonCanonicalReason.BignumLeadingZero)),
+    ("rational with denominator 1", hex"d81e820101", NonCanonical(0, NonCanonicalReason.RationalDenominator)),
+    ("unreduced rational", hex"d81e820204", NonCanonical(0, NonCanonicalReason.RationalNotReduced)),
+    ("unsorted map keys", hex"a2616201616101", NonCanonical(4, NonCanonicalReason.KeyOrder)),
+    ("duplicate map keys", hex"a2616101616102", NonCanonical(4, NonCanonicalReason.KeyOrder)),
+    ("null map value", hex"a16161f6", NonCanonical(3, NonCanonicalReason.NullMapValue)),
+    ("non-text key", hex"a10101", Unsupported(1, UnsupportedItem.NonTextKey)),
+    ("surrogate in UTF-8", hex"63eda080", InvalidUtf8(1)),
+    ("overlong UTF-8", hex"62c0af", InvalidUtf8(1)),
+    ("trailing bytes", hex"0000", TrailingBytes(1)),
+    ("truncated", hex"1a0001", UnexpectedEnd(1)),
+    ("huge claimed length", hex"9bffffffffffffffff", UnexpectedEnd(9))
   )
 
   rejected.foreach {
-    case (name, bytes, isExpected) =>
-      pureTest(s"rejects non-canonical input: $name") {
-        Cbor.decode(bytes) match {
-          case Left(e)  => expect(isExpected(e), s"unexpected error $e for ${bytes.toHex}")
-          case Right(v) => failure(s"accepted ${bytes.toHex} as $v")
-        }
+    case (name, bytes, expected) =>
+      pureTest(s"rejects non-canonical input with its whole refusal: $name") {
+        expect.same(Left(expected), Cbor.decode(bytes))
       }
   }
 

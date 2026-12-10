@@ -19,7 +19,7 @@ describe("canonical_encoding_v2.json", () => {
   test("the refusal corpus has exactly the rows each table below runs: none dropped, none added unseen", () => {
     expect(rejected, "JSON refusals").toHaveLength(67);
     expect(accepted, "JSON accepted").toHaveLength(71);
-    expect(vectors.cborRejections, "CBOR refusals").toHaveLength(62);
+    expect(vectors.cborRejections, "CBOR refusals").toHaveLength(80);
     expect(vectors.renderRejections, "render refusals").toHaveLength(3);
     expect(vectors.limits, "limit rows").toHaveLength(19);
   });
