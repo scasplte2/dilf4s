@@ -111,12 +111,37 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
 
   private def bound(hi: Int, suffix: String): String = if (hi == Int.MaxValue) "None" else s"Some($hi$suffix)"
 
-  private final case class Field(key: String, name: String, tpe: String, codec: String, optional: Boolean)
+  /**
+   * A field of a record or of an error's kind: its key, Scala name and type, its codec's expression, whether it is
+   * optional, and whether its codec is built rather than one the core holds as a value ([[held]]).
+   */
+  private final case class Field(key: String, name: String, tpe: String, codec: String, optional: Boolean, built: Boolean)
+
+  /** Whether the codec of `t` ([[tc]]) is one the core holds as a value, named as it is, rather than built. */
+  private def held(t: FieldType): Boolean = t match {
+    case FieldType.Uint | FieldType.Int | FieldType.Nint | FieldType.Bytes | FieldType.Text | FieldType.Bool => true
+    case FieldType.AnyValue | FieldType.Preview                                                              => true
+    case _                                                                                                   => false
+  }
+
+  /**
+   * The codec of `f`, a field of a record or of the error kind `kind`, as its companion's encoder and decoder name it: a
+   * built codec is built once, by the companion ([[builtCodecs]]), so what is found from how it was built (its misuse,
+   * `CanonicalDecoder.misuse`, a walk of every decoder it reaches) is found once, never again for each value encoded or
+   * decoded; one the core holds is named as it is. No rule or field has an underscore ([[words]]), nor any kind
+   * (`Profile` admits `[A-Z][A-Za-z0-9]*`), so `field_`, the kind and the field name one codec, and no other member.
+   */
+  private def codecOf(kind: Option[String], f: Field): String =
+    if (f.built) s"field_${kind.fold("")(k => s"${k}_")}${f.name.stripPrefix("`").stripSuffix("`")}" else f.codec
+
+  /** The companion's built field codecs ([[codecOf]]), each built when first used, once construction is over. */
+  private def builtCodecs(kind: Option[String], fs: Vector[Field]): Vector[String] =
+    fs.filter(_.built).map(f => s"  private lazy val ${codecOf(kind, f)}: Codec[${f.tpe}] = ${f.codec}")
 
   private def fields(rule: QName, profiled: Vector[ProfileField], full: Boolean = false): Either[GenError, Vector[Field]] = {
     val fs = profiled.map { f =>
       val (t, c) = tc(rule, f.tpe, full)
-      Field(f.key, fieldName(f.key), t, c, f.optional)
+      Field(f.key, fieldName(f.key), t, c, f.optional, !held(f.tpe))
     }
     fs.groupBy(_.name)
       .toVector
@@ -131,11 +156,13 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
       val n = typeName(rule)
       val params = fs.map(f => s"${f.name}: ${if (f.optional) s"Option[${f.tpe}]" else f.tpe}").mkString(", ")
       val enc = fs
-        .map(f => s"""        Codec.${if (f.optional) "optionalField" else "field"}("${f.key}", ${f.codec}, a.${f.name}, inner)""")
+        .map(f => s"""        Codec.${if (f.optional) "optionalField" else "field"}("${f.key}", ${codecOf(None, f)}, a.${f.name}, inner)""")
         .mkString(",\n")
       val keys = fs.map(f => s""""${f.key}"""").mkString(", ")
       val dec = fs
-        .map(f => s"""        ${f.name} <- fields$$.${if (f.optional) "optional" else "required"}("${f.key}")(using ${f.codec}.decoder)""")
+        .map(f =>
+          s"""        ${f.name} <- fields$$.${if (f.optional) "optional" else "required"}("${f.key}")(using ${codecOf(None, f)}.decoder)"""
+        )
         .mkString("\n")
       val body =
         if (fs.isEmpty) s"CanonicalDecoder.decoded($n())"
@@ -146,7 +173,7 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
       s"""${recordDoc(rule, profiled, fs)}final case class $n($params)$walked
          |
          |object $n {
-         |  lazy val codec: Codec[$n] = Codec.leveled(
+         |${builtCodecs(None, fs).map(_ + "\n").mkString}  lazy val codec: Codec[$n] = Codec.leveled(
          |    (${if (fs.isEmpty) "_" else "a"}, level) =>
          |      Codec.record(level)(${if (fs.isEmpty) "_" else "inner"} => List(
          |$enc
@@ -519,9 +546,10 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
         case (c, fs) =>
           val kind = s"""            Codec.field("kind", Codec.text, ${literal(c.kind)}, inner)"""
           val entries =
-            kind +: fs.map(f =>
-              s"""            Codec.${if (f.optional) "optionalField" else "field"}("${f.key}", ${f.codec}, a.${f.name}, inner)"""
-            )
+            kind +: fs.map { f =>
+              val codec = codecOf(Some(c.kind), f)
+              s"""            Codec.${if (f.optional) "optionalField" else "field"}("${f.key}", $codec, a.${f.name}, inner)"""
+            }
           // kinds named through the family, so a kind named like a core type is never taken for an import of it
           val pattern = if (fs.isEmpty) s"$n.${c.kind}" else s"a: $n.${c.kind}"
           s"        case $pattern =>\n          Codec.record(level)(inner => List(\n${entries.mkString(",\n")}\n          ))"
@@ -532,12 +560,10 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
           val build =
             if (fs.isEmpty) s"{ _ => $Core.CanonicalDecoder.decoded($n.${c.kind}) }"
             else {
-              val dec = fs
-                .map(f =>
-                  s"""            ${f.name} <- fields$$.${
-                      if (f.optional) "optional" else "required"
-                    }("${f.key}")(using ${f.codec}.decoder)"""
-                )
+              val dec = fs.map { f =>
+                val codec = codecOf(Some(c.kind), f)
+                s"""            ${f.name} <- fields$$.${if (f.optional) "optional" else "required"}("${f.key}")(using $codec.decoder)"""
+              }
                 .mkString("\n")
               s"{ fields$$ =>\n          for {\n$dec\n          } yield $n.${c.kind}(${fs.map(_.name).mkString(", ")})\n        }"
             }
@@ -566,7 +592,7 @@ final class CanonicalEmitter(schema: Schema, packagePrefix: String) {
          |object $n {
          |${members.mkString("\n\n")}
          |
-         |  lazy val codec: Codec[$n] = Codec.leveled(
+         |${withFields.flatMap((c, fs) => builtCodecs(Some(c.kind), fs)).map(_ + "\n").mkString}  lazy val codec: Codec[$n] = Codec.leveled(
          |    (value, level) =>
          |      value match {
          |${encodes.mkString("\n")}

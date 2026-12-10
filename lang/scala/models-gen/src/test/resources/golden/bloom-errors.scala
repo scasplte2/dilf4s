@@ -74,35 +74,46 @@ object BloomError {
     def kind: BloomErrorKind = BloomErrorKind.InvalidShape
   }
 
+  private lazy val field_InvalidBits_actual: Codec[Int] = Codec.intIn(-2147483648, 2147483647)
+  private lazy val field_InvalidBits_minimum: Codec[Int] = Codec.intIn(0, 2147483647)
+  private lazy val field_InvalidBits_maximum: Codec[Int] = Codec.intIn(0, 2147483647)
+  private lazy val field_InvalidHashes_actual: Codec[Int] = Codec.intIn(-2147483648, 2147483647)
+  private lazy val field_InvalidHashes_maximum: Codec[Int] = Codec.intIn(0, 2147483647)
+  private lazy val field_Mismatch_leftBits: Codec[Int] = Codec.intIn(0, 2147483647)
+  private lazy val field_Mismatch_leftHashes: Codec[Int] = Codec.intIn(0, 2147483647)
+  private lazy val field_Mismatch_rightBits: Codec[Int] = Codec.intIn(0, 2147483647)
+  private lazy val field_Mismatch_rightHashes: Codec[Int] = Codec.intIn(0, 2147483647)
+  private lazy val field_ByteLength_expected: Codec[Int] = Codec.intIn(0, 2147483647)
+  private lazy val field_ByteLength_actual: Codec[Long] = Codec.longIn(0L, 9223372036854775807L)
   lazy val codec: Codec[BloomError] = Codec.leveled(
     (value, level) =>
       value match {
         case a: BloomError.InvalidBits =>
           Codec.record(level)(inner => List(
             Codec.field("kind", Codec.text, "InvalidBits", inner),
-            Codec.field("actual", Codec.intIn(-2147483648, 2147483647), a.actual, inner),
-            Codec.field("minimum", Codec.intIn(0, 2147483647), a.minimum, inner),
-            Codec.field("maximum", Codec.intIn(0, 2147483647), a.maximum, inner)
+            Codec.field("actual", field_InvalidBits_actual, a.actual, inner),
+            Codec.field("minimum", field_InvalidBits_minimum, a.minimum, inner),
+            Codec.field("maximum", field_InvalidBits_maximum, a.maximum, inner)
           ))
         case a: BloomError.InvalidHashes =>
           Codec.record(level)(inner => List(
             Codec.field("kind", Codec.text, "InvalidHashes", inner),
-            Codec.field("actual", Codec.intIn(-2147483648, 2147483647), a.actual, inner),
-            Codec.field("maximum", Codec.intIn(0, 2147483647), a.maximum, inner)
+            Codec.field("actual", field_InvalidHashes_actual, a.actual, inner),
+            Codec.field("maximum", field_InvalidHashes_maximum, a.maximum, inner)
           ))
         case a: BloomError.Mismatch =>
           Codec.record(level)(inner => List(
             Codec.field("kind", Codec.text, "Mismatch", inner),
-            Codec.field("leftBits", Codec.intIn(0, 2147483647), a.leftBits, inner),
-            Codec.field("leftHashes", Codec.intIn(0, 2147483647), a.leftHashes, inner),
-            Codec.field("rightBits", Codec.intIn(0, 2147483647), a.rightBits, inner),
-            Codec.field("rightHashes", Codec.intIn(0, 2147483647), a.rightHashes, inner)
+            Codec.field("leftBits", field_Mismatch_leftBits, a.leftBits, inner),
+            Codec.field("leftHashes", field_Mismatch_leftHashes, a.leftHashes, inner),
+            Codec.field("rightBits", field_Mismatch_rightBits, a.rightBits, inner),
+            Codec.field("rightHashes", field_Mismatch_rightHashes, a.rightHashes, inner)
           ))
         case a: BloomError.ByteLength =>
           Codec.record(level)(inner => List(
             Codec.field("kind", Codec.text, "ByteLength", inner),
-            Codec.field("expected", Codec.intIn(0, 2147483647), a.expected, inner),
-            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+            Codec.field("expected", field_ByteLength_expected, a.expected, inner),
+            Codec.field("actual", field_ByteLength_actual, a.actual, inner)
           ))
         case BloomError.InvalidFields =>
           Codec.record(level)(inner => List(
@@ -116,29 +127,29 @@ object BloomError {
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[BloomError](
       "InvalidBits" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[BloomError](Set("kind", "actual", "minimum", "maximum")) { fields$ =>
           for {
-            actual <- fields$.required("actual")(using Codec.intIn(-2147483648, 2147483647).decoder)
-            minimum <- fields$.required("minimum")(using Codec.intIn(0, 2147483647).decoder)
-            maximum <- fields$.required("maximum")(using Codec.intIn(0, 2147483647).decoder)
+            actual <- fields$.required("actual")(using field_InvalidBits_actual.decoder)
+            minimum <- fields$.required("minimum")(using field_InvalidBits_minimum.decoder)
+            maximum <- fields$.required("maximum")(using field_InvalidBits_maximum.decoder)
           } yield BloomError.InvalidBits(actual, minimum, maximum)
         },
       "InvalidHashes" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[BloomError](Set("kind", "actual", "maximum")) { fields$ =>
           for {
-            actual <- fields$.required("actual")(using Codec.intIn(-2147483648, 2147483647).decoder)
-            maximum <- fields$.required("maximum")(using Codec.intIn(0, 2147483647).decoder)
+            actual <- fields$.required("actual")(using field_InvalidHashes_actual.decoder)
+            maximum <- fields$.required("maximum")(using field_InvalidHashes_maximum.decoder)
           } yield BloomError.InvalidHashes(actual, maximum)
         },
       "Mismatch" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[BloomError](Set("kind", "leftBits", "leftHashes", "rightBits", "rightHashes")) { fields$ =>
           for {
-            leftBits <- fields$.required("leftBits")(using Codec.intIn(0, 2147483647).decoder)
-            leftHashes <- fields$.required("leftHashes")(using Codec.intIn(0, 2147483647).decoder)
-            rightBits <- fields$.required("rightBits")(using Codec.intIn(0, 2147483647).decoder)
-            rightHashes <- fields$.required("rightHashes")(using Codec.intIn(0, 2147483647).decoder)
+            leftBits <- fields$.required("leftBits")(using field_Mismatch_leftBits.decoder)
+            leftHashes <- fields$.required("leftHashes")(using field_Mismatch_leftHashes.decoder)
+            rightBits <- fields$.required("rightBits")(using field_Mismatch_rightBits.decoder)
+            rightHashes <- fields$.required("rightHashes")(using field_Mismatch_rightHashes.decoder)
           } yield BloomError.Mismatch(leftBits, leftHashes, rightBits, rightHashes)
         },
       "ByteLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[BloomError](Set("kind", "expected", "actual")) { fields$ =>
           for {
-            expected <- fields$.required("expected")(using Codec.intIn(0, 2147483647).decoder)
-            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            expected <- fields$.required("expected")(using field_ByteLength_expected.decoder)
+            actual <- fields$.required("actual")(using field_ByteLength_actual.decoder)
           } yield BloomError.ByteLength(expected, actual)
         },
       "InvalidFields" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[BloomError](Set("kind")) { _ => xyz.kd5ujc.core.canonical.CanonicalDecoder.decoded(BloomError.InvalidFields) },

@@ -7,18 +7,20 @@ import xyz.kd5ujc.core.canonical.{Canonical, CanonicalDecoder, Codec}
 final case class TrieBranch(s: TrieSegment, v: Option[ByteVector], c: TrieChildren)
 
 object TrieBranch {
+  private lazy val field_s: Codec[TrieSegment] = Codec.defer(TrieSegment.codec)
+  private lazy val field_c: Codec[TrieChildren] = Codec.defer(TrieChildren.codec)
   lazy val codec: Codec[TrieBranch] = Codec.leveled(
     (a, level) =>
       Codec.record(level)(inner => List(
-        Codec.field("s", Codec.defer(TrieSegment.codec), a.s, inner),
+        Codec.field("s", field_s, a.s, inner),
         Codec.optionalField("v", Codec.bytes, a.v, inner),
-        Codec.field("c", Codec.defer(TrieChildren.codec), a.c, inner)
+        Codec.field("c", field_c, a.c, inner)
       )),
     CanonicalDecoder.record(Set("s", "v", "c")) { fields$ =>
       for {
-        s <- fields$.required("s")(using Codec.defer(TrieSegment.codec).decoder)
+        s <- fields$.required("s")(using field_s.decoder)
         v <- fields$.optional("v")(using Codec.bytes.decoder)
-        c <- fields$.required("c")(using Codec.defer(TrieChildren.codec).decoder)
+        c <- fields$.required("c")(using field_c.decoder)
       } yield TrieBranch(s, v, c)
     }
   )
@@ -44,15 +46,16 @@ object TrieChildren {
 final case class TrieLeaf(s: TrieSegment, v: ByteVector)
 
 object TrieLeaf {
+  private lazy val field_s: Codec[TrieSegment] = Codec.defer(TrieSegment.codec)
   lazy val codec: Codec[TrieLeaf] = Codec.leveled(
     (a, level) =>
       Codec.record(level)(inner => List(
-        Codec.field("s", Codec.defer(TrieSegment.codec), a.s, inner),
+        Codec.field("s", field_s, a.s, inner),
         Codec.field("v", Codec.bytes, a.v, inner)
       )),
     CanonicalDecoder.record(Set("s", "v")) { fields$ =>
       for {
-        s <- fields$.required("s")(using Codec.defer(TrieSegment.codec).decoder)
+        s <- fields$.required("s")(using field_s.decoder)
         v <- fields$.required("v")(using Codec.bytes.decoder)
       } yield TrieLeaf(s, v)
     }
@@ -69,17 +72,18 @@ object TrieLeaf {
 final case class TrieNode(s: TrieSegment, v: Option[ByteVector], l: Option[ByteVector], r: Option[ByteVector])
 
 object TrieNode {
+  private lazy val field_s: Codec[TrieSegment] = Codec.defer(TrieSegment.codec)
   lazy val codec: Codec[TrieNode] = Codec.leveled(
     (a, level) =>
       Codec.record(level)(inner => List(
-        Codec.field("s", Codec.defer(TrieSegment.codec), a.s, inner),
+        Codec.field("s", field_s, a.s, inner),
         Codec.optionalField("v", Codec.bytes, a.v, inner),
         Codec.optionalField("l", Codec.bytes, a.l, inner),
         Codec.optionalField("r", Codec.bytes, a.r, inner)
       )),
     CanonicalDecoder.record(Set("s", "v", "l", "r")) { fields$ =>
       for {
-        s <- fields$.required("s")(using Codec.defer(TrieSegment.codec).decoder)
+        s <- fields$.required("s")(using field_s.decoder)
         v <- fields$.optional("v")(using Codec.bytes.decoder)
         l <- fields$.optional("l")(using Codec.bytes.decoder)
         r <- fields$.optional("r")(using Codec.bytes.decoder)
@@ -117,15 +121,16 @@ object TrieRecord {
 final case class TrieSegment(n: Long, b: ByteVector)
 
 object TrieSegment {
+  private lazy val field_n: Codec[Long] = Codec.longIn(0L, 9223372036854775807L)
   lazy val codec: Codec[TrieSegment] = Codec.leveled(
     (a, level) =>
       Codec.record(level)(inner => List(
-        Codec.field("n", Codec.longIn(0L, 9223372036854775807L), a.n, inner),
+        Codec.field("n", field_n, a.n, inner),
         Codec.field("b", Codec.bytes, a.b, inner)
       )),
     CanonicalDecoder.record(Set("n", "b")) { fields$ =>
       for {
-        n <- fields$.required("n")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+        n <- fields$.required("n")(using field_n.decoder)
         b <- fields$.required("b")(using Codec.bytes.decoder)
       } yield TrieSegment(n, b)
     }

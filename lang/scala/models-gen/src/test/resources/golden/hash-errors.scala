@@ -111,20 +111,27 @@ object HashError {
     def kind: HashErrorKind = HashErrorKind.UnknownAlgorithm
   }
 
+  private lazy val field_InvalidLength_algorithm: Codec[xyz.kd5ujc.models.hash_errors.HashAlgorithm] = Codec.defer(xyz.kd5ujc.models.hash_errors.HashAlgorithm.codec)
+  private lazy val field_InvalidLength_expected: Codec[Long] = Codec.longIn(0L, 9007199254740991L)
+  private lazy val field_InvalidLength_actual: Codec[Long] = Codec.longIn(0L, 9223372036854775807L)
+  private lazy val field_InvalidHex_offset: Codec[Long] = Codec.longIn(0L, 9007199254740991L)
+  private lazy val field_InvalidExpansion_refusal: Codec[xyz.kd5ujc.models.hash_errors.ExpansionRefusal] = Codec.defer(xyz.kd5ujc.models.hash_errors.ExpansionRefusal.codec)
+  private lazy val field_InvalidExpansion_algorithm: Codec[xyz.kd5ujc.models.hash_errors.HashAlgorithm] = Codec.defer(xyz.kd5ujc.models.hash_errors.HashAlgorithm.codec)
+  private lazy val field_InvalidExpansion_limit: Codec[Long] = Codec.longIn(0L, 9007199254740991L)
   lazy val codec: Codec[HashError] = Codec.leveled(
     (value, level) =>
       value match {
         case a: HashError.InvalidLength =>
           Codec.record(level)(inner => List(
             Codec.field("kind", Codec.text, "InvalidLength", inner),
-            Codec.field("algorithm", Codec.defer(xyz.kd5ujc.models.hash_errors.HashAlgorithm.codec), a.algorithm, inner),
-            Codec.field("expected", Codec.longIn(0L, 9007199254740991L), a.expected, inner),
-            Codec.field("actual", Codec.longIn(0L, 9223372036854775807L), a.actual, inner)
+            Codec.field("algorithm", field_InvalidLength_algorithm, a.algorithm, inner),
+            Codec.field("expected", field_InvalidLength_expected, a.expected, inner),
+            Codec.field("actual", field_InvalidLength_actual, a.actual, inner)
           ))
         case a: HashError.InvalidHex =>
           Codec.record(level)(inner => List(
             Codec.field("kind", Codec.text, "InvalidHex", inner),
-            Codec.field("offset", Codec.longIn(0L, 9007199254740991L), a.offset, inner)
+            Codec.field("offset", field_InvalidHex_offset, a.offset, inner)
           ))
         case a: HashError.InvalidDomainTag =>
           Codec.record(level)(inner => List(
@@ -134,9 +141,9 @@ object HashError {
         case a: HashError.InvalidExpansion =>
           Codec.record(level)(inner => List(
             Codec.field("kind", Codec.text, "InvalidExpansion", inner),
-            Codec.field("refusal", Codec.defer(xyz.kd5ujc.models.hash_errors.ExpansionRefusal.codec), a.refusal, inner),
-            Codec.field("algorithm", Codec.defer(xyz.kd5ujc.models.hash_errors.HashAlgorithm.codec), a.algorithm, inner),
-            Codec.field("limit", Codec.longIn(0L, 9007199254740991L), a.limit, inner)
+            Codec.field("refusal", field_InvalidExpansion_refusal, a.refusal, inner),
+            Codec.field("algorithm", field_InvalidExpansion_algorithm, a.algorithm, inner),
+            Codec.field("limit", field_InvalidExpansion_limit, a.limit, inner)
           ))
         case a: HashError.UnknownAlgorithm =>
           Codec.record(level)(inner => List(
@@ -147,14 +154,14 @@ object HashError {
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[HashError](
       "InvalidLength" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[HashError](Set("kind", "algorithm", "expected", "actual")) { fields$ =>
           for {
-            algorithm <- fields$.required("algorithm")(using Codec.defer(xyz.kd5ujc.models.hash_errors.HashAlgorithm.codec).decoder)
-            expected <- fields$.required("expected")(using Codec.longIn(0L, 9007199254740991L).decoder)
-            actual <- fields$.required("actual")(using Codec.longIn(0L, 9223372036854775807L).decoder)
+            algorithm <- fields$.required("algorithm")(using field_InvalidLength_algorithm.decoder)
+            expected <- fields$.required("expected")(using field_InvalidLength_expected.decoder)
+            actual <- fields$.required("actual")(using field_InvalidLength_actual.decoder)
           } yield HashError.InvalidLength(algorithm, expected, actual)
         },
       "InvalidHex" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[HashError](Set("kind", "offset")) { fields$ =>
           for {
-            offset <- fields$.required("offset")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            offset <- fields$.required("offset")(using field_InvalidHex_offset.decoder)
           } yield HashError.InvalidHex(offset)
         },
       "InvalidDomainTag" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[HashError](Set("kind", "tag")) { fields$ =>
@@ -164,9 +171,9 @@ object HashError {
         },
       "InvalidExpansion" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[HashError](Set("kind", "refusal", "algorithm", "limit")) { fields$ =>
           for {
-            refusal <- fields$.required("refusal")(using Codec.defer(xyz.kd5ujc.models.hash_errors.ExpansionRefusal.codec).decoder)
-            algorithm <- fields$.required("algorithm")(using Codec.defer(xyz.kd5ujc.models.hash_errors.HashAlgorithm.codec).decoder)
-            limit <- fields$.required("limit")(using Codec.longIn(0L, 9007199254740991L).decoder)
+            refusal <- fields$.required("refusal")(using field_InvalidExpansion_refusal.decoder)
+            algorithm <- fields$.required("algorithm")(using field_InvalidExpansion_algorithm.decoder)
+            limit <- fields$.required("limit")(using field_InvalidExpansion_limit.decoder)
           } yield HashError.InvalidExpansion(refusal, algorithm, limit)
         },
       "UnknownAlgorithm" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[HashError](Set("kind", "name")) { fields$ =>

@@ -301,8 +301,9 @@ object Codec {
    * from a misused part ([[vector]], [[textMap]], [[sizedMatching]], [[Codec.imap]], [[CanonicalDecoder.family]], a
    * [[defer]]red reference, a decoder's [[choice]] of a misused alternative, found when the codec is first used) is
    * misused as it is, so no empty array or map hides it; a record's field ([[optionalField]],
-   * [[CanonicalDecoder.Fields]]) is built as it is encoded or decoded, and its misuse is refused before the field is
-   * looked up.
+   * [[CanonicalDecoder.Fields]]) is no part of the record's codec: its misuse is refused as the field is encoded or
+   * decoded, before the field is looked up (a generated record's companion builds each field's codec once, on first use,
+   * so its misuse is found once).
    */
   def misused[A](how: CodecMisuse): Codec[A] =
     Codec(_ => mismatch(SchemaReason.Misuse(how)).asLeft, CanonicalDecoder.misused(how))
@@ -445,20 +446,20 @@ object Codec {
     )(misused)
   }
 
+  /** A preview's length, built once, so [[preview]] never builds it (or walks its misuse) again for each preview. */
+  private val previewLength: Codec[Long] = longIn(0L, Preview.MaxDecodedLength)
+
   /**
    * A preview by its normative fields, `{"head": text, "length": uint}` (conformance.md section 8): decoded only as
    * [[Preview.of]] could have built it ([[Preview.decoded]]), its length at most [[Preview.MaxDecodedLength]].
    */
   val preview: Codec[Preview] =
     leveled(
-      (p, level) =>
-        record(level)(inner =>
-          List(field("head", text, p.head, inner), field("length", longIn(0L, Preview.MaxDecodedLength), p.length, inner))
-        ),
+      (p, level) => record(level)(inner => List(field("head", text, p.head, inner), field("length", previewLength, p.length, inner))),
       CanonicalDecoder.record(Set("head", "length")) { f =>
         for {
           head   <- f.required("head")(using CanonicalDecoder.text)
-          length <- f.required("length")(using CanonicalDecoder.longIn(0L, Preview.MaxDecodedLength))
+          length <- f.required("length")(using previewLength.decoder)
           p      <- CanonicalDecoder.lifted(Preview.decoded(head, length).leftMap(r => DecodeFailure(Nil, DecodeReason.InvalidPreview(r))))
         } yield p
       }
