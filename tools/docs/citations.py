@@ -17,16 +17,16 @@ that name. A citation of code outside the repository is listed in EXTERNAL, exac
                  base citation there alone means the same, and is never rewritten. Every citation is checked as
                  `check` checks it; one the diff wrote is only checked.
                  It fails where it knows a citation is wrong: its lines moved; a cited line was removed, or rewritten
-                 into lines none of which, alone or joined with the lines after it, is like it (when its text was on
-                 one line of its file and is on one line now, the error names that line, which may hold the same code
-                 or other code, and --fix never takes it); a cited line changed and its place is known elsewhere; a
-                 range's ends moved while lines inside it changed; its file was deleted or moved. It warns where it
-                 cannot tell: a cited line edited in place, a range changed inside with its ends in place, a cited
-                 line rewritten with the lines around it into lines like it (split by a formatter, say), any of the
-                 above on a new row, unlike the line it replaced, which may mean the new line, and a citation that
-                 failed `check` at the base, which is not carried, only checked as written. One that keeps its numbers
-                 while the lines it named moved reads as moved; to mean what is now at those numbers, write its path
-                 another way.
+                 into lines none of which, alone or joined with the lines after it, is like it (when its hunk wrote
+                 its text again once elsewhere, or its text was on one line of its file and is on one line now, the
+                 error names that line, which may hold the same code or other code, and --fix never takes it); a cited
+                 line changed and its place is known elsewhere; a range's ends moved while lines inside it changed;
+                 its file was deleted or moved. It warns where it cannot tell: a cited line edited in place, a range
+                 changed inside with its ends in place, a cited line rewritten with the lines around it into lines
+                 like it (split by a formatter, say), any of the above on a new row, unlike the line it replaced,
+                 which may mean the new line, and a citation that failed `check` at the base, which is not carried,
+                 only checked as written. One that keeps its numbers while the lines it named moved reads as moved; to
+                 mean what is now at those numbers, write its path another way.
   races <base>   for each merge commit from <base> to HEAD, the citations one side of it wrote since the sides forked
                  that the merge's other sides made wrong, or may have, as follow judges them, and that are so still in
                  the working tree. At a pull request's merge commit, with <base> its first parent, only the pull
@@ -761,7 +761,7 @@ class Move(enum.Enum):
     SHIFTED = enum.auto()
     INTERIOR = enum.auto()    # a range whose first and last lines are there unchanged, with lines inside it changed
     MODIFIED = enum.auto()    # a cited line edited, or the span rewritten: placed only for a line edited one for one
-    ELSEWHERE = enum.auto()   # a cited line DELETED here whose text is on one line of the file before and after
+    ELSEWHERE = enum.auto()   # a cited line DELETED whose text is again once in its hunk, or on one line of its file
     DELETED = enum.auto()     # a cited line removed, or rewritten into lines none of which, alone or joined, is like it
 
 
@@ -798,22 +798,23 @@ def collapsed(line):
 JOIN_WINDOW = 64
 
 
-def like_any(h, offset):
+def like_any(h, offset, besides=None):
     """
     Whether the line at offset among a hunk's removed lines is like one of the hunk's new lines, or like a run of two
     or more of them joined, whitespace collapsed: a line a formatter split. A join longer than 2 / SIMILAR - 1 times
-    the line cannot be like it.
+    the line cannot be like it. besides, the offset of a new line, leaves that line out.
     """
     old = h.old_lines[offset]
-    if any(similar(old, new) for new in h.new_lines):
+    new_lines = h.new_lines if besides is None else h.new_lines[:besides] + h.new_lines[besides + 1:]
+    if any(similar(old, new) for new in new_lines):
         return True
     cited, news = collapsed(old), {}
     longest = len(cited) * (2 / SIMILAR - 1)
-    near = offset * len(h.new_lines) // len(h.old_lines)
-    for i in range(max(0, near - JOIN_WINDOW), min(len(h.new_lines), near + JOIN_WINDOW + 1)):
-        joined = news.setdefault(i, collapsed(h.new_lines[i]))
-        for j in range(i + 1, len(h.new_lines)):
-            new = news.setdefault(j, collapsed(h.new_lines[j]))
+    near = offset * len(new_lines) // len(h.old_lines)
+    for i in range(max(0, near - JOIN_WINDOW), min(len(new_lines), near + JOIN_WINDOW + 1)):
+        joined = news.setdefault(i, collapsed(new_lines[i]))
+        for j in range(i + 1, len(new_lines)):
+            new = news.setdefault(j, collapsed(new_lines[j]))
             joined = f'{joined} {new}' if joined and new else joined or new
             if len(joined) > longest:
                 break
@@ -867,28 +868,30 @@ def unchanged_at(hunks, line):
 
 def carry(hunks, span, files=None):
     """
-    A span's place after the diff: (Move, the new span or None). Lines that only moved are KEPT or SHIFTED, and so
-    is a cited line its hunk removed and wrote again, unchanged, once. A range whose first and last lines are there
-    unchanged, with lines inside it removed, added or edited, is INTERIOR, from one to the other. A cited line its
-    hunk removed, or rewrote into lines none of which, alone or joined with the lines after it, is like it, is
-    DELETED: so is a range whose first or last line is. Given files (a function giving the file's lines at the base
-    and after), a cited line DELETED whose text is on one line of each is ELSEWHERE, with that line. A cited line
-    rewritten one line for one into a line like it is MODIFIED, where the lines before it put it; any other rewrite
-    of a cited line is MODIFIED with no place.
+    A span's place after the diff: (Move, the new span or None). Lines that only moved are KEPT or SHIFTED, and so is
+    a cited line its hunk removed and wrote again, unchanged, once, at its own number. A range whose first and last
+    lines are there unchanged, with lines inside it removed, added or edited, is INTERIOR, from one to the other. A
+    cited line its hunk removed, or rewrote into lines none of which, alone or joined with the lines after it, is like
+    it, is DELETED: so is a range whose first or last line is. A cited line DELETED whose text its hunk wrote again
+    once elsewhere, or, given files (a function giving the file's lines at the base and after), whose text is on one
+    line of each, is ELSEWHERE, with that line: the same text may be other code, so that copy is not a line like it.
+    A cited line rewritten one line for one into a line like it is MODIFIED, where the lines before it put it; any
+    other rewrite of a cited line is MODIFIED with no place.
     """
     delta, touched = touching(hunks, span)
     if not touched:
         return (Move.KEPT if delta == 0 else Move.SHIFTED), Span(span.first + delta, span.last + delta)
     first, last = unchanged_at(hunks, span.first), unchanged_at(hunks, span.last)
-    if span.first == span.last and first is not None:
-        return (Move.KEPT if first == span.first else Move.SHIFTED), Span(first, first)
+    if span.first == span.last and first == span.first:
+        return Move.KEPT, Span(first, first)
     if span.first < span.last and first is not None and last is not None and first < last:
         return Move.INTERIOR, Span(first, last)
+    copy = first if span.first == span.last else None
 
     def edges_like():
         for line in {span.first, span.last}:
             h = next((h for h in touched if h.old_start <= line < h.old_start + h.old_count), None)
-            if h is not None and not like_any(h, line - h.old_start):
+            if h is not None and not like_any(h, line - h.old_start, None if copy is None else copy - h.new_start):
                 return False
         return True
 
@@ -896,7 +899,8 @@ def carry(hunks, span, files=None):
             or (all(h.old_count == h.new_count == 1 for h in touched)
                 and not all(similar(h.old_lines[0], h.new_lines[0]) for h in touched)))
     if gone:
-        found = written_elsewhere(files, span.first) if span.first == span.last and files is not None else None
+        found = copy if copy is not None else (written_elsewhere(files, span.first)
+                                               if span.first == span.last and files is not None else None)
         return (Move.DELETED, None) if found is None else (Move.ELSEWHERE, Span(found, found))
     if all(h.old_count == h.new_count == 1 for h in touched):
         return Move.MODIFIED, Span(span.first + delta, span.last + delta)
@@ -1951,12 +1955,20 @@ def selftest_carry():
     cases = [(Span(1, 1), (Move.KEPT, Span(1, 1))), (Span(2, 2), (Move.KEPT, Span(2, 2))),
              (Span(3, 3), (Move.SHIFTED, Span(5, 5))), (Span(5, 5), (Move.DELETED, None)),
              (Span(6, 6), (Move.SHIFTED, Span(8, 8))), (Span(8, 8), (Move.DELETED, None)),
-             (Span(10, 11), (Move.KEPT, Span(10, 11))), (Span(12, 12), (Move.SHIFTED, Span(13, 13))),
+             (Span(10, 11), (Move.KEPT, Span(10, 11))), (Span(12, 12), (Move.ELSEWHERE, Span(13, 13))),
              (Span(2, 3), (Move.INTERIOR, Span(2, 5))), (Span(3, 4), (Move.SHIFTED, Span(5, 6))),
              (Span(13, 13), (Move.SHIFTED, Span(14, 14))), (Span(4, 5), (Move.DELETED, None)),
              (Span(5, 8), (Move.DELETED, None)), (Span(11, 12), (Move.INTERIOR, Span(11, 13)))]
     for span, expected in cases:
         assert carry(hs, span) == expected, (span, carry(hs, span), expected)
+    # a cited line its hunk wrote again once: kept at its own number; elsewhere in the hunk, the copy may be other code
+    # (a regenerated file pairs one function's `if err != nil {` with another's), so it is ELSEWHERE when no other new
+    # line of the hunk is like the cited line, and MODIFIED when one is: edited in place, its old text written below
+    gcd = b'    let g = n.gcd(d);'
+    for new, expected in (([gcd, b'x();'], (Move.KEPT, Span(12, 12))), ([b'x();', gcd], (Move.ELSEWHERE, Span(13, 13))),
+                          ([b'    let g = n.gcd(e);', gcd], (Move.MODIFIED, None))):
+        hunk = b'@@ -12,2 +12,2 @@\n-' + gcd + b'\n-tail();\n' + b''.join(b'+' + line + b'\n' for line in new)
+        assert carry(hunks_of(hunk), Span(12, 12)) == expected, (new, carry(hunks_of(hunk), Span(12, 12)))
     # one line for one: edited in place, edited where the lines before it moved it, or replaced
     assert carry(hunks_of(b'@@ -4 +4 @@\n-let a = 1;\n+let a = 2;\n'), Span(4, 4)) == (Move.MODIFIED, Span(4, 4))
     assert carry(hunks_of(b'@@ -1,0 +1 @@\n+top\n@@ -4 +5 @@\n-let a = 1;\n+let a = 2;\n'), Span(4, 4)) == (
@@ -1977,7 +1989,7 @@ def selftest_carry():
                         b'+b1\n+b2\n+b3\n+fn cited(y)\n+b5\n')
     assert carry(rewrite5, Span(12, 12)) == (Move.MODIFIED, None), carry(rewrite5, Span(12, 12))
     same5 = hunks_of(b'@@ -10,5 +10,5 @@\n-a1\n-a2\n-fn cited(x)\n-a4\n-a5\n+b1\n+b2\n+b3\n+fn cited(x)\n+b5\n')
-    assert carry(same5, Span(12, 12)) == (Move.SHIFTED, Span(13, 13))
+    assert carry(same5, Span(12, 12)) == (Move.ELSEWHERE, Span(13, 13))
     assert carry(same5, Span(11, 12)) == (Move.MODIFIED, None)
     # the boundary: a line at exactly SIMILAR to the one it replaced is edited; one just under it, replaced
     assert ratio('abcd', 'abxy') == SIMILAR and ratio('abcde', 'abxyz') < SIMILAR
