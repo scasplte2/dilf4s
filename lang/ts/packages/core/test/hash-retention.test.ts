@@ -7,7 +7,7 @@ import v8 from "node:v8";
 import vm from "node:vm";
 
 import { sha256 } from "@noble/hashes/sha2.js";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { startHash, type Hashing } from "../src/index.js";
 
@@ -91,6 +91,11 @@ const expected = (head: readonly Uint8Array[], count: number, tail: readonly Uin
 };
 
 describe("a Hashing stream releases each update made meanwhile once it absorbs it", () => {
+  // a case that fails leaves no hook, and so no stream or queue it reaches, to count in the next case's memory
+  afterEach(() => {
+    between.run = undefined;
+  });
+
   it("a later update made meanwhile that keeps throwing holds itself only, not the ones absorbed before it", { timeout: TIMEOUT }, () => {
     const s = stream();
     const base = held();

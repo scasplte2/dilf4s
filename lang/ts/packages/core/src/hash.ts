@@ -285,7 +285,7 @@ class CheckedHashing implements Hashing {
   #drain(through?: Queued): void {
     for (let first = this.#first; first !== undefined; first = this.#first) {
       const h = this.#hash.clone();
-      if (absorb(h, first.data, first.data.length)) this.#hash = h;
+      if (absorb(h, first.data, bytesLength(first.data) ?? 0)) this.#hash = h;
       const next = first.next;
       this.#first = next;
       if (next === undefined) this.#last = undefined;
