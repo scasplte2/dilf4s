@@ -16,26 +16,31 @@ that name. A citation of code outside the repository is listed in EXTERNAL, exac
                  and --fix rewrites it where its lines only moved. One on a line the diff edited is carried when one
                  base citation there alone means the same, and is never rewritten. Every citation is checked as
                  `check` checks it; one the diff wrote is only checked.
-                 It fails where it knows a citation is wrong: its lines moved; a cited line was removed, or
-                 rewritten into lines none of which is like it; a cited line changed and its place is known
-                 elsewhere; a range's ends moved while lines inside it changed; its file was deleted or moved. It
-                 warns where it cannot tell: a cited line edited in place, a range changed inside with its ends in
-                 place, a cited line rewritten with the lines around it into lines like it, and any of the above on a
-                 new row, unlike the line it replaced, which may mean the new line. A citation that failed `check`
-                 at the base is not carried, only checked as written. One that keeps its numbers while the lines it
-                 named moved reads as moved; to mean what is now at those numbers, write its path another way.
+                 It fails where it knows a citation is wrong: its lines moved, a cited line among them wherever
+                 the diff wrote it when its text is on one line of its file before and after; a cited line was
+                 removed, or rewritten into lines none of which, alone or joined with the lines after it, is like
+                 it; a cited line changed and its place is known elsewhere; a range's ends moved while lines inside
+                 it changed; its file was deleted or moved. It warns where it cannot tell: a cited line edited in
+                 place, a range changed inside with its ends in place, a cited line rewritten with the lines around
+                 it into lines like it (split by a formatter, say), any of the above on a new row, unlike the line
+                 it replaced, which may mean the new line, and a citation that failed `check` at the base, which is
+                 not carried, only checked as written. One that keeps its numbers while the lines it named moved
+                 reads as moved; to mean what is now at those numbers, write its path another way.
   races <base>   for each merge commit from <base> to HEAD, the citations one side of it wrote since the sides forked
                  that the merge's other sides made wrong, or may have, as follow judges them, and that are so still in
                  the working tree. At a pull request's merge commit, with <base> its first parent, only the pull
                  request's side counts, as `follow` carries the target's: a branch merely behind its target is never
                  failed for the target's changes.
 
-Known limits. Git pairs lines by their text: a cited line that is not unique in its hunk (a lone `}`, a repeated
-`return out;`) is carried only when the diff leaves it untouched, and the diff may leave an identical line untouched in
-its place; a short line edited a little may read as replaced, or a different short line as an edit of it. A citation
-a change writes is checked as written, not carried: a later commit of the same change that moves its line, with no
-merge between them, is not seen. A warning fails nothing, and nothing records that someone looked at it. A squash or
-rebase landing has one parent: it is checked only by its pull request's run, against the target as it was then.
+Known limits. Git pairs lines by their text: a cited line that is not unique in its hunk and its file (a lone `}`, a
+repeated `return out;`) is carried only when the diff leaves it untouched, and may read as deleted when the diff
+removes it and writes it again, even at its own number; the diff may leave an identical line untouched in its place;
+a short line edited a little may read as replaced, or a different short line as an edit of it. Where follow is wrong
+that a cited line was deleted or moved, write the citation's path another way: that makes it a new citation, checked
+as written. A citation a change writes is checked as written, not carried: a later commit of the same change that
+moves its line, with no merge between them, is not seen. A warning fails nothing, and nothing records that someone
+looked at it. A squash or rebase landing has one parent: it is checked only by its pull request's run, against the
+target as it was then.
 
 usage: citations.py check | citations.py follow <base> [--fix] | citations.py races <base> | citations.py --selftest
 """
@@ -754,7 +759,7 @@ class Move(enum.Enum):
     SHIFTED = enum.auto()
     INTERIOR = enum.auto()   # a range whose first and last lines are there unchanged, with lines inside it changed
     MODIFIED = enum.auto()   # a cited line edited, or the span rewritten: placed only for a line edited one for one
-    DELETED = enum.auto()    # a cited line removed, or rewritten into lines none of which is like it
+    DELETED = enum.auto()    # a cited line removed, or rewritten into lines none of which, alone or joined, is like it
 
 
 MOVE_ORDER = (Move.KEPT, Move.SHIFTED, Move.INTERIOR, Move.MODIFIED, Move.DELETED)
@@ -775,6 +780,43 @@ def similar(old, new):
 
 def substantive(line):
     return any(ch.isalnum() for ch in line.decode('utf-8', 'replace'))
+
+
+def collapsed(line):
+    return ' '.join(line.decode('utf-8', 'replace').split())
+
+
+def like_any(old, new_lines):
+    """
+    Whether a line its hunk removed is like one of the hunk's new lines, or like a run of two or more of them joined,
+    whitespace collapsed: a line a formatter split. A join longer than 2 / SIMILAR - 1 times the line cannot be like it.
+    """
+    if any(similar(old, new) for new in new_lines):
+        return True
+    cited, news = collapsed(old), [collapsed(new) for new in new_lines]
+    longest = len(cited) * (2 / SIMILAR - 1)
+    for i in range(len(news)):
+        joined = news[i]
+        for new in news[i + 1:]:
+            joined = f'{joined} {new}' if joined and new else joined or new
+            if len(joined) > longest:
+                break
+            matcher = difflib.SequenceMatcher(None, cited, joined, autojunk=False)
+            if matcher.quick_ratio() >= SIMILAR and matcher.ratio() >= SIMILAR:
+                return True
+    return False
+
+
+def written_elsewhere(files, line):
+    """
+    Where a cited line its hunk removed is when the diff wrote it again, unchanged, elsewhere in its file: the one
+    line of its text in the file at the base and the one in the new file. files gives the two files' lines.
+    """
+    old, new = files()
+    text = old[line - 1]
+    if any(ch.isalnum() for ch in text) and old.count(text) == 1 and new.count(text) == 1:
+        return new.index(text) + 1
+    return None
 
 
 def touching(hunks, span):
@@ -806,19 +848,23 @@ def unchanged_at(hunks, line):
     return None
 
 
-def carry(hunks, span):
+def carry(hunks, span, files=None):
     """
     A span's place after the diff: (Move, the new span or None). Lines that only moved are KEPT or SHIFTED, and so
-    is a cited line its hunk removed and wrote again, unchanged, once. A range whose first and last lines are there
-    unchanged, with lines inside it removed, added or edited, is INTERIOR, from one to the other. A cited line its
-    hunk removed, or rewrote into lines none of which is like it, is DELETED: so is a range whose first or last line
-    is. A cited line rewritten one line for one into a line like it is MODIFIED, where the lines before it put it;
-    any other rewrite of a cited line is MODIFIED with no place.
+    is a cited line its hunk removed and wrote again, unchanged, once, and, given files (a function giving the file's
+    lines at the base and after), a cited line whose text is on one line of each, which the diff moved there. A range
+    whose first and last lines are there unchanged, with lines inside it removed, added or edited, is INTERIOR, from
+    one to the other. A cited line its hunk removed, or rewrote into lines none of which, alone or joined with the
+    lines after it, is like it, is DELETED: so is a range whose first or last line is. A cited line rewritten one line
+    for one into a line like it is MODIFIED, where the lines before it put it; any other rewrite of a cited line is
+    MODIFIED with no place.
     """
     delta, touched = touching(hunks, span)
     if not touched:
         return (Move.KEPT if delta == 0 else Move.SHIFTED), Span(span.first + delta, span.last + delta)
     first, last = unchanged_at(hunks, span.first), unchanged_at(hunks, span.last)
+    if span.first == span.last and first is None and files is not None:
+        first = written_elsewhere(files, span.first)
     if span.first == span.last and first is not None:
         return (Move.KEPT if first == span.first else Move.SHIFTED), Span(first, first)
     if span.first < span.last and first is not None and last is not None and first < last:
@@ -827,7 +873,7 @@ def carry(hunks, span):
         return Move.DELETED, None
     for line in {span.first, span.last}:
         h = next((h for h in touched if h.old_start <= line < h.old_start + h.old_count), None)
-        if h is not None and not any(similar(h.old_lines[line - h.old_start], new) for new in h.new_lines):
+        if h is not None and not like_any(h.old_lines[line - h.old_start], h.new_lines):
             return Move.DELETED, None
     if all(h.old_count == h.new_count == 1 for h in touched):
         if all(similar(h.old_lines[0], h.new_lines[0]) for h in touched):
@@ -843,7 +889,7 @@ class Follow(enum.Enum):
     EDITED = enum.auto()                     # the diff wrote this citation: checked as written
     EXTERNAL = enum.auto()
     ORPHAN = enum.auto()                     # a bare `:N` with no path in force
-    WRONG_AT_BASE = enum.auto()              # it failed `check` at the base: not carried, checked as written
+    WRONG_AT_BASE = enum.auto()              # it failed `check` at the base: not carried, a warning if it passes now
     UNCHANGED = enum.auto()                  # its file, or its lines, did not move
     SHIFTED = enum.auto()                    # its lines moved, unchanged
     INSIDE_CHANGED = enum.auto()             # a range's ends in place, lines inside it changed
@@ -864,7 +910,7 @@ class Severity(enum.Enum):
 
 FOLLOW_SEVERITY = {
     Follow.EDITED: Severity.SILENT, Follow.EXTERNAL: Severity.SILENT, Follow.ORPHAN: Severity.ERROR,
-    Follow.WRONG_AT_BASE: Severity.SILENT, Follow.UNCHANGED: Severity.SILENT, Follow.SHIFTED: Severity.ERROR,
+    Follow.WRONG_AT_BASE: Severity.WARNING, Follow.UNCHANGED: Severity.SILENT, Follow.SHIFTED: Severity.ERROR,
     Follow.INSIDE_CHANGED: Severity.WARNING, Follow.MOVED_AND_INSIDE_CHANGED: Severity.ERROR,
     Follow.MODIFIED: Severity.WARNING, Follow.MOVED_AND_MODIFIED: Severity.ERROR, Follow.REWRITTEN: Severity.WARNING,
     Follow.DELETED: Severity.ERROR, Follow.FILE_DELETED: Severity.ERROR, Follow.FILE_MOVED: Severity.ERROR,
@@ -1181,7 +1227,7 @@ def carried(commits, base, head=None, only=None):
     head_tree = commits.worktree() if head is None else commits.tree(head)
     changes = changes_between(root, base, head)
     wanted = None if only is None else {doc for doc, _, _ in only}
-    hunks, out = {}, []
+    hunks, texts, out = {}, {}, []
     for doc, text, now, pairs in paired_documents(root, base, base_tree, head, head_tree, changes, wanted):
         results = []
         for c in now:
@@ -1191,15 +1237,17 @@ def carried(commits, base, head=None, only=None):
             if c.effective is None:
                 results.append(OrphanCitation(c, checked))
             elif c in pairs:
-                results.append(follow_one(root, base, head, base_tree, head_tree, changes, hunks, c, checked,
-                                          pairs[c]))
+                results.append(follow_one(root, base, head, base_tree, head_tree, changes, (hunks, texts), c,
+                                          checked, pairs[c]))
             else:
                 results.append(EditedCitation(c, checked))
         out.append((doc, text, results))
     return out
 
 
-def follow_one(root, base, head, base_tree, head_tree, changes, hunks, citation, checked, carried_from):
+def follow_one(root, base, head, base_tree, head_tree, changes, found, citation, checked, carried_from):
+    """One citation carried from base; found holds each file's hunks, and its lines at both ends, once worked out."""
+    hunks, texts = found
     if external(citation) is not None:
         return ExternalCitation(citation, checked, carried_from)
     at_base = check_citation(base_tree, carried_from.base)
@@ -1216,7 +1264,13 @@ def follow_one(root, base, head, base_tree, head_tree, changes, hunks, citation,
         return FileMoved(citation, checked, carried_from, path, change.new_path)
     if path not in hunks:
         hunks[path] = file_hunks(root, base, head, path, change.new_path)
-    moves = [carry(hunks[path], s) for s in carried_from.base.spans]
+
+    def files():
+        if path not in texts:
+            texts[path] = base_tree.lines(path), head_tree.lines(change.new_path)
+        return texts[path]
+
+    moves = [carry(hunks[path], s, files) for s in carried_from.base.spans]
     worst = max((m for m, _ in moves), key=MOVE_ORDER.index)
     spans = tuple(new for _, new in moves)
     in_place = spans == carried_from.base.spans
@@ -1295,7 +1349,7 @@ def remedy(r, base_id):
         return 'it is on a new line, unlike the one this change replaced: check which line it means'
     rendered = {
         Follow.EDITED: lambda: 're-point it', Follow.EXTERNAL: lambda: 're-point it',
-        Follow.WRONG_AT_BASE: lambda: 're-point it', Follow.UNCHANGED: lambda: 're-point it',
+        Follow.WRONG_AT_BASE: lambda: 'check that it is right now', Follow.UNCHANGED: lambda: 're-point it',
         Follow.ORPHAN: lambda: 'write its path',
         Follow.SHIFTED: lambda: (f'run `tools/docs/citations.py follow {base_id} --fix`, or re-point it'
                                  if r.carried.pairing in FIXABLE else
@@ -1307,7 +1361,8 @@ def remedy(r, base_id):
         Follow.MODIFIED: lambda: 'check that it still holds',
         Follow.MOVED_AND_MODIFIED: lambda: 're-point it, and check that it still holds',
         Follow.REWRITTEN: lambda: 'check that it still holds',
-        Follow.DELETED: lambda: 're-point it',
+        Follow.DELETED: lambda: (f're-point it; if it still means the line at {render_spans(r.citation.spans)}, write '
+                                 'its path another way, which makes it a new citation'),
         Follow.FILE_DELETED: lambda: 're-point it',
         Follow.FILE_MOVED: lambda: 're-point it',
     }
@@ -1320,7 +1375,7 @@ def render_follow(r, base_id):
     if is_fixed(r):
         return f'{r.citation.where()}: {describe(r)}'
     if CHECK_FAILS[r.checked.outcome] and outcome_severity(r) != Severity.ERROR:
-        return f'{render_check(r.checked)}: {remedy(r, base_id)}'
+        return f'{render_check(r.checked)}: re-point it'
     return f'{r.citation.where()}: {describe(r)}: {remedy(r, base_id)}'
 
 
@@ -1365,7 +1420,7 @@ def written_since(commits, fork, side):
 def raced(commits, side, head, written):
     """Each citation written on side that the diff from side to head made wrong, or may have: its place at side."""
     return {r.carried.base.place: r for _, _, results in carried(commits, side, head, written) for r in results
-            if isinstance(r, FromBase) and outcome_severity(r) != Severity.SILENT}
+            if isinstance(r, InFile) and outcome_severity(r) != Severity.SILENT}
 
 
 def races(root, base):
@@ -1437,6 +1492,28 @@ def run_check(root):
 REPORT_PREFIX = {Severity.ERROR: ('error', 'error: '), Severity.WARNING: ('warning', 'warning: ')}
 
 
+class Reported(enum.Enum):
+    """How a follow result was reported, for the tally: as its outcome is, or otherwise."""
+    AS_ITS_OUTCOME = enum.auto()
+    FIXED = enum.auto()
+    AS_WARNING = enum.auto()   # an error outcome on a new row, unlike the line it replaced
+    AS_ERROR = enum.auto()     # a silent or warning outcome whose check fails now
+
+
+REPORTED_AS = {Reported.AS_ITS_OUTCOME: '', Reported.FIXED: ' (fixed)', Reported.AS_WARNING: ' (warning)',
+               Reported.AS_ERROR: ' (error)'}
+assert set(REPORTED_AS) == set(Reported)
+
+
+def reported(r):
+    if is_fixed(r):
+        return Reported.FIXED
+    s = severity(r)
+    if s == FOLLOW_SEVERITY[r.outcome]:
+        return Reported.AS_ITS_OUTCOME
+    return {Severity.WARNING: Reported.AS_WARNING, Severity.ERROR: Reported.AS_ERROR}[s]
+
+
 def report_line(s, citation, text, in_actions):
     command, plain = REPORT_PREFIX[s]
     return f'::{command} file={citation.doc},line={citation.line}::{text}' if in_actions else plain + text
@@ -1451,9 +1528,10 @@ def follow_report(run, in_actions):
         lines.extend(report_line(s, r.citation, render_follow(r, run.base), in_actions) for r in rs)
     tally = {}
     for r in run.results:
-        tally[r.outcome] = tally.get(r.outcome, 0) + 1
-    lines.append(', '.join(f'{tally[o]} {o.name.lower().replace("_", " ")}' for o in Follow if o in tally)
-                 or 'no citations')
+        key = r.outcome, reported(r)
+        tally[key] = tally.get(key, 0) + 1
+    lines.append(', '.join(f'{tally[o, how]} {o.name.lower().replace("_", " ")}{REPORTED_AS[how]}'
+                           for o in Follow for how in Reported if (o, how) in tally) or 'no citations')
     return lines, bool(failing)
 
 
@@ -1519,13 +1597,14 @@ class RangeTruth(enum.Enum):
 
 def carry_property(seed, scripts):
     """
-    Random edit scripts over a file of distinct lines, each line, and five ranges, carried through git's diff of them
-    and held to the truth. A line that survived unchanged is KEPT or SHIFTED to exactly where it is. A line rewritten is
-    never silent and is placed only where it is; where the diff rewrote it alone, one line for one, it is MODIFIED there
-    when like the line it was, DELETED when unlike it. A removed line has no place. A range whose ends survived
-    unchanged is carried to them exactly, as INTERIOR when anything between them changed; one whose end did not has no
-    place, or the exact one. Rewrites cross SIMILAR both ways: a line edited at its end, a line of other letters, and a
-    line with letters replaced until its ratio to the original is just above or just below it.
+    Random edit scripts over a file of distinct lines, each line, and five ranges, carried through git's diff of them,
+    with the two files' lines, and held to the truth. A line that survived unchanged is KEPT or SHIFTED to exactly
+    where it is. A line rewritten is never silent and is placed only where it is; where the diff rewrote it alone, one
+    line for one, it is MODIFIED there when like the line it was, DELETED when unlike it. A removed line has no place.
+    A range whose ends survived unchanged is carried to them exactly, as INTERIOR when anything between them changed;
+    one whose end did not has no place, or the exact one. Rewrites cross SIMILAR both ways: a line edited at its end, a
+    line of other letters, and a line with letters replaced until its ratio to the original is just above or just
+    below it.
     """
     import random
     import tempfile
@@ -1579,6 +1658,10 @@ def carry_property(seed, scripts):
                 f.write(''.join(text + '\n' for _, text in lines))
             hunks = hunks_of(diff(d, '--no-index', '-U0', 'a', 'b', ok=(0, 1)))
             where = {i: (p, text) for p, (i, text) in enumerate(lines, 1) if i <= size}
+            texts = [original[i] for i in range(1, size + 1)], [text for _, text in lines]
+
+            def files():
+                return texts
 
             def state(i):
                 if i not in where:
@@ -1591,13 +1674,13 @@ def carry_property(seed, scripts):
                 return LineTruth.REPLACED_IN_PLACE if p == i else LineTruth.REPLACED_AND_MOVED
 
             for i in range(1, size + 1):
-                move, span = carry(hunks, Span(i, i))
+                move, span = carry(hunks, Span(i, i), files)
                 truth = state(i)
                 case = (script, i, truth, move, span, where.get(i), hunks)
                 _, touched = touching(hunks, Span(i, i))
                 alone = len(touched) == 1 and touched[0].old_count == touched[0].new_count == 1
-                kept_like = any(similar(original[i].encode(), new) for h in touched if h.old_count
-                                and h.old_start <= i < h.old_start + h.old_count for new in h.new_lines)
+                kept_like = any(like_any(original[i].encode(), h.new_lines) for h in touched if h.old_count
+                                and h.old_start <= i < h.old_start + h.old_count)
                 if truth == LineTruth.REMOVED:
                     assert move in (Move.DELETED, Move.MODIFIED) and span is None, case
                 elif truth in (LineTruth.KEPT, LineTruth.MOVED):
@@ -1617,7 +1700,7 @@ def carry_property(seed, scripts):
                 count((truth, move, span is not None, near))
             for _ in range(5):
                 first, last = sorted(rng.sample(range(1, size + 1), 2))
-                move, span = carry(hunks, Span(first, last))
+                move, span = carry(hunks, Span(first, last), files)
                 ends = (state(first), state(last))
                 case = (script, first, last, ends, move, span, hunks)
                 if all(e in (LineTruth.KEPT, LineTruth.MOVED) for e in ends):
@@ -1730,6 +1813,7 @@ def selftest():
             selftest_carry()
             selftest_repository()
             selftest_wrong_at_base()
+            selftest_follow_cases()
             selftest_races()
     print('selftest ok')
 
@@ -1864,6 +1948,55 @@ def selftest_carry():
     assert carry(diffed(scala, split), Span(2, 2)) == (Move.MODIFIED, None)
     both = fn[:1] + ['    let digest = hash(sig.body());', '    let point = key.mul(sig.nonce());'] + fn[3:]
     assert carry(diffed(fn, both), Span(3, 3)) == (Move.MODIFIED, None)
+    # a cited line a formatter split is like its pieces joined, though each piece is unlike it: arguments one to a line
+    # (F1, and with one added, F2), a parameter list (F3), a method chain (F4), a call with an object (F5), a range's
+    # first line (F6), and an assignment broken once (S)
+    context = [f'value_{i} = combine(alpha, bravo);' for i in range(1, 16)]
+    call = '    let digest = verify_signature(&public_key, &message_bytes, &signature, &domain_tag, strict)?;'
+    args = ['    let digest = verify_signature(', '        &public_key,', '        &message_bytes,',
+            '        &signature,', '        &domain_tag,', '        strict,']
+    split = {
+        'F1': (call, args + ['    )?;'], Span(10, 10)),
+        'F2': (call, args + ['        budget,', '    )?;'], Span(10, 10)),
+        'F3': ('  def encodeWithin(value: CanonicalValue, limit: Int, depth: Int, path: Path): Either[TooLarge, '
+               'FlatBytes] =', ['  def encodeWithin(', '      value: CanonicalValue,', '      limit: Int,',
+                                '      depth: Int,', '      path: Path', '  ): Either[TooLarge, FlatBytes] ='],
+               Span(10, 10)),
+        'F4': ('    val out = rows.filter(_.gated).map(row => check(row)).collect { case Left(e) => e }.toList',
+               ['    val out = rows', '      .filter(_.gated)', '      .map(row => check(row))',
+                '      .collect { case Left(e) => e }', '      .toList'], Span(10, 10)),
+        'F5': ('  expect(decode(encode(value), { maxDepth: 256, strict: true })).toEqual(value);',
+               ['  expect(', '    decode(encode(value), {', '      maxDepth: 256,', '      strict: true,', '    }),',
+                '  ).toEqual(value);'], Span(10, 10)),
+        'F6': (call, args + ['    )?;'], Span(10, 12)),
+        'S': (context[9], ['value_10 =', '  combine(alpha, bravo);'], Span(10, 10)),
+    }
+    for name, (cited, pieces, span) in split.items():
+        hunks = diffed(context[:9] + [cited] + context[10:], context[:9] + pieces + context[10:])
+        alone = any(similar(cited.encode(), piece.encode()) for piece in pieces)
+        assert alone == (name not in ('F3', 'F5')), (name, alone)
+        assert carry(hunks, span) == (Move.MODIFIED, None), (name, carry(hunks, span))
+    # a cited line moved unchanged elsewhere in its file is moved there when its text is on one line of the file
+    # before and after (M1, and with the line before it edited, M2); not when the text is on two lines (M3), the line
+    # was re-indented (M4), or the span is a range (M5); without the files, it is deleted
+    far = context[:9] + ['new_line_here();'] + context[10:13] + [context[9]] + context[13:]
+    near = context[:8] + ['value_9 = combine(alpha, charlie);'] + context[10:13] + [context[9]] + context[13:]
+    twice = context[:13] + [context[9]] + context[13:]
+    moved = {
+        'M1': (context, far, Span(10, 10), (Move.SHIFTED, Span(14, 14))),
+        'M2': (context, near, Span(10, 10), (Move.SHIFTED, Span(13, 13))),
+        'M3': (twice, twice[:9] + ['new_line_here();'] + twice[10:], Span(10, 10), (Move.DELETED, None)),
+        'M4': (context, context[:9] + ['new_line_here();'] + context[10:13] + ['    ' + context[9]] + context[13:],
+               Span(10, 10), (Move.DELETED, None)),
+        'M5': (context, far, Span(10, 15), (Move.DELETED, None)),
+    }
+    assert far[13] == near[12] == context[9]
+    for name, (before, after, span, expected) in moved.items():
+        hunks = diffed(before, after)
+        assert carry(hunks, span, lambda: (before, after)) == expected, (name, carry(hunks, span,
+                                                                                    lambda: (before, after)))
+    assert carry(diffed(context, far), Span(10, 10)) == (Move.DELETED, None)
+    assert carry(diffed(context, near), Span(10, 10)) == (Move.MODIFIED, None)
     tally = carry_property(seed=266, scripts=150)
     assert sum(tally.values()) == 150 * (30 + 5), tally
     assert tally == CARRY_TALLY, (git('.', '--version').decode().strip(), sorted(tally.items(), key=str))
@@ -2042,7 +2175,7 @@ def selftest_repository():
             'and check that it still holds',
             f'error: docs/p.md:1: `C.java:2`: lang/java/src/C.java moved it to 3: {fix}',
             'error: docs/p.md:2: `rs/core/src/a.rs:10`: lang/rust/core/src/a.rs deleted or replaced a cited line: '
-            're-point it',
+            're-point it; if it still means the line at 10, write its path another way, which makes it a new citation',
             'error: docs/p.md:2: `rs/core/src/gone.rs:3`: lang/rust/core/src/gone.rs was deleted: re-point it',
             'error: docs/p.md:2: `rs/core/src/old.rs:4`: lang/rust/core/src/old.rs moved to lang/rust/core/src/new.rs: '
             're-point it',
@@ -2057,12 +2190,14 @@ def selftest_repository():
             f'error: lang/rust/zk/README.md:1: `core/src/a.rs:3`: lang/rust/core/src/a.rs moved it to 5: {fix}',
             'warning: docs/p.md:5: `lang/go/core/d.go:4`: lang/go/core/d.go changed a cited line: check that it still '
             'holds',
+            'warning: docs/p.md:6: `rs/core/src/later.rs:2`: failed its check at the base: check that it is right now',
             'warning: docs/p.md:8: `rs/core/src/a.rs:16`: lang/rust/core/src/a.rs moved it to 18: it is on a new line, '
             'unlike the one this change replaced: check which line it means',
             'warning: docs/p.md:10: `lang/go/core/d.go:2-6`: lang/go/core/d.go changed lines inside the cited range: '
             'check that it still holds',
-            '3 edited, 1 external, 1 orphan, 1 wrong at base, 2 unchanged, 11 shifted, 1 inside changed, '
-            '1 moved and inside changed, 1 modified, 1 moved and modified, 1 deleted, 1 file deleted, 1 file moved',
+            '2 edited, 1 edited (error), 1 external, 1 orphan, 1 wrong at base, 2 unchanged, 10 shifted, '
+            '1 shifted (warning), 1 inside changed, 1 moved and inside changed, 1 modified, 1 moved and modified, '
+            '1 deleted, 1 file deleted, 1 file moved',
         ], lines
         lines, _ = follow_report(follow(root, base), in_actions=True)
         assert lines[1] == ('::error file=docs/crlf.md,line=1::docs/crlf.md:1: `rs/core/src/a.rs:8`: '
@@ -2094,6 +2229,7 @@ def selftest_repository():
                          ('rs/core/src/old.rs:4', Follow.FILE_MOVED, Severity.ERROR),
                          ('rs/core/src/a.rs:12-14', Follow.MOVED_AND_INSIDE_CHANGED, Severity.ERROR),
                          ('lang/go/core/d.go:4', Follow.MODIFIED, Severity.WARNING),
+                         ('rs/core/src/later.rs:2', Follow.WRONG_AT_BASE, Severity.WARNING),
                          (':3', Follow.ORPHAN, Severity.ERROR),
                          ('rs/core/src/a.rs:16', Follow.SHIFTED, Severity.WARNING),
                          ('rs/core/src/a.rs:17', Follow.SHIFTED, Severity.ERROR),
@@ -2198,9 +2334,9 @@ def selftest_repository():
 
 def selftest_wrong_at_base():
     """
-    A base citation that failed its check at the base is checked as written, not carried: its numbers kept on a row
-    whose other numbers changed may be a fix (parity.md's Cbor.scala:76). And a citation whose numbers are kept on
-    purpose, on a reworded row, fails until its path is written another way.
+    A base citation that failed its check at the base is checked as written, not carried, and warned of: its numbers
+    kept on a row whose other numbers changed may be a fix (parity.md's Cbor.scala:76). And a citation whose numbers
+    are kept on purpose, on a reworded row, fails until its path is written another way.
     """
     import tempfile
     with tempfile.TemporaryDirectory() as root:
@@ -2222,15 +2358,17 @@ def selftest_wrong_at_base():
               '| check | the check, renamed | `Cbor.scala:4` |\n')
         run = follow(root, base)
         got = [(r.citation.line, r.citation.text, r.outcome, pairing_of(r), severity(r)) for r in run.results]
-        assert got == [(1, 'Cbor.scala:2', Follow.WRONG_AT_BASE, Pairing.SAME_LINE, Severity.SILENT),
+        assert got == [(1, 'Cbor.scala:2', Follow.WRONG_AT_BASE, Pairing.SAME_LINE, Severity.WARNING),
                        (1, 'Cbor.scala:4', Follow.EDITED, None, Severity.SILENT),
                        (2, 'Cbor.scala:4', Follow.SHIFTED, Pairing.REWORDED, Severity.ERROR)], got
         assert run.results[0].at_base == NotCode(parse('docs/p.md', '| encode | `Cbor.scala:2` |')[0], cbor, 2,
                                                  LineKind.BLANK), run.results[0].at_base
-        assert follow_report(run, in_actions=False)[0][0] == (
+        assert follow_report(run, in_actions=False) == ([
             'error: docs/p.md:2: `Cbor.scala:4`: ' + cbor + ' moved it to 5: re-point it (--fix leaves a line this '
             'change edited); if it means what is now at 4 on purpose, write its path another way, which makes it a '
-            'new citation')
+            'new citation',
+            'warning: docs/p.md:1: `Cbor.scala:2`: failed its check at the base: check that it is right now',
+            '1 edited, 1 wrong at base, 1 shifted'], True), follow_report(run, in_actions=False)
         assert not [r for r in follow(root, base, fix=True).results if is_fixed(r)]
         # the second row means decode now, on purpose: written another way, it is a new citation, checked as written
         write('docs/p.md', '| encode | `Cbor.scala:2` | decode `Cbor.scala:4` |\n'
@@ -2238,6 +2376,74 @@ def selftest_wrong_at_base():
         run = follow(root, base)
         assert [(r.outcome, severity(r)) for r in run.results][2] == (Follow.EDITED, Severity.SILENT), run.results
         assert not follow_report(run, in_actions=False)[1]
+
+
+def selftest_follow_cases():
+    """
+    Follow end to end, on one cited line of a file of thirty, from a base commit to the working tree: a citation wrong
+    at the base is a warning when it passes now (W1-W3) and an error when it does not (W4); a cited line a formatter
+    split is a warning (F3, F5); a cited line moved unchanged, its text on one line of the file, is moved, and --fix
+    re-points it (M1). The tally names how each outcome was reported where that is not as its outcome is.
+    """
+    import tempfile
+    lines = [f'value_{i} = combine(alpha, bravo);' for i in range(1, 31)]
+    blank_10 = lines[:9] + [''] + lines[10:]
+    scala = ('  def encodeWithin(value: CanonicalValue, limit: Int, depth: Int, path: Path): Either[TooLarge, '
+             'FlatBytes] =')
+    ts = '  expect(decode(encode(value), { maxDepth: 256, strict: true })).toEqual(value);'
+    moved = lines[:9] + ['new_line_here();'] + lines[10:25] + [lines[9]] + lines[25:]
+
+    def run(before, after, cited='10', fix=False):
+        with tempfile.TemporaryDirectory() as root:
+            def write(path, content):
+                with open(os.path.join(root, path), 'w', encoding='utf-8') as f:
+                    f.write(''.join(line + '\n' for line in content))
+            git(root, 'init', '-q', '-b', 'main')
+            write('a.rs', before)
+            write('d.md', [f'See `a.rs:{cited}`.'])
+            git(root, 'add', '-A')
+            git(root, *IDENTITY, 'commit', '-q', '-m', 'base')
+            base = revision(root, 'HEAD')
+            write('a.rs', after)
+            report = follow_report(follow(root, base, fix), in_actions=False)
+            again = follow_report(follow(root, base), in_actions=False)
+            return [ln.replace(base, 'BASE') for ln in report[0]], report[1], again, WorkTree(root).read('d.md')
+
+    cases = {
+        'W1': (blank_10, ['n1();', 'n2();'] + blank_10, '10', False, (False, [
+            'warning: d.md:1: `a.rs:10`: failed its check at the base: check that it is right now',
+            '1 wrong at base'])),
+        'W2': (lines, lines + ['x1();', 'x2();', 'x3();', 'x4();'], '33', False, (False, [
+            'warning: d.md:1: `a.rs:33`: failed its check at the base: check that it is right now',
+            '1 wrong at base'])),
+        'W3': (blank_10, blank_10[:8] + ['qq();', 'zz();'] + blank_10[10:], '10', False, (False, [
+            'warning: d.md:1: `a.rs:10`: failed its check at the base: check that it is right now',
+            '1 wrong at base'])),
+        'W4': (blank_10, blank_10 + ['tail();'], '10', False, (True, [
+            'error: d.md:1: `a.rs:10`: a.rs:10 is a blank line: re-point it',
+            '1 wrong at base (error)'])),
+        'F3': (lines[:9] + [scala] + lines[10:],
+               lines[:9] + ['  def encodeWithin(', '      value: CanonicalValue,', '      limit: Int,',
+                            '      depth: Int,', '      path: Path', '  ): Either[TooLarge, FlatBytes] ='] + lines[10:],
+               '10', False, (False, [
+                   'warning: d.md:1: `a.rs:10`: a.rs changed a cited line and rewrote the lines around it: check that '
+                   'it still holds', '1 rewritten'])),
+        'F5': (lines[:9] + [ts] + lines[10:],
+               lines[:9] + ['  expect(', '    decode(encode(value), {', '      maxDepth: 256,', '      strict: true,',
+                            '    }),', '  ).toEqual(value);'] + lines[10:], '10', False, (False, [
+                   'warning: d.md:1: `a.rs:10`: a.rs changed a cited line and rewrote the lines around it: check that '
+                   'it still holds', '1 rewritten'])),
+        'M1': (lines, moved, '10', False, (True, [
+            'error: d.md:1: `a.rs:10`: a.rs moved it to 26: run `tools/docs/citations.py follow BASE --fix`, or '
+            're-point it', '1 shifted'])),
+        'M1 fixed': (lines, moved, '10', True, (False, ['d.md:1: `a.rs:10`: a.rs moved it to 26 (fixed)',
+                                                        '1 shifted (fixed)'])),
+    }
+    for name, (before, after, cited, fix, (fails, expected)) in cases.items():
+        got, failed, again, doc = run(before, after, cited, fix)
+        assert (failed, got) == (fails, expected), (name, failed, got)
+        if fix:
+            assert doc == 'See `a.rs:26`.\n' and again == (['1 edited'], False), (name, doc, again)
 
 
 def selftest_races():
@@ -2312,6 +2518,13 @@ def selftest_races():
         assert follow_fails and got == [], got
         assert [(r.citation.doc, r.outcome) for r in follow(root, t1b).results if severity(r) != Severity.SILENT] == [
             ('docs/b.md', moved)]
+
+        # a citation its side wrote past the end of its file, which the target's lines bring into range: no race, as
+        # it was never right on its side; follow checks it as written
+        write('docs/b2.md', 'B2 cites `code.rs:21`.\n')
+        b2 = commit('B2', at=t0)
+        head, follow_fails, got, _ = run(t1, b2)
+        assert not follow_fails and got == [], got
 
         # integration: A and B merged into one branch, then a commit that is no merge, the branch merged onto t0.
         # follow sees A's and B's citations as written; races finds B's at the merge whose other side moved its code,
