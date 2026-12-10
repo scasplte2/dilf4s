@@ -187,9 +187,11 @@ object IoCases {
    * charged alike: the JVM's and Rust's gcds run the binary gcd on parts this close in length. The charge counts each
    * part's bytes in whole limbs of 8, rounded up, so parts of 8k + 1 to 8k + 8 bytes are charged alike. A Jacobsthal
    * pair whose larger part is 64k bits wide has both parts 8k bytes, the widest at their charge: 520, 512 and 112 down
-   * to 24 bytes here, where gas per unit is highest (16 bytes measures lower on both backends). The 33-byte pair and
-   * the 33,219-bit parts (4153 bytes) are the narrowest at theirs. Each count keeps a case's charge near its
-   * neighbours'.
+   * to 24 bytes here, where gas per unit is highest (16 bytes measures lower on the JVM, the higher backend). The
+   * 33-byte pair and the 33,219-bit parts (4153 bytes) are the narrowest at theirs. Parts held in their heads are
+   * charged the gcd limbs alone: `(2^64 - 3)/(2^63 + 3)` takes the JVM's binary gcd 63 iterations, 32 of them on
+   * two-int operands (`(2^63 + 1)/2^63` takes one), and its negation measures a little higher on both backends. Each
+   * count keeps a case's charge near its neighbours'.
    */
   private[benchmarks] def rationalCases: List[GasCase] = {
     // `n` rationals of a pair whose larger part is `bits` wide
@@ -223,6 +225,8 @@ object IoCases {
       jacobsthals(4096, 256),
       jacobsthals(5120, 192),
       rationals("4096 rationals of 64-bit parts", 4096, (BigInt(1) << 63) + 1, BigInt(1) << 63),
+      rationals("4096 rationals (2^64 - 3)/(2^63 + 3)", 4096, (BigInt(1) << 64) - 3, (BigInt(1) << 63) + 3),
+      rationals("4096 rationals -(2^64 - 3)/(2^63 + 3)", 4096, 3 - (BigInt(1) << 64), (BigInt(1) << 63) + 3),
       rationals("65,536 rationals 1/3", 1 << 16, BigInt(1), BigInt(3))
     )
   }

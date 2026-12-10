@@ -35,7 +35,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       allowedCpus = Some(1)
     )
 
-  test("the export holds exactly 437 cases, and both nested results are 1024 chains of 250 arrays, 257,027 bytes") {
+  test("the export holds exactly 439 cases, and both nested results are 1024 chains of 250 arrays, 257,027 bytes") {
     // 1024 chains in an array (a 3-byte head), each 250 one-element arrays around a zero: 251 one-byte heads. A result
     // case is charged its bytes past its baseline's, `null`'s one
     val chains = (ByteVector(0x99, 0x04, 0x00) +: Vector.fill(1024)(ByteVector.fill(250)(0x81) :+ 0.toByte)).reduce(_ ++ _)
@@ -53,7 +53,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           }
         }
         expect
-          .same(437, cases.size)
+          .same(439, cases.size)
           .and(expect.same(257027L, chains.size))
           .and(
             expect.same(
@@ -132,6 +132,8 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         "4096 Jacobsthal rationals of 256-bit parts",
         "5120 Jacobsthal rationals of 192-bit parts",
         "4096 rationals of 64-bit parts",
+        "4096 rationals (2^64 - 3)/(2^63 + 3)",
+        "4096 rationals -(2^64 - 3)/(2^63 + 3)",
         "65,536 rationals 1/3"
       ).map(n => s"decode rationals: $n"),
       cases.map(_.name)
@@ -178,13 +180,26 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   pureTest("the rationals whose parts are held in their heads are charged the gcd limbs alone, 64 units each") {
     // a part of at most 8 bytes counts no limbs, whatever its head's argument width (8 bytes here, none for 1 and 3)
     val io = IoCharges.V2
-    def shown(name: String) =
-      IoCases.rationalCases.find(_.name == s"decode rationals: $name").map(c => (c.adjust, c.group, c.work))
-    def charged(n: Long) = Some((io.inputRationalLimbs2.value * 64L * n, "inputRationalLimbs2", Work.DecodeData))
+    def named(name: String) = IoCases.rationalCases.find(_.name == s"decode rationals: $name")
+    def shown(name: String) = named(name).map(c => (c.adjust, c.group, c.work))
+    def charged(n:  Long) = Some((io.inputRationalLimbs2.value * 64L * n, "inputRationalLimbs2", Work.DecodeData))
+    // (2^64 - 3)/(2^63 + 3), whose 8-byte parts take the JVM's binary gcd 63 iterations, and its negation: 4096 each
+    val (high, low) = ((BigInt(1) << 64) - 3, (BigInt(1) << 63) + 3)
+    def copies(numerator: BigInt) = {
+      val rational = FixtureFailure.get(CanonicalValue.number(FixtureFailure.get(Ratio.of(numerator, low))))
+      Some(Some(Right(FixtureFailure.get(CanonicalValue.array(Vector.fill(4096)(rational))))))
+    }
+    def decoded(name: String) = named(name).map(c => ByteVector.fromHex(c.program).map(Cbor.decode(_)))
     expect
       .same((8L, 8L), (IoCases.width((BigInt(1) << 63) + 1), IoCases.width(BigInt(1) << 63)))
+      .and(expect.same((8L, 8L, 8L), (IoCases.width(high), IoCases.width(-high), IoCases.width(low))))
+      .and(expect.same((64, 64, BigInt(1)), (high.bitLength, low.bitLength, high.gcd(low))))
       .and(expect.same((0L, 0L), (IoCases.width(BigInt(1)), IoCases.width(BigInt(3)))))
       .and(expect.same(charged(4096L), shown("4096 rationals of 64-bit parts")))
+      .and(expect.same(charged(4096L), shown("4096 rationals (2^64 - 3)/(2^63 + 3)")))
+      .and(expect.same(charged(4096L), shown("4096 rationals -(2^64 - 3)/(2^63 + 3)")))
+      .and(expect.same(copies(high), decoded("4096 rationals (2^64 - 3)/(2^63 + 3)")))
+      .and(expect.same(copies(-high), decoded("4096 rationals -(2^64 - 3)/(2^63 + 3)")))
       .and(expect.same(charged(65536L), shown("65,536 rationals 1/3")))
   }
 
