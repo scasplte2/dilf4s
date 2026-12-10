@@ -360,8 +360,8 @@ def checkEncoding (path : String) : IO Bool := do
     | _, _ => failures := failures.push s!"cbor row {repr (str? (field r "cbor"))}: an unreadable row"
   IO.println s!"canonical_encoding_v2.json: {ok} checks pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
-  if ok != 271 then IO.println s!"  FAIL check count: got {ok}, want 271"
-  pure (failures.isEmpty && ok == 271)
+  if ok != 289 then IO.println s!"  FAIL check count: got {ok}, want 289"
+  pure (failures.isEmpty && ok == 289)
 
 /-- Theorem 2 counts paid steps only: 50 computed paths around a literal enter 51 nodes, pay one step (the literal's 10
 gas) and fail at the innermost path, as the reference does (README). -/

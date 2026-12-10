@@ -117,7 +117,7 @@ reading the proved-call guest's canonical CBOR input).
 | `model` (11): CBOR decode, re-encode, hash | gated | gated, `rs/core/tests/conformance.rs:98` | gated, `ts/core/test/conformance.test.ts:45` |
 | `renderRejections` (3) | gated | gated, `rs/core/tests/conformance.rs:110` | gated, `ts/core/test/conformance.test.ts:70` |
 | `limits` (19): `encodeWithin` and `renderWithin`; on the 9 CBOR rows also `encodedLengthWithin`, which must give the accepted encoding's exact length or the same refusal (GAP-20 closed; see section 8) | gated; length measurement at `lang/scala/core/t/vectors/SharedVectorsSuite.scala:34` | gated, `rs/core/tests/conformance.rs:126`; length measurement at `:143` | gated, `ts/core/test/conformance.test.ts:56`; length measurement at `:65` |
-| `cborRejections` (62): every kind and each pair of faults | gated | gated, `rs/core/tests/conformance.rs:175` | gated, `ts/core/test/conformance.test.ts:76` |
+| `cborRejections` (80): every kind and each pair of faults, every indefinite length, and each fault of a tag's wrapped head | gated | gated, `rs/core/tests/conformance.rs:193` | gated, `ts/core/test/conformance.test.ts:87` |
 | `taggedHash` (21) | gated | gated, `rs/core/tests/conformance.rs:207` | gated, `ts/core/test/conformance.test.ts:107` |
 | `digests` (21): plain digest of each algorithm | gated | gated, `rs/core/tests/conformance.rs:218` | gated, `ts/core/test/conformance.test.ts:112` |
 | `domainTags` (18) | gated | gated, `rs/core/tests/conformance.rs:260` | gated, `ts/core/test/conformance.test.ts:116` |
