@@ -144,7 +144,7 @@ final class Jlvm private (crypto: CryptoOps) {
 
   /**
    * Compiles and evaluates; a program that does not compile uses no gas. The limit and the host bindings' names are
-   * checked first ([[refusal]]): a limit over [[GasLimit.Max]] is `Limit`, whatever the program.
+   * checked first ([[admitted]]): a limit over [[GasLimit.Max]] is `Limit`, whatever the program.
    */
   def evaluate(program: Program, data: CanonicalValue, env: Iterable[(String, CanonicalValue)], config: Config): Outcome =
     admitted(env, config).fold(refused, entries => Compiled(program).fold(refused, run(_, data, entries, config, Kernels.Default)))

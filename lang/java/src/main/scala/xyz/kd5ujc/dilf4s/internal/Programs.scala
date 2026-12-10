@@ -3,12 +3,11 @@ package xyz.kd5ujc.dilf4s.internal
 import java.util.function.{Function => JFunction}
 
 import scala.jdk.CollectionConverters._
-import scala.jdk.OptionConverters._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.hash.Hasher
 import xyz.kd5ujc.dilf4s.Hashing.Algorithm
-import xyz.kd5ujc.dilf4s.error.{JlvmError => JJlvmError}
+import xyz.kd5ujc.dilf4s.error.{JlvmError => JJlvmError, SchemaReason}
 import xyz.kd5ujc.dilf4s.{Result, Value}
 import xyz.kd5ujc.jlvm._
 
@@ -75,31 +74,37 @@ object Programs {
   /**
    * The bindings, read once through the shared reader ([[xyz.kd5ujc.dilf4s.internal.Values.readEntries]]), from the
    * entry set's own iterator (never its size): each entry, and its name and then its value, taken a single time, no
-   * value read for a null name, and nothing past the first entry that is null or holds a null (`None`: the map's
-   * `TypeMismatch`). What is read is never read again, so each name and value is the one the caller returned. Never
-   * merged: the reference refuses a name given twice.
+   * value read for a null name, and nothing past the first entry that is null or holds a null (the reader's refusal:
+   * the map's `ArgumentType`). What is read is never read again, so each name and value is the one the caller returned.
+   * Never merged: the reference refuses a name given twice.
    */
-  private def bindings(env: java.util.Map[String, ? <: Value], wrap: Wrap): Option[Vector[(String, CanonicalValue)]] =
+  private def bindings(
+    env:  java.util.Map[String, ? <: Value],
+    wrap: Wrap
+  ): Result[Vector[(String, CanonicalValue)], SchemaReason.ArgumentType] =
     // qualified: the jlvm wildcard import has a Values of its own
     xyz.kd5ujc.dilf4s.internal.Values
       .readEntries(env, 3, wrap)
-      .success
-      .toScala
-      .map(_.asScala.iterator.map(e => e.getKey -> e.getValue).toVector)
+      .map(entries => entries.asScala.iterator.map(e => e.getKey -> e.getValue).toVector)
 
   /**
    * The bindings an evaluation under `c` runs with: none read when its limit is refused, which the reference then
    * refuses before it reads them (`Limit`); else [[bindings]].
    */
-  private def admitted(env: java.util.Map[String, ? <: Value], wrap: Wrap, c: Config): Option[Vector[(String, CanonicalValue)]] =
-    GasLimit.refusal(c.limit).fold(bindings(env, wrap))(_ => Some(Vector.empty))
+  private def admitted(
+    env:  java.util.Map[String, ? <: Value],
+    wrap: Wrap,
+    c:    Config
+  ): Result[Vector[(String, CanonicalValue)], SchemaReason.ArgumentType] =
+    GasLimit.refusal(c.limit).fold(bindings(env, wrap))(_ => Result.ok(Vector.empty[(String, CanonicalValue)]))
 
   /** `schedule` 1, the only one published (`GasSchedule.Latest`). The limit as given, so one outside 0 to `MaxGasLimit` is `Limit`. */
   private def config(gasLimit: Long): Config = Config(limit = GasLimit.of(gasLimit), schedule = GasSchedule.V1)
 
   /**
-   * Compiles and evaluates, the limit checked before the bindings are read once ([[admitted]]): empty for an entry, name
-   * or value the caller's map gives as null (the map's `TypeMismatch`). A program that does not compile uses no gas.
+   * Compiles and evaluates, the limit checked before the bindings are read once ([[admitted]]): the reader's refusal for
+   * an entry, name or value the caller's map gives as null (the map's `ArgumentType`). A program that does not compile
+   * uses no gas.
    */
   def evaluate(
     j:        Jlvm,
@@ -108,9 +113,9 @@ object Programs {
     env:      java.util.Map[String, ? <: Value],
     wrap:     Wrap,
     gasLimit: Long
-  ): java.util.Optional[Evaluated] = {
+  ): Result[Evaluated, SchemaReason.ArgumentType] = {
     val c = config(gasLimit)
-    admitted(env, wrap, c).map(b => evaluated(j.evaluate(p, data, b, c))).toJava
+    admitted(env, wrap, c).map(b => evaluated(j.evaluate(p, data, b, c)))
   }
 
   /** [[evaluate]] on a program already compiled. */
@@ -121,9 +126,9 @@ object Programs {
     env:      java.util.Map[String, ? <: Value],
     wrap:     Wrap,
     gasLimit: Long
-  ): java.util.Optional[Evaluated] = {
+  ): Result[Evaluated, SchemaReason.ArgumentType] = {
     val c = config(gasLimit)
-    admitted(env, wrap, c).map(b => evaluated(j.evaluate(compiled, data, b, c))).toJava
+    admitted(env, wrap, c).map(b => evaluated(j.evaluate(compiled, data, b, c)))
   }
 
   val DefaultGasLimit: Long = GasLimit.Default.amount.value

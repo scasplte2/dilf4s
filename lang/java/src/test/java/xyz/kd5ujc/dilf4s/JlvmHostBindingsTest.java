@@ -6,7 +6,10 @@ import static xyz.kd5ujc.dilf4s.V.*;
 
 import java.math.BigInteger;
 import java.util.AbstractMap;
+import java.util.AbstractSet;
+import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -164,5 +167,62 @@ public class JlvmHostBindingsTest {
       notText(new Preview("a.b", 3, false)),
       List.of(ok(Jlvm.evaluate(backends(), UNCOMPILABLE, DATA, Map.of("a", integer(7)), Jlvm.DEFAULT_GAS_LIMIT), "evaluate"))
     );
+  }
+
+  @Test
+  void aNullNameOrEntryIsTheMapsTypeMismatchWithNoValueReadForANullName() {
+    final JlvmError nullBinding = new JlvmError.TypeMismatch(new SchemaReason.ArgumentType(HostType.MAP, 3, OptionalLong.empty()));
+    final Jlvm.Compiled compiled = ok(Jlvm.compile(READ_A), "compile");
+    final int[] valueReads = {0};
+    final Map<String, Value> nullName = entries(nullNamed(valueReads));
+    final Map<String, Value> nullEntry = entries(null);
+    assertAll(
+      () -> assertEquals(Optional.of(nullBinding), Jlvm.evaluate(backends(), READ_A, DATA, nullName, Jlvm.DEFAULT_GAS_LIMIT).failure(), "a null name"),
+      () -> assertEquals(Optional.of(nullBinding), Jlvm.evaluate(backends(), compiled, DATA, nullName, Jlvm.DEFAULT_GAS_LIMIT).failure(), "compiled, a null name"),
+      () -> assertEquals(0, valueReads[0], "no value read for a null name"),
+      () -> assertEquals(Optional.of(nullBinding), Jlvm.evaluate(backends(), READ_A, DATA, nullEntry, Jlvm.DEFAULT_GAS_LIMIT).failure(), "a null entry"),
+      () -> assertEquals(Optional.of(nullBinding), Jlvm.evaluate(backends(), compiled, DATA, nullEntry, Jlvm.DEFAULT_GAS_LIMIT).failure(), "compiled, a null entry")
+    );
+  }
+
+  /** An entry whose name is null and whose value, 7, counts its reads. */
+  private static Map.Entry<String, Value> nullNamed(int[] valueReads) {
+    return new Map.Entry<>() {
+      @Override
+      public String getKey() {
+        return null;
+      }
+
+      @Override
+      public Value getValue() {
+        valueReads[0]++;
+        return integer(7);
+      }
+
+      @Override
+      public Value setValue(Value v) {
+        throw new UnsupportedOperationException();
+      }
+    };
+  }
+
+  /** A map whose entry set holds the one {@code entry} given, which may be null. */
+  private static Map<String, Value> entries(Map.Entry<String, Value> entry) {
+    return new AbstractMap<>() {
+      @Override
+      public Set<Map.Entry<String, Value>> entrySet() {
+        return new AbstractSet<>() {
+          @Override
+          public Iterator<Map.Entry<String, Value>> iterator() {
+            return Collections.singletonList(entry).iterator();
+          }
+
+          @Override
+          public int size() {
+            return 1;
+          }
+        };
+      }
+    };
   }
 }
