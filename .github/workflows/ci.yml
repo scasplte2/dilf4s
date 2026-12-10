@@ -394,6 +394,8 @@ jobs:
         run: ./check-toolchain.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # keyed by the protoc that generated sp1-prover-types' code: its build script does not rerun when PROTOC changes
+          key: protoc-21.12
           # the guest's workspace root is lang/rust/, so its target directory is lang/rust/target
           workspaces: |
             lang/rust/zk/cases
