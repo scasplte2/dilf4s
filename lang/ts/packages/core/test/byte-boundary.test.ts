@@ -33,6 +33,10 @@ const UNBOUNDED_ALLOWED: Readonly<Record<string, { readonly uses: number; readon
   "signing/src/bls.ts": { uses: 1, reason: "BLS messages copied for aggregate checks have no length bound" },
   "signing/src/keys.ts": { uses: 1, reason: "Secret.of holds a secret of any length" },
   "signing/src/derivation.ts": { uses: 1, reason: "Icarus fromEntropy stretches entropy of any length with PBKDF2" },
+  "signing/src/sigma.ts": {
+    uses: 1,
+    reason: "the sigma prover's secrets (integers of any length, leading zeros allowed), its seed (hashed at any length) and prove's message, copied before caller code runs",
+  },
 };
 
 /**

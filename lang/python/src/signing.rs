@@ -26,13 +26,15 @@ use dilf4s_signing::{
     MnemonicReason, PassphraseReason, SchemeId, SigmaError, SigningScheme, VrfError, WordListReason, bls, ecdsa,
     ecrecover, ed25519, ed25519_bip32, ristretto255, schnorr,
 };
+use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
-use pyo3::types::{PyList, PyString, PyTuple};
+use pyo3::types::{PyByteArray, PyBytes, PyList, PyString, PyTuple};
 use unicode_normalization::UnicodeNormalization as _;
+use zeroize::Zeroizing;
 
 use crate::boundary::{
-    Answer, At, Fail, Reads, at, bytes, bytes_len, call, count, i64_arg, is_int, items, name, py_bool, py_bytes,
+    Answer, At, Fail, Held, Reads, at, bytes, bytes_len, call, count, i64_arg, is_int, items, name, py_bool, py_bytes,
     py_none, py_str, py_tuple, py_u64, receiver, text, tuple_of, u32_arg, usize_arg, value,
 };
 use crate::core_api::as_algorithm;
@@ -1692,6 +1694,107 @@ fn sigma_verify(
     })
 }
 
+/// A sigma proof of a proposition (a `SigmaProposition`, or its canonical form as a `Value`) bound to `message`, from
+/// `secrets`, under `seed` (sigma.md section 7): the same arguments give the same proof. A secret is a big-endian
+/// integer of any length; one that is not a scalar in `[1, q)` witnesses nothing. A form that does not decode is
+/// `InvalidProposition`, holding its `SigmaError`; secrets that do not satisfy the proposition are
+/// `UnsatisfiedProposition` (`SigmaProverError`).
+#[pyfunction]
+fn sigma_prove(
+    proposition: &Bound<'_, PyAny>,
+    secrets: &Bound<'_, PyAny>,
+    message: &Bound<'_, PyAny>,
+    seed: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let py = proposition.py();
+    call(py, || {
+        // every argument's host type, in argument order (each secret where it stands), checked without copying any,
+        // before anything is read, decoded or proved
+        let given = SigmaArgument::of(proposition, at(0))?;
+        let listed = items(secrets, at(1))?;
+        for (i, w) in listed.iter().enumerate() {
+            bytes_len(w, at(1).element(i))?;
+        }
+        bytes_len(message, at(2))?;
+        bytes_len(seed, at(3))?;
+        let mut copies = SecretCopies::default();
+        let held =
+            listed.iter().enumerate().map(|(i, w)| copies.read(w, at(1).element(i))).collect::<Result<Vec<_>, _>>()?;
+        let m = bytes(message, at(2))?;
+        let s = copies.read(seed, at(3))?;
+        let ws: Vec<&[u8]> = held.iter().map(|w| copies.get(w)).collect();
+        let s = copies.get(&s);
+        let proof = match given {
+            SigmaArgument::Built(p) => {
+                let p = &p.get().0;
+                py.detach(|| sigma::prove_with_seed(p, &ws, &m, s))
+            }
+            SigmaArgument::Form(v) => {
+                let v = &v.get().0;
+                py.detach(|| sigma::prove_value_with_seed(v, &ws, &m, s))
+            }
+        };
+        Ok(py_bytes(py, &proof.map_err(|e| e.refuse(py))?))
+    })
+}
+
+/// A call's secret arguments, each read once its type is checked: a `bytes` object's own bytes borrowed (they are
+/// immutable, and Python's to free), and each `bytearray` or `memoryview` copied once, however many times the call
+/// names it, into storage wiped when the call ends. A `memoryview` of bytes is copied straight from its buffer; one of
+/// another format goes through its `tobytes()`, an intermediate `bytes` Python frees unwiped.
+#[derive(Default)]
+struct SecretCopies {
+    copies: Vec<Zeroizing<Vec<u8>>>,
+    by_object: BTreeMap<usize, usize>,
+}
+
+impl SecretCopies {
+    fn read<'a, 'py>(&mut self, obj: &'a Bound<'py, PyAny>, at: At) -> Result<Held<'a>, Fail<'py>> {
+        if let Ok(b) = obj.cast::<PyBytes>() {
+            return Ok(Held::Borrowed(b.as_bytes()));
+        }
+        let key = obj.as_ptr().addr();
+        if let Some(&copied) = self.by_object.get(&key) {
+            return Ok(Held::Copied(copied));
+        }
+        let copy = if let Ok(b) = obj.cast::<PyByteArray>() {
+            Zeroizing::new(b.to_vec())
+        } else if let Ok(view) = PyBuffer::<u8>::get(obj) {
+            let mut copy = Zeroizing::new(alloc::vec![0; view.item_count()]);
+            view.copy_to_slice(obj.py(), &mut copy)?;
+            copy
+        } else {
+            Zeroizing::new(bytes(obj, at)?.into_owned())
+        };
+        self.copies.push(copy);
+        let copied = self.copies.len().saturating_sub(1);
+        self.by_object.insert(key, copied);
+        Ok(Held::Copied(copied))
+    }
+
+    fn get<'s>(&'s self, held: &Held<'s>) -> &'s [u8] {
+        match held {
+            Held::Borrowed(b) => b,
+            Held::Copied(at) => self.copies.get(*at).map_or(&[], |c| c.as_slice()),
+        }
+    }
+}
+
+/// A proposition argument: one built, or a canonical form the callee decodes.
+enum SigmaArgument<'a, 'py> {
+    Built(&'a Bound<'py, PyProposition>),
+    Form(&'a Bound<'py, PyValue>),
+}
+
+impl<'a, 'py> SigmaArgument<'a, 'py> {
+    fn of(obj: &'a Bound<'py, PyAny>, place: At) -> Result<Self, Fail<'py>> {
+        obj.cast::<PyProposition>()
+            .map(Self::Built)
+            .or_else(|_| obj.cast::<PyValue>().map(Self::Form))
+            .map_err(|_| place.refused(HostType::SigmaProposition))
+    }
+}
+
 /// Sigma verification of a proof of knowledge of `key`'s discrete log.
 #[pyfunction]
 fn sigma_verify_dlog(
@@ -1735,6 +1838,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(vrf_verify, m)?)?;
     m.add_function(wrap_pyfunction!(sigma_verify, m)?)?;
     m.add_function(wrap_pyfunction!(sigma_verify_dlog, m)?)?;
+    m.add_function(wrap_pyfunction!(sigma_prove, m)?)?;
     let names = |ns: &[&str]| pyo3::types::PyTuple::new(py, ns.iter().map(|n| PyString::new(py, n)));
     m.add("SIGNING_SCHEMES", names(&SchemeId::ALL.map(SchemeId::name))?)?;
     m.add("SIGNING_SIGNERS", names(&SIGNERS)?)?;

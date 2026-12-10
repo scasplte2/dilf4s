@@ -382,6 +382,11 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("sigma_verify proposition", lambda: signing.sigma_verify(untyped(1), b"", b""), arg("sigmaProposition", 0)),
     ("sigma_verify proof", lambda: signing.sigma_verify(LEAF, untyped(1), b""), arg("bytes", 1)),
     ("sigma_verify_dlog proof", lambda: signing.sigma_verify_dlog(G, b"", untyped(1)), arg("bytes", 2)),
+    ("sigma_prove proposition", lambda: signing.sigma_prove(untyped(1), [], b"", b""), arg("sigmaProposition", 0)),
+    ("sigma_prove secrets", lambda: signing.sigma_prove(LEAF, untyped(b""), b"", b""), arg("array", 1)),
+    ("sigma_prove secret", lambda: signing.sigma_prove(LEAF, untyped([b"", 1]), b"", b""), arg("bytes", 1, 1)),
+    ("sigma_prove message", lambda: signing.sigma_prove(LEAF, [], untyped(1), b""), arg("bytes", 2)),
+    ("sigma_prove seed", lambda: signing.sigma_prove(LEAF, [], b"", untyped(1)), arg("bytes", 3)),
     # Merkle trees
     ("MerkleHashing.tagged algorithm", lambda: proofs.MerkleHashing.tagged(untyped(1)), arg("hashAlgorithm", 0)),
     ("MerkleHashing.leaf_hash value", lambda: TAGGED.leaf_hash(untyped(b"")), arg("value", 0)),
@@ -669,7 +674,7 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 295
+    assert len(CASES) == 300
 
 
 def test_any_int_is_a_byte_limit() -> None:
