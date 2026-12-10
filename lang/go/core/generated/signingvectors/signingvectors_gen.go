@@ -1408,6 +1408,15 @@ func AllKeyCheck() []KeyCheck {
 	return []KeyCheck{KeyCheckBip39Entropy, KeyCheckBip39Phrase, KeyCheckBip39Seed, KeyCheckWordList, KeyCheckSlip10, KeyCheckBip32, KeyCheckBip32Public, KeyCheckIcarusPublic}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x KeyCheck) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *KeyCheck) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[KeyCheck])(s, depth, x)
+}
+
 // EncodeKeyCheck is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeKeyCheck(x KeyCheck, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "KeyCheck", at)
@@ -1610,6 +1619,15 @@ func (x KeyPart) Valid() bool {
 // AllKeyPart is every member of KeyPart, in schema order: a fresh slice.
 func AllKeyPart() []KeyPart {
 	return []KeyPart{KeyPartSigningKey, KeyPartVerifyingKey}
+}
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x KeyPart) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *KeyPart) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[KeyPart])(s, depth, x)
 }
 
 // EncodeKeyPart is the canonical value of x; a value that is not a member is a TypeMismatch.
@@ -2634,6 +2652,15 @@ func (x VerificationPart) Valid() bool {
 // AllVerificationPart is every member of VerificationPart, in schema order: a fresh slice.
 func AllVerificationPart() []VerificationPart {
 	return []VerificationPart{VerificationPartVerifyingKey, VerificationPartMessage, VerificationPartSignature}
+}
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x VerificationPart) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *VerificationPart) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[VerificationPart])(s, depth, x)
 }
 
 // EncodeVerificationPart is the canonical value of x; a value that is not a member is a TypeMismatch.

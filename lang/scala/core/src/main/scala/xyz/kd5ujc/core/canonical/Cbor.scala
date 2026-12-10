@@ -378,6 +378,12 @@ object Cbor {
     }
   }
 
+  /**
+   * Whether an array of `n` elements can be encoded within [[MaxEncodedBytes]]: its head and at least a byte for each
+   * element (Rust's `shortest_fits`, TypeScript's `arrayFits`).
+   */
+  private[canonical] def arrayFits(n: Long): Boolean = n <= MaxEncodedBytes - headLength(n)
+
   /** The length of [[head]]'s output, for `0 <= argument < 2^63`. */
   private def headLength(argument: Long): Long =
     if (argument < 24) 1L

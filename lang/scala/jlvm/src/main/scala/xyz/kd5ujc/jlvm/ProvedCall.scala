@@ -2,9 +2,6 @@ package xyz.kd5ujc.jlvm
 
 import cats.syntax.all._
 
-import scala.annotation.tailrec
-import scala.collection.immutable.TreeSet
-
 import xyz.kd5ujc.accumulators.ValueCommitment
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, DecodeFailure, MagnitudeBits, Preview}
 import xyz.kd5ujc.core.hash.{DomainTag, Sha256, TaggedHash}
@@ -156,32 +153,14 @@ object ProvedCall {
     ValueCommitment.source(value).bimap(NoStatement.Result(_), resultHash.of(_).bytes)
 
   /**
-   * The order binding names are read in: code-point order, a lone surrogate ranking as its own code point (the order
-   * of the names' WTF-8 encodings, as TypeScript's `compareCodePoints` orders them). For text it is UTF-8 byte order; it
-   * also decides which of several names that are not text is refused.
-   */
-  private object NameOrder extends Ordering[String] {
-    def compare(a: String, b: String): Int = {
-      @tailrec
-      def go(i: Int): Int =
-        if (i >= a.length || i >= b.length) Integer.compare(a.length - i, b.length - i)
-        else {
-          val (x, y) = (a.codePointAt(i), b.codePointAt(i))
-          if (x != y) Integer.compare(x, y) else go(i + Character.charCount(x))
-        }
-      go(0)
-    }
-  }
-
-  /**
    * The host bindings' digest: `BindingsTag` over each binding's `BindingTag` digest of `cbor(name) || commit(value)`,
-   * in name order (UTF-8 byte order, which is code-point order: [[NameOrder]]). A map of values would drop a binding to
+   * in name order (UTF-8 byte order, which is code-point order: [[HostNames.Order]]). A map of values would drop a binding to
    * null, which differs from an unbound name. Every name is read as text within the ceiling, then every commitment
    * checked against it, in that order, before anything is hashed; names and values are streamed into their hashes,
    * never built whole.
    */
   private def bindingsDigest(env: Map[String, CanonicalValue]): Either[NoStatement, ByteVector] = {
-    val ordered = env.toVector.sortBy(_._1)(using NameOrder)
+    val ordered = env.toVector.sortBy(_._1)(using HostNames.Order)
     for {
       names <- ordered.traverse {
         case (n, _) =>
@@ -238,10 +217,7 @@ object ProvedCall {
    * compared, never hashed.
    */
   def distinctNames(names: Iterable[String]): Either[NoStatement, Unit] =
-    names.iterator
-      .scanLeft((TreeSet.empty[String], Option.empty[String])) { case ((seen, _), name) => (seen + name, Option.when(seen(name))(name)) }
-      .collectFirst { case (_, Some(name)) => NoStatement.DuplicateBinding(Preview.of(name)) }
-      .toLeft(())
+    HostNames.repeated(names).map(name => NoStatement.DuplicateBinding(Preview.of(name))).toLeft(())
 
   /** Runs `call`: the gas it used, and its outcome as the statement commits it. */
   private def run(jlvm: Jlvm, call: ProvedCall, limit: xyz.kd5ujc.jlvm.GasLimit): Either[NoStatement, (BigInt, zk.ZkJlvmOutcome)] = {

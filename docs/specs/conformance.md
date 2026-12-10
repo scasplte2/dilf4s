@@ -117,12 +117,19 @@ A refusal costs no more than the spec says, whatever the input:
   naming the entry, retaining Poseidon's `NonCanonical`), then each position against `2^depth` (`Position`) as it
   inserts its entry, each in order.
   `Trie.verify` checks the key and its claim's weight, then the proof's weight, before copying the key.
-  `verifyPrefix` and `verifyRange` check each claim as they fetch it (its value, then its key against the mode), read
-  its value before its key and copy the key from that one read with none of the caller's code run between, so each key
-  is the one its entry returned; then the claims' weight together and the proof's weight. An entry, key or value the
-  caller returns as null on that read is `TypeMismatch`, as the null check refuses it. Both copy the root once its
-  width passes, and the prefix or bounds to the mode's longest key plus one byte (no later byte decides a comparison),
-  before the null check runs any of the caller's code.
+  `verifyPrefix` and `verifyRange` read the claims once, in order: each entry, its value, then its key, each claim
+  checked as it is read, on a view of its key (its value, then its key against the mode), and its key copied only if
+  it passes, with none of the caller's code run between, so each key is the one its entry returned. The first entry,
+  value or key that is null is `TypeMismatch` at its index, and nothing past it is read; else the first claim refused
+  is the answer, the claims after it read for their nulls alone, neither checked nor copied. Then the claims' weight
+  together and the proof's weight. Both copy the root once its width passes, and the prefix or bounds to the mode's
+  longest key plus one byte (no later byte decides a comparison), before any of the caller's code runs to read a
+  claim.
+  Every other entry point that takes a caller's list or map (a word list, a key path, Poseidon's inputs, BN254's
+  pairs, claimed versions, `Value.array`, `Value.map`, the JLVM's bindings) reads it once as well, through one
+  iterator of it alone, each element as it is taken, a null one `TypeMismatch` at its index (a map's as the map,
+  `map`), and checks what it read after. One with a count check above asks the list's size once, before the read,
+  for that check alone; the reference then checks the count of what it read.
 - The Python binding's `trie_verify`, `trie_prefix_verify` and `trie_range_verify` check every argument's type, then
   the root's width and, by measured lengths, the key and its claim's weight, or each claim in order (its value, then
   its key's length) and the claims' weight together, then the proof's weight, before copying a `bytearray` or
@@ -178,10 +185,11 @@ A refusal costs no more than the spec says, whatever the input:
   misuse, then for its depth, then for its length, then for its elements; a proposition holds its depth, leaves and
   proof length, computed as it was built, and compares and renders with a worklist; a parallel trie build constructs
   each level's work as it runs. Rust's generated recursive models clone, compare and drop with stacks of their own,
-  and format 16 levels (as a value's `Debug`), recursing no deeper. Three walks do not yet meet this rule: Scala's
-  generated recursive models compare, hash and render recursively (`parity.md` GAP-45); Scala's generated decoders
-  recurse once per level within the bound, more than a 1 MiB stack holds at 256 (GAP-46); and Go formats a model
-  recursively, on a goroutine stack that grows to its limit (GAP-47).
+  and format 16 levels (as a value's `Debug`), recursing no deeper; Scala's compare and hash with stacks of their own
+  and render 16 levels the same way, and Scala's generated decoders read what a model holds on a stack of their own,
+  as its encoders encode it; Go's generated records of a recursive model's cycle format themselves, under any verb,
+  16 levels deep and within 64 KiB (as a value's `String`), as `fmt`'s own walk would recurse once per level, reading
+  text, bytes and keys only as far as the 64 KiB show.
 - **Ceilings.** Every SDK has the same two ceilings (`limits.cddl`), and refuses past them as `TooLarge`, never with
   an exception, a digest or an allocation failure:
   - **Encodings: 2^31 - 9 bytes** (`MaxEncodedBytes`), the largest array the JVM builds (`Int.MaxValue - 8`). Every

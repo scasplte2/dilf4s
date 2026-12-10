@@ -211,19 +211,18 @@ public final class Jlvm {
     }
   }
 
-  static List<Map.Entry<String, xyz.kd5ujc.core.canonical.CanonicalValue>> bindings(Map<String, ? extends Value> env) {
-    return env.entrySet().stream().map(e -> Map.entry(e.getKey(), Wrap.scala(e.getValue()))).toList();
-  }
-
-  private static Outcome outcome(Programs.Evaluated e) {
-    return new Outcome(e.gasUsed(), e.result().map(Wrap::of), e.warnings());
+  /** An evaluation's outcome, its value wrapped for the Java API. */
+  private static Outcome outcome(Programs.Evaluated o) {
+    return new Outcome(o.gasUsed(), o.result().map(Wrap::of), o.warnings());
   }
 
   /**
    * Compiles and evaluates {@code program} against {@code data}, with the host bindings {@code env} (read as {@code
    * $name}; {@code let} and callback bindings shadow them), under the published gas schedule. A program that does not
    * compile uses no gas, and a limit outside 0 to {@link #MAX_GAS_LIMIT} is {@code Limit}, with no gas used, before the
-   * program is compiled.
+   * program is compiled. Each argument is checked for null first, then the limit, then the bindings, read once (each
+   * entry, and its name and value, taken a single time; an entry, name or value that is null is {@code TypeMismatch}
+   * of the map), then the names (jlvm.md section 4.1): one given twice, then one that is not text.
    *
    * @param backends the loaded backends
    * @param program the program
@@ -233,8 +232,8 @@ public final class Jlvm {
    * @return the outcome, or {@code TypeMismatch} for a null argument
    */
   public static Result<Outcome, JlvmError> evaluate(Backends backends, Program program, Value data, Map<String, ? extends Value> env, long gasLimit) {
-    return Args.of(0, BACKENDS, backends).and(1, PROGRAM, program).and(2, VALUE, data).and(3, MAP, env).entries(3, MAP, env)
-      .then(JlvmError.TypeMismatch::new, () -> Result.ok(outcome(Programs.evaluate(backends.jlvm, program.scala, Wrap.scala(data), bindings(env), gasLimit))));
+    return Args.of(0, BACKENDS, backends).and(1, PROGRAM, program).and(2, VALUE, data).and(3, MAP, env)
+      .then(JlvmError.TypeMismatch::new, () -> Programs.evaluate(backends.jlvm, program.scala, Wrap.scala(data), env, Wrap::scala, gasLimit).<JlvmError>mapErr(JlvmError.TypeMismatch::new).map(Jlvm::outcome));
   }
 
   /**
@@ -253,8 +252,7 @@ public final class Jlvm {
       .and(1, COMPILED_PROGRAM, compiled)
       .and(2, VALUE, data)
       .and(3, MAP, env)
-      .entries(3, MAP, env)
-      .then(JlvmError.TypeMismatch::new, () -> Result.ok(outcome(Programs.evaluateCompiled(backends.jlvm, compiled.scala, Wrap.scala(data), bindings(env), gasLimit))));
+      .then(JlvmError.TypeMismatch::new, () -> Programs.evaluateCompiled(backends.jlvm, compiled.scala, Wrap.scala(data), env, Wrap::scala, gasLimit).<JlvmError>mapErr(JlvmError.TypeMismatch::new).map(Jlvm::outcome));
   }
 
   /**

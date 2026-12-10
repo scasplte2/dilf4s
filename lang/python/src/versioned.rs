@@ -620,7 +620,7 @@ where
 
     fn restore(&self, trusted: &HeadN, budget: SnapshotBudget) -> R<Box<dyn Restoring + '_>> {
         let head = head_t::<K, H>(trusted)?;
-        Ok(Box::new(Reading { vt: &self.0, reader: self.0.snapshot_reader(head, budget) }))
+        Ok(Box::new(Reading { vt: &self.0, reader: self.0.snapshot_reader(head, budget)? }))
     }
 }
 

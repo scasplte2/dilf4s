@@ -241,7 +241,6 @@ CASES: Final[list[tuple[str, Call, object]]] = [
     ("jlvm.evaluate data", lambda: jlvm.evaluate(PROGRAM, untyped(1)), arg("value", 1)),
     ("jlvm.evaluate bindings", lambda: jlvm.evaluate(PROGRAM, NULL, untyped([])), arg("bindings", 2)),
     ("jlvm.evaluate binding name", lambda: jlvm.evaluate(PROGRAM, NULL, untyped({1: NULL})), arg("bindings", 2)),
-    ("jlvm.evaluate binding surrogate", lambda: jlvm.evaluate(PROGRAM, NULL, {"\ud800": NULL}), arg("bindings", 2)),
     ("jlvm.evaluate binding value", lambda: jlvm.evaluate(PROGRAM, NULL, untyped({"a": 1})), arg("bindings", 2)),
     ("jlvm.evaluate gas", lambda: jlvm.evaluate(PROGRAM, NULL, None, untyped("1")), arg("integer", 3)),
     ("Program.id", lambda: PROGRAM.id(untyped(1)), arg("hashAlgorithm", 0)),
@@ -670,7 +669,7 @@ def test_an_argument_not_of_its_type_is_refused_by_its_type_and_place(name: str,
 
 def test_the_cases_are_exactly_these() -> None:
     assert len(CASES) == len({c[0] for c in CASES}), "each case named once"
-    assert len(CASES) == 296
+    assert len(CASES) == 295
 
 
 def test_any_int_is_a_byte_limit() -> None:
