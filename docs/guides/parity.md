@@ -4,7 +4,6 @@ This capability inventory began with the Scala, Rust and TypeScript implementati
 `958dc34e`. Every row count and gap was re-checked against `unify/base` at `3ab5deff` on 2026-12-01, and every line
 citation against `guest/v2` at `af105b89` on 2026-12-10, then carried to `229f6a64` with the rows #254 and #258
 changed re-checked by hand.
-CI checks the citations, and carries them through each pull request (`tools/docs/citations.py`).
 Each row is one capability the specs define (an operation, an encoding, a refusal family or a limit), or one section
 of a vector file in `shared/vectors`. Each cell gives the public entry point, the test that runs it against the shared
 vectors, and any known difference. Gaps are marked **GAP-n** and ranked in [section 8](#8-gaps-ranked-by-risk).
@@ -18,6 +17,12 @@ Line numbers drift. When you change an area, re-check its cells, and before you 
 merges onto. It rewrites each citation whose lines your change only moved, fails on each it knows your change made
 wrong, and warns of each it cannot judge, such as one whose cited line you edited in place. Re-point what it fails on,
 and check what it warns of.
+
+CI runs `check`, then `follow` from a pull request's target, then `races`, which fails a citation the pull request
+wrote whose code the target moved since the branch was based, and one that a merge inside the branch made wrong; a
+branch merely behind its target is not failed for the target's changes. A squash or rebase landing is checked only by
+its pull request's run, against the target as it was then: `main`'s protection does not require a branch to be up to
+date before it lands (`strict: false`), and requiring that would close the gap.
 
 ## How to read the cells
 
