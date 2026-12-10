@@ -13,6 +13,9 @@ vectors, and any known difference. Gaps are marked **GAP-n** and ranked in [sect
 Line numbers drift. When you change an area, re-check its cells, and before you push run
 `tools/docs/citations.py follow $(git merge-base HEAD origin/<target>) --fix`, the base being the commit your change
 merges onto: it rewrites each citation your diff moved and names those whose cited line you changed or deleted.
+Re-point those by hand. One that is still right is confirmed by a line in a commit message of your change, which
+`follow` prints: ``Citation-Confirmed: <document> `<citation>` <path>:<lines>``. A confirmation that confirms nothing
+the change reports fails the check, and `Citation-Withdrawn:` with the same claim takes one back.
 Java binds Scala and Python binds Rust; Go independently implements the canonical core. The inventory below is not a
 claim of full Go protocol coverage.
 
