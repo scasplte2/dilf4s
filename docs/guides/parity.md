@@ -10,14 +10,14 @@ of a vector file in `shared/vectors`. Each cell gives the public entry point, th
 vectors, and any known difference. Gaps are marked **GAP-n** and ranked in [section 8](#8-gaps-ranked-by-risk).
 `porting.md` says how a new language reaches every row.
 
-Line numbers drift. When you change an area, re-check its cells, and before you push run
-`tools/docs/citations.py follow $(git merge-base HEAD origin/<target>) --fix`, the base being the commit your change
-merges onto: it rewrites each citation your diff moved and names those whose cited line you changed or deleted.
-Re-point those by hand. One that is still right is confirmed by a line in a commit message of your change, which
-`follow` prints: ``Citation-Confirmed: <document> `<citation>` <path>:<lines>``. A confirmation that confirms nothing
-the change reports fails the check, and `Citation-Withdrawn:` with the same claim takes one back.
 Java binds Scala and Python binds Rust; Go independently implements the canonical core. The inventory below is not a
 claim of full Go protocol coverage.
+
+Line numbers drift. When you change an area, re-check its cells, and before you push run
+`tools/docs/citations.py follow $(git merge-base HEAD origin/<target>) --fix`, the base being the commit your change
+merges onto. It rewrites each citation whose lines your change only moved, fails on each it knows your change made
+wrong, and warns of each it cannot judge, such as one whose cited line you edited in place. Re-point what it fails on,
+and check what it warns of.
 
 ## How to read the cells
 

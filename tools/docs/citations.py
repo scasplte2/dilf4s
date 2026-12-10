@@ -8,42 +8,34 @@ path last cited in its scope: a table cell, or a prose paragraph or list item. P
 from the citing document's directory and each directory above it, and a bare file name is the one tracked file of
 that name. A citation of code outside the repository is listed in EXTERNAL, exactly, and is never resolved.
 
-  check            every cited file exists, every cited line is in it, and each cited span starts on code: not on a
-                   blank line, a comment, an attribute or a line of punctuation alone.
-  follow <base>    carries each citation through the diff from <base>, the commit the change merges onto
-                   (`git merge-base HEAD origin/<target>`), to the working tree. One on a line the diff did not touch,
-                   only moved, or changed only in other citations' numbers, is carried through its file's diff: a
-                   cited line that only moved is reported as shifted, and --fix rewrites its number. A cited line the
-                   diff deleted or replaced, one it rewrote with the lines around it, a range whose ends moved while
-                   lines inside it changed, and a file it deleted or moved, are errors for a person to resolve; a
-                   cited line edited in place, one line for one, and a range changed inside with its ends in place,
-                   are warnings. A citation on a line the diff edited is carried when one base citation there alone
-                   means the same, and is never rewritten: on a line like the one it was (difflib's ratio at least
-                   0.5, citations aside) its errors stand; on a new line, unlike it, they are warnings. Every
-                   citation is checked as `check` checks it, and editing a citation's numbers confirms it.
-                   --merged: the diff is what a merge brought in, so its commits' confirmations are other changes'
-                   (below): they apply where they hold and are not judged.
-  pushed <before>  a push to a branch, followed --merged from <before>, the commit it replaced, and from each parent
-                   of a merge commit; from the commit's parent when the push created the branch or the remote no
-                   longer has <before>. A remote that does not answer fails the run.
+  check          every cited file exists, every cited line is in it, and each cited span starts on code: not on a
+                 blank line, a comment, an attribute or a line of punctuation alone.
+  follow <base>  carries each citation through the diff from <base>, the commit the change merges onto
+                 (`git merge-base HEAD origin/<target>`), to the working tree. A citation on a line the diff did not
+                 touch, only moved, or changed only in other citations' numbers, is carried through its file's diff,
+                 and --fix rewrites it where its lines only moved. One on a line the diff edited is carried when one
+                 base citation there alone means the same, and is never rewritten. Every citation is checked as
+                 `check` checks it; one the diff wrote is only checked.
+                 It fails where it knows a citation is wrong: its lines moved; a cited line was removed, or replaced
+                 one for one by a line unlike it; a cited line changed and its place is known elsewhere; a range's
+                 ends moved while lines inside it changed; its file was deleted or moved. It warns where it cannot
+                 tell: a cited line edited in place, a range changed inside with its ends in place, a cited line
+                 rewritten with the lines around it, and any of the above on a new row, unlike the line it replaced,
+                 which may mean the new line.
+  races <base>   for each merge commit from <base> to HEAD, the citations one side of it wrote since the sides forked
+                 that the merge's other sides made wrong, or may have, as follow judges them, and that are so still in
+                 the working tree. At a pull request's merge commit, with <base> its first parent, only the pull
+                 request's side counts, as `follow` carries the target's: a branch merely behind its target is never
+                 failed for the target's changes.
 
-A citation that is still right where follow reports an error is confirmed by a line in a commit message of the change,
-naming the document, the citation as written and the file and lines it resolves to now. follow prints the line:
+Known limits. Git pairs lines by their text: a cited line that is not unique in its hunk (a lone `}`, a repeated
+`return out;`) is carried only when the diff leaves it untouched, and the diff may leave an identical line untouched in
+its place; a short line edited a little may read as replaced, or a different short line as an edit of it. A citation
+a change writes is checked as written, not carried: a later commit of the same change that moves its line, with no
+merge between them, is not seen. A warning fails nothing, and nothing records that someone looked at it. A squash or
+rebase landing has one parent: it is checked only by its pull request's run, against the target as it was then.
 
-    Citation-Confirmed: docs/guides/porting.md `rs/core/src/cbor.rs:41` lang/rust/core/src/cbor.rs:41
-
-follow reads the messages of the commits from <base> to HEAD, so a confirmation lasts only as long as its change, and
-a squash merge, whose message holds the messages it squashed, keeps it. Each must confirm a citation the run reports
-and is otherwise an error, as is a line that names no claim; `Citation-Withdrawn:` with the same claim takes one back,
-as history is never rewritten.
-
-A known limit of line diffs: git pairs lines by their text. A cited line that is not unique in its hunk (a lone `}`,
-a repeated `return out;`) is carried only when the diff leaves it untouched, and the diff may leave an identical line
-untouched in its place; and a short line edited a little may read as replaced, or a different short line as an edit of
-it. Re-point such a citation, or confirm it.
-
-usage: citations.py check | citations.py follow <base> [--merged] [--fix] | citations.py pushed <before> |
-       citations.py --selftest
+usage: citations.py check | citations.py follow <base> [--fix] | citations.py races <base> | citations.py --selftest
 """
 import contextlib
 import dataclasses
@@ -66,7 +58,7 @@ class ToolFailure(Exception):
 
 @dataclass(frozen=True)
 class GitFailed(ToolFailure):
-    command: tuple
+    command: tuple[str, ...]
     status: int
     stderr: bytes
 
@@ -99,7 +91,7 @@ class NonUtf8Document(ToolFailure):
 
 @dataclass(frozen=True)
 class Usage(ToolFailure):
-    args: tuple
+    args: tuple[str, ...]
 
 
 def git(root, *args, ok=(0,)):
@@ -144,9 +136,9 @@ class Citation:
     line: int          # 1-based line of the document
     start: int         # the token's columns inside its backticks: line[start:end] is its text
     end: int
-    path: object       # the path as written, or None for a bare continuation
-    inherited: object  # for a bare continuation, the path in force in its scope (None if there is none)
-    spans: tuple
+    path: str | None       # the path as written, or None for a bare continuation
+    inherited: str | None  # for a bare continuation, the path in force in its scope (None if there is none)
+    spans: tuple[Span, ...]
 
     @property
     def text(self):
@@ -170,7 +162,7 @@ class External:
     """A citation of code outside the repository: the document citing it, its path as written, and its lines."""
     doc: str
     path: str
-    spans: tuple
+    spans: tuple[Span, ...]
 
     @property
     def text(self):
@@ -426,7 +418,7 @@ class Resolved:
 @dataclass(frozen=True)
 class NotResolved:
     reason: Unresolved
-    candidates: tuple  # for AMBIGUOUS, the tracked files of that name
+    candidates: tuple[str, ...]  # for AMBIGUOUS, the tracked files of that name
 
 
 def expand(raw):
@@ -522,7 +514,7 @@ class MissingFile:
 class AmbiguousName:
     outcome: ClassVar[Check] = Check.AMBIGUOUS_NAME
     citation: Citation
-    candidates: tuple
+    candidates: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -561,6 +553,10 @@ class RepeatedExternal:
 class UnusedExternal:
     outcome: ClassVar[Check] = Check.UNUSED_EXTERNAL
     entry: External
+
+
+CheckResult = (InRange | OutsideRepository | Orphan | MissingFile | AmbiguousName | ReversedSpan | PastEnd | NotCode
+               | RepeatedExternal | UnusedExternal)
 
 
 def check_citation(tree, citation):
@@ -628,12 +624,12 @@ def render_check(r):
 # ---------------------------------------------------------------------------------------------------------------------
 # Diffs
 
-# Every diff is git's Myers diff with its indent heuristic, renames found at 50% with no limit, no context fused into a
-# hunk, no external or text-converting driver and no line-ending conversion, whatever the user's or CI's configuration
-# says: the outcomes, and the selftest's tallies, depend on it.
+# Every diff is git's Myers diff of text, with its indent heuristic, renames found at 50% with no limit, no context
+# fused into a hunk, no external or text-converting driver and no line-ending conversion, whatever the user's or CI's
+# configuration or attributes say: the outcomes, and the selftest's tallies, depend on it.
 DIFF = ('-c', 'core.autocrlf=false', '-c', 'diff.renames=true', '-c', 'diff.noprefix=false',
-        '-c', 'diff.mnemonicPrefix=false', 'diff', '--diff-algorithm=myers', '--indent-heuristic', '-M50%', '-l0',
-        '--inter-hunk-context=0', '--no-ext-diff', '--no-textconv', '--no-color', '--no-relative')
+        '-c', 'diff.mnemonicPrefix=false', 'diff', '--text', '--diff-algorithm=myers', '--indent-heuristic', '-M50%',
+        '-l0', '--inter-hunk-context=0', '--no-ext-diff', '--no-textconv', '--no-color', '--no-relative')
 
 
 def diff(root, *args, ok=(0,)):
@@ -646,8 +642,8 @@ class Hunk:
     old_count: int
     new_start: int
     new_count: int
-    old_lines: tuple
-    new_lines: tuple
+    old_lines: tuple[bytes, ...]
+    new_lines: tuple[bytes, ...]
 
 
 def hunks_of(raw):
@@ -752,51 +748,48 @@ def carry(hunks, span):
 class Follow(enum.Enum):
     EDITED = enum.auto()                     # the diff wrote this citation: checked as written
     EXTERNAL = enum.auto()
-    ORPHAN = enum.auto()                     # a bare `:N` with no path in force: nothing to follow
+    ORPHAN = enum.auto()                     # a bare `:N` with no path in force
     UNRESOLVED_AT_BASE = enum.auto()         # it named no file at the base: checked as written
     UNCHANGED = enum.auto()                  # its file, or its lines, did not move
-    SHIFTED = enum.auto()                    # its lines moved, unchanged: --fix rewrites the numbers
-    INSIDE_CHANGED = enum.auto()             # a range's ends in place, lines inside it changed: confirm it
-    MOVED_AND_INSIDE_CHANGED = enum.auto()   # a range's ends moved, lines inside it changed: re-point it there
-    MODIFIED = enum.auto()                   # a cited line edited in place: confirm it
-    MOVED_AND_MODIFIED = enum.auto()         # a cited line changed and its span moved or was rewritten
-    DELETED = enum.auto()                    # a cited line is gone
+    SHIFTED = enum.auto()                    # its lines moved, unchanged
+    INSIDE_CHANGED = enum.auto()             # a range's ends in place, lines inside it changed
+    MOVED_AND_INSIDE_CHANGED = enum.auto()   # a range's ends moved, lines inside it changed: the new range is known
+    MODIFIED = enum.auto()                   # a cited line edited in place
+    MOVED_AND_MODIFIED = enum.auto()         # a cited line edited, and placed elsewhere
+    REWRITTEN = enum.auto()                  # a cited line changed with the lines around it: no place is known
+    DELETED = enum.auto()                    # a cited line removed, or replaced by a line unlike it
     FILE_DELETED = enum.auto()
     FILE_MOVED = enum.auto()                 # the diff moved its file, and its path no longer names the new one
-    CONFIRMED = enum.auto()                  # reported otherwise, and confirmed by a commit trailer
 
 
 class Severity(enum.Enum):
     SILENT = enum.auto()
-    WARNING = enum.auto()   # reported; the run passes
-    ERROR = enum.auto()     # reported; the run fails
+    WARNING = enum.auto()   # the tool cannot tell whether the citation is still right: reported, and the run passes
+    ERROR = enum.auto()     # the tool knows the citation is wrong: reported, and the run fails
 
 
 FOLLOW_SEVERITY = {
     Follow.EDITED: Severity.SILENT, Follow.EXTERNAL: Severity.SILENT, Follow.ORPHAN: Severity.ERROR,
     Follow.UNRESOLVED_AT_BASE: Severity.SILENT, Follow.UNCHANGED: Severity.SILENT, Follow.SHIFTED: Severity.ERROR,
     Follow.INSIDE_CHANGED: Severity.WARNING, Follow.MOVED_AND_INSIDE_CHANGED: Severity.ERROR,
-    Follow.MODIFIED: Severity.WARNING, Follow.MOVED_AND_MODIFIED: Severity.ERROR, Follow.DELETED: Severity.ERROR,
-    Follow.FILE_DELETED: Severity.ERROR, Follow.FILE_MOVED: Severity.ERROR, Follow.CONFIRMED: Severity.SILENT,
+    Follow.MODIFIED: Severity.WARNING, Follow.MOVED_AND_MODIFIED: Severity.ERROR, Follow.REWRITTEN: Severity.WARNING,
+    Follow.DELETED: Severity.ERROR, Follow.FILE_DELETED: Severity.ERROR, Follow.FILE_MOVED: Severity.ERROR,
 }
 assert set(FOLLOW_SEVERITY) == set(Follow)
 
 
 class Pairing(enum.Enum):
-    """How a citation now was matched with one at the base."""
+    """
+    How a citation now was matched with one at the base. Two document lines are alike when difflib's ratio of their
+    words, citations aside, is at least SIMILAR.
+    """
     UNTOUCHED = enum.auto()   # on a line the diff did not touch
     SAME_LINE = enum.auto()   # on a line the diff moved, or changed only in its citations' numbers
     REWORDED = enum.auto()    # on a line the diff edited into one like it, the one base citation there meaning the same
-    REPLACED = enum.auto()    # on a line unlike the one the diff replaced (a new row), likewise paired
+    REPLACED = enum.auto()    # likewise, on a new line unlike the one the diff replaced: it may mean a new line
 
 
 FIXABLE = (Pairing.UNTOUCHED, Pairing.SAME_LINE)
-
-
-class Scope(enum.Enum):
-    """Whose changes a follow run's commits are, and so whose its confirmations are."""
-    OWN = enum.auto()      # the change's own: each confirmation must confirm a citation the run reports
-    MERGED = enum.auto()   # what a merge brought in: confirmations apply where they hold, and are not judged
 
 
 class Status(enum.Enum):
@@ -821,22 +814,6 @@ class Carried:
     pairing: Pairing
 
 
-class Placement(enum.Enum):
-    PLACED = enum.auto()     # every span has a place after the diff
-    UNPLACED = enum.auto()   # a span was rewritten: a person places it
-
-
-@dataclass(frozen=True)
-class Placed:
-    kind: ClassVar[Placement] = Placement.PLACED
-    spans: tuple
-
-
-@dataclass(frozen=True)
-class Unplaced:
-    kind: ClassVar[Placement] = Placement.UNPLACED
-
-
 # One type per outcome. Every result holds the citation as written now and its check; one carried from the base also
 # holds that citation and how it was paired, and one whose file was followed holds the file at the base.
 
@@ -844,20 +821,20 @@ class Unplaced:
 class EditedCitation:
     outcome: ClassVar[Follow] = Follow.EDITED
     citation: Citation
-    checked: object
+    checked: CheckResult
 
 
 @dataclass(frozen=True)
 class OrphanCitation:
     outcome: ClassVar[Follow] = Follow.ORPHAN
     citation: Citation
-    checked: object
+    checked: CheckResult
 
 
 @dataclass(frozen=True)
 class FromBase:
     citation: Citation
-    checked: object
+    checked: CheckResult
     carried: Carried
 
 
@@ -884,7 +861,7 @@ class Unchanged(InFile):
 @dataclass(frozen=True)
 class Shifted(InFile):
     outcome: ClassVar[Follow] = Follow.SHIFTED
-    spans: tuple
+    spans: tuple[Span, ...]
     fixed: bool = False
 
 
@@ -896,7 +873,7 @@ class InsideChanged(InFile):
 @dataclass(frozen=True)
 class MovedAndInsideChanged(InFile):
     outcome: ClassVar[Follow] = Follow.MOVED_AND_INSIDE_CHANGED
-    spans: tuple
+    spans: tuple[Span, ...]
 
 
 @dataclass(frozen=True)
@@ -907,7 +884,12 @@ class Modified(InFile):
 @dataclass(frozen=True)
 class MovedAndModified(InFile):
     outcome: ClassVar[Follow] = Follow.MOVED_AND_MODIFIED
-    placement: object   # Placed or Unplaced
+    spans: tuple[Span, ...]
+
+
+@dataclass(frozen=True)
+class Rewritten(InFile):
+    outcome: ClassVar[Follow] = Follow.REWRITTEN
 
 
 @dataclass(frozen=True)
@@ -926,24 +908,13 @@ class FileMoved(InFile):
     moved_to: str
 
 
-@dataclass(frozen=True)
-class Confirmed:
-    outcome: ClassVar[Follow] = Follow.CONFIRMED
-    confirmed: FromBase   # the result a trailer confirmed
-    claim: object         # the Claim
-    commits: tuple        # the commits whose trailers confirm it
-
-    @property
-    def citation(self):
-        return self.confirmed.citation
-
-    @property
-    def checked(self):
-        return self.confirmed.checked
+FollowResult = (EditedCitation | OrphanCitation | ExternalCitation | UnresolvedAtBase | Unchanged | Shifted
+                | InsideChanged | MovedAndInsideChanged | Modified | MovedAndModified | Rewritten | Deleted
+                | FileDeleted | FileMoved)
 
 
 def outcome_severity(r):
-    """A result's severity from what the diff did: an error on a new row, unlike the line it replaced, is a warning."""
+    """A result's severity from what the diff did: on a new row, unlike the line it replaced, an error is a warning."""
     s = FOLLOW_SEVERITY[r.outcome]
     if s == Severity.ERROR and isinstance(r, FromBase) and r.carried.pairing == Pairing.REPLACED:
         return Severity.WARNING
@@ -966,8 +937,8 @@ def name_status(raw):
         letter = parts[i][0]
         try:
             status = Status(letter)
-        except ValueError:
-            raise UnexpectedStatus(parts[i], parts[i + 1]) from None
+        except ValueError as cause:
+            raise UnexpectedStatus(parts[i], parts[i + 1]) from cause
         if status == Status.RENAMED:
             changes[parts[i + 1]] = Change(status, parts[i + 2])
             i += 3
@@ -977,12 +948,13 @@ def name_status(raw):
     return changes
 
 
-def changes_since(root, base):
-    return name_status(diff(root, '--name-status', '-z', base))
+def changes_between(root, base, head):
+    """Each path that changed from base to head (a commit id, or None for the working tree)."""
+    return name_status(diff(root, '--name-status', '-z', base, *([head] if head else [])))
 
 
-def file_hunks(root, base, old, new):
-    return hunks_of(diff(root, '-U0', base, '--', old, new))
+def file_hunks(root, base, head, old, new):
+    return hunks_of(diff(root, '-U0', base, *([head] if head else []), '--', old, new))
 
 
 def old_line_of(hunks, line):
@@ -1016,8 +988,8 @@ def same_lines(doc_hunks):
 
 
 def rewording(base_line, now_line):
-    """A document line the diff edited, beside the base line it is paired with, its citations aside."""
-    a, b = (TOKEN.sub('', line.rstrip('\r')) for line in (base_line, now_line))
+    """A document line the diff edited, beside the base line it is paired with: like it when its words are."""
+    a, b = (TOKEN.sub('', line.rstrip('\r')).split() for line in (base_line, now_line))
     return Pairing.REWORDED if ratio(a, b) >= SIMILAR else Pairing.REPLACED
 
 
@@ -1068,235 +1040,107 @@ def pair(base_citations, now_citations, doc_hunks, base_lines, now_lines):
     return pairs
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Confirmations: commit trailers
-
-class Assertion(enum.Enum):
-    CONFIRMED = 'Citation-Confirmed'
-    WITHDRAWN = 'Citation-Withdrawn'
-
-
-TRAILER_LINE = re.compile(r'(' + '|'.join(a.value for a in Assertion) + r'):(.*)')
-CLAIM = re.compile(r'(\S+) `([^`]+)` (\S+):(' + SPANS + r')')
+def revision(root, rev):
+    """A revision's full commit id."""
+    try:
+        return git(root, 'rev-parse', '--verify', '--quiet', f'{rev}^{{commit}}').decode().strip()
+    except GitFailed as failure:
+        raise UnknownRevision(rev, failure) from failure
 
 
-@dataclass(frozen=True)
-class Claim:
-    """That a citation is still right: its document, its text as written, and the file and lines it resolves to now."""
-    doc: str
-    text: str
-    path: str
-    spans: tuple
-
-    def render(self):
-        return f'{self.doc} `{self.text}` {self.path}:{render_spans(self.spans)}'
-
-
-@dataclass(frozen=True)
-class Trailer:
-    commit: str
-    assertion: Assertion
-    claim: Claim
-
-
-class Verdict(enum.Enum):
-    USED = enum.auto()
-    UNUSED = enum.auto()           # it names no citation the run reports
-    MISMATCHED = enum.auto()       # its citation is reported, and resolves to another file or other lines
-    OVER_WITHDRAWN = enum.auto()   # withdrawn more often than confirmed
-    MALFORMED = enum.auto()        # a line with a trailer's key that names no claim
-
-
-VERDICT_FAILS = {Verdict.USED: False, Verdict.UNUSED: True, Verdict.MISMATCHED: True, Verdict.OVER_WITHDRAWN: True,
-                 Verdict.MALFORMED: True}
-assert set(VERDICT_FAILS) == set(Verdict)
-
-
-@dataclass(frozen=True)
-class UsedClaim:
-    verdict: ClassVar[Verdict] = Verdict.USED
-    claim: Claim
-    commits: tuple
-    citations: tuple
-
-
-@dataclass(frozen=True)
-class UnusedClaim:
-    verdict: ClassVar[Verdict] = Verdict.UNUSED
-    claim: Claim
-    commits: tuple
-
-
-@dataclass(frozen=True)
-class MismatchedClaim:
-    verdict: ClassVar[Verdict] = Verdict.MISMATCHED
-    claim: Claim
-    commits: tuple
-    found: tuple   # each reported citation with the claim's document and text: (Citation, its check now)
-
-
-@dataclass(frozen=True)
-class OverWithdrawn:
-    verdict: ClassVar[Verdict] = Verdict.OVER_WITHDRAWN
-    claim: Claim
-    commits: tuple
-
-
-@dataclass(frozen=True)
-class MalformedTrailer:
-    verdict: ClassVar[Verdict] = Verdict.MALFORMED
-    commit: str
-    line: str
-
-
-def trailers_of(commit, message):
+def paired_documents(root, base, base_tree, head, head_tree, changes, wanted):
     """
-    The confirmations in a commit message: lines starting with a trailer's key, anywhere in it, as a squash merge
-    keeps the messages it squashed, unindented, inside its body. An indented line is prose.
+    Each document at head with citations, or each of those whose path at base is in wanted: (doc, its text, its
+    citations, citation -> Carried from base).
     """
-    out = []
-    for line in message.split('\n'):
-        m = TRAILER_LINE.fullmatch(line.rstrip())
-        if m is None:
+    renamed_to = {c.new_path: old for old, c in changes.items() if c.status == Status.RENAMED}
+    for doc in documents(head_tree):
+        base_doc = renamed_to.get(doc, doc)
+        if wanted is not None and base_doc not in wanted:
             continue
-        claim = CLAIM.fullmatch(m.group(2).strip())
-        if claim is None or not TOKEN.fullmatch(f'`{claim.group(2)}`'):
-            out.append(MalformedTrailer(commit, line.rstrip()))
+        text = head_tree.read(doc)
+        now = parse(doc, text)
+        if not now:
             continue
-        doc, text, path, spans = claim.groups()
-        out.append(Trailer(commit, Assertion(m.group(1)), Claim(doc, text, path, spans_of(spans))))
+        if base_doc not in changes:
+            pairs = {c: Carried(c, Pairing.UNTOUCHED) for c in now if c.effective is not None}
+        elif base_doc in base_tree.files and changes[base_doc].status != Status.ADDED:
+            base_text = base_tree.read(base_doc)
+            pairs = pair(parse(base_doc, base_text), now, file_hunks(root, base, head, base_doc, doc),
+                         base_text.split('\n'), text.split('\n'))
+        else:
+            pairs = {}
+        yield doc, text, now, pairs
+
+
+def carried(root, base, head=None, wanted=None):
+    """
+    Every citation at head (a commit id, or None for the working tree) followed from base, or every one in a document
+    whose path at base is in wanted: (doc, its text, its results).
+    """
+    base_tree = RevTree(root, base)
+    head_tree = WorkTree(root) if head is None else RevTree(root, head)
+    changes = changes_between(root, base, head)
+    hunks, out = {}, []
+    for doc, text, now, pairs in paired_documents(root, base, base_tree, head, head_tree, changes, wanted):
+        results = []
+        for c in now:
+            checked = check_citation(head_tree, c)
+            if c.effective is None:
+                results.append(OrphanCitation(c, checked))
+            elif c in pairs:
+                results.append(follow_one(root, base, head, base_tree, head_tree, changes, hunks, c, checked,
+                                          pairs[c]))
+            else:
+                results.append(EditedCitation(c, checked))
+        out.append((doc, text, results))
     return out
 
 
-def trailers(root, base):
-    """The confirmations of the commits from base to HEAD."""
-    raw = git(root, 'log', '--no-show-signature', '-z', '--format=%H%n%B', f'{base}..HEAD')
-    out = []
-    for record in raw.split(b'\0'):
-        if record.strip():
-            commit, _, message = record.decode('utf-8', 'replace').partition('\n')
-            out.extend(trailers_of(commit, message))
-    return out
-
-
-def claim_of(r):
-    """The claim that would confirm a result: one carried from the base, reported, and resolving to code in range."""
-    if not isinstance(r, FromBase) or severity(r) == Severity.SILENT or r.checked.outcome != Check.IN_RANGE:
-        return None
-    return Claim(r.citation.doc, r.citation.text, r.checked.path, r.citation.spans)
-
-
-def confirm(results, found):
-    """The results with each confirmed one confirmed, and each claim's verdict."""
-    net, commits, verdicts = {}, {}, []
-    for t in found:
-        if isinstance(t, MalformedTrailer):
-            verdicts.append(t)
-            continue
-        net[t.claim] = net.get(t.claim, 0) + (1 if t.assertion == Assertion.CONFIRMED else -1)
-        commits.setdefault(t.claim, []).append(t.commit)
-    out, used = [], {}
-    for r in results:
-        claim = claim_of(r)
-        if claim is not None and net.get(claim, 0) > 0:
-            out.append(Confirmed(r, claim, tuple(commits[claim])))
-            used.setdefault(claim, []).append(r.citation)
-        else:
-            out.append(r)
-    for claim, n in net.items():
-        by = tuple(commits[claim])
-        if n < 0:
-            verdicts.append(OverWithdrawn(claim, by))
-        elif n == 0:
-            continue
-        elif claim in used:
-            verdicts.append(UsedClaim(claim, by, tuple(used[claim])))
-        else:
-            reported = [(r.citation, r.checked) for r in results if claim_of(r) is not None
-                        and (r.citation.doc, r.citation.text) == (claim.doc, claim.text)]
-            verdicts.append(MismatchedClaim(claim, by, tuple(reported)) if reported else UnusedClaim(claim, by))
-    return out, verdicts
+def follow_one(root, base, head, base_tree, head_tree, changes, hunks, citation, checked, carried_from):
+    if external(citation) is not None:
+        return ExternalCitation(citation, checked, carried_from)
+    at_base = resolve(base_tree, carried_from.base.doc, carried_from.base.effective)
+    if isinstance(at_base, NotResolved):
+        return UnresolvedAtBase(citation, checked, carried_from)
+    path = at_base.path
+    change = changes.get(path)
+    if change is None:
+        return Unchanged(citation, checked, carried_from, path)
+    if change.status == Status.DELETED:
+        return FileDeleted(citation, checked, carried_from, path)
+    now = resolve(head_tree, citation.doc, citation.effective)
+    if isinstance(now, NotResolved) or now.path != change.new_path:
+        return FileMoved(citation, checked, carried_from, path, change.new_path)
+    if path not in hunks:
+        hunks[path] = file_hunks(root, base, head, path, change.new_path)
+    moves = [carry(hunks[path], s) for s in carried_from.base.spans]
+    worst = max((m for m, _ in moves), key=MOVE_ORDER.index)
+    spans = tuple(new for _, new in moves)
+    in_place = spans == carried_from.base.spans
+    args = (citation, checked, carried_from, path)
+    return {
+        Move.KEPT: lambda: Unchanged(*args),
+        Move.SHIFTED: lambda: Shifted(*args, spans),
+        Move.INTERIOR: lambda: InsideChanged(*args) if in_place else MovedAndInsideChanged(*args, spans),
+        Move.MODIFIED: lambda: (Modified(*args) if in_place else Rewritten(*args) if None in spans
+                                else MovedAndModified(*args, spans)),
+        Move.DELETED: lambda: Deleted(*args),
+    }[worst]()
 
 
 @dataclass(frozen=True)
 class FollowRun:
-    scope: Scope
-    results: tuple
-    verdicts: tuple
+    base: str                          # the base's full commit id
+    results: tuple[FollowResult, ...]
 
 
-def follow(root, base, fix=False, scope=Scope.OWN):
-    try:
-        git(root, 'rev-parse', '--verify', '--quiet', f'{base}^{{commit}}')
-    except GitFailed as failure:
-        raise UnknownRevision(base, failure) from failure
-    now_tree, base_tree = WorkTree(root), RevTree(root, base)
-    changes = changes_since(root, base)
-    renamed_to = {c.new_path: old for old, c in changes.items() if c.status == Status.RENAMED}
-    hunks = {}
-    by_doc = []
-    for doc in documents(now_tree):
-        text = now_tree.read(doc)
-        now = parse(doc, text)
-        if not now:
-            continue
-        base_doc = renamed_to.get(doc, doc)
-        added = base_doc in changes and changes[base_doc].status == Status.ADDED
-        if base_doc in base_tree.files and not added:
-            base_text = base_tree.read(base_doc)
-            doc_hunks = file_hunks(root, base, base_doc, doc) if base_doc in changes else []
-            pairs = pair(parse(base_doc, base_text), now, doc_hunks, base_text.split('\n'), text.split('\n'))
-        else:
-            pairs = {}
-        doc_results = []
-        for c in now:
-            checked = check_citation(now_tree, c)
-            if c.effective is None:
-                doc_results.append(OrphanCitation(c, checked))
-            elif c in pairs:
-                doc_results.append(follow_one(root, base, base_tree, now_tree, changes, hunks, c, checked, pairs[c]))
-            else:
-                doc_results.append(EditedCitation(c, checked))
-        by_doc.append((doc, text, doc_results))
-    confirmed, verdicts = confirm([r for _, _, rs in by_doc for r in rs], trailers(root, base))
-    results, k = [], 0
-    for doc, text, doc_results in by_doc:
-        mine = confirmed[k:k + len(doc_results)]
-        k += len(doc_results)
-        results.extend(rewrite(root, doc, text, mine) if fix else mine)
-    return FollowRun(scope, tuple(results), tuple(verdicts))
-
-
-def follow_one(root, base, base_tree, now_tree, changes, hunks, citation, checked, carried):
-    if external(citation) is not None:
-        return ExternalCitation(citation, checked, carried)
-    at_base = resolve(base_tree, carried.base.doc, carried.base.effective)
-    if isinstance(at_base, NotResolved):
-        return UnresolvedAtBase(citation, checked, carried)
-    path = at_base.path
-    change = changes.get(path)
-    if change is None:
-        return Unchanged(citation, checked, carried, path)
-    if change.status == Status.DELETED:
-        return FileDeleted(citation, checked, carried, path)
-    now = resolve(now_tree, citation.doc, citation.effective)
-    if isinstance(now, NotResolved) or now.path != change.new_path:
-        return FileMoved(citation, checked, carried, path, change.new_path)
-    if path not in hunks:
-        hunks[path] = file_hunks(root, base, path, change.new_path)
-    moves = [carry(hunks[path], s) for s in carried.base.spans]
-    worst = max((m for m, _ in moves), key=MOVE_ORDER.index)
-    spans = tuple(new for _, new in moves)
-    in_place = spans == carried.base.spans
-    return {
-        Move.KEPT: lambda: Unchanged(citation, checked, carried, path),
-        Move.SHIFTED: lambda: Shifted(citation, checked, carried, path, spans),
-        Move.INTERIOR: lambda: (InsideChanged(citation, checked, carried, path) if in_place
-                                else MovedAndInsideChanged(citation, checked, carried, path, spans)),
-        Move.MODIFIED: lambda: (Modified(citation, checked, carried, path) if in_place else MovedAndModified(
-            citation, checked, carried, path, Placed(spans) if None not in spans else Unplaced())),
-        Move.DELETED: lambda: Deleted(citation, checked, carried, path),
-    }[worst]()
+def follow(root, base, fix=False):
+    base_id = revision(root, base)
+    results = []
+    for doc, text, doc_results in carried(root, base_id):
+        results.extend(rewrite(root, doc, text, doc_results) if fix else doc_results)
+    return FollowRun(base_id, tuple(results))
 
 
 def rewrite(root, doc, text, results):
@@ -1318,157 +1162,154 @@ def rewrite(root, doc, text, results):
     return fixed
 
 
-EDITED_LINE_NOTE = {Pairing.REWORDED: ' (on a line this diff reworded, so not rewritten: edit it)',
-                    Pairing.REPLACED: ' (on a new line, unlike the one this diff replaced: not rewritten)'}
-
-
 def describe(r):
     """What happened to a citation."""
-    c = r.citation
     rendered = {
-        Follow.EDITED: lambda: f'{c.where()}: edited',
-        Follow.EXTERNAL: lambda: f'{c.where()}: outside the repository',
-        Follow.ORPHAN: lambda: f'{c.where()}: no path before it in its table cell or paragraph',
-        Follow.UNRESOLVED_AT_BASE: lambda: f'{c.where()}: named no file at the base',
-        Follow.UNCHANGED: lambda: f'{c.where()}: unchanged',
-        Follow.SHIFTED: lambda: f'{c.where()}: {r.path} moved it to {render_spans(r.spans)}' + (
-            ' (fixed)' if r.fixed else ''),
-        Follow.INSIDE_CHANGED: lambda: f'{c.where()}: {r.path} changed lines inside the cited range',
-        Follow.MOVED_AND_INSIDE_CHANGED: lambda: f'{c.where()}: {r.path} moved it to {render_spans(r.spans)} and '
-                                                 'changed lines inside it',
-        Follow.MODIFIED: lambda: f'{c.where()}: {r.path} changed a cited line',
-        Follow.MOVED_AND_MODIFIED: lambda: {
-            Placement.PLACED: lambda: f'{c.where()}: {r.path} moved it to {render_spans(r.placement.spans)} and '
-                                      'changed a cited line',
-            Placement.UNPLACED: lambda: f'{c.where()}: {r.path} changed a cited line and moved or rewrote the lines '
-                                        'around it',
-        }[r.placement.kind](),
-        Follow.DELETED: lambda: f'{c.where()}: {r.path} deleted or replaced a cited line',
-        Follow.FILE_DELETED: lambda: f'{c.where()}: {r.path} was deleted',
-        Follow.FILE_MOVED: lambda: f'{c.where()}: {r.path} moved to {r.moved_to}',
-        Follow.CONFIRMED: lambda: f'{describe(r.confirmed)} (confirmed in {", ".join(x[:8] for x in r.commits)})',
+        Follow.EDITED: lambda: 'edited',
+        Follow.EXTERNAL: lambda: 'outside the repository',
+        Follow.ORPHAN: lambda: 'no path before it in its table cell or paragraph',
+        Follow.UNRESOLVED_AT_BASE: lambda: 'named no file at the base',
+        Follow.UNCHANGED: lambda: 'unchanged',
+        Follow.SHIFTED: lambda: f'{r.path} moved it to {render_spans(r.spans)}' + (' (fixed)' if r.fixed else ''),
+        Follow.INSIDE_CHANGED: lambda: f'{r.path} changed lines inside the cited range',
+        Follow.MOVED_AND_INSIDE_CHANGED: lambda: f'{r.path} moved it to {render_spans(r.spans)} and changed lines '
+                                                 'inside it',
+        Follow.MODIFIED: lambda: f'{r.path} changed a cited line',
+        Follow.MOVED_AND_MODIFIED: lambda: f'{r.path} moved it to {render_spans(r.spans)} and changed a cited line',
+        Follow.REWRITTEN: lambda: f'{r.path} changed a cited line and rewrote the lines around it',
+        Follow.DELETED: lambda: f'{r.path} deleted or replaced a cited line',
+        Follow.FILE_DELETED: lambda: f'{r.path} was deleted',
+        Follow.FILE_MOVED: lambda: f'{r.path} moved to {r.moved_to}',
     }
     assert set(rendered) == set(Follow)
     return rendered[r.outcome]()
 
 
-ADVICE = {
-    Follow.EDITED: lambda r: '', Follow.EXTERNAL: lambda r: '', Follow.ORPHAN: lambda r: '',
-    Follow.UNRESOLVED_AT_BASE: lambda r: '', Follow.UNCHANGED: lambda r: '', Follow.SHIFTED: lambda r: '',
-    Follow.INSIDE_CHANGED: lambda r: '; check that it still holds',
-    Follow.MOVED_AND_INSIDE_CHANGED: lambda r: '; re-point it there',
-    Follow.MODIFIED: lambda r: '; check that it still holds',
-    Follow.MOVED_AND_MODIFIED: lambda r: {Placement.PLACED: '; re-point it there',
-                                          Placement.UNPLACED: '; re-point it by hand'}[r.placement.kind],
-    Follow.DELETED: lambda r: '; re-point it', Follow.FILE_DELETED: lambda r: '', Follow.FILE_MOVED: lambda r: '',
-    Follow.CONFIRMED: lambda r: '',
-}
-assert set(ADVICE) == set(Follow)
-
-
-def render_follow(r):
-    """What happened to a citation, what to do, and for an error a trailer can confirm, the trailer that does."""
-    if CHECK_FAILS[r.checked.outcome] and outcome_severity(r) != Severity.ERROR:
-        return render_check(r.checked)
-    text = describe(r) + ADVICE[r.outcome](r)
-    if isinstance(r, FromBase) and r.carried.pairing in EDITED_LINE_NOTE and outcome_severity(r) != Severity.SILENT:
-        text += EDITED_LINE_NOTE[r.carried.pairing]
-    claim = claim_of(r)
-    if claim is not None and severity(r) == Severity.ERROR and not (
-            isinstance(r, Shifted) and r.carried.pairing in FIXABLE):
-        text += f'; if it is still right, add the commit trailer {Assertion.CONFIRMED.value}: {claim.render()}'
-    return text
-
-
-def render_verdict(v):
-    def who():
-        return ', '.join(x[:8] for x in v.commits)
-
+def remedy(r, base_id):
+    """What to do about a citation follow reports."""
+    if isinstance(r, FromBase) and r.carried.pairing == Pairing.REPLACED and outcome_severity(r) == Severity.WARNING:
+        return 'it is on a new line, unlike the one this change replaced: check which line it means'
     rendered = {
-        Verdict.USED: lambda: f'{who()}: confirms {len(v.citations)} citation(s): {v.claim.render()}',
-        Verdict.UNUSED: lambda: f'{who()}: {Assertion.CONFIRMED.value}: {v.claim.render()} names no citation this '
-                                f'change asks to confirm; take it back with {Assertion.WITHDRAWN.value}: and the same '
-                                'claim',
-        Verdict.MISMATCHED: lambda: f'{who()}: {Assertion.CONFIRMED.value}: {v.claim.render()} does not name what '
-                                    f'`{v.claim.text}` resolves to: ' + ', '.join(
-                                        f'{c.doc}:{c.line} is {checked.path}:{render_spans(c.spans)}'
-                                        for c, checked in v.found),
-        Verdict.OVER_WITHDRAWN: lambda: f'{who()}: {v.claim.render()} is withdrawn more often than confirmed',
-        Verdict.MALFORMED: lambda: f'{v.commit[:8]}: not a claim: {v.line} (expected: '
-                                   f'{Assertion.CONFIRMED.value}: <document> `<citation>` <path>:<lines>)',
+        Follow.EDITED: lambda: 're-point it', Follow.EXTERNAL: lambda: 're-point it',
+        Follow.UNRESOLVED_AT_BASE: lambda: 're-point it', Follow.UNCHANGED: lambda: 're-point it',
+        Follow.ORPHAN: lambda: 'write its path',
+        Follow.SHIFTED: lambda: (f'run `tools/docs/citations.py follow {base_id} --fix`, or re-point it'
+                                 if r.carried.pairing in FIXABLE else
+                                 're-point it (--fix leaves a line this change edited)'),
+        Follow.INSIDE_CHANGED: lambda: 'check that it still holds',
+        Follow.MOVED_AND_INSIDE_CHANGED: lambda: 're-point it, and check that it still holds',
+        Follow.MODIFIED: lambda: 'check that it still holds',
+        Follow.MOVED_AND_MODIFIED: lambda: 're-point it, and check that it still holds',
+        Follow.REWRITTEN: lambda: 'check that it still holds',
+        Follow.DELETED: lambda: 're-point it',
+        Follow.FILE_DELETED: lambda: 're-point it',
+        Follow.FILE_MOVED: lambda: 're-point it',
     }
-    assert set(rendered) == set(Verdict)
-    return rendered[v.verdict]()
+    assert set(rendered) == set(Follow)
+    return rendered[r.outcome]()
+
+
+def render_follow(r, base_id):
+    """What happened to a citation and what to do; a failing check speaks for one the diff did not make wrong."""
+    if is_fixed(r):
+        return f'{r.citation.where()}: {describe(r)}'
+    if CHECK_FAILS[r.checked.outcome] and outcome_severity(r) != Severity.ERROR:
+        return f'{render_check(r.checked)}: {remedy(r, base_id)}'
+    return f'{r.citation.where()}: {describe(r)}: {remedy(r, base_id)}'
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# pushed: a push to a branch
+# races
 
-class Before(enum.Enum):
-    """The commit a push replaced, as this clone finds it."""
-    NONE = enum.auto()            # the push created the branch
-    PRESENT = enum.auto()         # in this clone
-    FETCHED = enum.auto()         # fetched from the remote by its id
-    NOT_ON_REMOTE = enum.auto()   # the remote answers, and does not have it: a forced push replaced it
+class Site(enum.Enum):
+    """The merge a race is at."""
+    PULL_REQUEST = enum.auto()   # HEAD, a pull request's merge onto <base>, its first parent
+    BRANCH = enum.auto()         # a merge inside the branch
 
 
 @dataclass(frozen=True)
-class RemoteUnreachable(ToolFailure):
-    """The commit before a push is not here, and the remote did not answer: a network or authentication failure."""
-    revision: str
-    fetch: GitFailed
-    listing: GitFailed
+class NoForkPoint(ToolFailure):
+    """A merge with a parent that has no commit in common with the others."""
+    merge: str
+    parent: str
+    cause: GitFailed
 
 
 @dataclass(frozen=True)
-class PushPlan:
-    before: Before
-    bases: tuple   # the commits to follow from, as full ids
+class Race:
+    result: FollowResult   # the citation now, followed from the parent whose side wrote it
+    merge: str
+    site: Site
 
 
-ZERO = re.compile(r'0{40}|0{64}')
+@dataclass(frozen=True)
+class RaceRun:
+    base: str
+    merges: tuple[str, ...]
+    races: tuple[Race, ...]
 
 
-def commit_of(root, revision):
-    """A revision's full commit id, or None if this clone has no such commit."""
-    return git(root, 'rev-parse', '--verify', '--quiet', f'{revision}^{{commit}}', ok=(0, 1)).decode().strip() or None
+def identity(c):
+    return c.doc, c.line, c.start
 
 
-def fetch_before(root, before):
-    """Fetches the commit before a push, trying again once the remote has answered; whether the remote has it."""
-    try:
-        git(root, 'fetch', '--no-tags', '--quiet', 'origin', before)
-        return Before.FETCHED
-    except GitFailed as fetch:
-        try:
-            git(root, 'ls-remote', '--quiet', 'origin', 'HEAD')
-        except GitFailed as listing:
-            raise RemoteUnreachable(before, fetch, listing) from listing
-    try:
-        git(root, 'fetch', '--no-tags', '--quiet', 'origin', before)
-        return Before.FETCHED
-    except GitFailed:
-        return Before.NOT_ON_REMOTE
+def written_since(root, fork, side):
+    """The citations at commit side that its side wrote since fork: added, or with their path or numbers changed."""
+    changes = changes_between(root, fork, side)
+    pairs = paired_documents(root, fork, RevTree(root, fork), side, RevTree(root, side), changes, set(changes))
+    return {identity(c) for _, _, now, paired in pairs for c in now if c.effective is not None and c not in paired}
 
 
-def push_plan(root, before):
+def raced(root, side, head, written):
+    """Each citation written on side that the diff from side to head made wrong, or may have: its identity at side."""
+    return {identity(r.carried.base): r
+            for _, _, results in carried(root, side, head, {doc for doc, _, _ in written}) for r in results
+            if isinstance(r, FromBase) and identity(r.carried.base) in written
+            and outcome_severity(r) != Severity.SILENT}
+
+
+def races(root, base):
     """
-    What to follow a push from: the commit it replaced, and each parent of a merge commit; the commit's own parent
-    when the push created the branch or the remote no longer has the commit it replaced.
+    Each citation a side of a merge from base to HEAD wrote, that the merge's other sides made wrong and that is still
+    wrong in the working tree. At a pull request's merge, only the pull request's side: `follow` carries the target's.
     """
-    if ZERO.fullmatch(before):
-        state, found = Before.NONE, None
-    else:
-        found = commit_of(root, before)
-        state = Before.PRESENT if found else fetch_before(root, before)
-        found = found or (commit_of(root, before) if state == Before.FETCHED else None)
-    parents = tuple(git(root, 'rev-parse', 'HEAD^@').decode().split())
-    bases = [found] if found else []
-    if len(parents) > 1:
-        bases += [p for p in parents if p not in bases]
-    elif not bases:
-        bases += parents
-    return PushPlan(state, tuple(bases))
+    base_id = revision(root, base)
+    head = revision(root, 'HEAD')
+    merges = tuple(git(root, 'rev-list', '--merges', f'{base_id}..{head}').decode().split())
+    found = {}
+    for merge in merges:
+        parents = git(root, 'rev-parse', f'{merge}^@').decode().split()
+        site = Site.PULL_REQUEST if merge == head and parents[0] == base_id else Site.BRANCH
+        for side in parents[1:] if site == Site.PULL_REQUEST else parents:
+            others = [p for p in parents if p != side]
+            try:
+                fork = git(root, 'merge-base', side, *others).decode().strip()
+            except GitFailed as failure:
+                raise NoForkPoint(merge, side, failure) from failure
+            written = written_since(root, fork, side)
+            if not written:
+                continue
+            at_merge = raced(root, side, merge, written)
+            for key, r in raced(root, side, None, written).items():
+                if key in at_merge:
+                    found.setdefault(identity(r.citation), Race(r, merge, site))
+    return RaceRun(base_id, merges, tuple(sorted(found.values(), key=lambda race: identity(race.result.citation))))
+
+
+def render_race(race):
+    r = race.result
+    error = outcome_severity(r) == Severity.ERROR
+    what = {
+        Site.PULL_REQUEST: lambda: ('the target moved cited code since this branch was based: update the branch and '
+                                    're-point it' if error else
+                                    'the target changed cited code since this branch was based: check that it still '
+                                    'holds'),
+        Site.BRANCH: lambda: (f'the other side of merge {race.merge[:12]} moved the cited code: re-point it' if error
+                              else f'the other side of merge {race.merge[:12]} changed the cited code: check that it '
+                                   'still holds'),
+    }
+    assert set(what) == set(Site)
+    return f'{r.citation.where()}: {describe(r)}; {what[race.site]()}'
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1490,114 +1331,68 @@ def run_check(root):
     return 1 if failures else 0
 
 
-class Report(enum.Enum):
-    ERROR = enum.auto()
-    WARNING = enum.auto()
-    CONFIRMED = enum.auto()
+REPORT_PREFIX = {Severity.ERROR: ('error', 'error: '), Severity.WARNING: ('warning', 'warning: ')}
 
 
-REPORT_PREFIX = {Report.ERROR: ('error', 'error: '), Report.WARNING: ('warning', 'warning: '),
-                 Report.CONFIRMED: ('notice', 'confirmed: ')}
-assert set(REPORT_PREFIX) == set(Report)
+def report_line(s, citation, text, in_actions):
+    command, plain = REPORT_PREFIX[s]
+    return f'::{command} file={citation.doc},line={citation.line}::{text}' if in_actions else plain + text
 
 
-def report_line(kind, doc, line, text, in_actions):
-    command, plain = REPORT_PREFIX[kind]
-    if not in_actions:
-        return plain + text
-    where = ','.join(([f'file={doc}'] if doc else []) + ([f'line={line}'] if line else []))
-    return f'::{command} {where}::{text}' if where else f'::{command}::{text}'
-
-
-VERDICT_DOC = {Verdict.USED: lambda v: v.claim.doc, Verdict.UNUSED: lambda v: v.claim.doc,
-               Verdict.MISMATCHED: lambda v: v.claim.doc, Verdict.OVER_WITHDRAWN: lambda v: v.claim.doc,
-               Verdict.MALFORMED: lambda v: None}
-assert set(VERDICT_DOC) == set(Verdict)
-
-
-def follow_report(run, base, in_actions):
+def follow_report(run, in_actions):
     """The lines a follow run prints, and whether it fails."""
-    results = run.results
-    lines = [render_follow(r) for r in results if is_fixed(r)]
-    failing = [r for r in results if severity(r) == Severity.ERROR and not is_fixed(r)]
-    claims = [v for v in run.verdicts if VERDICT_FAILS[v.verdict]] if run.scope == Scope.OWN else []
-    for r in failing:
-        lines.append(report_line(Report.ERROR, r.citation.doc, r.citation.line, render_follow(r), in_actions))
-    for v in claims:
-        lines.append(report_line(Report.ERROR, VERDICT_DOC[v.verdict](v), None, render_verdict(v), in_actions))
-    for r in results:
-        if severity(r) == Severity.WARNING:
-            lines.append(report_line(Report.WARNING, r.citation.doc, r.citation.line, render_follow(r), in_actions))
-    for r in results:
-        if r.outcome == Follow.CONFIRMED:
-            lines.append(report_line(Report.CONFIRMED, r.citation.doc, r.citation.line, render_follow(r), in_actions))
+    lines = [render_follow(r, run.base) for r in run.results if is_fixed(r)]
+    failing = [r for r in run.results if severity(r) == Severity.ERROR and not is_fixed(r)]
+    for s, rs in ((Severity.ERROR, failing), (Severity.WARNING, [r for r in run.results
+                                                               if severity(r) == Severity.WARNING])):
+        lines.extend(report_line(s, r.citation, render_follow(r, run.base), in_actions) for r in rs)
     tally = {}
-    for r in results:
+    for r in run.results:
         tally[r.outcome] = tally.get(r.outcome, 0) + 1
     lines.append(', '.join(f'{tally[o]} {o.name.lower().replace("_", " ")}' for o in Follow if o in tally)
                  or 'no citations')
-    if any(isinstance(r, Shifted) and r.carried.pairing in FIXABLE for r in failing):
-        lines.append(f'shifted citations are rewritten by: tools/docs/citations.py follow {base} --fix')
-    return lines, bool(failing or claims)
+    return lines, bool(failing)
+
+
+def race_report(run, in_actions):
+    """The lines a races run prints, and whether it fails."""
+    lines = [report_line(severity(race.result), race.result.citation, render_race(race), in_actions)
+             for s in (Severity.ERROR, Severity.WARNING) for race in run.races if severity(race.result) == s]
+    failing = any(severity(race.result) == Severity.ERROR for race in run.races)
+    lines.append(f'merge commits after {run.base[:12]}: {len(run.merges)}; citations reported: {len(run.races)}')
+    return lines, failing
 
 
 def in_actions():
     return os.environ.get('GITHUB_ACTIONS') == 'true'
 
 
-def run_follow(root, base, fix, scope):
-    lines, failed = follow_report(follow(root, base, fix, scope), base, in_actions())
-    print('\n'.join(lines))
-    return 1 if failed else 0
-
-
-BEFORE_NOTE = {
-    Before.NONE: 'the push created the branch',
-    Before.PRESENT: 'the commit before the push is here',
-    Before.FETCHED: 'the commit before the push was fetched',
-    Before.NOT_ON_REMOTE: 'the commit before the push is not on the remote: a forced push replaced it',
-}
-assert set(BEFORE_NOTE) == set(Before)
-
-
-def run_pushed(root, before):
-    plan = push_plan(root, before)
-    print(f'note: {BEFORE_NOTE[plan.before]}')
-    failed = False
-    for base in plan.bases:
-        print(f'follow {base} --merged')
-        lines, failing = follow_report(follow(root, base, scope=Scope.MERGED), base, in_actions())
-        print('\n'.join(lines))
-        failed = failed or failing
-    if not plan.bases:
-        print('nothing to follow: the commit has no parent')
-    return 1 if failed else 0
-
-
-FOLLOW_FLAGS = {'--fix', '--merged'}
-
-
 def main(args, cwd='.'):
     if args == ['check']:
         return run_check(repository_root(cwd))
-    if len(args) >= 2 and args[0] == 'follow' and set(args[2:]) <= FOLLOW_FLAGS and len(set(args[2:])) == len(args[2:]):
-        return run_follow(repository_root(cwd), args[1], '--fix' in args[2:],
-                          Scope.MERGED if '--merged' in args[2:] else Scope.OWN)
-    if len(args) == 2 and args[0] == 'pushed':
-        return run_pushed(repository_root(cwd), args[1])
-    raise Usage(tuple(args))
+    if len(args) in (2, 3) and args[0] == 'follow' and args[2:] in ([], ['--fix']):
+        lines, failed = follow_report(follow(repository_root(cwd), args[1], args[2:] == ['--fix']), in_actions())
+    elif len(args) == 2 and args[0] == 'races':
+        lines, failed = race_report(races(repository_root(cwd), args[1]), in_actions())
+    else:
+        raise Usage(tuple(args))
+    print('\n'.join(lines))
+    return 1 if failed else 0
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # selftest
 
-# Configuration a contributor or a runner might have, every key of which would change a diff this tool reads, or its
-# rendering, were the tool not to pin it. The selftest runs under it.
+# Configuration a contributor or a runner might have, every key of which would change what git prints for this tool,
+# were the tool not to pin it. The selftest runs under it, with HOSTILE_ATTRIBUTES as every repository's attributes:
+# no file is text to diff unless the diff says so.
 HOSTILE_GIT_CONFIG = (
     ('diff.algorithm', 'histogram'), ('diff.indentHeuristic', 'false'), ('diff.interHunkContext', '9'),
     ('diff.context', '7'), ('diff.renames', 'copies'), ('diff.noprefix', 'true'), ('diff.mnemonicPrefix', 'true'),
     ('diff.relative', 'true'), ('diff.external', 'false'), ('color.ui', 'always'), ('color.diff', 'always'),
+    ('i18n.logOutputEncoding', 'UTF-16'),
 )
+HOSTILE_ATTRIBUTES = '* -diff\n'
 
 
 class LineTruth(enum.Enum):
@@ -1797,26 +1592,28 @@ def outside_actions():
 
 
 def moved_spans(r):
-    """Where a result places its citation, for the selftest: the spans of a shift or a placed move, else ()."""
-    if isinstance(r, (Shifted, MovedAndInsideChanged)):
-        return r.spans
-    if isinstance(r, MovedAndModified) and isinstance(r.placement, Placed):
-        return r.placement.spans
-    return ()
+    """Where a result places its citation, for the selftest: the spans of a move, else ()."""
+    return r.spans if isinstance(r, (Shifted, MovedAndInsideChanged, MovedAndModified)) else ()
 
 
 def pairing_of(r):
-    if isinstance(r, Confirmed):
-        return r.confirmed.carried.pairing
     return r.carried.pairing if isinstance(r, FromBase) else None
 
 
+IDENTITY = ('-c', 'user.name=t', '-c', 'user.email=t@t')
+
+
 def selftest():
-    with git_config(HOSTILE_GIT_CONFIG):
-        selftest_parsing()
-        selftest_carry()
-        selftest_repository()
-        selftest_pushed()
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        attributes = os.path.join(d, 'attributes')
+        with open(attributes, 'w') as f:
+            f.write(HOSTILE_ATTRIBUTES)
+        with git_config(HOSTILE_GIT_CONFIG + (('core.attributesFile', attributes),)):
+            selftest_parsing()
+            selftest_carry()
+            selftest_repository()
+            selftest_races()
     print('selftest ok')
 
 
@@ -1875,18 +1672,6 @@ def selftest_parsing():
     assert line_kinds('a.json', ['{', '"a": 1', '}']) == [K.PUNCTUATION, K.CODE, K.PUNCTUATION]
     assert line_kinds('a.go', ['// c', 'func f() {', '}']) == [K.COMMENT, K.CODE, K.PUNCTUATION]
 
-    # trailers, anywhere in a message
-    message = '\n'.join(['Subject', '', 'Body.', 'Citation-Confirmed: docs/p.md `:6` lang/rust/core/src/a.rs:6',
-                         'Citation-Withdrawn: docs/p.md `rs/core/src/a.rs:1, 3` lang/rust/core/src/a.rs:1, 3\r',
-                         '- a bullet whose wrapped line starts with the key is prose:',
-                         '  Citation-Confirmed: <document> `<citation>` <path>:<lines>',
-                         'Citation-Confirmed: docs/p.md a.rs:6', 'Citation-Confirmed: docs/p.md `a.rs` a.rs:6'])
-    assert trailers_of('c0ffee', message) == [
-        Trailer('c0ffee', Assertion.CONFIRMED, Claim('docs/p.md', ':6', 'lang/rust/core/src/a.rs', (Span(6, 6),))),
-        Trailer('c0ffee', Assertion.WITHDRAWN, Claim('docs/p.md', 'rs/core/src/a.rs:1, 3', 'lang/rust/core/src/a.rs',
-                                                     (Span(1, 1), Span(3, 3)))),
-        MalformedTrailer('c0ffee', 'Citation-Confirmed: docs/p.md a.rs:6'),
-        MalformedTrailer('c0ffee', 'Citation-Confirmed: docs/p.md `a.rs` a.rs:6')]
 
 
 def selftest_carry():
@@ -1933,7 +1718,7 @@ def selftest_carry():
     assert carry(hunks_of(b'@@ -3 +3 @@\n-abcde\n+abxyz\n'), Span(3, 3)) == (Move.DELETED, None)
     tally = carry_property(seed=266, scripts=150)
     assert sum(tally.values()) == 150 * (30 + 5), tally
-    assert tally == CARRY_TALLY, sorted(tally.items(), key=str)
+    assert tally == CARRY_TALLY, (git('.', '--version').decode().strip(), sorted(tally.items(), key=str))
 
 
 def selftest_repository():
@@ -1945,11 +1730,9 @@ def selftest_repository():
             with open(os.path.join(root, path), 'w', encoding='utf-8', newline=newline) as f:
                 f.write(content)
 
-        def commit(message, *paragraphs, allow_empty=False):
+        def commit(message):
             git(root, 'add', '-A')
-            git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', *(['--allow-empty'] if allow_empty
-                                                                                     else []),
-                '-m', message, *[a for p in paragraphs for a in ('-m', p)])
+            git(root, *IDENTITY, 'commit', '-q', '-m', message)
 
         def quietly(f, *args, **kwargs):
             out = io.StringIO()
@@ -2065,7 +1848,7 @@ def selftest_repository():
         ]
         write('docs/p.md', '\n'.join(head_p))
         commit('head')
-        assert changes_since(root, base)['lang/rust/core/src/kept.rs'] == Change(
+        assert changes_between(root, base, None)['lang/rust/core/src/kept.rs'] == Change(
             Status.RENAMED, 'lang/rust/other/src/kept.rs')
         run = follow(root, base)
         got = [(r.citation.doc, r.citation.text, r.outcome, pairing_of(r), moved_spans(r)) for r in run.results]
@@ -2098,104 +1881,45 @@ def selftest_repository():
             ('lang/rust/zk/README.md', 'core/src/a.rs:3', Follow.SHIFTED, U, (Span(5, 5),)),
             ('lang/rust/zk/README.md', 'edwards.rs:252-352', Follow.EXTERNAL, U, ()),
         ], got
-        assert run.verdicts == ()
-        confirm_6 = 'Citation-Confirmed: docs/p.md `:6` lang/rust/core/src/a.rs:6'
-        confirm_10 = 'Citation-Confirmed: docs/p.md `rs/core/src/a.rs:10` lang/rust/core/src/a.rs:10'
-        confirm_12 = 'Citation-Confirmed: docs/p.md `rs/core/src/a.rs:12-14` lang/rust/core/src/a.rs:12-14'
-        confirm_17 = 'Citation-Confirmed: docs/p.md `rs/core/src/a.rs:17` lang/rust/core/src/a.rs:17'
-        lines, failed = follow_report(run, base, in_actions=False)
+        fix = f'run `tools/docs/citations.py follow {base} --fix`, or re-point it'
+        lines, failed = follow_report(run, in_actions=False)
         assert failed and lines == [
-            'error: docs/added.md:1: `rs/core/src/nope.rs:1`: no such file',
-            'error: docs/crlf.md:1: `rs/core/src/a.rs:8`: lang/rust/core/src/a.rs moved it to 10',
-            'error: docs/crlf.md:1: `:9`: lang/rust/core/src/a.rs moved it to 11',
-            'error: docs/crlf.md:2: `rs/core/src/a.rs:1`: lang/rust/core/src/a.rs moved it to 3',
-            'error: docs/moved.md:1: `rs/core/src/a.rs:11`: lang/rust/core/src/a.rs moved it to 12',
-            'error: docs/p.md:1: `rs/core/src/a.rs:5`: lang/rust/core/src/a.rs moved it to 7',
-            'error: docs/p.md:1: `:6`: lang/rust/core/src/a.rs moved it to 8 and changed a cited line; re-point it '
-            f'there; if it is still right, add the commit trailer {confirm_6}',
-            'error: docs/p.md:1: `C.java:2`: lang/java/src/C.java moved it to 3',
-            'error: docs/p.md:2: `rs/core/src/a.rs:10`: lang/rust/core/src/a.rs deleted or replaced a cited line; '
-            f're-point it; if it is still right, add the commit trailer {confirm_10}',
-            'error: docs/p.md:2: `rs/core/src/gone.rs:3`: lang/rust/core/src/gone.rs was deleted',
-            'error: docs/p.md:2: `rs/core/src/old.rs:4`: lang/rust/core/src/old.rs moved to lang/rust/core/src/new.rs',
+            'error: docs/added.md:1: `rs/core/src/nope.rs:1`: no such file: re-point it',
+            f'error: docs/crlf.md:1: `rs/core/src/a.rs:8`: lang/rust/core/src/a.rs moved it to 10: {fix}',
+            f'error: docs/crlf.md:1: `:9`: lang/rust/core/src/a.rs moved it to 11: {fix}',
+            f'error: docs/crlf.md:2: `rs/core/src/a.rs:1`: lang/rust/core/src/a.rs moved it to 3: {fix}',
+            f'error: docs/moved.md:1: `rs/core/src/a.rs:11`: lang/rust/core/src/a.rs moved it to 12: {fix}',
+            f'error: docs/p.md:1: `rs/core/src/a.rs:5`: lang/rust/core/src/a.rs moved it to 7: {fix}',
+            'error: docs/p.md:1: `:6`: lang/rust/core/src/a.rs moved it to 8 and changed a cited line: re-point it, '
+            'and check that it still holds',
+            f'error: docs/p.md:1: `C.java:2`: lang/java/src/C.java moved it to 3: {fix}',
+            'error: docs/p.md:2: `rs/core/src/a.rs:10`: lang/rust/core/src/a.rs deleted or replaced a cited line: '
+            're-point it',
+            'error: docs/p.md:2: `rs/core/src/gone.rs:3`: lang/rust/core/src/gone.rs was deleted: re-point it',
+            'error: docs/p.md:2: `rs/core/src/old.rs:4`: lang/rust/core/src/old.rs moved to lang/rust/core/src/new.rs: '
+            're-point it',
             'error: docs/p.md:3: `rs/core/src/a.rs:12-14`: lang/rust/core/src/a.rs moved it to 13-16 and changed lines '
-            f'inside it; re-point it there; if it is still right, add the commit trailer {confirm_12}',
-            'error: docs/p.md:4: `:18`: lang/rust/core/src/a.rs moved it to 20',
-            'error: docs/p.md:5: `rs/core/src/a.rs:1, 3`: lang/rust/core/src/a.rs moved it to 3, 5',
-            'error: docs/p.md:7: `:3`: no path before it in its table cell or paragraph',
-            'error: docs/p.md:9: `rs/core/src/a.rs:17`: lang/rust/core/src/a.rs moved it to 19 (on a line this diff '
-            f'reworded, so not rewritten: edit it); if it is still right, add the commit trailer {confirm_17}',
-            'error: lang/rust/zk/README.md:1: `core/src/a.rs:3`: lang/rust/core/src/a.rs moved it to 5',
-            'warning: docs/p.md:5: `lang/go/core/d.go:4`: lang/go/core/d.go changed a cited line; check that it still '
+            'inside it: re-point it, and check that it still holds',
+            f'error: docs/p.md:4: `:18`: lang/rust/core/src/a.rs moved it to 20: {fix}',
+            f'error: docs/p.md:5: `rs/core/src/a.rs:1, 3`: lang/rust/core/src/a.rs moved it to 3, 5: {fix}',
+            'error: docs/p.md:7: `:3`: no path before it in its table cell or paragraph: write its path',
+            'error: docs/p.md:9: `rs/core/src/a.rs:17`: lang/rust/core/src/a.rs moved it to 19: re-point it (--fix '
+            'leaves a line this change edited)',
+            f'error: lang/rust/zk/README.md:1: `core/src/a.rs:3`: lang/rust/core/src/a.rs moved it to 5: {fix}',
+            'warning: docs/p.md:5: `lang/go/core/d.go:4`: lang/go/core/d.go changed a cited line: check that it still '
             'holds',
-            'warning: docs/p.md:8: `rs/core/src/a.rs:16`: lang/rust/core/src/a.rs moved it to 18 (on a new line, '
-            'unlike the one this diff replaced: not rewritten)',
-            'warning: docs/p.md:10: `lang/go/core/d.go:2-6`: lang/go/core/d.go changed lines inside the cited range; '
+            'warning: docs/p.md:8: `rs/core/src/a.rs:16`: lang/rust/core/src/a.rs moved it to 18: it is on a new line, '
+            'unlike the one this change replaced: check which line it means',
+            'warning: docs/p.md:10: `lang/go/core/d.go:2-6`: lang/go/core/d.go changed lines inside the cited range: '
             'check that it still holds',
             '3 edited, 1 external, 1 orphan, 1 unresolved at base, 2 unchanged, 11 shifted, 1 inside changed, '
             '1 moved and inside changed, 1 modified, 1 moved and modified, 1 deleted, 1 file deleted, 1 file moved',
-            f'shifted citations are rewritten by: tools/docs/citations.py follow {base} --fix',
         ], lines
-        lines, _ = follow_report(follow(root, base), base, in_actions=True)
+        lines, _ = follow_report(follow(root, base), in_actions=True)
         assert lines[1] == ('::error file=docs/crlf.md,line=1::docs/crlf.md:1: `rs/core/src/a.rs:8`: '
-                            'lang/rust/core/src/a.rs moved it to 10'), lines[1]
+                            f'lang/rust/core/src/a.rs moved it to 10: {fix}'), lines[1]
+        assert lines[-2].startswith('::warning file=docs/p.md,line=10::'), lines[-2]
         assert quietly(main, ['follow', base], cwd=root)[0] == 1
-
-        # confirmations: two used, one naming other lines, one naming a citation that needs none, one malformed, one
-        # withdrawn more often than confirmed, and one confirmed and withdrawn
-        commit('confirm', '\n'.join([
-            confirm_10, confirm_6,
-            'Citation-Confirmed: docs/p.md `rs/core/src/a.rs:12-14` lang/rust/core/src/a.rs:12-15',
-            'Citation-Confirmed: docs/p.md `lang/scala/core/m/B.scala:7` '
-            'lang/scala/core/src/main/scala/xyz/kd5ujc/core/B.scala:7',
-            'Citation-Confirmed: docs/p.md `C.java:9`',
-            'Citation-Withdrawn: docs/p.md `C.java:2` lang/java/src/C.java:2',
-            confirm_17, confirm_17.replace('Confirmed', 'Withdrawn'),
-        ]), allow_empty=True)
-        sha = git(root, 'rev-parse', 'HEAD').decode().strip()
-        run = follow(root, base)
-        confirmed = [(r.citation.text, r.confirmed.outcome, r.commits) for r in run.results
-                     if r.outcome == Follow.CONFIRMED]
-        assert confirmed == [(':6', Follow.MOVED_AND_MODIFIED, (sha,)), ('rs/core/src/a.rs:10', Follow.DELETED, (sha,))]
-        p6, p10 = (next(r.citation for r in run.results if r.citation.doc == 'docs/p.md' and r.citation.text == t)
-                   for t in (':6', 'rs/core/src/a.rs:10'))
-        p12 = next(r for r in run.results if r.citation.text == 'rs/core/src/a.rs:12-14')
-        claim = Claim
-        a_rs = 'lang/rust/core/src/a.rs'
-        assert run.verdicts == (
-            MalformedTrailer(sha, 'Citation-Confirmed: docs/p.md `C.java:9`'),
-            UsedClaim(claim('docs/p.md', 'rs/core/src/a.rs:10', a_rs, (Span(10, 10),)), (sha,), (p10,)),
-            UsedClaim(claim('docs/p.md', ':6', a_rs, (Span(6, 6),)), (sha,), (p6,)),
-            MismatchedClaim(claim('docs/p.md', 'rs/core/src/a.rs:12-14', a_rs, (Span(12, 15),)), (sha,),
-                            ((p12.citation, p12.checked),)),
-            UnusedClaim(claim('docs/p.md', 'lang/scala/core/m/B.scala:7',
-                              'lang/scala/core/src/main/scala/xyz/kd5ujc/core/B.scala', (Span(7, 7),)), (sha,)),
-            OverWithdrawn(claim('docs/p.md', 'C.java:2', 'lang/java/src/C.java', (Span(2, 2),)), (sha,)),
-        ), run.verdicts
-        lines, failed = follow_report(run, base, in_actions=False)
-        s = sha[:8]
-        assert failed and [ln for ln in lines if s in ln] == [
-            f'error: {s}: not a claim: Citation-Confirmed: docs/p.md `C.java:9` (expected: Citation-Confirmed: '
-            '<document> `<citation>` <path>:<lines>)',
-            f'error: {s}: Citation-Confirmed: docs/p.md `rs/core/src/a.rs:12-14` lang/rust/core/src/a.rs:12-15 does '
-            'not name what `rs/core/src/a.rs:12-14` resolves to: docs/p.md:3 is lang/rust/core/src/a.rs:12-14',
-            f'error: {s}: Citation-Confirmed: docs/p.md `lang/scala/core/m/B.scala:7` '
-            'lang/scala/core/src/main/scala/xyz/kd5ujc/core/B.scala:7 names no citation this change asks to confirm; '
-            'take it back with Citation-Withdrawn: and the same claim',
-            f'error: {s}: docs/p.md `C.java:2` lang/java/src/C.java:2 is withdrawn more often than confirmed',
-            'confirmed: docs/p.md:1: `:6`: lang/rust/core/src/a.rs moved it to 8 and changed a cited line '
-            f'(confirmed in {s})',
-            'confirmed: docs/p.md:2: `rs/core/src/a.rs:10`: lang/rust/core/src/a.rs deleted or replaced a cited line '
-            f'(confirmed in {s})',
-        ], lines
-        assert lines[-2].startswith('3 edited, ') and ', 2 confirmed' in lines[-2], lines[-2]
-        # a run over what a merge brought in applies the confirmations, and does not judge them
-        merged = follow(root, base, scope=Scope.MERGED)
-        assert merged.results == run.results and merged.verdicts == run.verdicts
-        lines, _ = follow_report(merged, base, in_actions=False)
-        assert not [ln for ln in lines if ln.startswith(f'error: {s}')], lines
-        assert quietly(main, ['follow', base, '--merged'], cwd=root)[0] == 1
-        git(root, 'reset', '-q', '--soft', 'HEAD~1')
 
         fixed = follow(root, base, fix=True)
         assert [r.citation.text for r in fixed.results if is_fixed(r)] == [
@@ -2246,6 +1970,16 @@ def selftest_repository():
         got = [(r.citation.text, r.outcome, pairing_of(r)) for r in follow(root, 'HEAD').results
                if r.citation.doc == 'docs/p.md']
         assert got == [('C.java:5', Follow.EDITED, None), ('C.java:5', Follow.EDITED, None)], got
+        # the cited line rewritten with the lines around it, three for two: no place is known, so a warning
+        write('docs/p.md', '\n'.join(['| a | `C.java:5` |', '| b | `C.java:5` |', '']))
+        write('lang/java/src/C.java', 'top\nline 1\nline 2\nline three\nline four, rewritten\n'
+              + ''.join(f'line {i}\n' for i in range(6, 21)))
+        run = follow(root, 'HEAD')
+        got = [(r.citation.text, r.outcome, severity(r)) for r in run.results if r.citation.doc == 'docs/p.md']
+        assert got == [('C.java:5', Follow.REWRITTEN, Severity.WARNING)] * 2, got
+        assert [ln for ln in follow_report(run, in_actions=False)[0] if 'docs/p.md:1:' in ln] == [
+            'warning: docs/p.md:1: `C.java:5`: lang/java/src/C.java changed a cited line and rewrote the lines around '
+            'it: check that it still holds']
         try:
             follow(root, 'no-such-revision')
         except UnknownRevision as failure:
@@ -2266,7 +2000,8 @@ def selftest_repository():
             assert failure.raw == b'bad-\xff.rs' and isinstance(failure.cause, UnicodeDecodeError), failure
         else:
             raise AssertionError('expected a non-UTF-8 path')
-        for args in (['nope'], ['follow', 'HEAD', '--fix', '--fix'], ['follow', 'HEAD', '--other'], ['pushed']):
+        for args in (['nope'], ['follow', 'HEAD', '--fix', '--fix'], ['follow', 'HEAD', '--other'],
+                     ['follow', 'HEAD', '--merged'], ['races'], ['races', 'HEAD', '--fix'], ['pushed', 'HEAD']):
             try:
                 main(args, cwd=root)
             except Usage as failure:
@@ -2290,7 +2025,9 @@ def selftest_repository():
         assert script('check')[:2] == (0, '9 citations in 2 documents, 8 outside the repository, 0 failing\n'), \
             script('check')
         assert script('follow', 'HEAD')[0] == 0
-        assert script('follow', 'HEAD', '--merged', '--fix')[0] == 0
+        assert script('follow', 'HEAD', '--fix')[0] == 0
+        raced_run, before = script('races', 'HEAD~1'), revision(root, 'HEAD~1')[:12]
+        assert raced_run[:2] == (0, f'merge commits after {before}: 0; citations reported: 0\n'), raced_run
         write('docs/p.md', '| broken | `C.java:99` |\n')
         assert script('check')[0] == 1
         assert script('follow', 'no-such-revision')[0] == 1 and 'refused: UnknownRevision' in script(
@@ -2298,58 +2035,134 @@ def selftest_repository():
         assert script('nope')[0] == 1 and script('nope')[2].startswith('citations.py check')
 
 
-def selftest_pushed():
+def selftest_races():
+    import io
     import tempfile
-    with tempfile.TemporaryDirectory() as d:
-        origin, work, other = (os.path.join(d, n) for n in ('origin.git', 'work', 'other'))
-        git(d, 'init', '-q', '--bare', '-b', 'main', origin)
-        git(d, 'clone', '-q', origin, work)
-        git(d, 'clone', '-q', origin, other)
+    with tempfile.TemporaryDirectory() as root:
+        def write(path, content):
+            os.makedirs(os.path.dirname(os.path.join(root, path)) or root, exist_ok=True)
+            with open(os.path.join(root, path), 'w', encoding='utf-8') as f:
+                f.write(content)
 
-        def commit(root, message, *parents_from):
-            with open(os.path.join(root, 'f.md'), 'a') as f:
-                f.write(f'{message}\n')
+        def commit(message, at=None):
+            if at is not None:
+                git(root, 'checkout', '-q', '--detach', at)
             git(root, 'add', '-A')
-            git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', message)
-            return git(root, 'rev-parse', 'HEAD').decode().strip()
+            git(root, *IDENTITY, 'commit', '-q', '-m', message)
+            return revision(root, 'HEAD')
 
-        zero = '0' * 40
-        root_commit = commit(work, 'one')
-        assert push_plan(work, zero) == PushPlan(Before.NONE, ())
-        two = commit(work, 'two')
-        assert push_plan(work, zero) == PushPlan(Before.NONE, (root_commit,))
-        assert push_plan(work, root_commit) == PushPlan(Before.PRESENT, (root_commit,))
-        git(work, 'checkout', '-q', '-b', 'side', root_commit)
-        side = commit(work, 'side')
-        git(work, 'checkout', '-q', 'main')
-        git(work, '-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-ff', '-X', 'theirs', '-m', 'merge',
-            'side')
-        assert push_plan(work, two) == PushPlan(Before.PRESENT, (two, side))
-        git(work, 'push', '-q', 'origin', 'main', 'side')
-        # a commit only the remote has is fetched; one it does not have is reported, and the merge's parents followed
-        git(other, 'pull', '-q', 'origin', 'main')
-        git(other, 'checkout', '-q', '-b', 'elsewhere')
-        elsewhere = commit(other, 'elsewhere')
-        git(other, 'push', '-q', 'origin', 'elsewhere')
-        assert commit_of(work, elsewhere) is None
-        assert push_plan(work, elsewhere) == PushPlan(Before.FETCHED, (elsewhere, two, side))
-        assert push_plan(work, '1' * 40) == PushPlan(Before.NOT_ON_REMOTE, (two, side))
-        # a remote that does not answer fails the run
-        git(work, 'remote', 'set-url', 'origin', os.path.join(d, 'missing.git'))
+        def merge(onto, side, *flags):
+            """side merged onto onto, as a merge commit, checked out."""
+            git(root, 'checkout', '-q', '--detach', onto)
+            git(root, *IDENTITY, 'merge', '-q', '--no-ff', *flags, '-m', 'merge', side)
+            return revision(root, 'HEAD')
+
+        def run(onto, head):
+            """A pull request's run: head merged onto onto, followed and raced from it. -> (follow fails, races)"""
+            merged = merge(onto, head)
+            _, follow_fails = follow_report(follow(root, onto), in_actions=False)
+            found = races(root, onto)
+            got = [(race.result.citation.doc, race.result.citation.text, race.result.outcome, race.site, race.merge)
+                   for race in found.races]
+            return merged, follow_fails, got, found
+
+        code = ''.join(f'let code_{i} = {i};\n' for i in range(1, 21))
+        git(root, 'init', '-q', '-b', 'main')
+        write('code.rs', code)
+        write('other.rs', ''.join(f'let other_{i} = {i};\n' for i in range(1, 21)))
+        write('docs/a.md', 'A cites `code.rs:5`.\n')
+        t0 = commit('base')
+        # A: two lines at the top of code.rs, and its own citation re-pointed. B: a citation of code.rs:10, from t0.
+        # C: a citation of other.rs, which nothing else changes.
+        write('code.rs', 'let top_1 = 0;\nlet top_2 = 0;\n' + code)
+        write('docs/a.md', 'A cites `code.rs:7`.\n')
+        a = commit('A')
+        git(root, 'checkout', '-q', '--detach', t0)
+        write('docs/b.md', 'B cites `code.rs:10`.\n')
+        b = commit('B')
+        git(root, 'checkout', '-q', '--detach', t0)
+        write('docs/c.md', 'C cites `other.rs:3`.\n')
+        c = commit('C')
+        moved = Follow.SHIFTED
+
+        # A lands, then B's pull request runs: follow checks B's citation as written, and the race is B's
+        t1 = merge(t0, a)
+        head, follow_fails, got, found = run(t1, b)
+        assert not follow_fails and got == [('docs/b.md', 'code.rs:10', moved, Site.PULL_REQUEST, head)], got
+        assert found.merges == (head,) and found.base == t1, found
+        lines, failing = race_report(found, in_actions=False)
+        assert failing and lines == [
+            'error: docs/b.md:1: `code.rs:10`: code.rs moved it to 12; the target moved cited code since this branch '
+            'was based: update the branch and re-point it',
+            f'merge commits after {t1[:12]}: 1; citations reported: 1'], lines
+        assert race_report(found, in_actions=True)[0][0].startswith('::error file=docs/b.md,line=1::docs/b.md:1: ')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert main(['races', t1], cwd=root) == 1
+        assert out.getvalue() == '\n'.join(race_report(found, in_actions())[0]) + '\n', out.getvalue()
+
+        # B lands, then A's pull request runs: follow carries B's citation through A, and there is no race
+        t1b = merge(t0, b)
+        head, follow_fails, got, _ = run(t1b, a)
+        assert follow_fails and got == [], got
+        assert [(r.citation.doc, r.outcome) for r in follow(root, t1b).results if severity(r) != Severity.SILENT] == [
+            ('docs/b.md', moved)]
+
+        # integration: A and B merged into one branch, then a commit that is no merge, the branch merged onto t0.
+        # follow sees A's and B's citations as written; races finds B's at the merge whose other side moved its code,
+        # whichever side each was on
+        for first, second, raced_at in ((a, b, 1), (b, a, 1)):
+            m1 = merge(t0, first)
+            m2 = merge(m1, second)
+            write('proof.bin', f'{first}{second}\n')
+            tip = commit('re-prove')
+            head, follow_fails, got, found = run(t0, tip)
+            assert not follow_fails and got == [('docs/b.md', 'code.rs:10', moved, Site.BRANCH, m2)], (first, got)
+            assert sorted(found.merges) == sorted((head, m2, m1)), found.merges
+            assert race_report(found, in_actions=False)[0][0] == (
+                'error: docs/b.md:1: `code.rs:10`: code.rs moved it to 12; the other side of merge '
+                f'{m2[:12]} moved the cited code: re-point it')
+        # the same, with the trailing commit re-pointing B's citation: nothing is wrong now
+        m2 = merge(merge(t0, a), b)
+        write('docs/b.md', 'B cites `code.rs:12`.\n')
+        tip = commit('re-point')
+        head, follow_fails, got, _ = run(t0, tip)
+        assert not follow_fails and got == [], got
+
+        # behind: the target moved code since C was based, even its own cited code without re-pointing it; C cites
+        # none of it and passes
+        write('code.rs', 'let top_0 = 0;\nlet top_1 = 0;\nlet top_2 = 0;\n' + code)
+        t2 = commit('target moves its own cited code', at=t1)
+        head, follow_fails, got, found = run(t2, c)
+        assert not follow_fails and got == [] and found.merges == (head,), got
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert main(['races', t2], cwd=root) == 0
+        # C updated by merging t1 before the target moved again: what the target's side wrote is not C's either
+        updated = merge(c, t1)
+        head, follow_fails, got, found = run(t2, updated)
+        assert not follow_fails and got == [] and sorted(found.merges) == sorted((head, updated)), got
+
+        # B updated by merging t1 into it, citation left: the race is at that merge; re-pointed after it, none
+        updated = merge(b, t1)
+        head, follow_fails, got, _ = run(t1, updated)
+        assert not follow_fails and got == [('docs/b.md', 'code.rs:10', moved, Site.BRANCH, updated)], got
+        write('docs/b.md', 'B cites `code.rs:12`.\n')
+        repointed = commit('re-point', at=updated)
+        head, follow_fails, got, _ = run(t1, repointed)
+        assert not follow_fails and got == [], got
+
+        # a merge of unrelated histories has no fork point
+        git(root, 'checkout', '-q', '--orphan', 'unrelated')
+        git(root, 'rm', '-q', '-r', '-f', '.')
+        write('z.md', 'unrelated\n')
+        z = commit('unrelated')
+        head = merge(t0, z, '--allow-unrelated-histories')
         try:
-            push_plan(work, '2' * 40)
-        except RemoteUnreachable as failure:
-            assert failure.revision == '2' * 40 and failure.fetch.status != 0 and failure.listing.status != 0, failure
+            races(root, t0)
+        except NoForkPoint as failure:
+            assert (failure.merge, failure.parent, failure.cause.status) == (head, z, 1), failure
         else:
-            raise AssertionError('expected an unreachable remote')
-        out = subprocess.run([sys.executable, os.path.abspath(__file__), 'pushed', two], cwd=work, capture_output=True,
-                             text=True, env=outside_actions())
-        assert out.returncode == 0 and out.stdout.split('\n')[0] == 'note: the commit before the push is here', out
-        assert [ln for ln in out.stdout.split('\n') if ln.startswith('follow ')] == [
-            f'follow {two} --merged', f'follow {side} --merged'], out.stdout
-        out = subprocess.run([sys.executable, os.path.abspath(__file__), 'pushed', '3' * 40], cwd=work,
-                             capture_output=True, text=True, env=outside_actions())
-        assert out.returncode == 1 and 'refused: RemoteUnreachable' in out.stderr, out
+            raise AssertionError('expected no fork point')
 
 
 if __name__ == '__main__':
