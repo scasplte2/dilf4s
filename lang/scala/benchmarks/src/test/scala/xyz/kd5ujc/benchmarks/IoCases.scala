@@ -149,8 +149,9 @@ object IoCases {
 
   /**
    * The two consecutive Jacobsthal numbers `(J(k + 1), J(k))`, `J(k + 1) = J(k) + 2 J(k - 1)`, whose larger has `bits`
-   * bits: the worst case for the binary gcd, which the JVM's `BigInteger.gcd` and the Rust core run on operands of
-   * near-equal length. Each of its iterations subtracts, shifts out one bit and leaves the pair before.
+   * bits: a worst case for the binary gcd (one of many pairs that take its most iterations), which the JVM's
+   * `BigInteger.gcd` and the Rust core run on operands of near-equal length. Each of its iterations subtracts, shifts
+   * out one bit and leaves the pair before.
    */
   private[benchmarks] def jacobsthal(bits: Int): (BigInt, BigInt) = {
     @scala.annotation.tailrec
@@ -182,24 +183,42 @@ object IoCases {
   }
 
   /**
-   * Each width's Fibonacci pair (Euclid's worst case) beside its Jacobsthal pair (the binary gcd's), charged alike: the
-   * JVM's and Rust's gcds run the binary gcd on parts this close in length.
+   * Each width's Fibonacci pair (Euclid's worst case) beside its Jacobsthal pair (a worst case of the binary gcd's),
+   * charged alike: the JVM's and Rust's gcds run the binary gcd on parts this close in length. The charge counts each
+   * part's bytes in whole limbs of 8, so parts of 8k to 8k + 7 bytes are charged alike: the 4096- and 256-bit pairs
+   * (512 and 32 bytes) are the narrowest at their charge, and Jacobsthal pairs of 519, 63, 47, 39, 31, 23 and 15 bytes
+   * the widest at theirs (gas per unit peaks between 23 and 63 bytes). Each count keeps a case's charge near its
+   * neighbours'.
    */
   private[benchmarks] def rationalCases: List[GasCase] = {
     val (f33219, g33219) = fibonacci(CanonicalValue.MaxRationalBits)
     val (j33219, k33219) = jacobsthal(CanonicalValue.MaxRationalBits)
+    val (j4152, k4152) = jacobsthal(4152)
     val (f4096, g4096) = fibonacci(4096)
     val (j4096, k4096) = jacobsthal(4096)
+    val (j504, k504) = jacobsthal(504)
+    val (j376, k376) = jacobsthal(376)
+    val (j312, k312) = jacobsthal(312)
     val (f256, g256) = fibonacci(256)
     val (j256, k256) = jacobsthal(256)
+    val (j248, k248) = jacobsthal(248)
+    val (j184, k184) = jacobsthal(184)
+    val (j120, k120) = jacobsthal(120)
     List(
       rationals("one Fibonacci rational of 33,219-bit parts", 1, f33219, g33219),
       rationals("one Jacobsthal rational of 33,219-bit parts", 1, j33219, k33219),
       rationals("one hashed rational of 33,219-bit parts", 1, GasCases.word(33219, 1), GasCases.word(33219, 2)),
+      rationals("64 Jacobsthal rationals of 4152-bit parts", 64, j4152, k4152),
       rationals("64 Fibonacci rationals of 4096-bit parts", 64, f4096, g4096),
       rationals("64 Jacobsthal rationals of 4096-bit parts", 64, j4096, k4096),
+      rationals("2048 Jacobsthal rationals of 504-bit parts", 2048, j504, k504),
+      rationals("3072 Jacobsthal rationals of 376-bit parts", 3072, j376, k376),
+      rationals("4096 Jacobsthal rationals of 312-bit parts", 4096, j312, k312),
       rationals("4096 Fibonacci rationals of 256-bit parts", 4096, f256, g256),
       rationals("4096 Jacobsthal rationals of 256-bit parts", 4096, j256, k256),
+      rationals("5120 Jacobsthal rationals of 248-bit parts", 5120, j248, k248),
+      rationals("7168 Jacobsthal rationals of 184-bit parts", 7168, j184, k184),
+      rationals("10,240 Jacobsthal rationals of 120-bit parts", 10240, j120, k120),
       rationals("4096 rationals of 64-bit parts", 4096, (BigInt(1) << 63) + 1, BigInt(1) << 63),
       rationals("65,536 rationals 1/3", 1 << 16, BigInt(1), BigInt(3))
     )

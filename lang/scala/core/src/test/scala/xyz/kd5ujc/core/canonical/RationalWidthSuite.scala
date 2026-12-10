@@ -27,8 +27,8 @@ object RationalWidthSuite extends SimpleIOSuite {
 
   /**
    * `(F(k + 1), F(k))` with `F(k + 1)` exactly `bits` wide: coprime, and the pair on which Euclid's gcd takes the most
-   * steps. (The JVM's `BigInteger.gcd` runs a binary gcd on parts this close in length, whose worst case is a pair of
-   * consecutive Jacobsthal numbers; these tests count gcds and their operands' widths, which any coprime pair of this
+   * steps. (The JVM's `BigInteger.gcd` runs a binary gcd on parts this close in length, a worst case of which is a pair
+   * of consecutive Jacobsthal numbers; these tests count gcds and their operands' widths, which any coprime pair of this
    * width shows alike.)
    */
   private def fibonacci(bits: Int): (BigInt, BigInt) = {
