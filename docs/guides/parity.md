@@ -16,7 +16,9 @@ Line numbers drift. When you change an area, re-check its cells, and before you 
 `tools/docs/citations.py follow $(git merge-base HEAD origin/<target>) --fix`, the base being the commit your change
 merges onto. It rewrites each citation whose lines your change only moved, fails on each it knows your change made
 wrong, and warns of each it cannot judge, such as one whose cited line you edited in place. Re-point what it fails on,
-and check what it warns of.
+and check what it warns of. A citation that keeps its numbers while the lines it named move reads as moved; to mean
+what is now at those numbers, write its path another way (`rs/` in full, say), which makes it a new citation, checked
+as written.
 
 CI runs `check`, then `follow` from a pull request's target, then `races`, which fails a citation the pull request
 wrote whose code the target moved since the branch was based, and one that a merge inside the branch made wrong; a
