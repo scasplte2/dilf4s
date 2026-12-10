@@ -11,19 +11,57 @@ import { blake2b } from "@noble/hashes/blake2.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { keccak_256, sha3_256, sha3_512 } from "@noble/hashes/sha3.js";
 
-import { ownBytes, ownCopy, UNBOUNDED } from "./bytes.js";
+import { bytesLength, onePassView, ownCopy, UNBOUNDED } from "./bytes.js";
 
-/** {@link ownBytes} of data to hash: it has no length bound of its own. */
+/**
+ * Data to hash, through {@link onePassView}: it has no length bound of its own, so it is not copied whole; {@link absorb}
+ * reads each of its bytes once, into a bounded private piece, and the hash reads only that piece.
+ */
 const dataOf = (x: unknown): Uint8Array | undefined => {
-  const b = ownBytes(x, UNBOUNDED);
+  const b = onePassView(x, UNBOUNDED);
   return typeof b === "number" ? undefined : b;
 };
+
+/**
+ * The most of a caller's data copied at once before it is hashed: a multiple of SHA-2's and BLAKE2b's blocks (64 and 128
+ * bytes); the sponges (rates of 72 and 136 bytes) keep a piece's last partial block in their own state.
+ */
+const ABSORB_PIECE = 1 << 16;
+
+/**
+ * Hashes `data` (a caller's, from {@link dataOf}, `total` bytes long when it was taken) into `h` a piece at a time, each
+ * piece a private copy: each byte of the caller's memory is read once, by the copy, and the hash function reads only the
+ * copies, however it reads its input (BLAKE2b reads a block's words again in each of its rounds, so a write between
+ * them would change an in-place block mid-compression). One piece of at most {@link ABSORB_PIECE} bytes is reused, so
+ * the memory used is bounded whatever the data's size: noble's hashes keep no reference to an input once `update`
+ * returns (a partial block is copied into their own buffer or state).
+ *
+ * `update` is a method of noble's prototypes, which a caller can replace, so caller code may run between the time the
+ * data was taken and its first piece (while a prefix is hashed) and between two pieces. Before each piece the data's
+ * length is read again from its internal slot ({@link bytesLength}) and compared with `total`: data detached meanwhile
+ * (its length now 0) gives `false`, and is never read past its end or hashed short. A write meanwhile changes what the
+ * one pass reads, never a byte read twice. That caller code is handed the piece, and may detach it too: progress is
+ * counted apart from it, and a piece no longer whole is replaced by a fresh one, never written to.
+ */
+function absorb(h: RawHash, data: Uint8Array, total: number): boolean {
+  const size = Math.min(ABSORB_PIECE, total);
+  let piece = new Uint8Array(size);
+  for (let at = 0; at < total; ) {
+    if (bytesLength(data) !== total) return false;
+    if (bytesLength(piece) !== size) piece = new Uint8Array(size);
+    const n = Math.min(size, total - at);
+    piece.set(data.subarray(at, at + n));
+    h.update(n === size ? piece : piece.subarray(0, n));
+    at += n;
+  }
+  return true;
+}
 import { checkedLimit } from "./budget.js";
 import { Feeding, feedFitting, fitsWithin, MAX_ENCODED_BYTES } from "./cbor.js";
 import { argumentType, receiverType, type EncodeError, type TypeMismatch } from "./error.js";
 import type { ExpansionRefusal, HashAlgorithm, HashError, HashErrorKind } from "./generated/hash_errors.js";
 import { firstNonDigit, fromHex } from "./hex.js";
-import { isArrayGuarded, readGuarded } from "./guard.js";
+import { isReadableArray, readGuarded } from "./guard.js";
 import { isArrayLength } from "./iterator.js";
 import { mint } from "./mint.js";
 import { Preview } from "./preview.js";
@@ -158,10 +196,28 @@ const expansionLimitOf = (algorithm: HashAlgorithm): number => Math.min(255 * ou
  * caller passes, as every function here does.
  */
 export interface Hashing {
-  /** Absorbs `data` (read through a plain view of its memory); what is not a `Uint8Array` is a `TypeMismatch`, unread. */
+  /**
+   * Absorbs `data` (read through a plain view of its memory); what is not a `Uint8Array` is a `TypeMismatch`, unread, and
+   * so is data detached while it is absorbed (by caller code a replaced method of the hash runs), which leaves what was
+   * absorbed before it as it was. An update that such caller code makes on this stream while one of its updates runs
+   * takes one snapshot of its data at once and is queued; each queued snapshot is absorbed whole, once, in the order
+   * made, right after the update it overlaps (whether that one is absorbed or refused). When caller code throws out of
+   * the hash, the exception propagates as thrown, and what is still queued stays queued, absorbed first by the
+   * stream's next update or digest: none is lost, absorbed twice, or interleaved with another's pieces.
+   */
   update(data: Uint8Array): Result<Hashing, TypeMismatch>;
-  /** The digest of everything absorbed so far: it may be read again, and absorbing may go on after it. */
+  /**
+   * The digest of everything absorbed so far, a queued snapshot (see {@link Hashing.update}) absorbed first unless one
+   * of this stream's updates is running (it absorbs them itself, after its own data): it may be read again, and
+   * absorbing may go on after it.
+   */
   digest(): Uint8Array;
+}
+
+/** The snapshot of an update made on a stream while another of its updates ran, and the one made after it. */
+interface Queued {
+  readonly data: Uint8Array;
+  next: Queued | undefined;
 }
 
 /** The key `CheckedHashing`'s constructor takes, private to this module, and the brand it stamps with it. */
@@ -175,7 +231,16 @@ const HASHING = mint();
  * a Proxy of a stream.
  */
 class CheckedHashing implements Hashing {
-  readonly #hash: RawHash;
+  #hash: RawHash;
+  /** Whether one of this stream's updates (or a digest's absorbing of what is queued) is running. */
+  #running = false;
+  /**
+   * The first and last snapshots of the updates made while another ran, linked in the order made: only those not yet
+   * absorbed (one absorbed is unlinked, and so released, at once). Plain objects of this class's own, never an array,
+   * so no inherited index or array method is ever read for them. Both are `undefined` exactly when none is queued.
+   */
+  #first: Queued | undefined = undefined;
+  #last: Queued | undefined = undefined;
   constructor(key: typeof HASHING_KEY, hash: RawHash) {
     const own = key === HASHING_KEY;
     this.#hash = own ? hash : startHashOf("SHA-256");
@@ -186,16 +251,79 @@ class CheckedHashing implements Hashing {
   /** {@link Hashing.update}: the data checked and read through a plain view; a stream not made here is a `TypeMismatch`. */
   update(data: Uint8Array): Result<Hashing, TypeMismatch> {
     if (!HASHING.has(this)) return err(receiverType("hashing"));
+    if (this.#running) {
+      // made while an update of this stream runs (by caller code a replaced method of the hash runs): one snapshot of
+      // its data, taken now, absorbed after that update's data, which would otherwise keep its own state over this one's
+      const own = ownCopy(data, UNBOUNDED);
+      if (own === undefined || typeof own === "number") return err(argumentType("bytes", 0));
+      const queued: Queued = { data: own, next: undefined };
+      if (this.#last === undefined) this.#first = queued;
+      else this.#last.next = queued;
+      this.#last = queued;
+      return ok(this);
+    }
     const view = dataOf(data);
-    if (view === undefined) return err(argumentType("bytes", 0));
-    this.#hash.update(view);
-    return ok(this);
+    // its length taken with it, through the intrinsic getter, before any caller code runs: absorbing what is queued may
+    // run some, which may detach it
+    const total = view === undefined ? undefined : bytesLength(view);
+    if (view === undefined || total === undefined) return err(argumentType("bytes", 0));
+    this.#running = true;
+    try {
+      // what a throw left queued (through its last, read here and held by nothing once absorbed, so none of the updates
+      // made meanwhile is kept by it), then this data, then the updates made meanwhile; a throw stops here and propagates
+      if (this.#last !== undefined) this.#drain(this.#last);
+      const absorbed = this.#absorb(view, total);
+      this.#drain();
+      return absorbed ? ok(this) : err(argumentType("bytes", 0));
+    } finally {
+      this.#running = false;
+    }
+  }
+
+  /**
+   * Absorbs the queued snapshots, first to last, through `through` (a queued one) or, without it, all of them, those
+   * queued while this runs included (they come after). Each goes into a copy of the state, and the copy is kept and the
+   * snapshot unlinked only once it is whole, so caller code that throws out of the hash leaves it first in the queue,
+   * absorbed once, later, and none twice. A snapshot is the stream's own: only a replaced built-in (`subarray`) is
+   * handed it, and one that detaches it leaves nothing of it to absorb.
+   */
+  #drain(through?: Queued): void {
+    for (let first = this.#first; first !== undefined; first = this.#first) {
+      const h = this.#hash.clone();
+      if (absorb(h, first.data, bytesLength(first.data) ?? 0)) this.#hash = h;
+      const next = first.next;
+      this.#first = next;
+      if (next === undefined) this.#last = undefined;
+      // unlinked both ways, so a node absorbed reaches none after it, whatever still holds it
+      first.next = undefined;
+      if (first === through) return;
+    }
+  }
+
+  /**
+   * Absorbs `total` bytes of `view`: data of more than one piece into a copy of the state, kept only once it is whole,
+   * so data detached between two pieces leaves what was absorbed before it as it was.
+   */
+  #absorb(view: Uint8Array, total: number): boolean {
+    const h = total > ABSORB_PIECE ? this.#hash.clone() : this.#hash;
+    if (!absorb(h, view, total)) return false;
+    this.#hash = h;
+    return true;
   }
 
   /** {@link Hashing.digest}: a stream not made here has absorbed nothing, and its digest is empty. */
   digest(): Uint8Array {
+    if (!HASHING.has(this)) return new Uint8Array(0);
+    if (!this.#running) {
+      this.#running = true;
+      try {
+        this.#drain();
+      } finally {
+        this.#running = false;
+      }
+    }
     // a copy is finished, never the hash itself, so this may be called again and absorbing may go on
-    return HASHING.has(this) ? this.#hash.clone().digest() : new Uint8Array(0);
+    return this.#hash.clone().digest();
   }
 }
 Object.freeze(CheckedHashing);
@@ -284,8 +412,9 @@ const OVERSIZE_PREFIX = encodeUtf8("H2C-OVERSIZE-DST-");
  * Every argument's type is checked first, in O(1): an algorithm as {@link startHash} checks it, then a message or DST
  * that is not a `Uint8Array`, or a length that is not a number, is a `TypeMismatch`. Then, before anything is hashed,
  * `InvalidExpansion` for an empty DST (`emptyDst`), then for a length that is not an integer in `1..`
- * {@link expansionLimit} (`outputLength`). The message is read once, through a plain view of its memory; the DST is
- * copied from its own memory first. Neither array's own `length` is believed.
+ * {@link expansionLimit} (`outputLength`); all of these from the arrays' internal lengths, before either is read. Then
+ * the DST is copied from its own memory, and the message read once, through a plain view of its memory. Neither array's
+ * own `length` is believed.
  */
 export function expandMessageXmd(
   algorithm: HashAlgorithm,
@@ -295,22 +424,32 @@ export function expandMessageXmd(
 ): Result<Uint8Array, HashErrorOf<"InvalidExpansion" | "UnknownAlgorithm"> | TypeMismatch> {
   const refusedAlgorithm = refuseAlgorithm(algorithm);
   if (refusedAlgorithm !== undefined) return refusedAlgorithm;
-  const msg = dataOf(message);
-  if (msg === undefined) return err(argumentType("bytes", 1));
-  // a DST of any length: one past 255 bytes is hashed first (RFC 9380 section 5.3.3)
-  const dstOwn = ownCopy(dst, UNBOUNDED);
-  const own = typeof dstOwn === "number" ? undefined : dstOwn;
-  if (own === undefined) return err(argumentType("bytes", 2));
+  // every check in O(1), from internal lengths, before either array is read
+  if (bytesLength(message) === undefined) return err(argumentType("bytes", 1));
+  const dstLength = bytesLength(dst);
+  if (dstLength === undefined) return err(argumentType("bytes", 2));
   if (typeof (length as unknown) !== "number") return err(argumentType("number", 3));
   const limit = expansionLimitOf(algorithm);
   const refused = (refusal: ExpansionRefusal) => err<HashErrorOf<"InvalidExpansion">>({ kind: "InvalidExpansion", refusal, algorithm, limit });
-  if (own.length === 0) return refused("emptyDst");
+  if (dstLength === 0) return refused("emptyDst");
   if (!Number.isSafeInteger(length) || length < 1 || length > limit) return refused("outputLength");
+  // a DST of any length: one past 255 bytes is hashed first (RFC 9380 section 5.3.3); no caller code has run since it
+  // was measured, so its copy is of what was measured
+  const own = ownCopy(dst, UNBOUNDED);
+  if (own === undefined || typeof own === "number") return err(argumentType("bytes", 2));
+  const msg = dataOf(message);
+  if (msg === undefined) return err(argumentType("bytes", 1));
+  // measured before the first block is hashed: a replaced method of the hash may detach the message meanwhile
+  const total = msg.length;
   const tag = own.length > 255 ? hashPartsOf(algorithm, [OVERSIZE_PREFIX, own]) : own;
   const suffix = new Uint8Array(tag.length + 1);
   suffix.set(tag);
   suffix[tag.length] = tag.length;
-  const b0 = hashPartsOf(algorithm, [new Uint8Array(blockSizeOf(algorithm)), msg, Uint8Array.of(length >> 8, length & 0xff), Uint8Array.of(0), suffix]);
+  const first = startHashOf(algorithm);
+  first.update(new Uint8Array(blockSizeOf(algorithm)));
+  if (!absorb(first, msg, total)) return err(argumentType("bytes", 1));
+  for (const p of [Uint8Array.of(length >> 8, length & 0xff), Uint8Array.of(0), suffix]) first.update(p);
+  const b0 = first.digest();
   const size = outputSizeOf(algorithm);
   const ell = Math.ceil(length / size);
   const out = new Uint8Array(ell * size);
@@ -332,14 +471,13 @@ export function expandMessageXmd(
 export function hashParts(algorithm: HashAlgorithm, parts: readonly Uint8Array[]): Result<Uint8Array, AlgorithmError> {
   const refused = refuseAlgorithm(algorithm);
   if (refused !== undefined) return refused;
-  const count: unknown = isArrayGuarded(parts) ? parts.length : undefined;
+  const count: unknown = isReadableArray(parts) ? parts.length : undefined;
   if (!isArrayLength(count)) return err(argumentType("array", 1));
   const h = startHashOf(algorithm);
   for (let i = 0; i < count; i++) {
     // guarded: an earlier part's read (a Proxy's trap) may have revoked the array
     const part = dataOf(readGuarded(parts, i));
-    if (part === undefined) return err(argumentType("bytes", 1, i));
-    h.update(part);
+    if (part === undefined || !absorb(h, part, part.length)) return err(argumentType("bytes", 1, i));
   }
   return ok(h.digest());
 }
@@ -352,7 +490,9 @@ export function digest(algorithm: HashAlgorithm, data: Uint8Array): Result<Uint8
   const refused = refuseAlgorithm(algorithm);
   if (refused !== undefined) return refused;
   const view = dataOf(data);
-  return view === undefined ? err(argumentType("bytes", 1)) : ok(digestOf(algorithm, view));
+  if (view === undefined) return err(argumentType("bytes", 1));
+  const h = startHashOf(algorithm);
+  return absorb(h, view, view.length) ? ok(h.digest()) : err(argumentType("bytes", 1));
 }
 
 /** The DomainTag grammar of section 4. Without the `m` flag, `$` matches only at the very end, as Java's `matches`. */
@@ -364,8 +504,11 @@ let isTag!: (x: unknown) => x is DomainTag;
 const TAG_KEY: unique symbol = Symbol("dilf4s domain tag");
 const TAG = mint();
 const TAGGED_HASH = mint();
-/** {@link TaggedHash.hash} of a tagged hash `TaggedHash.of` made, the message being argument `position` of the call. */
-let hashAt!: (t: TaggedHash, message: unknown, position: number) => Result<Uint8Array, TypeMismatch>;
+/**
+ * {@link TaggedHash.hash} of a tagged hash `TaggedHash.of` made, of a message taken (through {@link dataOf}) when it was
+ * `total` bytes long, the message being argument `position` of the call.
+ */
+let hashAt!: (t: TaggedHash, message: Uint8Array, total: number, position: number) => Result<Uint8Array, TypeMismatch>;
 /** {@link TaggedHash.contentWithin} of one `TaggedHash.of` made, the value and limit arguments `at` of the call. */
 let contentAt!: (tagged: () => TaggedHash, value: unknown, maxBytes: unknown, at: readonly [number, number]) => Result<Uint8Array, EncodeError>;
 /** A `TaggedHash` of an algorithm and a tag already checked ({@link taggedRefusal}): building it hashes the tag. */
@@ -466,17 +609,16 @@ export class TaggedHash {
   /** The tagged hash of `message`; what is not a `Uint8Array` is a `TypeMismatch`. Read once, through a plain view. */
   hash(message: Uint8Array): Result<Uint8Array, TypeMismatch> {
     if (!TAGGED_HASH.has(this)) return err(receiverType("taggedHash"));
-    return hashAt(this, message, 0);
+    const view = dataOf(message);
+    return view === undefined ? err(argumentType("bytes", 0)) : hashAt(this, view, view.length, 0);
   }
 
   static {
     taggedOf = (algorithm, tag) => new TaggedHash(TAG_KEY, algorithm, tag);
-    hashAt = (t, message, position) => {
-      const view = dataOf(message);
-      if (view === undefined) return err(argumentType("bytes", position));
+    hashAt = (t, message, total, position) => {
+      // the prefix hashed after the message was taken: a replaced method of the hash may detach it meanwhile
       const h = t.#start();
-      h.update(view);
-      return ok(h.digest());
+      return absorb(h, message, total) ? ok(h.digest()) : err(argumentType("bytes", position));
     };
     contentAt = (tagged, value, maxBytes, [valueAt, limitAt]) => {
       const limit = checkedLimit(value, maxBytes, valueAt, limitAt);
@@ -517,8 +659,16 @@ Object.freeze(TaggedHash.prototype);
 
 /** `taggedHash(tag, message)` with `algorithm`, refused as {@link TaggedHash.of} and {@link TaggedHash.hash} refuse. */
 export function taggedHash(algorithm: HashAlgorithm, tag: DomainTag, message: Uint8Array): Result<Uint8Array, AlgorithmError> {
+  // TaggedHash.of's refusals, then the message taken, all before the tag is hashed (a replaced method of the hash may
+  // detach the message meanwhile)
+  const refused = refuseAlgorithm(algorithm);
+  if (refused !== undefined) return refused;
+  if (!isTag(tag)) return err(argumentType("domainTag", 1));
+  const view = dataOf(message);
+  if (view === undefined) return err(argumentType("bytes", 2));
+  const total = view.length;
   const t = TaggedHash.of(algorithm, tag);
-  return t.ok ? hashAt(t.value, message, 2) : t;
+  return t.ok ? hashAt(t.value, view, total, 2) : t;
 }
 
 /**

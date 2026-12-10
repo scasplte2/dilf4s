@@ -14,7 +14,7 @@ export const readVectors = (file: string): string => readFileSync(vectorsDir + f
 
 /** The value of a success; a failure fails the test with its error. */
 export function expectOk<T, E>(r: Result<T, E>, what: string): T {
-  if (!r.ok) throw new Error(`${what}: ${JSON.stringify(r.error, (_, x: unknown) => (typeof x === "bigint" ? x.toString() : x))}`);
+  if (!r.ok) throw new Error(`${what}: ${JSON.stringify(r.error, (_, x: unknown) => (typeof x === "bigint" ? x.toString() : x))}`, { cause: r.error });
   return r.value;
 }
 
@@ -41,7 +41,7 @@ export function integerBytes(n: bigint): Uint8Array {
 export function loadVectors<T>(file: string, codec: Codec<T>): T {
   const value = expectOk(json.parse(readVectors(file)), `${file} is canonical JSON`);
   const decoded = codec.decode(value);
-  if (!decoded.ok) throw new Error(`${file} does not fit its schema: ${describeFailure(decoded.error)}`);
+  if (!decoded.ok) throw new Error(`${file} does not fit its schema: ${describeFailure(decoded.error)}`, { cause: decoded.error });
   return decoded.value;
 }
 

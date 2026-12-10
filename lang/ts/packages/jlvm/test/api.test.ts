@@ -164,6 +164,7 @@ describe("host bindings", () => {
       [revokedArray(), argument("iterable", 0)],
       [[revokedArray()], argument("mapEntry", 0, 0)],
       [[revoked()], argument("mapEntry", 0, 0)],
+      [[Object.setPrototypeOf([], revoked())], argument("mapEntry", 0, 0)],
     ].entries()) {
       expect(expectErr(Bindings.of(entries as never), `revoked ${n.toString()}`)).toStrictEqual(refusal);
     }

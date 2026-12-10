@@ -145,7 +145,7 @@ object SigningRejections {
     val libsodium: Verifier[Ed25519] = Ed25519.libsodiumVerifier
     val kp = get(Ed25519.seedDerivation.fromSeed(seed))
     val vk = kp.verifying.bytes
-    val sig = Ed25519.signer.sign(kp.signing, abc).bytes
+    val sig = get(Ed25519.signer.sign(kp.signing, abc)).bytes
     val highS = sig.take(32) ++ le32(leInt(sig.drop(32)) + L)
     val badR = notAPoint ++ sig.drop(32)
     // a decoder's failure is rethrown as it is; a decoded point of another order is the fixture's own violation
@@ -375,8 +375,8 @@ object SigningRejections {
     }
 
     ed25519(seed) ++
-    ecdsa[P256Ecdsa]("P-256-ECDSA", nP256, p256, P256Ecdsa.signer.sign(p256.signing, abc).bytes) ++
-    ecdsa[Secp256k1Ecdsa]("secp256k1-ECDSA", nSecp256k1, k1, ecdsaSigner.sign(k1.signing, abc).bytes) ++
+    ecdsa[P256Ecdsa]("P-256-ECDSA", nP256, p256, get(P256Ecdsa.signer.sign(p256.signing, abc)).bytes) ++
+    ecdsa[Secp256k1Ecdsa]("secp256k1-ECDSA", nSecp256k1, k1, get(ecdsaSigner.sign(k1.signing, abc)).bytes) ++
     bipCases ++ taggedCases ++ ristretto ++ blsCases
   }
 

@@ -6,7 +6,7 @@
  * result's value commitment (`merkle.md` section 2), each within the encoding ceiling.
  */
 import { cbor, hashCommitment, isValue, models, Preview, Value, type CanonicalError, type DecodeFailure, type EncodeError, type HostType, type Result, type TooLarge, type TypeMismatch } from "@kd5ujc/dilf4s-core";
-import { argumentType, commitmentFitsOf, digestOf, isBytes, isRevokedProxy, magnitudeBitsOf, ownBytes, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, commitmentFitsOf, digestOf, isBytes, isRevokedProxy, magnitudeBitsOf, ownCopy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
 import { isProgram, type Program, VERSION } from "./ast.js";
 import { bindingEntries, Bindings, isBindings } from "./bindings.js";
@@ -331,10 +331,10 @@ function decodeOwn(bytes: Uint8Array): Out<Statement, Undecodable> {
 /**
  * Public values decoded as a statement: canonical CBOR of exactly one `zk-jlvm-statement`, nothing before or after,
  * that re-encodes to themselves, and whose outcome, if an error's, is a record an error has. What is not a
- * `Uint8Array` is a `TypeMismatch`; the bytes are read once.
+ * `Uint8Array` is a `TypeMismatch`; the bytes are copied once (decoding and the re-encoding's comparison read that copy).
  */
 export function decodeStatement(bytes: Uint8Array): Result<Statement, Undecodable | TypeMismatch> {
-  const own = ownBytes(bytes, UNBOUNDED);
+  const own = ownCopy(bytes, UNBOUNDED);
   return own instanceof Uint8Array ? decodeOwn(own) : notA("bytes", 0);
 }
 
@@ -368,8 +368,8 @@ const noStatement = <T>(r: Out<T, NoStatement | TypeMismatch>): Out<T, Statement
 /**
  * Checks that `publicValues` are the statement of `call` (`zk-jlvm.md` section 3), after `groth16_verify` has accepted
  * a proof of them under the guest's key: the statement they decode to, or the first refusal, in this order. The
- * arguments' types first (`TypeMismatch`, in O(1)), then the call's gas limit, then the public values read (copied only
- * when their memory could change) and decoded. The fields the
+ * arguments' types first (`TypeMismatch`, in O(1)), then the call's gas limit, then the public values copied once and
+ * decoded. The fields the
  * call alone gives are compared next, before it runs, the cheapest first: `language`, `schedule`, `gasLimit`, then the
  * digests `program`, `input` and `bindings`. The call then runs, and `gasUsed` and `outcome` are compared. A field that
  * differs is a `Mismatch` with the call's value and the committed one; a call with no statement is `NoStatement`,
@@ -381,7 +381,7 @@ export function checkStatement(call: ProvedCall, publicValues: Uint8Array): Resu
   if (!isBytes(publicValues)) return notA("bytes", 1);
   const c = limited(t.value);
   if (!c.ok) return { ok: false, error: { kind: "NoStatement", cause: c.error } };
-  const own = ownBytes(publicValues, UNBOUNDED);
+  const own = ownCopy(publicValues, UNBOUNDED);
   if (!(own instanceof Uint8Array)) return notA("bytes", 1);
   const s = decodeOwn(own);
   if (!s.ok) return { ok: false, error: { kind: "PublicValues", cause: s.error } };

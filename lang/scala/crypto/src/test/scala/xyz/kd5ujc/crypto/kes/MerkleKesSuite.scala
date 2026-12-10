@@ -27,7 +27,7 @@ object MerkleKesSuite extends SimpleIOSuite with Checkers {
   }
 
   test("a tree renders its public roots and none of its seeds, at every period") {
-    val ops = new MerkleKesOps[Blake2b256]
+    val ops = new MerkleKesOps[Blake2b256](KesLeaf.ed25519)
     val height = 3
     forall(seed) { s =>
       val trees = List.unfold((Option(ops.gen(s, height)), 0L)) {
@@ -120,14 +120,19 @@ object MerkleKesSuite extends SimpleIOSuite with Checkers {
                 )
               )
               .and(expect.same(Right(k.bytes), kes.load(k.bytes, k.period).map(_.bytes)))
-              .and(expect(ops[H].sign(k.superTree, sup, k.period >> sub, hex"00").isEmpty, "the super leaf cannot sign again"))
+              .and(
+                expect.same(
+                  Left(KesError.InconsistentKey(KesError.Inconsistency.ErasedLeaf(KesError.TreeRole.Super))),
+                  ops[H].sign(k.superTree, sup, k.period >> sub, hex"00", KesError.TreeRole.Super)
+                )
+              )
           })
           .and(expect.same(Left(KesError.Exhausted(kes.totalPeriods - 1)), kes.evolve(keys.last)))
       }
     }
   }
 
-  private def ops[H: Hasher] = new MerkleKesOps[H]
+  private def ops[H: Hasher] = new MerkleKesOps[H](KesLeaf.ed25519)
 
   productLaws[Blake2b256]("Blake2b-256", 2, 2)
   productLaws[Sha3_512]("SHA3-512", 1, 2)

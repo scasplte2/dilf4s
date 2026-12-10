@@ -1,5 +1,7 @@
 package xyz.kd5ujc.crypto.signing
 
+import xyz.kd5ujc.test.fixture
+
 import cafe.cryptography.curve25519.{CompressedEdwardsY, Constants, Scalar}
 import org.bouncycastle.crypto.digests.SHA512Digest
 import scodec.bits.{ByteVector, hex}
@@ -59,7 +61,7 @@ object Zip215Suite extends SimpleIOSuite {
 
   pureTest("a non-canonical S (S + l) is rejected by both rules") {
     val l = BigInt("1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3ed", 16)
-    val sig = Ed25519.signer.sign(kp.signing, message).bytes
+    val sig = Ed25519.signer.sign(kp.signing, message).fixture.bytes
     val sPlusL = BigInt(1, sig.drop(32).reverse.toArray) + l
     val bumped = Signature[Ed25519](sig.take(32) ++ ByteVector(sPlusL.toByteArray).reverse.padRight(32).take(32))
     expect(!Ed25519.verifier.verify(kp.verifying, message, bumped))
@@ -81,7 +83,7 @@ object Zip215Suite extends SimpleIOSuite {
   }
 
   pureTest("honest signatures verify under both rules") {
-    val sig = Ed25519.signer.sign(kp.signing, message)
+    val sig = Ed25519.signer.sign(kp.signing, message).fixture
     expect(Ed25519.verifier.verify(kp.verifying, message, sig)).and(expect(Ed25519.strictVerifier.verify(kp.verifying, message, sig)))
   }
 }

@@ -15,14 +15,17 @@ trait Verifier[S] {
   def verify(key: VerifyingKey[S], message: ByteVector, signature: Signature[S]): Boolean
 }
 
-/** Deterministic signing: the same key and message always give the same signature. */
+/**
+ * Deterministic signing: the same key and message always give the same signature, or the same typed refusal (a nonce
+ * of zero, [[CryptoError.KeyReason.ZeroNonce]], whose signature would give the key away; a backend's failure).
+ */
 trait Signer[S] {
-  def sign(key: SigningKey[S], message: ByteVector): Signature[S]
+  def sign(key: SigningKey[S], message: ByteVector): Either[CryptoError, Signature[S]]
 }
 
-/** Signing that consumes fresh randomness (randomised nonces, auxiliary randomness). */
+/** Signing that consumes fresh randomness (randomised nonces, auxiliary randomness), refused as [[Signer]] is. */
 trait RandomizedSigner[F[_], S] {
-  def sign(key: SigningKey[S], message: ByteVector): F[Signature[S]]
+  def sign(key: SigningKey[S], message: ByteVector): F[Either[CryptoError, Signature[S]]]
 }
 
 trait PublicKeyOf[S] {

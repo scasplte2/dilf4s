@@ -92,32 +92,25 @@ the ones `Backends.load()` returns.
   only in an effect (`Bn254Engine.gnark[F]`). The JLVM's BN254 operations run on gnark, inside the loaded evaluator.
 - **BIP-39 word lists**: the reference reads its bundled lists in `WordList.load[F]`. Pass the 2048 words to
   `Bip39.wordList`.
-- **PBKDF2-based derivations** (BIP-39's seed, Icarus's root from entropy): the reference's PBKDF2 recurses as deep as
-  its rounds ("Thread stacks" below). Icarus's 4096 overflow even a 1 MB stack, and BIP-39's 2048 overflow 448 KB.
-  `Icarus.root` takes the 96-byte PBKDF2 output instead, and `Bip39`'s documentation gives the seed's recipe.
+- **Icarus's root from entropy**: `Icarus.root` takes the 96-byte PBKDF2 output instead, and its documentation gives
+  the recipe. The derivation was left out while the reference's PBKDF2 recursed as deep as its rounds, which it no
+  longer does ("Thread stacks" below). BIP-39's seed is here: `Bip39.seed`.
 
 ## Thread stacks
 
-The no-exception guarantee holds on a thread with at least the JVM's default stack, 1 MB on 64-bit platforms, with one
-exception below (domain tags). Parts of the reference recurse once per nesting level or segment of their input, so a
-smaller stack, or a longer tag, can make them throw `StackOverflowError` (or, the first time a class is initialised,
-`ExceptionInInitializerError`):
+There is no stack caveat: nothing in the reference recurses once per nesting level or segment of its input, so how
+deep an input is does not decide whether a call fits the thread's stack.
 
-- **The JLVM's program reader.** `Jlvm.parse` walks program text nested up to the JSON bound (256 levels) before the
-  program's own depth bound refuses it (`lang/scala/jlvm/src/main/scala/xyz/kd5ujc/jlvm/Parser.scala:87-113`). Cold, that needs
-  between 768 KB and 1 MB of stack. `Jlvm.decode` and `Jlvm.fromCanonical` recurse over the canonical form of the
-  deepest program, 126 levels (`Parser.fromWire`); that needs between 512 and 768 KB.
-- **The domain-tag grammar** (`lang/scala/core/src/main/scala/xyz/kd5ujc/core/hash/TaggedHash.scala:14-17`). It is a regex whose
-  repeated group `(/[a-z0-9][a-z0-9._-]*)*` recurses once per segment. Measured cold at 1 MB, a valid tag overflows at
-  about 1,245 segments (about 2,500 characters) and an invalid one at about 1,350. No stack is enough for every
-  length: the 1 MB guarantee holds for `Hashing.domainTag` only on tags shorter than that, so a caller passing
-  untrusted tags should bound their length first. The library's own tags have a few segments.
-- **PBKDF2** (`lang/scala/crypto/src/main/scala/xyz/kd5ujc/crypto/keys/Hmac.scala:21-44`). Each round's `xor` is lazy, so the
-  output is a chain as deep as the rounds, and reading it recurses that deep. That is 2048 rounds for BIP-39's seed and
-  4096 for Icarus. This layer offers neither derivation; see above.
+- **The JLVM's program readers.** `Jlvm.parse` reads program text on an explicit stack
+  (`lang/scala/jlvm/src/main/scala/xyz/kd5ujc/jlvm/Parser.scala:78-125`), and `Jlvm.decode` and `Jlvm.fromCanonical`
+  build the program bottom-up on one (`Parser.fromWire`).
+- **The domain-tag grammar** (`lang/scala/core/src/main/scala/xyz/kd5ujc/core/hash/TaggedHash.scala:21-39`) is one pass
+  over the tag's `/`-separated parts, not a regex, whatever the number of segments.
+- **PBKDF2** (`lang/scala/crypto/src/main/scala/xyz/kd5ujc/crypto/keys/Hmac.scala:21-42`) copies each round's sum flat,
+  so reading the output does not recurse, at BIP-39's 2048 rounds or Icarus's 4096.
 
-`DeepInputTest` pins the 1 MB claim: it runs the deepest inputs first, in a JVM of their own at `-Xss1m`. Making those
-readers stack-safe in the reference would lift the requirement.
+`DeepInputTest` runs the deepest inputs first, in a JVM of their own at the default 1 MB stack. The reference's stack
+suites (`ProgramStackSuite`, `DomainTagStackSuite`, `Pbkdf2StackSuite`) read them on a 512 KiB thread.
 
 ## Building and installing locally
 

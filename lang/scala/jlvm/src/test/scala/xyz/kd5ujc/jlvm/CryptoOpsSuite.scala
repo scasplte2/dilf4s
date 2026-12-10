@@ -13,6 +13,7 @@ import xyz.kd5ujc.crypto.bls.Bls12381
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaError, SigmaProp, SigmaProver}
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.zk.{Bn254Engine, Groth16Error, Sp1Groth16, ZkError}
+import xyz.kd5ujc.test.fixture
 
 import io.circe.Json
 import org.scalacheck.Gen
@@ -113,14 +114,26 @@ object CryptoOpsSuite extends IOSuite with Checkers {
   test("ed25519_verify") { b =>
     IO {
       val kp = Ed25519.seedDerivation.fromSeed(seed(1)).toOption.get
-      scheme(b.jlvm, Op.Ed25519Verify, CryptoError.Scheme.Ed25519, kp.verifying.bytes, Ed25519.signer.sign(kp.signing, message).bytes)
+      scheme(
+        b.jlvm,
+        Op.Ed25519Verify,
+        CryptoError.Scheme.Ed25519,
+        kp.verifying.bytes,
+        Ed25519.signer.sign(kp.signing, message).fixture.bytes
+      )
     }
   }
 
   test("ed25519_verify_strict") { b =>
     IO {
       val kp = Ed25519.seedDerivation.fromSeed(seed(1)).toOption.get
-      scheme(b.jlvm, Op.Ed25519VerifyStrict, CryptoError.Scheme.Ed25519, kp.verifying.bytes, Ed25519.signer.sign(kp.signing, message).bytes)
+      scheme(
+        b.jlvm,
+        Op.Ed25519VerifyStrict,
+        CryptoError.Scheme.Ed25519,
+        kp.verifying.bytes,
+        Ed25519.signer.sign(kp.signing, message).fixture.bytes
+      )
     }
   }
 
@@ -141,7 +154,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
         Op.Secp256k1Verify,
         CryptoError.Scheme.Secp256k1Ecdsa,
         kp.verifying.bytes,
-        b.secp.ecdsaSigner.sign(kp.signing, message).bytes
+        b.secp.ecdsaSigner.sign(kp.signing, message).fixture.bytes
       )
     }
   }
@@ -188,7 +201,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
   test("a multisig: at least two of three keys signed") { b =>
     IO {
       val kps = List(7, 8, 9).map(n => Ed25519.seedDerivation.fromSeed(seed(n)).toOption.get)
-      val sigs = kps.map(kp => Ed25519.signer.sign(kp.signing, message))
+      val sigs = kps.map(kp => Ed25519.signer.sign(kp.signing, message).fixture)
       def entry(i: Int, signed: Boolean): CanonicalValue =
         CanonicalValue
           .map(List("pk" -> CBytes(kps(i).verifying.bytes), "sig" -> CBytes(if (signed) sigs(i).bytes else ByteVector.fill(64)(0))))
