@@ -16,17 +16,21 @@ that name. A citation of code outside the repository is listed in EXTERNAL, exac
                  and --fix rewrites it where its lines only moved. One on a line the diff edited is carried when one
                  base citation there alone means the same, and is never rewritten. Every citation is checked as
                  `check` checks it; one the diff wrote is only checked.
-                 It fails where it knows a citation is wrong: its lines moved; a cited line was removed, or rewritten
-                 into lines none of which, alone or joined with the lines after it, is like it (when its hunk wrote
-                 its text again once elsewhere, or its text was on one line of its file and is on one line now, the
-                 error names that line, which may hold the same code or other code, and --fix never takes it); a cited
-                 line changed and its place is known elsewhere; a range's ends moved while lines inside it changed;
-                 its file was deleted or moved. It warns where it cannot tell: a cited line edited in place, a range
-                 changed inside with its ends in place, a cited line rewritten with the lines around it into lines
-                 like it (split by a formatter, say), any of the above on a new row, unlike the line it replaced,
-                 which may mean the new line, and a citation that failed `check` at the base, which is not carried,
-                 only checked as written. One that keeps its numbers while the lines it named moved reads as moved; to
-                 mean what is now at those numbers, write its path another way.
+                 It fails only where it knows a citation is wrong, and warns where it cannot tell, naming what it
+                 found. A cited line's copy is the line its exact text is on now, when the diff removed the line: the
+                 one line of its hunk with that text, or the line with it when the text is on one line of its file
+                 at the base and one now. A copy may hold the same code moved or other code, so it is named and
+                 --fix never takes it. It fails where: its lines moved; a cited line was removed, or rewritten into
+                 lines none of which, alone or joined with the lines after it, is like it (the error names its copy
+                 at another number); a cited line changed and its place is known elsewhere; a range's ends moved
+                 while lines inside it changed; its file was deleted or moved. It warns where: a cited line was
+                 edited in place, or rewritten with the lines around it into lines like it (split by a formatter,
+                 say), naming its copy, where it may have moved; a cited line was removed and its text written again
+                 at its own number; the search for a split cited line ran out before deciding; a range changed inside
+                 with its ends in place; any of the errors above is on a new row, unlike the line it replaced, which
+                 may mean the new line; and a citation failed `check` at the base, which is not carried, only checked
+                 as written. One that keeps its numbers while the lines it named moved reads as moved; to mean what is
+                 now at those numbers, write its path another way.
   races <base>   for each merge commit from <base> to HEAD, the citations one side of it wrote since the sides forked
                  that the merge's other sides made wrong, or may have, as follow judges them, and that are so still in
                  the working tree. At a pull request's merge commit, with <base> its first parent, only the pull
@@ -38,12 +42,13 @@ repeated `return out;`) is carried only when the diff leaves it untouched, and m
 it and writes it again, even at its own number; the diff may leave an identical line untouched in its place; a short
 line edited a little may read as replaced, or a different short line as an edit of it. In a hunk that writes more than
 65 lines, the pieces of a split cited line are looked for within 64 lines of its place, scaled to the hunk, and one
-split farther away reads as deleted; a long cited line among many short new lines may run out the search's budget, and
-then reads as rewritten. Where follow is wrong that a cited line was deleted or moved, write the citation's path another
-way: that makes it a new citation, checked as written. A citation a change writes is checked as written, not carried: a
-later commit of the same change that moves its line, with no merge between them, is not seen. A warning fails nothing,
-and nothing records that someone looked at it. A squash or rebase landing has one parent: it is checked only by its pull
-request's run, against the target as it was then.
+split farther away reads as deleted; a long cited line among many short new lines may run out the search's budget, a
+warning. A cited line edited and moved to another hunk is judged by the lines left in its own. Where follow is wrong
+that a cited line was deleted or moved, write the citation's path another way: that makes it a new citation, checked as
+written. A citation a change writes is checked as written, not carried: a later commit of the same change that moves its
+line, with no merge between them, is not seen. A warning fails nothing, and nothing records that someone looked at it. A
+squash or rebase landing has one parent: it is checked only by its pull request's run, against the target as it was
+then.
 
 usage: citations.py check | citations.py follow <base> [--fix] | citations.py races <base> | citations.py --selftest
 """
@@ -760,14 +765,29 @@ class Move(enum.Enum):
     """Where a span went in its file's diff."""
     KEPT = enum.auto()
     SHIFTED = enum.auto()
-    INTERIOR = enum.auto()    # a range whose first and last lines are there unchanged, with lines inside it changed
-    MODIFIED = enum.auto()    # a cited line edited, or the span rewritten: placed only for a line edited one for one
-    ELSEWHERE = enum.auto()   # a cited line DELETED whose text is again once in its hunk, or on one line of its file
-    DELETED = enum.auto()     # a cited line removed, or rewritten into lines none of which, alone or joined, is like it
+    INTERIOR = enum.auto()       # a range whose first and last lines are there unchanged, with lines inside it changed
+    MODIFIED = enum.auto()       # a cited line edited, or the span rewritten: placed only for a line edited one for one
+    WRITTEN_AGAIN = enum.auto()  # a cited line removed whose text another hunk wrote at its own number
+    UNDECIDED = enum.auto()      # a cited line rewritten whose split-line search ran out before deciding
+    ELSEWHERE = enum.auto()      # a cited line DELETED with a copy: its text again once in its hunk, or in its file
+    DELETED = enum.auto()        # a cited line removed, or rewritten into no line like it, alone or joined
 
 
-MOVE_ORDER = (Move.KEPT, Move.SHIFTED, Move.INTERIOR, Move.MODIFIED, Move.ELSEWHERE, Move.DELETED)
-assert set(MOVE_ORDER) == set(Move)
+MOVE_ORDER = (Move.KEPT, Move.SHIFTED, Move.INTERIOR, Move.MODIFIED, Move.WRITTEN_AGAIN, Move.UNDECIDED, Move.ELSEWHERE,
+              Move.DELETED)
+assert set(MOVE_ORDER) == set(Move) and len(MOVE_ORDER) == len(Move)
+
+
+@dataclass(frozen=True)
+class SpanMove:
+    """
+    Where carry took a span: its Move, its place after the diff when known, and for a cited line the diff did not
+    leave in place, its copy: the one line its exact text is on now, which carry names and never takes as its place.
+    """
+    move: Move
+    span: Span | None
+    copy: Span | None = None
+
 
 # A line rewritten into another is the same line edited when difflib's ratio of the two is at least this; below it,
 # the line was replaced.
@@ -798,10 +818,17 @@ def collapsed(line):
 # names both numbers. The runs are tried nearest first, and the search stops after about JOIN_BUDGET units of work, a
 # unit about what one character pair costs difflib's full ratio: a quick ratio costs five times its two lengths, a full
 # ratio their product. A long cited line among many short new lines can run it out (one of 1073 characters in a
-# regenerated hunk of 1740 lines took two minutes without it); such a line may be like a run not tried, so it is taken
-# as like one, and reads as rewritten, a warning.
+# regenerated hunk of 1740 lines took two minutes without it); such a line may or may not be like a run not tried, so
+# the search is UNDECIDED, and the citation a warning that says so.
 JOIN_WINDOW = 64
 JOIN_BUDGET = 1 << 25
+
+
+class Likeness(enum.Enum):
+    """What like_any found for a removed line among its hunk's new lines."""
+    LIKE = enum.auto()        # a new line, or a run of them joined, is like it
+    UNLIKE = enum.auto()      # every new line and every run in the window was tried, and none is like it
+    UNDECIDED = enum.auto()   # the search ran out of its budget before finding a like run or trying every run
 
 
 def like_any(h, offset, besides=None, budget=JOIN_BUDGET):
@@ -809,12 +836,12 @@ def like_any(h, offset, besides=None, budget=JOIN_BUDGET):
     Whether the line at offset among a hunk's removed lines is like one of the hunk's new lines, or like a run of two
     or more of them joined, whitespace collapsed: a line a formatter split. A join shorter than SIMILAR / (2 - SIMILAR)
     times the line, or longer than 2 / SIMILAR - 1 times it, cannot be like it. besides, the offset of a new line,
-    leaves that line out. A search that would spend more than budget is taken as finding one.
+    leaves that line out. A search that would spend more than budget stops UNDECIDED.
     """
     old = h.old_lines[offset]
     new_lines = h.new_lines if besides is None else h.new_lines[:besides] + h.new_lines[besides + 1:]
     if any(similar(old, new) for new in new_lines):
-        return True
+        return Likeness.LIKE
     cited, news = collapsed(old), {}
     shortest, longest = len(cited) * SIMILAR / (2 - SIMILAR), len(cited) * (2 / SIMILAR - 1)
     near = offset * len(new_lines) // len(h.old_lines)
@@ -832,16 +859,16 @@ def like_any(h, offset, besides=None, budget=JOIN_BUDGET):
                 continue
             spent += 5 * (len(cited) + len(joined))
             if spent > budget:
-                return True
+                return Likeness.UNDECIDED
             matcher = difflib.SequenceMatcher(None, cited, joined, autojunk=False)
             if matcher.quick_ratio() < SIMILAR:
                 continue
             spent += len(cited) * len(joined)
             if spent > budget:
-                return True
+                return Likeness.UNDECIDED
             if matcher.ratio() >= SIMILAR:
-                return True
-    return False
+                return Likeness.LIKE
+    return Likeness.UNLIKE
 
 
 def written_elsewhere(files, line):
@@ -886,45 +913,63 @@ def unchanged_at(hunks, line):
     return None
 
 
-def carry(hunks, span, files=None):
+def carry(hunks, span, files=None, budget=JOIN_BUDGET):
     """
-    A span's place after the diff: (Move, the new span or None). Lines that only moved are KEPT or SHIFTED, and so is
-    a cited line its hunk removed and wrote again, unchanged, once, at its own number. A range whose first and last
-    lines are there unchanged, with lines inside it removed, added or edited, is INTERIOR, from one to the other. A
-    cited line its hunk removed, or rewrote into lines none of which, alone or joined with the lines after it, is like
-    it, is DELETED: so is a range whose first or last line is. A cited line DELETED whose text its hunk wrote again
-    once elsewhere, or, given files (a function giving the file's lines at the base and after), whose text is on one
-    line of each, is ELSEWHERE, with that line: the same text may be other code, so that copy is not a line like it.
-    A cited line rewritten one line for one into a line like it is MODIFIED, where the lines before it put it; any
-    other rewrite of a cited line is MODIFIED with no place.
+    A span's place after the diff, as a SpanMove. Lines that only moved are KEPT or SHIFTED, and so is a cited line its
+    hunk removed and wrote again, unchanged, once, at its own number. A range whose first and last lines are there
+    unchanged, with lines inside it removed, added or edited, is INTERIOR, from one to the other. A cited line's copy
+    is the line its exact text is on now when the diff did not leave it in place: the one line of its hunk with it, or,
+    given files (a function giving the file's lines at the base and after), the line with it when it is on one line of
+    each. The same text may be other code, so a copy is named and never taken as the line's place. A cited line whose
+    copy another hunk wrote at its own number is WRITTEN_AGAIN. A cited line its hunk removed, or rewrote into lines
+    none of which, alone or joined with the lines after it, is like it, is DELETED, or ELSEWHERE when it has a copy: so
+    is a range whose first or last line is. A cited line rewritten one line for one into a line like it is MODIFIED,
+    where the lines before it put it; any other rewrite of a cited line is MODIFIED with no place; either names its
+    copy. One whose search for a split line ran out of budget before deciding is UNDECIDED, and names its copy.
     """
     delta, touched = touching(hunks, span)
     if not touched:
-        return (Move.KEPT if delta == 0 else Move.SHIFTED), Span(span.first + delta, span.last + delta)
+        return SpanMove(Move.KEPT if delta == 0 else Move.SHIFTED, Span(span.first + delta, span.last + delta))
     first, last = unchanged_at(hunks, span.first), unchanged_at(hunks, span.last)
-    if span.first == span.last and first == span.first:
-        return Move.KEPT, Span(first, first)
-    if span.first < span.last and first is not None and last is not None and first < last:
-        return Move.INTERIOR, Span(first, last)
-    copy = first if span.first == span.last else None
+    single = span.first == span.last
+    if single and first == span.first:
+        return SpanMove(Move.KEPT, Span(first, first))
+    if not single and first is not None and last is not None and first < last:
+        return SpanMove(Move.INTERIOR, Span(first, last))
+    inner = first if single else None
+    found = inner if inner is not None else (written_elsewhere(files, span.first)
+                                             if single and files is not None else None)
+    copy = None if found is None else Span(found, found)
+    if found == span.first:
+        return SpanMove(Move.WRITTEN_AGAIN, None, copy)
 
-    def edges_like():
-        for line in {span.first, span.last}:
+    def edges():
+        seen = Likeness.LIKE
+        for line in sorted({span.first, span.last}):
             h = next((h for h in touched if h.old_start <= line < h.old_start + h.old_count), None)
-            if h is not None and not like_any(h, line - h.old_start, None if copy is None else copy - h.new_start):
-                return False
-        return True
+            if h is None:
+                continue
+            likeness = like_any(h, line - h.old_start, None if inner is None else inner - h.new_start, budget)
+            if likeness == Likeness.UNLIKE:
+                return Likeness.UNLIKE
+            if likeness == Likeness.UNDECIDED:
+                seen = Likeness.UNDECIDED
+        return seen
 
-    gone = (any(h.old_count and not h.new_count for h in touched) or not edges_like()
-            or (all(h.old_count == h.new_count == 1 for h in touched)
-                and not all(similar(h.old_lines[0], h.new_lines[0]) for h in touched)))
-    if gone:
-        found = copy if copy is not None else (written_elsewhere(files, span.first)
-                                               if span.first == span.last and files is not None else None)
-        return (Move.DELETED, None) if found is None else (Move.ELSEWHERE, Span(found, found))
-    if all(h.old_count == h.new_count == 1 for h in touched):
-        return Move.MODIFIED, Span(span.first + delta, span.last + delta)
-    return Move.MODIFIED, None
+    one_for_one = all(h.old_count == h.new_count == 1 for h in touched)
+    if (any(h.old_count and not h.new_count for h in touched)
+            or (one_for_one and not all(similar(h.old_lines[0], h.new_lines[0]) for h in touched))):
+        likeness = Likeness.UNLIKE
+    else:
+        likeness = edges()
+    by_likeness = {
+        Likeness.UNLIKE: lambda: SpanMove(Move.DELETED, None) if copy is None else SpanMove(Move.ELSEWHERE, None, copy),
+        Likeness.UNDECIDED: lambda: SpanMove(Move.UNDECIDED, None, copy),
+        Likeness.LIKE: lambda: SpanMove(Move.MODIFIED, Span(span.first + delta, span.last + delta) if one_for_one
+                                        else None, copy),
+    }
+    assert set(by_likeness) == set(Likeness)
+    return by_likeness[likeness]()
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -942,6 +987,8 @@ class Follow(enum.Enum):
     MODIFIED = enum.auto()                   # a cited line edited in place
     MOVED_AND_MODIFIED = enum.auto()         # a cited line edited, and placed elsewhere
     REWRITTEN = enum.auto()                  # a cited line changed with the lines around it: no place is known
+    WRITTEN_AGAIN = enum.auto()              # a cited line removed, its text written again at its own number
+    UNDECIDED = enum.auto()                  # a cited line rewritten, the search for it split ran out before deciding
     MOVED_ELSEWHERE = enum.auto()            # a cited line deleted, its text now on one line elsewhere: never fixed
     DELETED = enum.auto()                    # a cited line removed, or replaced by a line unlike it
     FILE_DELETED = enum.auto()
@@ -959,8 +1006,8 @@ FOLLOW_SEVERITY = {
     Follow.WRONG_AT_BASE: Severity.WARNING, Follow.UNCHANGED: Severity.SILENT, Follow.SHIFTED: Severity.ERROR,
     Follow.INSIDE_CHANGED: Severity.WARNING, Follow.MOVED_AND_INSIDE_CHANGED: Severity.ERROR,
     Follow.MODIFIED: Severity.WARNING, Follow.MOVED_AND_MODIFIED: Severity.ERROR, Follow.REWRITTEN: Severity.WARNING,
-    Follow.MOVED_ELSEWHERE: Severity.ERROR, Follow.DELETED: Severity.ERROR, Follow.FILE_DELETED: Severity.ERROR,
-    Follow.FILE_MOVED: Severity.ERROR,
+    Follow.WRITTEN_AGAIN: Severity.WARNING, Follow.UNDECIDED: Severity.WARNING, Follow.MOVED_ELSEWHERE: Severity.ERROR,
+    Follow.DELETED: Severity.ERROR, Follow.FILE_DELETED: Severity.ERROR, Follow.FILE_MOVED: Severity.ERROR,
 }
 assert set(FOLLOW_SEVERITY) == set(Follow)
 
@@ -1065,26 +1112,44 @@ class MovedAndInsideChanged(InFile):
     spans: tuple[Span, ...]
 
 
+# copies: each cited line with the outcome's move that has a copy, with its copy: the one line its exact text is on
+# now, which may hold the same code moved or other code, and is named and never taken as its place.
+
 @dataclass(frozen=True)
 class Modified(InFile):
     outcome: ClassVar[Follow] = Follow.MODIFIED
+    copies: tuple[tuple[Span, Span], ...] = ()
 
 
 @dataclass(frozen=True)
 class MovedAndModified(InFile):
     outcome: ClassVar[Follow] = Follow.MOVED_AND_MODIFIED
     spans: tuple[Span, ...]
+    copies: tuple[tuple[Span, Span], ...] = ()
 
 
 @dataclass(frozen=True)
 class Rewritten(InFile):
     outcome: ClassVar[Follow] = Follow.REWRITTEN
+    copies: tuple[tuple[Span, Span], ...] = ()
+
+
+@dataclass(frozen=True)
+class WrittenAgain(InFile):
+    outcome: ClassVar[Follow] = Follow.WRITTEN_AGAIN
+    copies: tuple[tuple[Span, Span], ...]   # each at the cited line's own number
+
+
+@dataclass(frozen=True)
+class Undecided(InFile):
+    outcome: ClassVar[Follow] = Follow.UNDECIDED
+    copies: tuple[tuple[Span, Span], ...] = ()
 
 
 @dataclass(frozen=True)
 class MovedElsewhere(InFile):
     outcome: ClassVar[Follow] = Follow.MOVED_ELSEWHERE
-    found: tuple[tuple[Span, Span], ...]   # each cited span deleted, with the one line its text is on now
+    copies: tuple[tuple[Span, Span], ...]   # each cited line deleted, with the one line its text is on now
 
 
 @dataclass(frozen=True)
@@ -1104,8 +1169,9 @@ class FileMoved(InFile):
 
 
 FollowResult = (EditedCitation | OrphanCitation | ExternalCitation | WrongAtBase | Unchanged | Shifted
-                | InsideChanged | MovedAndInsideChanged | Modified | MovedAndModified | Rewritten | MovedElsewhere
-                | Deleted | FileDeleted | FileMoved)
+                | InsideChanged | MovedAndInsideChanged | Modified | MovedAndModified | Rewritten | WrittenAgain
+                | Undecided | MovedElsewhere | Deleted | FileDeleted | FileMoved)
+WITH_COPIES = (Modified, MovedAndModified, Rewritten, WrittenAgain, Undecided, MovedElsewhere)
 
 
 def outcome_severity(r):
@@ -1323,22 +1389,32 @@ def follow_one(root, base, head, base_tree, head_tree, changes, found, citation,
             texts[path] = base_tree.lines(path), head_tree.lines(change.new_path)
         return texts[path]
 
-    moves = [carry(hunks[path], s, files) for s in carried_from.base.spans]
-    worst = max((m for m, _ in moves), key=MOVE_ORDER.index)
-    spans = tuple(new for _, new in moves)
-    in_place = spans == carried_from.base.spans
-    args = (citation, checked, carried_from, path)
-    return {
+    return combined((citation, checked, carried_from, path), carried_from.base.spans,
+                    [carry(hunks[path], s, files) for s in carried_from.base.spans])
+
+
+def combined(args, cited, moves):
+    """
+    A citation's outcome from where carry took each of its cited spans: the worst move, named with the copies of the
+    spans that have it. args are the result's leading fields.
+    """
+    worst = max((m.move for m in moves), key=MOVE_ORDER.index)
+    spans = tuple(m.span for m in moves)
+    copies = tuple((span, m.copy) for span, m in zip(cited, moves) if m.move == worst and m.copy is not None)
+    in_place = spans == cited
+    by_move = {
         Move.KEPT: lambda: Unchanged(*args),
         Move.SHIFTED: lambda: Shifted(*args, spans),
         Move.INTERIOR: lambda: InsideChanged(*args) if in_place else MovedAndInsideChanged(*args, spans),
-        Move.MODIFIED: lambda: (Modified(*args) if in_place else Rewritten(*args) if None in spans
-                                else MovedAndModified(*args, spans)),
-        Move.ELSEWHERE: lambda: MovedElsewhere(*args, tuple((cited, new) for cited, (m, new)
-                                                            in zip(carried_from.base.spans, moves)
-                                                            if m == Move.ELSEWHERE)),
+        Move.MODIFIED: lambda: (Modified(*args, copies) if in_place else Rewritten(*args, copies) if None in spans
+                                else MovedAndModified(*args, spans, copies)),
+        Move.WRITTEN_AGAIN: lambda: WrittenAgain(*args, copies),
+        Move.UNDECIDED: lambda: Undecided(*args, copies),
+        Move.ELSEWHERE: lambda: MovedElsewhere(*args, copies),
         Move.DELETED: lambda: Deleted(*args),
-    }[worst]()
+    }
+    assert set(by_move) == set(Move)
+    return by_move[worst]()
 
 
 @dataclass(frozen=True)
@@ -1387,10 +1463,16 @@ def describe(r):
         Follow.INSIDE_CHANGED: lambda: f'{r.path} changed lines inside the cited range',
         Follow.MOVED_AND_INSIDE_CHANGED: lambda: f'{r.path} moved it to {render_spans(r.spans)} and changed lines '
                                                  'inside it',
-        Follow.MODIFIED: lambda: f'{r.path} changed a cited line',
-        Follow.MOVED_AND_MODIFIED: lambda: f'{r.path} moved it to {render_spans(r.spans)} and changed a cited line',
-        Follow.REWRITTEN: lambda: f'{r.path} changed a cited line and rewrote the lines around it',
-        Follow.MOVED_ELSEWHERE: lambda: f'{r.path} deleted or replaced {found_elsewhere(r.found)}',
+        Follow.MODIFIED: lambda: f'{r.path} changed a cited line{also_at(r.copies)}',
+        Follow.MOVED_AND_MODIFIED: lambda: (f'{r.path} moved it to {render_spans(r.spans)} and changed a cited line'
+                                            f'{also_at(r.copies)}'),
+        Follow.REWRITTEN: lambda: f'{r.path} changed a cited line and rewrote the lines around it{also_at(r.copies)}',
+        Follow.WRITTEN_AGAIN: lambda: (f'{r.path} removed the cited line and wrote its text again at its own number'
+                                       if len(r.copies) == 1 else f'{r.path} removed cited lines and wrote their text '
+                                       'again at their own numbers'),
+        Follow.UNDECIDED: lambda: (f'{r.path} rewrote a cited line with the lines around it, and the split-line search '
+                                   f'ran out before deciding{also_at(r.copies)}'),
+        Follow.MOVED_ELSEWHERE: lambda: f'{r.path} deleted or replaced {found_elsewhere(r.copies)}',
         Follow.DELETED: lambda: f'{r.path} deleted or replaced a cited line',
         Follow.FILE_DELETED: lambda: f'{r.path} was deleted',
         Follow.FILE_MOVED: lambda: f'{r.path} moved to {r.moved_to}',
@@ -1399,12 +1481,26 @@ def describe(r):
     return rendered[r.outcome]()
 
 
-def found_elsewhere(found):
+def found_elsewhere(copies):
     """The cited lines a diff deleted whose text is on one line of the file now, and those lines."""
-    if len(found) == 1:
-        return f'the cited line, and its text is now on line {found[0][1].first}'
+    if len(copies) == 1:
+        return f'the cited line, and its text is now on line {copies[0][1].first}'
     return 'cited lines, and their text is now on ' + ', '.join(f'line {new.first} (was {cited.first})'
-                                                                  for cited, new in found)
+                                                                  for cited, new in copies)
+
+
+def also_at(copies):
+    """Where the exact text of cited lines a diff rewrote, with a line like them left, is now as well: if any."""
+    if not copies:
+        return ''
+    if len(copies) == 1:
+        return f', and its exact text is now also on line {copies[0][1].first}'
+    return ', and the exact text of cited lines is now also on ' + ', '.join(f'line {new.first} (was {cited.first})'
+                                                                             for cited, new in copies)
+
+
+def copies_of(r):
+    return r.copies if isinstance(r, WITH_COPIES) else ()
 
 
 def remedy(r, base_id):
@@ -1412,6 +1508,7 @@ def remedy(r, base_id):
     downgraded = FOLLOW_SEVERITY[r.outcome] == Severity.ERROR and outcome_severity(r) == Severity.WARNING
     if downgraded:
         return 'it is on a new line, unlike the one this change replaced: check which line it means'
+    moved_there = 'if it moved there, re-point it; if not, ' if copies_of(r) else ''
     rendered = {
         Follow.EDITED: lambda: 're-point it', Follow.EXTERNAL: lambda: 're-point it',
         Follow.WRONG_AT_BASE: lambda: 'check that it is right now', Follow.UNCHANGED: lambda: 're-point it',
@@ -1423,9 +1520,12 @@ def remedy(r, base_id):
                                  'makes it a new citation'),
         Follow.INSIDE_CHANGED: lambda: 'check that it still holds',
         Follow.MOVED_AND_INSIDE_CHANGED: lambda: 're-point it, and check that it still holds',
-        Follow.MODIFIED: lambda: 'check that it still holds',
-        Follow.MOVED_AND_MODIFIED: lambda: 're-point it, and check that it still holds',
-        Follow.REWRITTEN: lambda: 'check that it still holds',
+        Follow.MODIFIED: lambda: moved_there + 'check that it still holds',
+        Follow.MOVED_AND_MODIFIED: lambda: (('if it moved there, re-point it there; if not, ' if r.copies else '')
+                                            + 're-point it, and check that it still holds'),
+        Follow.REWRITTEN: lambda: moved_there + 'check that it still holds',
+        Follow.WRITTEN_AGAIN: lambda: 'check that it still means the same code; if not, re-point it',
+        Follow.UNDECIDED: lambda: moved_there + 'check the cited line',
         Follow.MOVED_ELSEWHERE: lambda: (f'if it means the same code there, re-point it; if it still means the line '
                                          f'at {render_spans(r.citation.spans)}, write its path another way, which '
                                          'makes it a new citation'),
@@ -1438,12 +1538,22 @@ def remedy(r, base_id):
     return rendered[r.outcome]()
 
 
+def now_on(copies):
+    """Where the exact text of cited lines is now, for a citation whose check fails: if anywhere."""
+    if not copies:
+        return ''
+    if len(copies) == 1:
+        return f'; its exact text is now on line {copies[0][1].first}'
+    return '; the exact text of cited lines is now on ' + ', '.join(f'line {new.first} (was {cited.first})'
+                                                                     for cited, new in copies)
+
+
 def render_follow(r, base_id):
     """What happened to a citation and what to do; a failing check speaks for one the diff did not make wrong."""
     if is_fixed(r):
         return f'{r.citation.where()}: {describe(r)}'
     if CHECK_FAILS[r.checked.outcome] and outcome_severity(r) != Severity.ERROR:
-        return f'{render_check(r.checked)}: re-point it'
+        return f'{render_check(r.checked)}{now_on(copies_of(r))}: re-point it'
     return f'{r.citation.where()}: {describe(r)}: {remedy(r, base_id)}'
 
 
@@ -1530,7 +1640,8 @@ RACE_ACTION = {
     Follow.INSIDE_CHANGED: 'changed the cited code',
     Follow.MOVED_AND_INSIDE_CHANGED: 'moved and changed the cited code',
     Follow.MODIFIED: 'changed the cited code', Follow.MOVED_AND_MODIFIED: 'moved and changed the cited code',
-    Follow.REWRITTEN: 'changed the cited code', Follow.MOVED_ELSEWHERE: 'removed the cited line',
+    Follow.REWRITTEN: 'changed the cited code', Follow.WRITTEN_AGAIN: 'removed and wrote again the cited line',
+    Follow.UNDECIDED: 'changed the cited code', Follow.MOVED_ELSEWHERE: 'removed the cited line',
     Follow.DELETED: 'removed the cited line', Follow.FILE_DELETED: 'deleted the cited file',
     Follow.FILE_MOVED: 'renamed the cited file',
 }
@@ -1672,20 +1783,47 @@ class RangeTruth(enum.Enum):
     KEPT = enum.auto()
     MOVED = enum.auto()
     INSIDE_CHANGED = enum.auto()   # both ends there unchanged, lines inside it changed
+    END_MOVED = enum.auto()        # both ends there unchanged, one of them removed by the diff and written again
     END_CHANGED = enum.auto()      # an end rewritten
     END_REMOVED = enum.auto()
 
 
+class DiffShape(enum.Enum):
+    """The diff the property test carries a script's lines through."""
+    GIT = enum.auto()        # git's: on files this small, the shortest edit, which never writes a line again in the
+                             # hunk that removes it
+    ONE_HUNK = enum.auto()   # the same change as one hunk, as git may write a large one past its cost cutoff: a line
+                             # that moved, inside it, is written again in its own hunk
+
+
+def one_hunk(old, new):
+    """Two files' change as one hunk, from the first line that differs to the last."""
+    prefix = next((k for k, (a, b) in enumerate(zip(old, new)) if a != b), min(len(old), len(new)))
+    suffix = next((k for k, (a, b) in enumerate(zip(reversed(old[prefix:]), reversed(new[prefix:]))) if a != b),
+                  min(len(old), len(new)) - prefix)
+    if len(old) == len(new) == prefix:
+        return []
+    olds, news = old[prefix:len(old) - suffix], new[prefix:len(new) - suffix]
+    return [Hunk(prefix + 1 if olds else prefix, len(olds), prefix + 1 if news else prefix, len(news),
+                 tuple(t.encode() for t in olds), tuple(t.encode() for t in news))]
+
+
 def carry_property(seed, scripts):
     """
-    Random edit scripts over a file of distinct lines, each line, and five ranges, carried through git's diff of them,
-    with the two files' lines, and held to the truth. A line that survived unchanged is KEPT or SHIFTED to exactly
-    where it is. A line rewritten is never silent and is placed only where it is; where the diff rewrote it alone, one
-    line for one, it is MODIFIED there when like the line it was, DELETED when unlike it. A removed line has no place.
-    A range whose ends survived unchanged is carried to them exactly, as INTERIOR when anything between them changed;
-    one whose end did not has no place, or the exact one. Rewrites cross SIMILAR both ways: a line edited at its end, a
-    line of other letters, and a line with letters replaced until its ratio to the original is just above or just
-    below it.
+    Random edit scripts over a file of distinct lines, each line, and five ranges, carried through git's diff of them
+    and through the same change as one hunk, with the two files' lines, and held to the truth. A line that survived
+    unchanged is KEPT or SHIFTED to exactly where it is when the diff left it in place, or wrote it again at its own
+    number in the hunk that removed it. Otherwise (it moved past other lines) it has no place and names exactly where
+    it is as its copy: WRITTEN_AGAIN when another hunk wrote it at its own number, ELSEWHERE when no line like it is
+    left in its hunk, and MODIFIED when one is. A line rewritten has no copy; where the diff wrote what it is now in its
+    own hunk, it is MODIFIED and placed only where it is, and there where the diff rewrote it alone, one line for one.
+    A line removed, rewritten into a line unlike it, or rewritten in another hunk is judged by the rest of its hunk:
+    MODIFIED when a line like it is left there, DELETED when none is. A line MODIFIED with no line like it in its own
+    hunk is placed only where the diff rewrote its line one line for one, where it was. A range whose ends survived
+    unchanged, in place in the diff, is carried to them exactly, as INTERIOR when anything between them changed; one
+    whose end did not has no place, or the exact one. Scripts insert, remove, edit and replace lines, move a line a few
+    lines or anywhere, and rewrite lines across SIMILAR both ways: a line edited at its end, a line of other letters,
+    and a line with letters replaced until its ratio to the original is just above or just below it.
     """
     import random
     import tempfile
@@ -1717,12 +1855,16 @@ def carry_property(seed, scripts):
             lines = [(i, original[i]) for i in range(1, size + 1)]
             fresh = iter(range(size + 1, 10 ** 6))
             for _ in range(rng.randint(1, 6)):
-                op, at = rng.choice(('insert', 'delete', 'edit', 'replace', 'above', 'below')), rng.randrange(
-                    len(lines) or 1)
+                op, at = rng.choice(('insert', 'delete', 'edit', 'replace', 'above', 'below', 'shuffle',
+                                     'move')), rng.randrange(len(lines) or 1)
                 if op == 'insert' or not lines:
                     lines.insert(at, (next(fresh), unrelated()))
                 elif op == 'delete':
                     del lines[at]
+                elif op in ('shuffle', 'move'):
+                    to = (min(max(0, at + rng.choice((-3, -2, -1, 1, 2, 3))), len(lines) - 1) if op == 'shuffle'
+                          else rng.randrange(len(lines)))
+                    lines.insert(to, lines.pop(at))
                 elif op == 'edit':
                     i, text = lines[at]
                     head, _, _ = text.rpartition(', ')
@@ -1754,87 +1896,140 @@ def carry_property(seed, scripts):
                     return LineTruth.EDITED_IN_PLACE if p == i else LineTruth.EDITED_AND_MOVED
                 return LineTruth.REPLACED_IN_PLACE if p == i else LineTruth.REPLACED_AND_MOVED
 
-            for i in range(1, size + 1):
-                move, span = carry(hunks, Span(i, i), files)
-                truth = state(i)
-                case = (script, i, truth, move, span, where.get(i), hunks)
-                _, touched = touching(hunks, Span(i, i))
-                alone = len(touched) == 1 and touched[0].old_count == touched[0].new_count == 1
-                kept_like = any(like_any(h, i - h.old_start) for h in touched if h.old_count
-                                and h.old_start <= i < h.old_start + h.old_count)
-                if truth == LineTruth.REMOVED:
-                    assert move in (Move.DELETED, Move.MODIFIED) and span is None, case
-                elif truth in (LineTruth.KEPT, LineTruth.MOVED):
-                    p = where[i][0]
-                    assert (move, span) == (Move.KEPT if p == i else Move.SHIFTED, Span(p, p)), case
-                elif truth in (LineTruth.EDITED_IN_PLACE, LineTruth.EDITED_AND_MOVED):
-                    p = where[i][0]
-                    assert move == Move.MODIFIED and span in (None, Span(p, p)), case
-                    assert not alone or span == Span(p, p), case
-                else:
-                    assert move in (Move.DELETED, Move.MODIFIED) and span is None, case
-                    assert not alone or move == Move.DELETED, case
-                if truth in (LineTruth.REMOVED, LineTruth.REPLACED_IN_PLACE, LineTruth.REPLACED_AND_MOVED):
-                    assert (move == Move.MODIFIED) == kept_like, case
-                near = (i in where and where[i][1] != original[i]
-                        and abs(ratio(original[i], where[i][1]) - SIMILAR) < 0.1)
-                count((truth, move, span is not None, near))
-            for _ in range(5):
-                first, last = sorted(rng.sample(range(1, size + 1), 2))
-                move, span = carry(hunks, Span(first, last), files)
-                ends = (state(first), state(last))
-                case = (script, first, last, ends, move, span, hunks)
-                if all(e in (LineTruth.KEPT, LineTruth.MOVED) for e in ends):
-                    p, q = where[first][0], where[last][0]
-                    inside = all(state(i) in (LineTruth.KEPT, LineTruth.MOVED) for i in range(first, last + 1))
-                    if inside and q - p == last - first:
-                        truth = RangeTruth.KEPT if p == first else RangeTruth.MOVED
-                        assert (move, span) == (Move.KEPT if p == first else Move.SHIFTED, Span(p, q)), case
-                    else:
-                        truth = RangeTruth.INSIDE_CHANGED
-                        assert (move, span) == (Move.INTERIOR, Span(p, q)), case
-                elif LineTruth.REMOVED in ends:
-                    truth = RangeTruth.END_REMOVED
-                    assert move in (Move.DELETED, Move.MODIFIED) and span is None, case
-                else:
-                    truth = RangeTruth.END_CHANGED
-                    assert move in (Move.DELETED, Move.MODIFIED), case
-                    assert span in (None, Span(where[first][0], where[last][0])), case
-                count((truth, move, span is not None, False))
+            ranges = [tuple(sorted(rng.sample(range(1, size + 1), 2))) for _ in range(5)]
+            for shape, hs in ((DiffShape.GIT, hunks), (DiffShape.ONE_HUNK, one_hunk(*texts))):
+                lines_and_ranges(script, shape, hs, where, original, state, files, ranges, count)
     return tally
 
 
+def lines_and_ranges(script, shape, hunks, where, original, state, files, ranges, count):
+    """The property test's lines and ranges of one script, carried through one diff of it, held to the truth."""
+    def visible(i):
+        """Whether the diff left a line that is still there untouched, or wrote what it is now in its own hunk."""
+        touched = touching(hunks, Span(i, i))[1]
+        return not touched or any(h.new_start <= where[i][0] < h.new_start + h.new_count for h in touched)
+
+    for i in range(1, len(original) + 1):
+        got = carry(hunks, Span(i, i), files)
+        move, span, copy = got.move, got.span, got.copy
+        truth = state(i)
+        case = (script, shape, i, truth, got, where.get(i), hunks)
+        delta, touched = touching(hunks, Span(i, i))
+        alone = len(touched) == 1 and touched[0].old_count == touched[0].new_count == 1
+        p = where[i][0] if i in where else None
+        written = p is not None and any(h.new_start <= p < h.new_start + h.new_count for h in touched)
+        unchanged = truth in (LineTruth.KEPT, LineTruth.MOVED)
+        kept_like = any(like_any(h, i - h.old_start, p - h.new_start if unchanged and written else None)
+                        == Likeness.LIKE for h in touched if h.old_start <= i < h.old_start + h.old_count)
+        if unchanged and (not touched or written and p == i):
+            assert got == SpanMove(Move.KEPT if p == i else Move.SHIFTED, Span(p, p)), case
+        elif truth in (LineTruth.EDITED_IN_PLACE, LineTruth.EDITED_AND_MOVED) and written:
+            assert move == Move.MODIFIED and span in (None, Span(p, p)) and copy is None, case
+            assert not alone or span == Span(p, p), case
+        else:
+            # the diff removed the line, and wrote what it is now, if anything, elsewhere in its hunk, in another hunk
+            # or as a line unlike it: the rest of its hunk judges it, and an unchanged line names where it is
+            assert copy == (Span(p, p) if unchanged else None), case
+            assert move == (Move.WRITTEN_AGAIN if unchanged and p == i else Move.MODIFIED if kept_like
+                            else Move.ELSEWHERE if unchanged else Move.DELETED), case
+            assert span == (Span(i + delta, i + delta) if move == Move.MODIFIED and alone else None), case
+        near = i in where and where[i][1] != original[i] and abs(ratio(original[i], where[i][1]) - SIMILAR) < 0.1
+        count((shape, truth, move, span is not None, copy is not None, near))
+    for first, last in ranges:
+        got = carry(hunks, Span(first, last), files)
+        move, span = got.move, got.span
+        ends = (state(first), state(last))
+        case = (script, shape, first, last, ends, got, hunks)
+        assert got.copy is None, case
+        unchanged = all(e in (LineTruth.KEPT, LineTruth.MOVED) for e in ends)
+        p, q = (where[first][0], where[last][0]) if unchanged else (None, None)
+        if unchanged and not touching(hunks, Span(first, last))[1]:
+            truth = RangeTruth.KEPT if p == first else RangeTruth.MOVED
+            assert got == SpanMove(Move.KEPT if p == first else Move.SHIFTED, Span(p, q)), case
+        elif unchanged and p < q and visible(first) and visible(last):
+            truth = RangeTruth.INSIDE_CHANGED
+            assert got == SpanMove(Move.INTERIOR, Span(p, q)), case
+        else:
+            # an end the diff did not leave in place: the span has no place, but where every hunk it touches rewrote
+            # one line for one, where the lines before it put it, and there exactly when its ends' text is now
+            # in those hunks
+            truth = (RangeTruth.END_MOVED if unchanged else RangeTruth.END_REMOVED if LineTruth.REMOVED in ends
+                     else RangeTruth.END_CHANGED)
+            delta, touched = touching(hunks, Span(first, last))
+            one_for_one = all(h.old_count == h.new_count == 1 for h in touched)
+            assert move in (Move.DELETED, Move.MODIFIED), case
+            assert span == (Span(first + delta, last + delta) if move == Move.MODIFIED and one_for_one else None), case
+            if truth == RangeTruth.END_CHANGED and visible(first) and visible(last):
+                assert span in (None, Span(where[first][0], where[last][0])), case
+        count((shape, truth, move, span is not None, False, False))
+
+
 # The property test's outcomes for seed 266, 150 scripts, under the pinned diff: exact, so a change to carry, to the
-# diff it reads or to the model shows here. (truth, move, placed, a rewrite within 0.1 of SIMILAR) -> count.
+# diff it reads or to the model shows here. (diff, truth, move, placed, a copy named, a rewrite within 0.1 of
+# SIMILAR) -> count.
 CARRY_TALLY = {
-    (LineTruth.KEPT, Move.KEPT, True, False): 2662,
-    (LineTruth.MOVED, Move.SHIFTED, True, False): 1433,
-    (LineTruth.EDITED_IN_PLACE, Move.MODIFIED, False, False): 11,
-    (LineTruth.EDITED_IN_PLACE, Move.MODIFIED, False, True): 17,
-    (LineTruth.EDITED_IN_PLACE, Move.MODIFIED, True, False): 44,
-    (LineTruth.EDITED_IN_PLACE, Move.MODIFIED, True, True): 39,
-    (LineTruth.EDITED_AND_MOVED, Move.MODIFIED, False, False): 12,
-    (LineTruth.EDITED_AND_MOVED, Move.MODIFIED, False, True): 5,
-    (LineTruth.EDITED_AND_MOVED, Move.MODIFIED, True, False): 22,
-    (LineTruth.EDITED_AND_MOVED, Move.MODIFIED, True, True): 27,
-    (LineTruth.REPLACED_IN_PLACE, Move.MODIFIED, False, False): 2,
-    (LineTruth.REPLACED_IN_PLACE, Move.MODIFIED, False, True): 1,
-    (LineTruth.REPLACED_IN_PLACE, Move.DELETED, False, False): 45,
-    (LineTruth.REPLACED_IN_PLACE, Move.DELETED, False, True): 41,
-    (LineTruth.REPLACED_AND_MOVED, Move.MODIFIED, False, False): 1,
-    (LineTruth.REPLACED_AND_MOVED, Move.MODIFIED, False, True): 3,
-    (LineTruth.REPLACED_AND_MOVED, Move.DELETED, False, False): 27,
-    (LineTruth.REPLACED_AND_MOVED, Move.DELETED, False, True): 15,
-    (LineTruth.REMOVED, Move.MODIFIED, False, False): 7,
-    (LineTruth.REMOVED, Move.DELETED, False, False): 86,
-    (RangeTruth.KEPT, Move.KEPT, True, False): 197,
-    (RangeTruth.MOVED, Move.SHIFTED, True, False): 85,
-    (RangeTruth.INSIDE_CHANGED, Move.INTERIOR, True, False): 341,
-    (RangeTruth.END_CHANGED, Move.MODIFIED, False, False): 20,
-    (RangeTruth.END_CHANGED, Move.MODIFIED, True, False): 27,
-    (RangeTruth.END_CHANGED, Move.DELETED, False, False): 49,
-    (RangeTruth.END_REMOVED, Move.MODIFIED, False, False): 2,
-    (RangeTruth.END_REMOVED, Move.DELETED, False, False): 29,
+    (DiffShape.GIT, LineTruth.KEPT, Move.KEPT, True, False, False): 2562,
+    (DiffShape.GIT, LineTruth.KEPT, Move.WRITTEN_AGAIN, False, True, False): 8,
+    (DiffShape.GIT, LineTruth.MOVED, Move.SHIFTED, True, False, False): 1488,
+    (DiffShape.GIT, LineTruth.MOVED, Move.MODIFIED, True, True, False): 2,
+    (DiffShape.GIT, LineTruth.MOVED, Move.MODIFIED, False, True, False): 4,
+    (DiffShape.GIT, LineTruth.MOVED, Move.ELSEWHERE, False, True, False): 98,
+    (DiffShape.GIT, LineTruth.EDITED_IN_PLACE, Move.MODIFIED, True, False, False): 29,
+    (DiffShape.GIT, LineTruth.EDITED_IN_PLACE, Move.MODIFIED, True, False, True): 31,
+    (DiffShape.GIT, LineTruth.EDITED_IN_PLACE, Move.MODIFIED, False, False, False): 10,
+    (DiffShape.GIT, LineTruth.EDITED_IN_PLACE, Move.MODIFIED, False, False, True): 13,
+    (DiffShape.GIT, LineTruth.EDITED_AND_MOVED, Move.MODIFIED, True, False, False): 17,
+    (DiffShape.GIT, LineTruth.EDITED_AND_MOVED, Move.MODIFIED, True, False, True): 14,
+    (DiffShape.GIT, LineTruth.EDITED_AND_MOVED, Move.MODIFIED, False, False, False): 7,
+    (DiffShape.GIT, LineTruth.EDITED_AND_MOVED, Move.MODIFIED, False, False, True): 6,
+    (DiffShape.GIT, LineTruth.EDITED_AND_MOVED, Move.DELETED, False, False, False): 4,
+    (DiffShape.GIT, LineTruth.EDITED_AND_MOVED, Move.DELETED, False, False, True): 4,
+    (DiffShape.GIT, LineTruth.REPLACED_IN_PLACE, Move.MODIFIED, False, False, False): 5,
+    (DiffShape.GIT, LineTruth.REPLACED_IN_PLACE, Move.MODIFIED, False, False, True): 2,
+    (DiffShape.GIT, LineTruth.REPLACED_IN_PLACE, Move.DELETED, False, False, False): 37,
+    (DiffShape.GIT, LineTruth.REPLACED_IN_PLACE, Move.DELETED, False, False, True): 40,
+    (DiffShape.GIT, LineTruth.REPLACED_AND_MOVED, Move.MODIFIED, False, False, False): 3,
+    (DiffShape.GIT, LineTruth.REPLACED_AND_MOVED, Move.MODIFIED, False, False, True): 3,
+    (DiffShape.GIT, LineTruth.REPLACED_AND_MOVED, Move.DELETED, False, False, False): 18,
+    (DiffShape.GIT, LineTruth.REPLACED_AND_MOVED, Move.DELETED, False, False, True): 22,
+    (DiffShape.GIT, LineTruth.REMOVED, Move.MODIFIED, True, False, False): 2,
+    (DiffShape.GIT, LineTruth.REMOVED, Move.MODIFIED, False, False, False): 2,
+    (DiffShape.GIT, LineTruth.REMOVED, Move.DELETED, False, False, False): 69,
+    (DiffShape.GIT, RangeTruth.KEPT, Move.KEPT, True, False, False): 156,
+    (DiffShape.GIT, RangeTruth.MOVED, Move.SHIFTED, True, False, False): 69,
+    (DiffShape.GIT, RangeTruth.INSIDE_CHANGED, Move.INTERIOR, True, False, False): 377,
+    (DiffShape.GIT, RangeTruth.END_MOVED, Move.DELETED, False, False, False): 31,
+    (DiffShape.GIT, RangeTruth.END_CHANGED, Move.MODIFIED, True, False, False): 13,
+    (DiffShape.GIT, RangeTruth.END_CHANGED, Move.MODIFIED, False, False, False): 14,
+    (DiffShape.GIT, RangeTruth.END_CHANGED, Move.DELETED, False, False, False): 67,
+    (DiffShape.GIT, RangeTruth.END_REMOVED, Move.MODIFIED, False, False, False): 2,
+    (DiffShape.GIT, RangeTruth.END_REMOVED, Move.DELETED, False, False, False): 21,
+    (DiffShape.ONE_HUNK, LineTruth.KEPT, Move.KEPT, True, False, False): 2570,
+    (DiffShape.ONE_HUNK, LineTruth.MOVED, Move.SHIFTED, True, False, False): 492,
+    (DiffShape.ONE_HUNK, LineTruth.MOVED, Move.MODIFIED, False, True, False): 1098,
+    (DiffShape.ONE_HUNK, LineTruth.MOVED, Move.ELSEWHERE, False, True, False): 2,
+    (DiffShape.ONE_HUNK, LineTruth.EDITED_IN_PLACE, Move.MODIFIED, True, False, False): 2,
+    (DiffShape.ONE_HUNK, LineTruth.EDITED_IN_PLACE, Move.MODIFIED, True, False, True): 3,
+    (DiffShape.ONE_HUNK, LineTruth.EDITED_IN_PLACE, Move.MODIFIED, False, False, False): 37,
+    (DiffShape.ONE_HUNK, LineTruth.EDITED_IN_PLACE, Move.MODIFIED, False, False, True): 41,
+    (DiffShape.ONE_HUNK, LineTruth.EDITED_AND_MOVED, Move.MODIFIED, False, False, False): 28,
+    (DiffShape.ONE_HUNK, LineTruth.EDITED_AND_MOVED, Move.MODIFIED, False, False, True): 24,
+    (DiffShape.ONE_HUNK, LineTruth.REPLACED_IN_PLACE, Move.MODIFIED, False, False, False): 37,
+    (DiffShape.ONE_HUNK, LineTruth.REPLACED_IN_PLACE, Move.MODIFIED, False, False, True): 42,
+    (DiffShape.ONE_HUNK, LineTruth.REPLACED_IN_PLACE, Move.DELETED, False, False, False): 5,
+    (DiffShape.ONE_HUNK, LineTruth.REPLACED_AND_MOVED, Move.MODIFIED, False, False, False): 21,
+    (DiffShape.ONE_HUNK, LineTruth.REPLACED_AND_MOVED, Move.MODIFIED, False, False, True): 25,
+    (DiffShape.ONE_HUNK, LineTruth.REMOVED, Move.MODIFIED, False, False, False): 67,
+    (DiffShape.ONE_HUNK, LineTruth.REMOVED, Move.DELETED, False, False, False): 6,
+    (DiffShape.ONE_HUNK, RangeTruth.KEPT, Move.KEPT, True, False, False): 106,
+    (DiffShape.ONE_HUNK, RangeTruth.MOVED, Move.SHIFTED, True, False, False): 27,
+    (DiffShape.ONE_HUNK, RangeTruth.INSIDE_CHANGED, Move.INTERIOR, True, False, False): 491,
+    (DiffShape.ONE_HUNK, RangeTruth.END_MOVED, Move.MODIFIED, False, False, False): 9,
+    (DiffShape.ONE_HUNK, RangeTruth.END_CHANGED, Move.MODIFIED, True, False, False): 1,
+    (DiffShape.ONE_HUNK, RangeTruth.END_CHANGED, Move.MODIFIED, False, False, False): 92,
+    (DiffShape.ONE_HUNK, RangeTruth.END_CHANGED, Move.DELETED, False, False, False): 1,
+    (DiffShape.ONE_HUNK, RangeTruth.END_REMOVED, Move.MODIFIED, False, False, False): 22,
+    (DiffShape.ONE_HUNK, RangeTruth.END_REMOVED, Move.DELETED, False, False, False): 1,
 }
 
 
@@ -1864,7 +2059,7 @@ def outside_actions():
 def moved_spans(r):
     """Where a result places its citation, for the selftest: the spans of a move, else ()."""
     if isinstance(r, MovedElsewhere):
-        return tuple(new for _, new in r.found)
+        return tuple(new for _, new in r.copies)
     return r.spans if isinstance(r, (Shifted, MovedAndInsideChanged, MovedAndModified)) else ()
 
 
@@ -1972,49 +2167,52 @@ def selftest_carry():
     assert hs[0] == Hunk(2, 0, 3, 2, (), (b'n1', b'n2')), hs
     assert [(h.old_start, h.old_count, h.new_start, h.new_count) for h in hs] == [(2, 0, 3, 2), (5, 1, 7, 1),
                                                                                   (8, 2, 9, 0), (12, 1, 12, 2)]
-    cases = [(Span(1, 1), (Move.KEPT, Span(1, 1))), (Span(2, 2), (Move.KEPT, Span(2, 2))),
-             (Span(3, 3), (Move.SHIFTED, Span(5, 5))), (Span(5, 5), (Move.DELETED, None)),
-             (Span(6, 6), (Move.SHIFTED, Span(8, 8))), (Span(8, 8), (Move.DELETED, None)),
-             (Span(10, 11), (Move.KEPT, Span(10, 11))), (Span(12, 12), (Move.ELSEWHERE, Span(13, 13))),
-             (Span(2, 3), (Move.INTERIOR, Span(2, 5))), (Span(3, 4), (Move.SHIFTED, Span(5, 6))),
-             (Span(13, 13), (Move.SHIFTED, Span(14, 14))), (Span(4, 5), (Move.DELETED, None)),
-             (Span(5, 8), (Move.DELETED, None)), (Span(11, 12), (Move.INTERIOR, Span(11, 13)))]
+    M = SpanMove
+    cases = [(Span(1, 1), M(Move.KEPT, Span(1, 1))), (Span(2, 2), M(Move.KEPT, Span(2, 2))),
+             (Span(3, 3), M(Move.SHIFTED, Span(5, 5))), (Span(5, 5), M(Move.DELETED, None)),
+             (Span(6, 6), M(Move.SHIFTED, Span(8, 8))), (Span(8, 8), M(Move.DELETED, None)),
+             (Span(10, 11), M(Move.KEPT, Span(10, 11))), (Span(12, 12), M(Move.ELSEWHERE, None, Span(13, 13))),
+             (Span(2, 3), M(Move.INTERIOR, Span(2, 5))), (Span(3, 4), M(Move.SHIFTED, Span(5, 6))),
+             (Span(13, 13), M(Move.SHIFTED, Span(14, 14))), (Span(4, 5), M(Move.DELETED, None)),
+             (Span(5, 8), M(Move.DELETED, None)), (Span(11, 12), M(Move.INTERIOR, Span(11, 13)))]
     for span, expected in cases:
         assert carry(hs, span) == expected, (span, carry(hs, span), expected)
     # a cited line its hunk wrote again once: kept at its own number; elsewhere in the hunk, the copy may be other code
     # (a regenerated file pairs one function's `if err != nil {` with another's), so it is ELSEWHERE when no other new
-    # line of the hunk is like the cited line, and MODIFIED when one is: edited in place, its old text written below
+    # line of the hunk is like the cited line, and MODIFIED naming the copy when one is: edited in place, or its old
+    # text written below
     gcd = b'    let g = n.gcd(d);'
-    for new, expected in (([gcd, b'x();'], (Move.KEPT, Span(12, 12))), ([b'x();', gcd], (Move.ELSEWHERE, Span(13, 13))),
-                          ([b'    let g = n.gcd(e);', gcd], (Move.MODIFIED, None))):
+    for new, expected in (([gcd, b'x();'], M(Move.KEPT, Span(12, 12))),
+                          ([b'x();', gcd], M(Move.ELSEWHERE, None, Span(13, 13))),
+                          ([b'    let g = n.gcd(e);', gcd], M(Move.MODIFIED, None, Span(13, 13)))):
         hunk = b'@@ -12,2 +12,2 @@\n-' + gcd + b'\n-tail();\n' + b''.join(b'+' + line + b'\n' for line in new)
         assert carry(hunks_of(hunk), Span(12, 12)) == expected, (new, carry(hunks_of(hunk), Span(12, 12)))
     # one line for one: edited in place, edited where the lines before it moved it, or replaced
-    assert carry(hunks_of(b'@@ -4 +4 @@\n-let a = 1;\n+let a = 2;\n'), Span(4, 4)) == (Move.MODIFIED, Span(4, 4))
-    assert carry(hunks_of(b'@@ -1,0 +1 @@\n+top\n@@ -4 +5 @@\n-let a = 1;\n+let a = 2;\n'), Span(4, 4)) == (
+    assert carry(hunks_of(b'@@ -4 +4 @@\n-let a = 1;\n+let a = 2;\n'), Span(4, 4)) == M(Move.MODIFIED, Span(4, 4))
+    assert carry(hunks_of(b'@@ -1,0 +1 @@\n+top\n@@ -4 +5 @@\n-let a = 1;\n+let a = 2;\n'), Span(4, 4)) == M(
         Move.MODIFIED, Span(5, 5))
-    assert carry(hunks_of(b'@@ -4 +4 @@\n-let a = 1;\n+zzqx\n'), Span(4, 4)) == (Move.DELETED, None)
+    assert carry(hunks_of(b'@@ -4 +4 @@\n-let a = 1;\n+zzqx\n'), Span(4, 4)) == M(Move.DELETED, None)
     # a range with a line inside it replaced, removed or added: its ends carry it, moved or not
-    assert carry(hunks_of(b'@@ -10 +10 @@\n-let a = 1;\n+zzqx\n'), Span(5, 15)) == (Move.INTERIOR, Span(5, 15))
-    assert carry(hunks_of(b'@@ -1,0 +1 @@\n+top\n@@ -10 +11 @@\n-let a = 1;\n+zzqx\n'), Span(5, 15)) == (
+    assert carry(hunks_of(b'@@ -10 +10 @@\n-let a = 1;\n+zzqx\n'), Span(5, 15)) == M(Move.INTERIOR, Span(5, 15))
+    assert carry(hunks_of(b'@@ -1,0 +1 @@\n+top\n@@ -10 +11 @@\n-let a = 1;\n+zzqx\n'), Span(5, 15)) == M(
         Move.INTERIOR, Span(6, 16))
-    assert carry(hunks_of(b'@@ -10 +9,0 @@\n-let a = 1;\n@@ -12,0 +12 @@\n+b\n'), Span(5, 15)) == (
+    assert carry(hunks_of(b'@@ -10 +9,0 @@\n-let a = 1;\n@@ -12,0 +12 @@\n+b\n'), Span(5, 15)) == M(
         Move.INTERIOR, Span(5, 15))
-    assert carry(hunks_of(b'@@ -4 +4 @@\n-let a = 1;\n+let a = 2;\n'), Span(3, 5)) == (Move.INTERIOR, Span(3, 5))
+    assert carry(hunks_of(b'@@ -4 +4 @@\n-let a = 1;\n+let a = 2;\n'), Span(3, 5)) == M(Move.INTERIOR, Span(3, 5))
     # a range whose end is edited, or replaced
-    assert carry(hunks_of(b'@@ -5 +5 @@\n-let a = 1;\n+let a = 2;\n'), Span(5, 15)) == (Move.MODIFIED, Span(5, 15))
-    assert carry(hunks_of(b'@@ -15 +15 @@\n-let a = 1;\n+zzqx\n'), Span(5, 15)) == (Move.DELETED, None)
+    assert carry(hunks_of(b'@@ -5 +5 @@\n-let a = 1;\n+let a = 2;\n'), Span(5, 15)) == M(Move.MODIFIED, Span(5, 15))
+    assert carry(hunks_of(b'@@ -15 +15 @@\n-let a = 1;\n+zzqx\n'), Span(5, 15)) == M(Move.DELETED, None)
     # several lines for as many: never placed, never in place, wherever the cited line went
     rewrite5 = hunks_of(b'@@ -10,5 +10,5 @@\n-a1\n-a2\n-fn cited(x)\n-a4\n-a5\n'
                         b'+b1\n+b2\n+b3\n+fn cited(y)\n+b5\n')
-    assert carry(rewrite5, Span(12, 12)) == (Move.MODIFIED, None), carry(rewrite5, Span(12, 12))
+    assert carry(rewrite5, Span(12, 12)) == M(Move.MODIFIED, None), carry(rewrite5, Span(12, 12))
     same5 = hunks_of(b'@@ -10,5 +10,5 @@\n-a1\n-a2\n-fn cited(x)\n-a4\n-a5\n+b1\n+b2\n+b3\n+fn cited(x)\n+b5\n')
-    assert carry(same5, Span(12, 12)) == (Move.ELSEWHERE, Span(13, 13))
-    assert carry(same5, Span(11, 12)) == (Move.MODIFIED, None)
+    assert carry(same5, Span(12, 12)) == M(Move.ELSEWHERE, None, Span(13, 13))
+    assert carry(same5, Span(11, 12)) == M(Move.MODIFIED, None)
     # the boundary: a line at exactly SIMILAR to the one it replaced is edited; one just under it, replaced
     assert ratio('abcd', 'abxy') == SIMILAR and ratio('abcde', 'abxyz') < SIMILAR
-    assert carry(hunks_of(b'@@ -3 +3 @@\n-abcd\n+abxy\n'), Span(3, 3)) == (Move.MODIFIED, Span(3, 3))
-    assert carry(hunks_of(b'@@ -3 +3 @@\n-abcde\n+abxyz\n'), Span(3, 3)) == (Move.DELETED, None)
+    assert carry(hunks_of(b'@@ -3 +3 @@\n-abcd\n+abxy\n'), Span(3, 3)) == M(Move.MODIFIED, Span(3, 3))
+    assert carry(hunks_of(b'@@ -3 +3 @@\n-abcde\n+abxyz\n'), Span(3, 3)) == M(Move.DELETED, None)
     # a cited line deleted with no line like it left in its hunk is DELETED, whatever the hunk's shape: replaced one for
     # one (D1), replaced by two lines (D2), in a block replaced by one line (D3), removed with its neighbour edited
     # (D4), removed alone (D5), and in a body rewritten shorter (D6)
@@ -2031,14 +2229,14 @@ def selftest_carry():
         'D6': (body, body[:1] + ['    let n = 0;', '    assert!(n < 9);', '    unreachable!()'] + body[6:], Span(4, 4)),
     }
     for name, (before, after, span) in deleted.items():
-        assert carry(diffed(before, after), span) == (Move.DELETED, None), (name, carry(diffed(before, after), span))
+        assert carry(diffed(before, after), span) == M(Move.DELETED, None), (name, carry(diffed(before, after), span))
     # one rewritten with the lines around it into lines like it has no place, and is a warning: a declaration split
     # over lines (Parser.scala:513), and two lines edited together
     scala = ['object P {', '  def canonical(a: Int, b: Int): String =', '    render(a, b)', '}']
     split = scala[:1] + ['  def canonical(', '      a: Int,', '      b: Int): String ='] + scala[2:]
-    assert carry(diffed(scala, split), Span(2, 2)) == (Move.MODIFIED, None)
+    assert carry(diffed(scala, split), Span(2, 2)) == M(Move.MODIFIED, None)
     both = fn[:1] + ['    let digest = hash(sig.body());', '    let point = key.mul(sig.nonce());'] + fn[3:]
-    assert carry(diffed(fn, both), Span(3, 3)) == (Move.MODIFIED, None)
+    assert carry(diffed(fn, both), Span(3, 3)) == M(Move.MODIFIED, None)
     # a cited line a formatter split is like its pieces joined, though each piece is unlike it: arguments one to a line
     # (F1, and with one added, F2), a parameter list (F3), a method chain (F4), a call with an object (F5), a range's
     # first line (F6), and an assignment broken once (S)
@@ -2066,7 +2264,7 @@ def selftest_carry():
         hunks = diffed(context[:9] + [cited] + context[10:], context[:9] + pieces + context[10:])
         alone = any(similar(cited.encode(), piece.encode()) for piece in pieces)
         assert alone == (name not in ('F3', 'F5')), (name, alone)
-        assert carry(hunks, span) == (Move.MODIFIED, None), (name, carry(hunks, span))
+        assert carry(hunks, span) == M(Move.MODIFIED, None), (name, carry(hunks, span))
     # in a hunk of more than JOIN_WINDOW + 1 new lines, a split line's pieces are looked for near its place, scaled to
     # the hunk: found there, not at the hunk's start
     cited, pieces, _ = split['F3']
@@ -2074,33 +2272,49 @@ def selftest_carry():
     olds = (*filler[:50], cited.encode(), *filler[50:100])
     for news, like in ((filler[:100] + [p.encode() for p in pieces] + filler[100:], True),
                        ([p.encode() for p in pieces] + filler, False)):
-        assert like_any(Hunk(1, len(olds), 1, len(news), olds, tuple(news)), 50) == like, like
-    # a search that would spend more than its budget is taken as finding a like run: the same far pieces, on a budget
+        assert like_any(Hunk(1, len(olds), 1, len(news), olds, tuple(news)), 50) == (
+            Likeness.LIKE if like else Likeness.UNLIKE), like
+    # a search that would spend more than its budget stops UNDECIDED: the same far pieces, on a budget, and the cited
+    # line among them, which is UNDECIDED
     far = (*[p.encode() for p in pieces], *filler)
-    assert like_any(Hunk(1, len(olds), 1, len(far), olds, far), 50, budget=10 ** 4)
+    assert like_any(Hunk(1, len(olds), 1, len(far), olds, far), 50, budget=10 ** 4) == Likeness.UNDECIDED
+    assert like_any(Hunk(1, len(olds), 1, len(far), olds, far), 50) == Likeness.UNLIKE
+    assert carry([Hunk(1, len(olds), 1, len(far), olds, far)], Span(51, 51), budget=10 ** 4) == M(Move.UNDECIDED, None)
     # a cited line deleted whose text is on one line of the file before and after is ELSEWHERE, with that line (M1);
-    # one with a line like it left in its hunk is rewritten, wherever its text went (M2); not when the text is on two
-    # lines (M3), the line was re-indented (M4), or the span is a range (M5); without the files, it is deleted
+    # one with a line like it left in its hunk is rewritten, and names where its text went (M2); not when the text is
+    # on two lines (M3), the line was re-indented (M4), or the span is a range (M5); without the files, it is deleted.
+    # One whose text another hunk wrote at its own number is WRITTEN_AGAIN, with that line (M6)
     far = context[:9] + ['new_line_here();'] + context[10:13] + [context[9]] + context[13:]
     near = context[:8] + ['value_9 = combine(alpha, charlie);'] + context[10:13] + [context[9]] + context[13:]
     twice = context[:13] + [context[9]] + context[13:]
+    again = context[:6] + ['a();', 'b();', 'c();', context[9]] + context[6:9] + context[10:]
     moved = {
-        'M1': (context, far, Span(10, 10), (Move.ELSEWHERE, Span(14, 14))),
-        'M2': (context, near, Span(10, 10), (Move.MODIFIED, None)),
-        'M3': (twice, twice[:9] + ['new_line_here();'] + twice[10:], Span(10, 10), (Move.DELETED, None)),
+        'M1': (context, far, Span(10, 10), M(Move.ELSEWHERE, None, Span(14, 14))),
+        'M2': (context, near, Span(10, 10), M(Move.MODIFIED, None, Span(13, 13))),
+        'M3': (twice, twice[:9] + ['new_line_here();'] + twice[10:], Span(10, 10), M(Move.DELETED, None)),
         'M4': (context, context[:9] + ['new_line_here();'] + context[10:13] + ['    ' + context[9]] + context[13:],
-               Span(10, 10), (Move.DELETED, None)),
-        'M5': (context, far, Span(10, 15), (Move.DELETED, None)),
+               Span(10, 10), M(Move.DELETED, None)),
+        'M5': (context, far, Span(10, 15), M(Move.DELETED, None)),
+        'M6': (context, again, Span(10, 10), M(Move.WRITTEN_AGAIN, None, Span(10, 10))),
     }
-    assert far[13] == near[12] == context[9]
+    assert far[13] == near[12] == again[9] == context[9]
+    assert [(h.old_start, h.old_count, h.new_start, h.new_count) for h in diffed(context, again)] == [(6, 0, 7, 4),
+                                                                                                     (10, 1, 13, 0)]
     for name, (before, after, span, expected) in moved.items():
         hunks = diffed(before, after)
         assert carry(hunks, span, lambda: (before, after)) == expected, (name, carry(hunks, span,
                                                                                     lambda: (before, after)))
-    assert carry(diffed(context, far), Span(10, 10)) == (Move.DELETED, None)
-    assert carry(diffed(context, near), Span(10, 10)) == (Move.MODIFIED, None)
+    assert carry(diffed(context, far), Span(10, 10)) == M(Move.DELETED, None)
+    assert carry(diffed(context, near), Span(10, 10)) == M(Move.MODIFIED, None)
+    assert carry(diffed(context, again), Span(10, 10)) == M(Move.DELETED, None)
+    # the budget is spent on full ratios too: a join of the cited line's letters in another order passes the quick
+    # ratio, and its full ratio, unlike, would overspend a budget the quick one fits
+    letters = b'abcdefghij' * 4
+    shuffled = Hunk(1, 1, 1, 2, (letters,), (b'jihgfedcba' * 2, b'jihgfedcba' * 2))
+    assert like_any(shuffled, 0) == Likeness.UNLIKE
+    assert like_any(shuffled, 0, budget=5 * (40 + 41) + 100) == Likeness.UNDECIDED
     tally = carry_property(seed=266, scripts=150)
-    assert sum(tally.values()) == 150 * (30 + 5), tally
+    assert sum(tally.values()) == len(DiffShape) * 150 * (30 + 5), tally
     assert tally == CARRY_TALLY, (git('.', '--version').decode().strip(), sorted(tally.items(), key=str))
 
 
@@ -2485,10 +2699,15 @@ def selftest_follow_cases():
     Follow end to end, from a base commit to the working tree, then with --fix, then again: a citation wrong at the
     base is a warning when it passes now (W1-W3) and an error when it does not (W4); a cited line a formatter split is
     a warning (F3, F5); a cited line edited in place is a warning wherever else its old text went (E1, G1), and so is
-    one rewritten with the line before it (M2); a cited line deleted whose text is on one line elsewhere is an error
-    naming that line, which --fix does not apply, whether it moved with nothing else changed (M1, G2, E3) or now
-    means other code (E2); a cited line that only shifted is an error --fix re-points (S). The tally names how each
-    outcome was reported where that is not as its outcome is.
+    one rewritten with the line before it (M2), each naming where its exact text is now; a cited line rewritten with the
+    lines around it, a line like it left there, is a warning naming where its exact text is now, in its hunk (C1: a
+    regenerated file's hunk past git's cost cutoff, as at becbadc90b's codec_errors_gen.go:2083) or elsewhere in its
+    file (C2: an impl moved below another, as at f950346ae1's error.rs:926), and when its check fails now, the error
+    names it too (C3); a cited line removed whose text another hunk wrote at its own number is a warning (A1, as at
+    8e8c9f5d0d's error.ts:234); one whose split-line search runs out is a warning that says so (U1); a cited line
+    deleted whose text is on one line elsewhere is an error naming that line, which --fix does not apply, whether it
+    moved with nothing else changed (M1, G2, E3) or now means other code (E2); a cited line that only shifted is an
+    error --fix re-points (S). The tally names how each outcome was reported where that is not as its outcome is.
     """
     import tempfile
     lines = [f'value_{i} = combine(alpha, bravo);' for i in range(1, 31)]
@@ -2544,10 +2763,61 @@ def selftest_follow_cases():
         return (True, [f'error: d.md:1: `a.rs:{cited}`: a.rs deleted or replaced the cited line, and its text is now '
                        f'on line {now}: if it means the same code there, re-point it; if it still means the line at '
                        f'{cited}, write its path another way, which makes it a new citation', '1 moved elsewhere'])
-    modified = (False, ['warning: d.md:1: `a.rs:{}`: a.rs changed a cited line: check that it still holds',
+    def edited(cited, now):
+        return (False, [f'warning: d.md:1: `a.rs:{cited}`: a.rs changed a cited line, and its exact text is now also '
+                        f'on line {now}: if it moved there, re-point it; if not, check that it still holds',
                         '1 modified'])
+
     rewritten = (False, ['warning: d.md:1: `a.rs:{}`: a.rs changed a cited line and rewrote the lines around it: '
                          'check that it still holds', '1 rewritten'])
+
+    def also(cited, now):
+        return (False, [f'warning: d.md:1: `a.rs:{cited}`: a.rs changed a cited line and rewrote the lines around it, '
+                        f'and its exact text is now also on line {now}: if it moved there, re-point it; if not, check '
+                        'that it still holds', '1 rewritten'])
+
+    # C1: a regenerated Go file, shrunk from becbadc90b's codec_errors_gen.go: so many new short lines that git's
+    # diff stops looking for the shortest edit, and writes the cited function's first line again in the hunk that
+    # removes it, beside another function's like it
+    go = 'func DecodeJsonDecoderPath(v Value) (JsonDecoderPath, error) {'
+    lower, upper = ('\t\tf2, err := Uint64In{Lo: 0, Hi: 9223372036854775807}.Encode(e.' + f + ', inner)'
+                    for f in ('Lower', 'Upper'))
+    generated = ['}', '', lower, upper, go]
+    regenerated = (['', '}', '', lower, upper] + ['', '}'] * 300
+                   + ['func DecodeJsonDecoderKind(v Value) (JsonDecoderKind, error) {', go] + ['', '}'] * 3)
+    # C2: f950346ae1's error.rs: the Display impl moved below an impl that gained a method; git pairs the cited first
+    # line with the impl's, like it
+    enum = ['pub enum Reason {', '    Empty,', '    Hex,', '    Width(u64),', '}', '']
+    display = ['impl fmt::Display for Reason {', "    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {",
+               '        match self {', '            Self::Empty => f.write_str("empty"),',
+               '            Self::Hex => f.write_str("hex"),', '            Self::Width(n) => write!(f, "width {n}"),',
+               '        }', '    }', '}', '']
+    source = ['impl Reason {', "    fn source(&self) -> Option<&(dyn Error + 'static)> {", '        match self {',
+              '            Self::Empty', '            | Self::Hex', '            | Self::Width(_) => None,',
+              '        }', '    }', '}']
+    view = ['impl Reason {', '    /// The wire view.', '    pub fn view(&self) -> views::Reason {',
+            '        use views::Reason as W;', '        match self {', '            Self::Empty => W::Empty,',
+            '            Self::Hex => W::Hex,', '            Self::Width(n) => W::Width { n: *n },', '        }',
+            '    }', '']
+    impls = enum + display + source
+    viewed = enum + view + source[1:] + [''] + display[:-1]
+    # C3: the same, a line shorter above it, so that the cited number names a comment now
+    shorter = enum[:3] + enum[4:] + view + source[1:] + [''] + display[:-1]
+    # A1: 8e8c9f5d0d's error.ts: the cited guard moved above two helpers it now serves, to its own number
+    guards = ['import { isRevokedProxy } from "./proxy";', '', '/** A size: a safe integer, 0 or more. */',
+              'const isSize = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0;',
+              'const upTo255 = (x: unknown): x is number => isSize(x) && x <= 255;',
+              'const isObjectToRead = (x: unknown): x is object => typeof x === "object" && x !== null '
+              '&& !isRevokedProxy(x);',
+              '', 'export const decode = (x: unknown) => isObjectToRead(x) && upTo255(x);']
+    hoisted = guards[:2] + ['/** An object (not a revoked Proxy) to read fields of. */', '// read guards first',
+                            '// then sizes', guards[5]] + guards[2:5] + guards[6:]
+    # U1: b380b84eca's jlvm_errors.rs: a long generated match line rewritten into hundreds of short lines
+    sites = ['var', 'if', 'and', 'or', 'not', 'let', 'map', 'filter', 'fold', 'sum', 'size', 'keys', 'values', 'get']
+    long_line = ('    match c::select_alternative(value, &[], &["'
+                 + '", "'.join(sites[k % len(sites)] for k in range(200)) + '"])')
+    arms = ['fn site(value: &Value) -> Result<Site, Error> {', long_line, '}']
+    expanded = arms[:1] + [f'        "{sites[k % len(sites)]}" => Ok(Site::S{k}),' for k in range(300)] + arms[2:]
 
     def at(expected, cited):
         return expected[0], [expected[1][0].format(cited)] + expected[1][1:]
@@ -2571,9 +2841,20 @@ def selftest_follow_cases():
         'F5': (lines[:9] + [ts] + lines[10:],
                lines[:9] + ['  expect(', '    decode(encode(value), {', '      maxDepth: 256,', '      strict: true,',
                             '    }),', '  ).toEqual(value);'] + lines[10:], 10, at(rewritten, 10)),
-        'E1': (bounds, copied, 11, at(modified, 11)),
-        'G1': (pad + reader, pad + returned, 11, at(modified, 11)),
-        'M2': (lines, near, 10, at(rewritten, 10)),
+        'E1': (bounds, copied, 11, edited(11, 18)),
+        'G1': (pad + reader, pad + returned, 11, edited(11, 17)),
+        'M2': (lines, near, 10, also(10, 13)),
+        'C1': (generated, regenerated, 5, also(5, 607)),
+        'C2': (impls, viewed, 7, also(7, 27)),
+        'C3': (impls, shorter, 7, (True, [
+            'error: d.md:1: `a.rs:7`: a.rs:7 is a comment; its exact text is now on line 26: re-point it',
+            '1 rewritten (error)'])),
+        'A1': (guards, hoisted, 6, (False, [
+            'warning: d.md:1: `a.rs:6`: a.rs removed the cited line and wrote its text again at its own number: check '
+            'that it still means the same code; if not, re-point it', '1 written again'])),
+        'U1': (arms, expanded, 2, (False, [
+            'warning: d.md:1: `a.rs:2`: a.rs rewrote a cited line with the lines around it, and the split-line search '
+            'ran out before deciding: check the cited line', '1 undecided'])),
         'M1': (lines, moved, 10, elsewhere(10, 26)),
         'G2': (pad + ordered, pad + swapped, 10, elsewhere(10, 11)),
         'E3': (bounds, reordered, 11, elsewhere(11, 17)),
@@ -2581,8 +2862,28 @@ def selftest_follow_cases():
     }
     usage = ' '.join(__doc__.split())
     assert f'more than {JOIN_WINDOW + 1} lines' in usage and f'within {JOIN_WINDOW} lines' in usage
-    assert found_elsewhere(((Span(3, 3), Span(9, 9)), (Span(5, 5), Span(12, 12)))) == (
-        'cited lines, and their text is now on line 9 (was 3), line 12 (was 5)')
+    two = ((Span(3, 3), Span(9, 9)), (Span(5, 5), Span(12, 12)))
+    assert found_elsewhere(two) == 'cited lines, and their text is now on line 9 (was 3), line 12 (was 5)'
+    assert also_at(two) == ', and the exact text of cited lines is now also on line 9 (was 3), line 12 (was 5)'
+    assert now_on(two) == '; the exact text of cited lines is now on line 9 (was 3), line 12 (was 5)'
+    args, cited = (None, None, None, 'a.rs'), (Span(3, 3), Span(5, 5))
+    assert describe(WrittenAgain(*args, ((Span(3, 3), Span(3, 3)), (Span(5, 5), Span(5, 5))))) == (
+        'a.rs removed cited lines and wrote their text again at their own numbers')
+    # a citation of several spans has its worst span's outcome, MODIFIED, WRITTEN_AGAIN, UNDECIDED and ELSEWHERE each
+    # worse than the one before, naming the copies of the spans with that outcome only
+    M = SpanMove
+    for moves, expected in (
+            ((M(Move.MODIFIED, None, Span(20, 20)), M(Move.WRITTEN_AGAIN, None, Span(5, 5))),
+             WrittenAgain(*args, ((Span(5, 5), Span(5, 5)),))),
+            ((M(Move.WRITTEN_AGAIN, None, Span(3, 3)), M(Move.UNDECIDED, None, Span(30, 30))),
+             Undecided(*args, ((Span(5, 5), Span(30, 30)),))),
+            ((M(Move.UNDECIDED, None, Span(30, 30)), M(Move.ELSEWHERE, None, Span(40, 40))),
+             MovedElsewhere(*args, ((Span(5, 5), Span(40, 40)),))),
+            ((M(Move.MODIFIED, None, Span(20, 20)), M(Move.MODIFIED, None, Span(25, 25))),
+             Rewritten(*args, ((Span(3, 3), Span(20, 20)), (Span(5, 5), Span(25, 25))))),
+            ((M(Move.KEPT, Span(3, 3)), M(Move.MODIFIED, Span(5, 5), Span(25, 25))),
+             Modified(*args, ((Span(5, 5), Span(25, 25)),)))):
+        assert combined(args, cited, moves) == expected, (moves, combined(args, cited, moves))
     for name, (before, after, cited, expected) in cases.items():
         plain, fixing, again, doc = run(before, after, cited)
         assert plain == fixing == again == expected and doc == f'See `a.rs:{cited}`.\n', (name, plain, fixing,
@@ -2736,6 +3037,21 @@ def selftest_races():
         assert race_report(found, in_actions=False)[0][0] == (
             f'error: docs/c.md:1: `other.rs:3`: other.rs was deleted; the other side of merge {m2[:12]} deleted the '
             'cited file: re-point it')
+
+        # the target hoisted the line B cites above three lines that now use it, to its own number: a warning naming
+        # what the target did
+        git(root, 'checkout', '-q', '--detach', t0)
+        rows = code.splitlines()
+        write('code.rs', ''.join(row + '\n' for row in rows[:6] + ['let a = 0;', 'let b = 0;', 'let c = 0;', rows[9]]
+                                 + rows[6:9] + rows[10:]))
+        hoister = commit('hoist code_10')
+        head, follow_fails, got, found = run(hoister, b)
+        assert not follow_fails and got == [('docs/b.md', 'code.rs:10', Follow.WRITTEN_AGAIN, Site.PULL_REQUEST,
+                                             head)], got
+        assert race_report(found, in_actions=False) == ([
+            'warning: docs/b.md:1: `code.rs:10`: code.rs removed the cited line and wrote its text again at its own '
+            'number; the target removed and wrote again the cited line since this branch was based: check that it '
+            'still holds', f'merge commits after {hoister[:12]}: 1; citations reported: 1'], False)
 
         # a merge of unrelated histories has no fork point
         git(root, 'checkout', '-q', '--orphan', 'unrelated')
