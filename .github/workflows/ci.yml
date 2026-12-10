@@ -28,6 +28,15 @@ jobs:
       - run: python3 tools/gas/campaign.py --selftest
       - run: python3 tools/gas/compare.py --selftest
       - run: python3 tools/gas/shape.py --selftest
+      - run: python3 tools/docs/citations.py --selftest
+      - run: python3 tools/docs/citations.py check
+      # a pull request's citations are carried from its base: a line it moved, deleted or changed is reported
+      - if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          python3 tools/docs/citations.py follow "$BASE"
       # clean first: the sbt-scalafmt incremental cache can report false passes. The same run prints the JLVM's test
       # classpath, which the difffuzz job runs on
       - run: |
