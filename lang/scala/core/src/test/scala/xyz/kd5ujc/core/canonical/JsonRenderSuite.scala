@@ -273,9 +273,11 @@ object JsonRenderSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("a rational's decimal is found without writing it, as writing it finds, on the seeded cases every core draws alike") {
-    // the outcomes, in order, fold into an FNV-1a digest of their tags (written 0, over-long 1, non-terminating 2,
-    // skipped 3); the Rust and TypeScript cores pin the same counts, digest and final generator state, all computed
-    // independently from canonical-encoding.md's rule (|n| 10^s < d 10^10000 for the reduced n/d)
+    // each case, in order, folds into an FNV-1a digest: its sign, the low 64 bits of its numerator's magnitude and of its
+    // denominator (little-endian), and its outcome's tag (written 0, over-long 1, non-terminating 2, skipped 3). The Rust
+    // and TypeScript cores pin the same counts, digest and final generator state, so the three draw the same cases and
+    // reach the same outcomes. The pins were computed independently from canonical-encoding.md's rule: the reduced n/d is
+    // written when its scale s is at most 10000 and |n| 10^s < d 10^10000.
     val (state, cases) = DecimalCases.draw.replicateA(320).run(0x6a6c766dL).value
     val outcomes = cases.map { c =>
       // a numerator of 0 or past the width bound, or a case that reduces to an integer, is skipped
@@ -298,11 +300,16 @@ object JsonRenderSuite extends SimpleIOSuite with Checkers {
       }
     }
     val tags = outcomes.map(_._1)
-    val digest = tags.foldLeft(0xcbf29ce484222325L)((h, t) => (h ^ t.toLong) * 0x100000001b3L)
+    def low(x: BigInt): List[Long] = List.tabulate(8)(i => (x.toLong >>> (8 * i)) & 0xff)
+    val digest = cases.zip(tags).foldLeft(0xcbf29ce484222325L) {
+      case (h, (c, t)) =>
+        ((if (c.numerator < 0) 1L else 0L) :: low(c.numerator.abs) ::: low(c.denominator) ::: List(t.toLong))
+          .foldLeft(h)((h, b) => (h ^ b) * 0x100000001b3L)
+    }
     expect
       .same(Nil, outcomes.flatMap(_._2))
       .and(expect.same(List(185, 111, 15, 9), List(0, 1, 2, 3).map(t => tags.count(_ == t))))
-      .and(expect.same(0x08d1e0c2facede9fL, digest))
+      .and(expect.same(0xfedf2b59e4c168faL, digest))
       .and(expect.same(0x7c9732a444cd8830L, state))
   }
 }

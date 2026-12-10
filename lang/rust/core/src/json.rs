@@ -1038,17 +1038,19 @@ mod tests {
     }
 
     /// [`super::has_decimal`] refuses what [`super::decimal`] refuses, for the same reason, and nothing else, on 320
-    /// seeded cases at the digit and scale bounds. The outcomes, in order, fold into an FNV-1a digest of their tags. The
-    /// Scala and TypeScript cores pin the same counts, digest and final generator state, and all three were computed
-    /// independently from `canonical-encoding.md`'s rule (`|n| 10^s < d 10^10000` for the reduced `n/d`).
+    /// seeded cases at the digit and scale bounds. Each case, in order, folds into an FNV-1a digest: its sign, the low 64
+    /// bits of its numerator's magnitude and of its denominator, and its outcome's tag. The Scala and TypeScript cores pin
+    /// the same counts, digest and final generator state, so the three draw the same cases and reach the same outcomes.
+    /// The pins were computed independently from `canonical-encoding.md`'s rule: the reduced `n/d` is written when its
+    /// scale `s` is at most 10000 and `|n| 10^s < d 10^10000`.
     #[test]
     fn a_decimal_is_found_without_writing_it_on_the_shared_seeded_cases() {
         use crate::error::NotJson;
         let mut cases = DecimalCases(0x6A6C_766D);
-        let outcomes: alloc::vec::Vec<DecimalOutcome> = (0..320)
+        let outcomes: alloc::vec::Vec<(DecimalCase, DecimalOutcome)> = (0..320)
             .map(|_| {
                 let c = cases.case();
-                decimal_case(&c).map_or(DecimalOutcome::Skipped, |r| {
+                let outcome = decimal_case(&c).map_or(DecimalOutcome::Skipped, |r| {
                     let expected = super::decimal(&r).map(|_| ());
                     assert_eq!(
                         super::has_decimal(&r),
@@ -1065,10 +1067,11 @@ mod tests {
                         Err(NotJson::NonTerminatingRational) => DecimalOutcome::NonTerminating,
                         Err(other) => panic!("{other:?}"),
                     }
-                })
+                });
+                (c, outcome)
             })
             .collect();
-        let count = |o: DecimalOutcome| outcomes.iter().filter(|x| **x == o).count();
+        let count = |o: DecimalOutcome| outcomes.iter().filter(|(_, x)| *x == o).count();
         let counts = [
             DecimalOutcome::Written,
             DecimalOutcome::OverLong,
@@ -1076,9 +1079,17 @@ mod tests {
             DecimalOutcome::Skipped,
         ]
         .map(count);
-        let digest = outcomes.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, o| (h ^ o.tag()).wrapping_mul(0x100_0000_01B3));
+        let low = |x: &BigInt| x.magnitude().iter_u64_digits().next().unwrap_or(0).to_le_bytes();
+        let digest = outcomes.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, (c, o)| {
+            let sign = u8::from(c.numerator < BigInt::ZERO);
+            let d = denominator(c.twos, c.fives, c.extra);
+            [&[sign][..], &low(&c.numerator), &low(&d), &o.tag().to_le_bytes()[..1]]
+                .concat()
+                .iter()
+                .fold(h, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01B3))
+        });
         assert_eq!(counts, [185, 111, 15, 9], "written, over-long, non-terminating, skipped");
-        assert_eq!(digest, 0x08D1_E0C2_FACE_DE9F, "the outcomes in order");
+        assert_eq!(digest, 0xFEDF_2B59_E4C1_68FA, "the cases and their outcomes in order");
         assert_eq!(cases.0, 0x7C97_32A4_44CD_8830, "the generator's state after the cases");
     }
 }

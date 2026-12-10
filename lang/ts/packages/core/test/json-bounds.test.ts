@@ -162,35 +162,46 @@ describe("JSON number bounds", () => {
   }
 
   it("a rational's decimal is found without writing it, as writing it finds, on the seeded cases every core draws alike", () => {
-    // the outcomes, in order, fold into an FNV-1a digest of their tags (written 0, over-long 1, non-terminating 2,
-    // skipped 3); the reference and the Rust SDK pin the same counts, digest and final generator state, all computed
-    // independently from canonical-encoding.md's rule (|n| 10^s < d 10^10000 for the reduced n/d)
+    // each case, in order, folds into an FNV-1a digest: its sign, the low 64 bits of its numerator's magnitude and of its
+    // denominator (little-endian), and its outcome's tag (written 0, over-long 1, non-terminating 2, skipped 3). The Scala
+    // and Rust cores pin the same counts, digest and final generator state, so the three draw the same cases and reach the
+    // same outcomes. The pins were computed independently from canonical-encoding.md's rule: the reduced n/d is written
+    // when its scale s is at most 10000 and |n| 10^s < d 10^10000.
+    const mask = (1n << 64n) - 1n;
+    const low = (x: bigint): readonly bigint[] => Array.from({ length: 8 }, (_, i) => ((x & mask) >> BigInt(8 * i)) & 0xffn);
     const cases = new DecimalCases(0x6a6c766dn);
+    let digest = 0xcbf29ce484222325n;
     const tags = Array.from({ length: 320 }, () => {
       const { numerator: n, denominator: d } = cases.draw();
-      // a numerator of 0 or past the width bound, or a case that reduces to an integer, is skipped
-      if (n === 0n || magnitudeBitsOf(n) > 33219) return 3n;
-      const v = expectOk(Value.number(n, d), `${magnitudeBitsOf(n).toString()} bits over ${magnitudeBitsOf(d).toString()} bits`);
-      if (v.kind !== "rational") return 3n;
-      const written = json.decimal(v);
-      const refusal = written.ok ? undefined : written.error.kind === "NotJsonRepresentable" ? written.error.what : written.error.kind;
-      expect(decimalRefusal(v), `${magnitudeBitsOf(n).toString()} bits over ${magnitudeBitsOf(d).toString()} bits`).toBe(refusal);
-      switch (refusal) {
-        case undefined:
-          return 0n;
-        case "over-long number":
-          return 1n;
-        case "non-terminating rational":
-          return 2n;
-        case "TypeMismatch":
-          return expect.unreachable("a rational is a value json.decimal reads");
-      }
+      const tag = outcome(n, d);
+      for (const b of [n < 0n ? 1n : 0n, ...low(n < 0n ? -n : n), ...low(d), tag]) digest = ((digest ^ b) * 0x100000001b3n) & mask;
+      return tag;
     });
-    const digest = tags.reduce((h, t) => ((h ^ t) * 0x100000001b3n) & ((1n << 64n) - 1n), 0xcbf29ce484222325n);
     expect([0n, 1n, 2n, 3n].map((t) => tags.filter((x) => x === t).length)).toEqual([185, 111, 15, 9]);
-    expect(digest).toBe(0x08d1e0c2facede9fn);
+    expect(digest).toBe(0xfedf2b59e4c168fan);
     expect(cases.state).toBe(0x7c9732a444cd8830n);
   });
+
+  /** A case's outcome's tag, its check held to its rendering. */
+  function outcome(n: bigint, d: bigint): bigint {
+    // a numerator of 0 or past the width bound, or a case that reduces to an integer, is skipped
+    if (n === 0n || magnitudeBitsOf(n) > 33219) return 3n;
+    const v = expectOk(Value.number(n, d), `${magnitudeBitsOf(n).toString()} bits over ${magnitudeBitsOf(d).toString()} bits`);
+    if (v.kind !== "rational") return 3n;
+    const written = json.decimal(v);
+    const refusal = written.ok ? undefined : written.error.kind === "NotJsonRepresentable" ? written.error.what : written.error.kind;
+    expect(decimalRefusal(v), `${magnitudeBitsOf(n).toString()} bits over ${magnitudeBitsOf(d).toString()} bits`).toBe(refusal);
+    switch (refusal) {
+      case undefined:
+        return 0n;
+      case "over-long number":
+        return 1n;
+      case "non-terminating rational":
+        return 2n;
+      case "TypeMismatch":
+        return expect.unreachable("a rational is a value json.decimal reads");
+    }
+  }
 
   it("a malformed number is described by its length and offset, never its text", () => {
     const nines = digits(10001);

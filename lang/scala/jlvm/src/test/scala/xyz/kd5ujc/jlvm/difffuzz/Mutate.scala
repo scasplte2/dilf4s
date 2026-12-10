@@ -255,8 +255,11 @@ object Mutate {
             case 3     => (BigInt(1) << (bound.bitLength - 1)) + delta - 50
             case _     => BigInt(delta + 1)
           }
-          // a part past the width bound is no value: such a case is null, which every surface writes
-          Ratio.of(if (sign == 0) -n else n, d).toOption.flatMap(r => CanonicalValue.number(r).toOption).getOrElse(CNull)
+          CanonicalValue.number(Ratio.of(if (sign == 0) -n else n, d).fixtureAt("a rational over a positive denominator")) match {
+            case Right(v) => v
+            // a part past the width bound is no value: such a case is null, which every surface writes
+            case Left(CanonicalError.RationalTooWide(_) | CanonicalError.IntegerTooWide(_)) => CNull
+          }
       }
     val one: G[CanonicalValue] = weighted(4 -> rational, 1 -> oneOf("0xab", "0x", "0xAB", "0xabc", "0x00ff").map(text))
     weighted(
