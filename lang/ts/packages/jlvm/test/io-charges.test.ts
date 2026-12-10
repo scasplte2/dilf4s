@@ -53,12 +53,32 @@ describe("schedule v2's input and result charges", () => {
     expect(dataCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
   });
 
-  it("charge a rational per squared limb, from its parts' lengths", () => {
-    // a maximal rational: two 33,219-bit parts, 4,153 bytes each, 519 limbs each
-    expect(rationalCharge(IO_CHARGES_V2, 4153, 4153)).toBe(3 * 1046 * 1046);
-    expect(rationalCharge(IO_CHARGES_V2, 1, 7)).toBe(3 * 64);
-    expect(rationalCharge(IO_CHARGES_V2, 8, 0)).toBe(3 * 81);
-    expect(rationalCharge(IO_CHARGES_V2, -1, -8)).toBe(3 * 64);
+  it("charge a rational per squared limb: none for a head's part, a bignum's rounded up to whole limbs", () => {
+    // [numerator bytes, denominator bytes, limbs]: a part of at most 8 bytes, in its head, counts 0 limbs; a bignum's
+    // payload of 8k + 1 to 8k + 8 bytes k + 1 (at least 9 bytes, 2 limbs); a maximal rational's two 33,219-bit parts,
+    // 4,153 bytes each, 520 each. Scala's and Rust's tests pin the same edges
+    const edges: readonly (readonly [number, number, number])[] = [
+      [0, 0, 8],
+      [1, 0, 8],
+      [2, 0, 8],
+      [4, 0, 8],
+      [8, 0, 8],
+      [8, 8, 8],
+      [9, 0, 10],
+      [16, 0, 10],
+      [17, 0, 11],
+      [0, 9, 10],
+      [8, 9, 10],
+      [9, 16, 12],
+      [16, 17, 13],
+      [4152, 4152, 1046],
+      [4153, 4153, 1048],
+      [4160, 4160, 1048],
+      [-1, -8, 8],
+    ];
+    for (const [n, d, limbs] of edges) {
+      expect([n, d, rationalCharge(IO_CHARGES_V2, n, d)]).toEqual([n, d, 5 * limbs * limbs]);
+    }
     expect(rationalCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
   });
 

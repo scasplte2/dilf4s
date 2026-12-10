@@ -7,15 +7,16 @@ import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
  * results"). Each is taken before the work it pays for, and each is computed from sizes known before that work: the
  * bytes of an input as given, a rational's part lengths as its encoding states them, a literal's exponent as written,
  * the result's encoded length. Provisional until schedule v2 activates: priced from the hosted-runner calibration
- * campaign of 2026-12-02, and `resultByte` from those of 2026-12-05.
+ * campaign of 2026-12-02, `resultByte` from those of 2026-12-05 and `inputRationalLimbs2` from those of 2026-12-10.
  *
  * @param programByte
  *   per byte of the program as given (its text or canonical form): read, then compiled
  * @param dataByte
  *   per byte of the data's encoding as given: read only
  * @param inputRationalLimbs2
- *   per unit of `(GcdLimbs + ⌊n/8⌋ + ⌊d/8⌋)^2` of each non-integer rational decoded, for its parts' payload lengths `n`
- *   and `d` in bytes: checking that it is in lowest terms takes a gcd, quadratic in its width
+ *   per unit of `(GcdLimbs + L(n) + L(d))^2` of each non-integer rational decoded, for its parts' encoded widths `n`
+ *   and `d` in bytes, where `L(w)` is 0 for a part of at most 8 bytes and `⌈w/8⌉` for a bignum's payload: checking
+ *   that it is in lowest terms takes a gcd, quadratic in its width
  * @param literalExponent
  *   per unit of each number literal's exponent magnitude (the units the JSON exponent budget counts), before it is
  *   converted
@@ -32,7 +33,7 @@ final case class IoCharges(programByte: Gas, dataByte: Gas, inputRationalLimbs2:
 
   /** A non-integer rational whose numerator's and denominator's payloads are `numerator` and `denominator` bytes. */
   def rational(numerator: Long, denominator: Long): Gas = {
-    val limbs = Gas(GasSchedule.GcdLimbs) + Gas(numerator.max(0L) / 8L) + Gas(denominator.max(0L) / 8L)
+    val limbs = Gas(GasSchedule.GcdLimbs) + Gas(IoCharges.partLimbs(numerator)) + Gas(IoCharges.partLimbs(denominator))
     inputRationalLimbs2 * limbs.value * limbs.value
   }
 
@@ -61,6 +62,15 @@ final case class IoCharges(programByte: Gas, dataByte: Gas, inputRationalLimbs2:
 object IoCharges {
 
   /**
+   * `L`, the limbs a rational's part counts from its encoded width of `bytes` bytes. A part of at most 8 bytes (below 0
+   * too) is a value below 2^64 held in its CBOR head, and counts 0: `GcdLimbs`' fixed 8 pays for a gcd of such parts.
+   * A wider part is a bignum's payload, in whole limbs of 8 rounded up: `8k + 1` to `8k + 8` bytes count `k + 1`, and
+   * a canonical bignum has at least 9 bytes, so 2 limbs.
+   */
+  private def partLimbs(bytes: Long): Long =
+    if (bytes <= 8L) 0L else (bytes - 1L) / 8L + 1L
+
+  /**
    * Schedule v2's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, and
    * `resultByte` in those of 2026-12-05 (GasRatios against the anchor, jlvm.md §7 "Calibration"), rounded up: the JVM
    * is the higher backend for each, Rust about 1.7 to 1.8 times lower for exponents and rationals and about 3 to 9
@@ -78,7 +88,7 @@ object IoCharges {
   val V2: IoCharges = IoCharges(
     programByte = Gas(208),
     dataByte = Gas(49),
-    inputRationalLimbs2 = Gas(3),
+    inputRationalLimbs2 = Gas(5),
     literalExponent = Gas(6),
     resultByte = Gas(27)
   )

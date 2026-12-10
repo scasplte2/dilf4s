@@ -92,16 +92,20 @@ SUITES = {
     Suite.IO_PARSE: named('dataByte', Work.PARSE_DATA, (f'parse data: {v}' for v in ORDINARY))
     + named('programByte', Work.PARSE_PROGRAM, (f'parse program: {p}' for p in PROGRAMS)),
     # each width's Fibonacci pair (Euclid's worst case) beside its Jacobsthal pair (a worst case of the binary gcd's,
-    # which the JVM and Rust run on parts this close in length); the 4096- and 256-bit parts (512 and 32 bytes) are the
-    # narrowest of the widths charged alike, and the Jacobsthal parts of 519, 63, 47, 39, 31, 23 and 15 bytes the widest
+    # which the JVM and Rust run on parts this close in length); the charge counts each part's bytes in whole limbs of
+    # 8, rounded up, so the Jacobsthal parts of 520, 512 and 112 down to 24 bytes are the widest at their charge, and
+    # the 33-byte and 33,219-bit (4153-byte) parts the narrowest
     Suite.IO_RATIONAL: named('inputRationalLimbs2', Work.DECODE_DATA, (f'decode rationals: {r}' for r in (
         'one Fibonacci rational of 33,219-bit parts', 'one Jacobsthal rational of 33,219-bit parts',
-        'one hashed rational of 33,219-bit parts', '64 Jacobsthal rationals of 4152-bit parts',
+        'one hashed rational of 33,219-bit parts', '64 Jacobsthal rationals of 4160-bit parts',
         '64 Fibonacci rationals of 4096-bit parts', '64 Jacobsthal rationals of 4096-bit parts',
-        '2048 Jacobsthal rationals of 504-bit parts', '3072 Jacobsthal rationals of 376-bit parts',
-        '4096 Jacobsthal rationals of 312-bit parts', '4096 Fibonacci rationals of 256-bit parts',
-        '4096 Jacobsthal rationals of 256-bit parts', '5120 Jacobsthal rationals of 248-bit parts',
-        '7168 Jacobsthal rationals of 184-bit parts', '10,240 Jacobsthal rationals of 120-bit parts',
+        '768 Jacobsthal rationals of 896-bit parts', '896 Jacobsthal rationals of 832-bit parts',
+        '1024 Jacobsthal rationals of 768-bit parts', '1152 Jacobsthal rationals of 704-bit parts',
+        '1280 Jacobsthal rationals of 640-bit parts', '1536 Jacobsthal rationals of 576-bit parts',
+        '1792 Jacobsthal rationals of 512-bit parts', '2048 Jacobsthal rationals of 448-bit parts',
+        '2560 Jacobsthal rationals of 384-bit parts', '3072 Jacobsthal rationals of 320-bit parts',
+        '3072 Jacobsthal rationals of 258-bit parts', '4096 Fibonacci rationals of 256-bit parts',
+        '4096 Jacobsthal rationals of 256-bit parts', '5120 Jacobsthal rationals of 192-bit parts',
         '4096 rationals of 64-bit parts', '65,536 rationals 1/3'))),
     Suite.IO_EXPONENT: named('literalExponent', Work.PARSE_PROGRAM, (f'parse program: 64 literals {x}' for x in (
         '7e-9999', '7e-999', '7e-99', '7e-9', '8e9999')))
@@ -331,7 +335,7 @@ def selftest():
             assert error == expected, f'{error!r} != {expected!r}'
         else:
             raise AssertionError(f'expected {expected!r}')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 16, 6, 17, 8, 8, 3, 6], [len(SUITES[s]) for s in Suite]
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 22, 6, 17, 8, 8, 3, 6], [len(SUITES[s]) for s in Suite]
     assert all(len({c.name for c in SUITES[s]}) == len(SUITES[s]) for s in Suite)
     assert [c.work for c in SUITES[Suite.IO_EXPONENT]] == [Work.PARSE_PROGRAM] * 5 + [Work.PARSE_DATA]
     assert Dedup(Kind.INT, 5, Order.PERMUTED, Operation.INTERSECT).expected() == [

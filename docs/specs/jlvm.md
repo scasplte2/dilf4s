@@ -943,10 +943,15 @@ Schedule v2 adds five rates, each charged before the work it pays for, from a si
   about four times as much a byte as reading data, so each has its own rate. Charged first, from the lengths alone,
   before any byte is decoded or parsed. Under a schedule with these rates the limit is therefore checked (`Limit`, no
   gas used) before the inputs are read, not after as in v1.
-- **Rationals.** `inputRationalLimbs2` per unit of `(GcdLimbs + ⌊n/8⌋ + ⌊d/8⌋)^2` for each non-integer rational an
+- **Rationals.** `inputRationalLimbs2` per unit of `(GcdLimbs + L(n) + L(d))^2` for each non-integer rational an
   input holds, where `n` and `d` are the encoded widths in bytes of its numerator and denominator: a bignum's (tag 2
   or 3) byte-string length, or the head argument's width (0, 1, 2, 4 or 8) for a part of major type 0 or 1, as the
-  encoding states them. Charged when the decoder reaches the rational, before it is built or its gcd taken.
+  encoding states them. `L(w)` is 0 for `w ≤ 8`, a value below 2^64 held in its head, and `⌈w/8⌉` otherwise, a
+  bignum's payload in whole limbs of 8 bytes rounded up: a canonical bignum has at least 9 bytes (a shorter one is
+  `BignumInRange`), so `L` is 2 or more for one, and payloads of `8k + 1` to `8k + 8` bytes count `k + 1`. A part in
+  its head counts no limbs because `GcdLimbs`' fixed 8 pays for a gcd of word-sized parts: such rationals measure at
+  most about 2.5 gas a unit on 64 units, half the rate. Charged when the decoder reaches the rational, before it is
+  built or its gcd taken.
 - **Exponents.** `literalExponent` per unit of each number literal's exponent magnitude in a program's or the data's
   text (the units the JSON exponent budget counts, `canonical-encoding.md` §3). Charged when the parser reaches the
   literal, before it is converted.
@@ -983,7 +988,7 @@ most 8.2. Schedule v1 is unchanged: its evaluations charge none of these.
 
 <!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
 
-Schedule v2, inputs and results (provisional): `programByte` 208, `dataByte` 49, `inputRationalLimbs2` 3, `literalExponent` 6, `resultByte` 27.
+Schedule v2, inputs and results (provisional): `programByte` 208, `dataByte` 49, `inputRationalLimbs2` 5, `literalExponent` 6, `resultByte` 27.
 
 <!-- io-charges: end -->
 

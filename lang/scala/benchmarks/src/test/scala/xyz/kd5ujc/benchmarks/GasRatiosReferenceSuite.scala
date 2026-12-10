@@ -35,7 +35,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       allowedCpus = Some(1)
     )
 
-  test("the export holds exactly 431 cases, and both nested results are 1024 chains of 250 arrays, 257,027 bytes") {
+  test("the export holds exactly 437 cases, and both nested results are 1024 chains of 250 arrays, 257,027 bytes") {
     // 1024 chains in an array (a 3-byte head), each 250 one-element arrays around a zero: 251 one-byte heads. A result
     // case is charged its bytes past its baseline's, `null`'s one
     val chains = (ByteVector(0x99, 0x04, 0x00) +: Vector.fill(1024)(ByteVector.fill(250)(0x81) :+ 0.toByte)).reduce(_ ++ _)
@@ -53,7 +53,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           }
         }
         expect
-          .same(431, cases.size)
+          .same(437, cases.size)
           .and(expect.same(257027L, chains.size))
           .and(
             expect.same(
@@ -64,7 +64,10 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     }
   }
 
-  /** Where a rational case's parts sit among the widths charged alike: `8k` to `8k + 7` bytes each, in whole limbs. */
+  /**
+   * Where a rational case's parts sit among the widths charged alike: `8k + 1` to `8k + 8` bytes each, in whole limbs
+   * rounded up.
+   */
   sealed private trait Step
 
   private object Step {
@@ -74,9 +77,6 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
 
     /** The widest at its charge: a byte more in either part raises it. */
     case object Widest extends Step
-
-    /** At the width bound ([[CanonicalValue.MaxRationalBits]]), past which a part is refused before any charge. */
-    case object Bound extends Step
   }
 
   pureTest("each Jacobsthal rational case: consecutive, coprime, that wide, charged exactly, at an end of its charge's widths") {
@@ -88,36 +88,49 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     def decoded(c:  GasCase) = ByteVector.fromHex(c.program).map(Cbor.decode(_))
     def shown(c:    GasCase) = (c.adjust, c.group, c.work)
     // each Jacobsthal case: how many rationals, their larger part's width in bits and both parts' in bytes, the units
-    // charged for them, (8 + 2⌊b/8⌋)^2 a rational whose parts are both b bytes, where its parts sit at that charge, and
-    // whether a Fibonacci case of its count and width is charged alike beside it
+    // charged for them, (8 + 2⌈b/8⌉)^2 a rational whose parts are both b bytes, where its parts sit at that charge, and
+    // whether a Fibonacci case of its count and width is charged alike beside it. The widest parts at the bound,
+    // CanonicalValue.MaxRationalBits, are the narrowest at their charge; a part any wider is refused before any charge
     val shapes = List(
-      ("one", "rational", 1, CanonicalValue.MaxRationalBits, 4153L, 1046L * 1046L, Step.Bound, true),
-      ("64", "rationals", 64, 4152, 519L, 64L * 136L * 136L, Step.Widest, false),
-      ("64", "rationals", 64, 4096, 512L, 64L * 136L * 136L, Step.Narrowest, true),
-      ("2048", "rationals", 2048, 504, 63L, 2048L * 22L * 22L, Step.Widest, false),
-      ("3072", "rationals", 3072, 376, 47L, 3072L * 18L * 18L, Step.Widest, false),
-      ("4096", "rationals", 4096, 312, 39L, 4096L * 16L * 16L, Step.Widest, false),
-      ("4096", "rationals", 4096, 256, 32L, 4096L * 16L * 16L, Step.Narrowest, true),
-      ("5120", "rationals", 5120, 248, 31L, 5120L * 14L * 14L, Step.Widest, false),
-      ("7168", "rationals", 7168, 184, 23L, 7168L * 12L * 12L, Step.Widest, false),
-      ("10,240", "rationals", 10240, 120, 15L, 10240L * 10L * 10L, Step.Widest, false)
+      ("one", "rational", 1, CanonicalValue.MaxRationalBits, 4153L, 1048L * 1048L, Step.Narrowest, true),
+      ("64", "rationals", 64, 4160, 520L, 64L * 138L * 138L, Step.Widest, false),
+      ("64", "rationals", 64, 4096, 512L, 64L * 136L * 136L, Step.Widest, true),
+      ("768", "rationals", 768, 896, 112L, 768L * 36L * 36L, Step.Widest, false),
+      ("896", "rationals", 896, 832, 104L, 896L * 34L * 34L, Step.Widest, false),
+      ("1024", "rationals", 1024, 768, 96L, 1024L * 32L * 32L, Step.Widest, false),
+      ("1152", "rationals", 1152, 704, 88L, 1152L * 30L * 30L, Step.Widest, false),
+      ("1280", "rationals", 1280, 640, 80L, 1280L * 28L * 28L, Step.Widest, false),
+      ("1536", "rationals", 1536, 576, 72L, 1536L * 26L * 26L, Step.Widest, false),
+      ("1792", "rationals", 1792, 512, 64L, 1792L * 24L * 24L, Step.Widest, false),
+      ("2048", "rationals", 2048, 448, 56L, 2048L * 22L * 22L, Step.Widest, false),
+      ("2560", "rationals", 2560, 384, 48L, 2560L * 20L * 20L, Step.Widest, false),
+      ("3072", "rationals", 3072, 320, 40L, 3072L * 18L * 18L, Step.Widest, false),
+      ("3072", "rationals", 3072, 258, 33L, 3072L * 18L * 18L, Step.Narrowest, false),
+      ("4096", "rationals", 4096, 256, 32L, 4096L * 16L * 16L, Step.Widest, true),
+      ("5120", "rationals", 5120, 192, 24L, 5120L * 14L * 14L, Step.Widest, false)
     )
     val names = expect.same(
       List(
         "one Fibonacci rational of 33,219-bit parts",
         "one Jacobsthal rational of 33,219-bit parts",
         "one hashed rational of 33,219-bit parts",
-        "64 Jacobsthal rationals of 4152-bit parts",
+        "64 Jacobsthal rationals of 4160-bit parts",
         "64 Fibonacci rationals of 4096-bit parts",
         "64 Jacobsthal rationals of 4096-bit parts",
-        "2048 Jacobsthal rationals of 504-bit parts",
-        "3072 Jacobsthal rationals of 376-bit parts",
-        "4096 Jacobsthal rationals of 312-bit parts",
+        "768 Jacobsthal rationals of 896-bit parts",
+        "896 Jacobsthal rationals of 832-bit parts",
+        "1024 Jacobsthal rationals of 768-bit parts",
+        "1152 Jacobsthal rationals of 704-bit parts",
+        "1280 Jacobsthal rationals of 640-bit parts",
+        "1536 Jacobsthal rationals of 576-bit parts",
+        "1792 Jacobsthal rationals of 512-bit parts",
+        "2048 Jacobsthal rationals of 448-bit parts",
+        "2560 Jacobsthal rationals of 384-bit parts",
+        "3072 Jacobsthal rationals of 320-bit parts",
+        "3072 Jacobsthal rationals of 258-bit parts",
         "4096 Fibonacci rationals of 256-bit parts",
         "4096 Jacobsthal rationals of 256-bit parts",
-        "5120 Jacobsthal rationals of 248-bit parts",
-        "7168 Jacobsthal rationals of 184-bit parts",
-        "10,240 Jacobsthal rationals of 120-bit parts",
+        "5120 Jacobsthal rationals of 192-bit parts",
         "4096 rationals of 64-bit parts",
         "65,536 rationals 1/3"
       ).map(n => s"decode rationals: $n"),
@@ -132,11 +145,10 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         val rational = FixtureFailure.get(CanonicalValue.number(FixtureFailure.get(Ratio.of(pair._1, pair._2))))
         val value = FixtureFailure.get(CanonicalValue.array(Vector.fill(n)(rational)))
         val charged = Some((io.inputRationalLimbs2.value * units, "inputRationalLimbs2", Work.DecodeData))
-        // the limbs a rational of two `bytes`-byte parts is charged for, and the charge on `l` limbs
-        val limbs = 8L + 2L * (bytes / 8L)
+        // the limbs a rational of two `bytes`-byte parts is charged for, and the charge on `l` limbs. Every part here is
+        // a bignum's payload of at least 24 bytes, so one a byte wider or narrower is a bignum's too
+        val limbs = 8L + 2L * ((bytes + 7L) / 8L)
         def squared(l: Long) = io.inputRationalLimbs2.value * l * l
-        // the encoded width of a part one byte wider, the narrowest such: a bignum's, or a head argument's of 8 bytes
-        val wider = IoCases.width(BigInt(1) << (8 * bytes.toInt))
         val placed = step match {
           case Step.Narrowest =>
             expect.same(
@@ -144,8 +156,10 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
               (io.rational(bytes - 1L, bytes).value, io.rational(bytes, bytes - 1L).value)
             )
           case Step.Widest =>
-            expect.same((squared(limbs + 1L), squared(limbs + 1L)), (io.rational(wider, bytes).value, io.rational(bytes, wider).value))
-          case Step.Bound => expect.same(CanonicalValue.MaxRationalBits, bits)
+            expect.same(
+              (squared(limbs + 1L), squared(limbs + 1L)),
+              (io.rational(bytes + 1L, bytes).value, io.rational(bytes, bytes + 1L).value)
+            )
         }
         acc
           .and(expect.same(pair, IoCases.jacobsthal(bits)))
@@ -159,6 +173,19 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           .and(expect.same(squared(limbs), io.rational(bytes, bytes).value))
           .and(placed)
     }
+  }
+
+  pureTest("the rationals whose parts are held in their heads are charged the gcd limbs alone, 64 units each") {
+    // a part of at most 8 bytes counts no limbs, whatever its head's argument width (8 bytes here, none for 1 and 3)
+    val io = IoCharges.V2
+    def shown(name: String) =
+      IoCases.rationalCases.find(_.name == s"decode rationals: $name").map(c => (c.adjust, c.group, c.work))
+    def charged(n: Long) = Some((io.inputRationalLimbs2.value * 64L * n, "inputRationalLimbs2", Work.DecodeData))
+    expect
+      .same((8L, 8L), (IoCases.width((BigInt(1) << 63) + 1), IoCases.width(BigInt(1) << 63)))
+      .and(expect.same((0L, 0L), (IoCases.width(BigInt(1)), IoCases.width(BigInt(3)))))
+      .and(expect.same(charged(4096L), shown("4096 rationals of 64-bit parts")))
+      .and(expect.same(charged(65536L), shown("65,536 rationals 1/3")))
   }
 
   test("the BN254, Poseidon and Merkle path cases take their fixtures from the committed jlvm_v2.json: exactly these") {
