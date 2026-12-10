@@ -103,7 +103,7 @@ describe("the generated models hold every vector file", { timeout: 60_000 }, () 
     const program = '{"jlvm":1,"expr":{"op":"+","args":[{"lit":1},{"var":"x","default":{"path":{"lit":"y"}}},{"map":{"k":{}}}]}}';
     const value = expectOk(json.parse(program), "canonical JSON");
     const decoded = models.jlvm.JlvmProgram.decode(value);
-    if (!decoded.ok) throw new Error(describeFailure(decoded.error));
+    if (!decoded.ok) throw new Error(describeFailure(decoded.error), { cause: decoded.error });
     expect(expectOk(json.renderWithin(expectOk(models.jlvm.JlvmProgram.encode(decoded.value), "encodes"), json.MAX_RENDER_BYTES), "renders")).toBe(
       expectOk(json.renderWithin(value, json.MAX_RENDER_BYTES), "renders"),
     );

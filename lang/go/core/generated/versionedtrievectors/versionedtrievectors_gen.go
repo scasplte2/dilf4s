@@ -716,6 +716,15 @@ func AllVtKind() []VtKind {
 	return []VtKind{VtKindState, VtKindHistorical, VtKindVersion, VtKindAsOf, VtKindHead, VtKindVersions}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x VtKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *VtKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[VtKind])(s, depth, x)
+}
+
 // EncodeVtKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeVtKind(x VtKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "VtKind", at)
@@ -1722,6 +1731,15 @@ func (x VtVersionCheck) Valid() bool {
 // AllVtVersionCheck is every member of VtVersionCheck, in schema order: a fresh slice.
 func AllVtVersionCheck() []VtVersionCheck {
 	return []VtVersionCheck{VtVersionCheckReplica, VtVersionCheckHistorical}
+}
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x VtVersionCheck) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *VtVersionCheck) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[VtVersionCheck])(s, depth, x)
 }
 
 // EncodeVtVersionCheck is the canonical value of x; a value that is not a member is a TypeMismatch.

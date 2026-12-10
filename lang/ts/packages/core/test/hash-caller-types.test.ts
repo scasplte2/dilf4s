@@ -30,7 +30,7 @@ import {
   type SchemaReason,
   Value,
 } from "../src/index.js";
-import { isDomainTag as isDomainTagOf, isLocalBuffer, isStableBuffer, MAX_OUTPUT_SIZE, ownBytes, ownCopy } from "../src/internal.js";
+import { isDomainTag as isDomainTagOf, isStableBuffer, MAX_OUTPUT_SIZE, onePassView, ownCopy } from "../src/internal.js";
 import { expectOk, int } from "./vectors.js";
 
 /** A growable SharedArrayBuffer and a resizable ArrayBuffer (ES2024, in Node 20+), which the TypeScript lib does not yet type. */
@@ -322,14 +322,18 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
     }
   });
 
-  it("the byte boundary: measured first, refused past its bound uncopied, a view of stable memory, else one copy", () => {
+  it("the byte boundary: measured first, refused past its bound uncopied, else one copy; a one-pass view of stable memory", () => {
     const local = new Uint8Array(64);
-    expect(ownBytes(new Uint8Array(65), MAX_OUTPUT_SIZE), "past the bound: its length, nothing copied").toBe(65);
-    expect(ownCopy(new Uint8Array(65), MAX_OUTPUT_SIZE), "past the bound, for a copy too").toBe(65);
-    expect(ownBytes(5, 64), "not bytes").toBeUndefined();
-    const view = ownBytes(local, MAX_OUTPUT_SIZE) as Uint8Array;
-    expect(view.buffer, "this realm's own fixed ArrayBuffer: a view, nothing copied").toBe(local.buffer);
-    expect((ownCopy(local, 64) as Uint8Array).buffer === local.buffer, "ownCopy always copies").toBe(false);
+    expect(ownCopy(new Uint8Array(65), MAX_OUTPUT_SIZE), "past the bound: its length, nothing copied").toBe(65);
+    expect(onePassView(new Uint8Array(65), MAX_OUTPUT_SIZE), "past the bound, for a one-pass view too").toBe(65);
+    expect(ownCopy(5, 64), "not bytes").toBeUndefined();
+    expect(onePassView(5, 64), "not bytes, for a one-pass view").toBeUndefined();
+    const own = ownCopy(local, MAX_OUTPUT_SIZE) as Uint8Array;
+    expect(own.buffer === local.buffer, "this realm's own fixed ArrayBuffer is copied too: its bytes may change").toBe(false);
+    local[0] = 7;
+    expect(own[0], "the snapshot keeps the bytes as they were").toBe(0);
+    const view = onePassView(local, MAX_OUTPUT_SIZE) as Uint8Array;
+    expect(view.buffer, "a one-pass reader's view of this realm's own fixed ArrayBuffer: nothing copied").toBe(local.buffer);
     const spoofed = new SharedArrayBuffer(4);
     Object.setPrototypeOf(spoofed, ArrayBuffer.prototype);
     for (const [name, memory] of [
@@ -338,19 +342,19 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
       ["a resizable ArrayBuffer", new Uint8Array(new Resizable(4, { maxByteLength: 8 }))],
       ["another realm's", runInNewContext("new Uint8Array(4)") as Uint8Array],
     ] as const) {
-      const got = ownBytes(memory, 64) as Uint8Array;
-      expect(got.buffer === memory.buffer, `${name}: copied once`).toBe(false);
+      const got = onePassView(memory, 64) as Uint8Array;
+      expect(got.buffer === memory.buffer, `${name}: copied once, even for one pass`).toBe(false);
       expect(isStableBuffer(memory), `${name} is not stable memory`).toBe(false);
     }
     expect(MAX_OUTPUT_SIZE, "the longest digest").toBe(64);
   });
 
-  it("an entry point copies no local argument: a 64 MiB digest input and its hex are read in place", { timeout: 60_000 }, () => {
+  it("an entry point copies no unbounded argument whole: a 64 MiB digest input goes in one reused 64 KiB piece, its hex in place", { timeout: 60_000 }, () => {
     const big = new Uint8Array(64 << 20);
     const before = process.memoryUsage().arrayBuffers;
     expectOk(digest(sha, big), "digests");
     expectOk(hashParts(sha, [big, big]), "hashes the parts");
-    expect(process.memoryUsage().arrayBuffers - before, "no copy of the 64 MiB input").toBeLessThan(1 << 20);
+    expect(process.memoryUsage().arrayBuffers - before, "no whole copy of the 64 MiB input").toBeLessThan(1 << 20);
   });
 
   it("digestFromBytes owns what it returns: a shared buffer a worker grows, or one given ArrayBuffer's prototype", { timeout: 30_000 }, async () => {
@@ -406,12 +410,12 @@ describe("the hash API refuses an argument of the wrong type as TypeMismatch, ne
   });
 
   it("shared memory is told apart by the engine's brand check, never by its prototype", () => {
-    expect(isLocalBuffer(new Uint8Array(4)), "this realm's ArrayBuffer").toBe(true);
-    expect(isLocalBuffer(new Uint8Array(new SharedArrayBuffer(4))), "a SharedArrayBuffer").toBe(false);
+    expect(isStableBuffer(new Uint8Array(4)), "this realm's ArrayBuffer").toBe(true);
+    expect(isStableBuffer(new Uint8Array(new SharedArrayBuffer(4))), "a SharedArrayBuffer").toBe(false);
     const spoofed = new SharedArrayBuffer(4);
     Object.setPrototypeOf(spoofed, ArrayBuffer.prototype);
-    expect(isLocalBuffer(new Uint8Array(spoofed)), "a SharedArrayBuffer given ArrayBuffer's prototype").toBe(false);
-    expect(isLocalBuffer(runInNewContext("Uint8Array.of(1, 2)") as Uint8Array), "another realm's").toBe(false);
+    expect(isStableBuffer(new Uint8Array(spoofed)), "a SharedArrayBuffer given ArrayBuffer's prototype").toBe(false);
+    expect(isStableBuffer(runInNewContext("Uint8Array.of(1, 2)") as Uint8Array), "another realm's").toBe(false);
   });
 
   it("the algorithm list cannot be extended by a caller", () => {

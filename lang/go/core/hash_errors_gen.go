@@ -63,6 +63,15 @@ func AllExpansionRefusal() []ExpansionRefusal {
 	return []ExpansionRefusal{ExpansionRefusalEmptyDst, ExpansionRefusalOutputLength}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x ExpansionRefusal) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *ExpansionRefusal) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[ExpansionRefusal])(s, depth, x)
+}
+
 // EncodeExpansionRefusal is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeExpansionRefusal(x ExpansionRefusal, at Encoding) (Value, error) {
 	return EncodeTextChoice(x, x.Valid(), "ExpansionRefusal", at)
@@ -128,6 +137,15 @@ func (x HashAlgorithm) Valid() bool {
 // AllHashAlgorithm is every member of HashAlgorithm, in schema order: a fresh slice.
 func AllHashAlgorithm() []HashAlgorithm {
 	return []HashAlgorithm{HashAlgorithmSha256, HashAlgorithmSha512, HashAlgorithmSha3_256, HashAlgorithmSha3_512, HashAlgorithmKeccak256, HashAlgorithmBlake2b256, HashAlgorithmBlake2b512}
+}
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x HashAlgorithm) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *HashAlgorithm) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[HashAlgorithm])(s, depth, x)
 }
 
 // EncodeHashAlgorithm is the canonical value of x; a value that is not a member is a TypeMismatch.
@@ -471,6 +489,15 @@ func (x HashErrorKind) Valid() bool {
 // AllHashErrorKind is every member of HashErrorKind, in schema order: a fresh slice.
 func AllHashErrorKind() []HashErrorKind {
 	return []HashErrorKind{HashErrorKindInvalidLength, HashErrorKindInvalidHex, HashErrorKindInvalidDomainTag, HashErrorKindInvalidExpansion, HashErrorKindUnknownAlgorithm}
+}
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x HashErrorKind) ShowAt(s *Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (Show).
+func (x *HashErrorKind) ShowPointer(s *Show, depth int) {
+	ShowPointerOf(ShowValue[HashErrorKind])(s, depth, x)
 }
 
 // EncodeHashErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.

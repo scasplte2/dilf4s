@@ -115,9 +115,9 @@ describe("the gas table", () => {
 describe("the published schedule", () => {
   const run = (limit: number): string => {
     const p = parse('{"+": [1, 2]}');
-    if (!p.ok) throw new Error("parses");
+    if (!p.ok) throw new Error("parses", { cause: p.error });
     const o = evaluate(p.value, Value.null, { gasLimit: limit });
-    if (!o.ok) throw new Error("evaluates");
+    if (!o.ok) throw new Error("evaluates", { cause: o.error });
     return o.value.result.ok ? `value at ${o.value.gasUsed.toString()}` : o.value.result.error.kind;
   };
 
@@ -155,7 +155,7 @@ describe("the published schedule", () => {
 
   it("is the only schedule evaluate takes: one a caller builds or copies, however alike, is refused", () => {
     const p = parse("1");
-    if (!p.ok) throw new Error("parses");
+    if (!p.ok) throw new Error("parses", { cause: p.error });
     for (const schedule of [{ ...SCHEDULE_V1 }, { ...SCHEDULE_V1, costs: { ...SCHEDULE_V1.costs } }, Object.create(SCHEDULE_V1) as typeof SCHEDULE_V1]) {
       expect(evaluate(p.value, Value.null, { schedule })).toStrictEqual({ ok: false, error: { kind: "TypeMismatch", reason: { kind: "ArgumentType", expected: "gasSchedule", position: 2 } } });
     }

@@ -25,8 +25,8 @@ async function tamper(): Promise<readonly boolean[]> {
 async function observe(): Promise<unknown> {
   const core = await import("@kd5ujc/dilf4s-core");
   const jlvm = await import("../src/index.js");
-  const ok = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: false }): T => {
-    if (!r.ok) throw new Error("expected a success");
+  const ok = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }): T => {
+    if (!r.ok) throw new Error("expected a success", { cause: r.error });
     return r.value;
   };
   const form = (version: bigint, op: string): Value =>

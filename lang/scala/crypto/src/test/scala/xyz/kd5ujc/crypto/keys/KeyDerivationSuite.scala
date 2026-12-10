@@ -8,6 +8,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.crypto.CryptoFixtureFailure
 import xyz.kd5ujc.crypto.signing._
+import xyz.kd5ujc.test.fixture
 
 import io.circe.{ACursor, Json, parser}
 import scodec.bits.{ByteVector, hex}
@@ -457,7 +458,7 @@ object KeyDerivationSuite extends SimpleIOSuite {
       case (v, i) =>
         val sk = new SigningKey[Ed25519Bip32](hx(v, "inputs", "secretKey").take(64))
         val msg = hx(v, "inputs", "message")
-        val sig = Ed25519Bip32.signer.sign(sk, msg)
+        val sig = Ed25519Bip32.signer.sign(sk, msg).fixture
         val vk = Ed25519Bip32.publicKeyOf.verifyingKey(sk)
         val published = Signature[Ed25519Bip32](hx(v, "outputs", "signature"))
         expect

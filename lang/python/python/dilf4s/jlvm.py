@@ -31,7 +31,7 @@ from dilf4s._native import jlvm_parse_value as parse_value
 from dilf4s._native import jlvm_render as render
 from dilf4s._native import jlvm_statement as statement
 from dilf4s._proved_types import (
-    BindingNameTooLarge,
+    BindingNameUnencodable,
     BindingsMismatch,
     BindingValueTooLarge,
     DuplicateBinding,
@@ -120,7 +120,7 @@ __all__ = [
     "RESULT_TAG",
     "VERSION",
     "AmbiguousPath",
-    "BindingNameTooLarge",
+    "BindingNameUnencodable",
     "BindingValueTooLarge",
     "BindingsMismatch",
     "Compiled",

@@ -157,9 +157,9 @@ object OpCoverageCases extends IOApp {
     val schnorr = secp.bip340SeedDerivation.fromSeed(seed(3)).fixture
     val m32 = ByteVector.fill(32)(7)
     val bip340 = secp.bip340SignWithAux(schnorr.signing, Message32.from(m32).fixture, ByteVector.fill(32)(0)).fixture
-    scheme(Op.Ed25519Verify, ed.verifying.bytes, Ed25519.signer.sign(ed.signing, message).bytes, message, other) ++
-    scheme(Op.Ed25519VerifyStrict, ed.verifying.bytes, Ed25519.signer.sign(ed.signing, message).bytes, message, other) ++
-    scheme(Op.Secp256k1Verify, ec.verifying.bytes, secp.ecdsaSigner.sign(ec.signing, message).bytes, message, other) ++
+    scheme(Op.Ed25519Verify, ed.verifying.bytes, Ed25519.signer.sign(ed.signing, message).fixture.bytes, message, other) ++
+    scheme(Op.Ed25519VerifyStrict, ed.verifying.bytes, Ed25519.signer.sign(ed.signing, message).fixture.bytes, message, other) ++
+    scheme(Op.Secp256k1Verify, ec.verifying.bytes, secp.ecdsaSigner.sign(ec.signing, message).fixture.bytes, message, other) ++
     scheme(Op.Bip340Verify, schnorr.verifying.bytes, bip340.bytes, m32, ByteVector.fill(32)(8)) :+
     probe("a message not 32 bytes", Op.Bip340Verify, CBytes(schnorr.verifying.bytes), CBytes(message), CBytes(bip340.bytes))
   }

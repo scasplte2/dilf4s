@@ -5,7 +5,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 
 import cats.syntax.all._
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, DecodeFailure, Preview}
+import xyz.kd5ujc.core.canonical.{Codec, DecodeFailure, Preview}
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.jlvm.{JlvmVectors, Site}
 import xyz.kd5ujc.models.{jlvm_errors => views}
@@ -22,7 +22,7 @@ enum WireError {
   case InvalidUtf8(cause: Throwable)
   case SourceChoice(name: String, program: Boolean, form: Boolean)
   case Keys(required: Set[String], optional: Set[String], actual: Set[String])
-  case Canonical(cause: CanonicalError)
+  case Canonical(cause: Codec.Refusal)
   case Decode(cause: DecodeFailure)
 }
 

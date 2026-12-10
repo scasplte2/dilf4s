@@ -286,7 +286,32 @@ lazy val modelsGen = project.in(file("models-gen"))
       Libraries.cats,
       Libraries.catsEffect,
       Libraries.catsParse
-    )
+    ),
+    // the emitter's fixtures (lang/rust/fixtures/schemas, package xyz.kd5ujc.fixtures) and Scala's own
+    // (models-gen/src/test/cddl, package xyz.kd5ujc.walkfixtures), generated as Scala and compiled with the tests, which
+    // run the walks of the models that hold themselves in each place a field can
+    Test / sourceGenerators += Def.task {
+      val log = streams.value.log
+      val root = (ThisBuild / repositoryRoot).value
+      val sets = Seq(
+        (root / "lang" / "rust" / "fixtures" / "schemas", "dilf4s-fixtures", "xyz.kd5ujc.fixtures"),
+        (baseDirectory.value / "src" / "test" / "cddl", "walk-fixtures", "xyz.kd5ujc.walkfixtures")
+      )
+      val cp = (Compile / fullClasspath).value.files
+      val genRunner = (Compile / runner).value
+      val generatorClasses = ((Compile / classDirectory).value ** "*.class").get
+      val inputs = (sets.flatMap(set => (set._1 ** "*.cddl").get) ++ generatorClasses).toSet
+      val outs = sets.map(set => (Test / sourceManaged).value / set._2)
+      val cached = FileFunction.cached(streams.value.cacheDirectory / "fixtures-gen", FilesInfo.hash) { _ =>
+        outs.foreach(IO.delete)
+        sets.zip(outs).foreach {
+          case ((schemas, _, pkg), out) =>
+            genRunner.run("xyz.kd5ujc.modelsgen.Main", cp, Seq(schemas.getAbsolutePath, out.getAbsolutePath, pkg), log).get
+        }
+        outs.flatMap(out => (out ** "*.scala").get).toSet
+      }
+      cached(inputs).toSeq.sortBy(_.getAbsolutePath)
+    }.taskValue
   )
   .dependsOn(core % Test, sharedTest % Test)
 

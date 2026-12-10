@@ -123,7 +123,9 @@ A revoked Proxy (or a Proxy whose target is one, or an object whose prototypes r
 the object lacks would meet, or an object with more than 4096 prototypes, `Object.prototype` not counted, whose links past that the guard does not ask:
 a chain far past any a program builds by design, and endless when a Proxy's trap makes it so) is refused like any other argument of the wrong type, as a
 `TypeMismatch`, in all three packages: every array and object reader first asks `Array.isArray` through core's one
-guard, whose catch sees only the engine's refusal of such an object (the call runs no caller code), and a function a
+guard, whose catch sees only the engine's refusal of such an object (the call runs no caller code), and an array
+reader asks its prototypes too, so an array whose prototypes reach one is refused even when it is empty and no read
+would meet it (`isReadableArray`), and a function a
 caller passes (an iterator's methods, a version key's, a source of randomness) is checked the same way each time it is
 called, since caller code may revoke it meanwhile. For the same reason every read of a caller's object or array after
 its first goes through the guard too (a getter or trap an earlier read ran may have revoked it), and what such a read
@@ -135,22 +137,40 @@ frozen results, shared but for a refusal keeping what a foreign call threw (core
 its call.
 
 **Caller bytes.** Every caller byte argument of a public function in core's hash API, proofs and signing passes once
-through core's one boundary (`ownBytes` and its forms, in `lang/scala/core/src/bytes.ts`). It is measured by its internal length
+through core's one boundary (`ownCopy` and its forms, in `lang/ts/packages/core/src/bytes.ts`). It is measured by its internal length
 through one fixed-length view (never its own `length`, so a subclass is not believed) against its bound: a fixed
 field's width, a key's bound, or none for a message or data to hash. Past the bound nothing is copied, and the boundary
 refuses nothing: the length flows on to the check that refused such bytes before (a digest's size, a key's mode, a
 leaf's weight), at the stage the specs and `refusals_v2.json` pin, so an oversized argument is refused exactly where a
 shorter wrong-sized one is. It flows as an `Oversized` value, a type of its own that the compiler keeps apart from
 bytes: nothing hashes, compares, encodes or returns one, and only a size check narrows a measured value to bytes. The
-boundary refuses only what is not bytes, as a `TypeMismatch`. Within the bound it is that
-view when its memory is stable (this realm's own `ArrayBuffer`, unshared and not resizable by the engine's brand
-checks, never by a prototype), which nothing changes while the SDK runs without calling caller code, so nothing is
-copied; and otherwise one copy of that view, so shared, resizable or another realm's memory is read from one snapshot.
-Bytes kept, or still in use while caller code may run (a later getter, a caller's function), are always copied once.
-Past the boundary, internals read only what it gave, never the caller's object again, so no byte read twice (a signer's
-nonce and challenge, a try-and-increment hash's tries, a trie walk's branch bit and segment) can differ between the
-reads. A test scans the sources, and fails on a planted violation, so no public-facing code reads caller bytes around
-the boundary.
+boundary refuses only what is not bytes, as a `TypeMismatch`. Within the bound, every input
+is snapshotted once: one copy of that view, which only the SDK holds. No implementation may read a caller's mutable
+buffer twice. A caller's memory can change at any moment while the SDK runs, whatever it is: another thread writes a
+`SharedArrayBuffer`, the host's asynchronous I/O (Node's `crypto.randomFill`, `fs.read`, a stream) writes even this
+realm's own unshared `ArrayBuffer` from another thread while JavaScript runs, and caller code the SDK calls (a getter,
+a replaced host generator, which a blinded multiplication may ask) can write it too. So past the boundary internals
+read only the snapshot, never the caller's object again, and no byte read twice (a signer's nonce and challenge, a
+try-and-increment hash's tries, a verifier's decoding and hashing of a key, a decoder's check and its decoding, a trie
+walk's branch bit and segment) can differ between the reads: two messages under one nonce would give a signing key
+away, and a verdict would be on no single input. The one exception is a reader that reads each byte once, in one pass,
+and runs no caller code meanwhile: it reads the caller's memory in place when that memory is stable (this realm's own
+`ArrayBuffer`, unshared and not resizable by the engine's brand checks, never by a prototype, so its length cannot
+change), and otherwise one copy, so a write meanwhile changes what that one pass reads, never two reads apart. Bytes
+rendered as hexadecimal are read so. Data to hash, which has no bound, is read so into private pieces of at most 64 KiB,
+and only those pieces reach the hash function: a hash function may read its input more than once (BLAKE2b reads a
+block's words again in each round of its compression). The hash function's methods can be a caller's (noble's
+prototypes are reachable and writable), so caller code may run before the first piece (while a prefix, such as a tagged
+hash's tag, is hashed) and between two pieces: the data's length is taken with the data, before anything is hashed,
+and read again from its internal slot before each piece, so data detached meanwhile is refused as a `TypeMismatch` of
+its argument, never read past its end or hashed short or as empty (a `Hashing` keeps what it had absorbed before it).
+A piece that code detaches is replaced, never written to again. An update that code makes on a `Hashing` while one of
+its updates runs has its data copied then (one snapshot) and queued; each queued snapshot is absorbed whole, once, in
+the order made, right after that update, whether that one is absorbed or refused. When code throws out of the hash,
+its exception propagates as thrown and what is still queued stays queued, absorbed first by the stream's next update
+or digest: none is lost, absorbed twice, or interleaved with another's pieces. A test scans the sources of every package, and fails on a planted violation: no
+public-facing code reads caller bytes around the boundary, and each in-place reader is on an allowlist, by file, with
+what reads it once.
 
 <a id="caller-code"></a>**Caller code.** An exception raised by the caller's own code propagates unchanged, in all three packages: a getter,
 a Proxy's trap, a Proxy whose handler is itself revoked or otherwise unusable (the engine throws while running the
@@ -226,11 +246,9 @@ object or class it reaches that is not frozen; another tries every write on a ke
 prototype, and on the tables, in strict and in sloppy code, and checks that no verdict changes.
 
 Caller bytes are read through the typed array's internal slots, so a subclass that overrides `length`, its accessors
-or its iterator is not believed. `cbor.decode` reads its input in place when its memory is an `ArrayBuffer` of the
-caller's realm (by the engine's brand check, so a `SharedArrayBuffer` given `ArrayBuffer.prototype` is not one), which
-nothing can change while the decoder runs, and copies it once first when it is a `SharedArrayBuffer` (another thread
-may write it) or another realm's; each decoded byte string is copied once into its
-value, which holds no view of the input. Scala's and Rust's types rule these arguments out, so this refusal is the
+or its iterator is not believed. `cbor.decode` copies its input once before it decodes anything, whatever memory holds
+it (the decoder reads some bytes twice: a map key's, decoded as text and compared with the next key's), and each
+decoded byte string is copied once into its value, which holds no view of the input. Scala's and Rust's types rule these arguments out, so this refusal is the
 TypeScript SDK's alone and has no conformance vector.
 
 For other-language implementers, here is the same model in CDDL (RFC 8610). This block is **informative**: it is not
@@ -270,14 +288,15 @@ Further rules:
 - **Tags 2 and 3** are only valid when the value is outside the major type 0/1 range.
 - **Decoders** MUST reject trailing bytes after the top-level item and MUST enforce a maximum nesting depth. The default limit is 256 and counts arrays and maps, empty ones included: a scalar has depth 0, and an array or map has depth one more than its deepest element (1 when empty).
 - **Bignums** (tags 2 and 3) are checked in this order, and the first failure is the refusal: the item the tag wraps
-  has a well-formed head (its own refusal: `UnexpectedEnd` when truncated, `Unsupported` for a float), of a byte
+  has a well-formed head (its own refusal, step 1 of the refusal order below: `UnexpectedEnd` when truncated,
+  `Unsupported` for a float or a simple value with a one-byte argument, a reserved value or an indefinite length), of a byte
   string (`NonCanonical`), present in full (`UnexpectedEnd`), non-empty with no leading zero byte and longer than 8
   bytes (`NonCanonical`), and at most `MaxIntegerBits` wide (`IntegerTooWide`, §1). The width is read from the length
   alone, before the integer is built: Java's `bitLength` of `m` and of `-1 - m` are both `m`'s, so either tag's width
   is `8 (len - 1)` plus the bit length of the first byte, and a bignum of 4153 bytes is within the bound exactly when its
   first byte is below `0x08`. A rational's part is checked the same way, against `MaxRationalBits` (`RationalTooWide`).
-- **Rationals** are checked in this order, and the first failure is the refusal: tag 30 wraps a 2-element array
-  (`NonCanonical`); the numerator is a canonical integer (`NonCanonical`) at most `MaxRationalBits` wide
+- **Rationals** are checked in this order, and the first failure is the refusal: the item tag 30 wraps has a
+  well-formed head (its own refusal, as for a bignum) and is a 2-element array (`NonCanonical`); the numerator is a canonical integer (`NonCanonical`) at most `MaxRationalBits` wide
   (`RationalTooWide`, §1); the same for the denominator; the denominator is at least 2
   (`NonCanonical`); and last, `gcd(|n|, d) = 1` (`NonCanonical`). A part's width is checked as soon as it is read, from
   its length before it is built, so a part too wide is refused before the next is read and before any gcd, and a
@@ -319,11 +338,12 @@ Further rules:
   (`jlvm.md` §2), so whether a model fits depends on its value alone. The default budget is 2^24
   (`limits.max-proof-weight`) in every SDK, the budget of Go's zero `Encoding` and of each SDK's encoder without a
   budget; a caller gives another to Go's `EncodingWithin`, Rust's `Codec::encode_within` and
-  `Model::to_value_within`, and TypeScript's `encodeWithin`, and the default as `DEFAULT_ENCODING_WEIGHT`
-  (`DefaultEncodingWeight`). A budget of 0 is 0 in every SDK, never the default: every value weighs at least 1, so
-  none fits it. A budget past the encoding ceiling is applied as the ceiling, as no value is heavier than its
-  encoding is long, so none heavier encodes (a value whose weight saturates is refused under every budget), and
-  TypeScript's negative budget is 0. A model's
+  `Model::to_value_within`, TypeScript's `encodeWithin` and Scala's `Codec.encodeWithin` (Java's entry points, which
+  bind Scala's encoders, take the default or their family's limit), and the default as `DEFAULT_ENCODING_WEIGHT`
+  (`DefaultEncodingWeight`, Scala's `Codec.DefaultEncodingWeight`). A budget of 0 is 0 in every SDK, never the
+  default: every value weighs at least 1, so none fits it. A budget past the encoding ceiling is applied as the
+  ceiling, as no value is heavier than its encoding is long, so none heavier encodes (a value whose weight saturates
+  is refused under every budget), and TypeScript's and Scala's negative budget is 0. A model's
   CBOR within a byte limit (`ToCBORWithin`, `to_cbor_within`, `toCborWithin`) is encoded within a weight budget of the
   limit, as no encoding is shorter than its weight, a limit of 0 refused first. The charges, in order: an array's own
   node, then its length against the budget left (each element weighs at least 1), and then, past the ceiling's reach

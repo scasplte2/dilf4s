@@ -61,12 +61,17 @@ object KindSuite extends FunSuite {
       .and(expect.same(HashErrorKind.values.toVector.map(_.wire) ++ typeMismatch, JHash.Kind.values.toVector.map(_.wire)))
   }
 
-  test("the crypto families' kinds are the schema's, then TypeMismatch") {
+  test("the crypto families' kinds are the schema's, then KES's leaf refusal as crypto-error's InvalidKey, then TypeMismatch") {
     expect
       .same(CryptoErrorKind.values.toVector.map(_.wire) ++ typeMismatch, JCrypto.Kind.values.toVector.map(_.wire))
       .and(expect.same(KeyErrorKind.values.toVector.map(_.wire) ++ typeMismatch, JKey.Kind.values.toVector.map(_.wire)))
       .and(expect.same(VrfErrorKind.values.toVector.map(_.wire) ++ typeMismatch, JVrf.Kind.values.toVector.map(_.wire)))
-      .and(expect.same(KesErrorKind.values.toVector.map(_.wire) ++ typeMismatch, JKes.Kind.values.toVector.map(_.wire)))
+      .and(
+        expect.same(
+          KesErrorKind.values.toVector.map(_.wire) ++ Vector(CryptoErrorKind.InvalidKey.wire) ++ typeMismatch,
+          JKes.Kind.values.toVector.map(_.wire)
+        )
+      )
       .and(expect.same(SigmaErrorKind.values.toVector.map(_.wire) ++ typeMismatch, JSigma.Kind.values.toVector.map(_.wire)))
       .and(expect.same(ZkErrorKind.values.toVector.map(_.wire) ++ typeMismatch, JZk.Kind.values.toVector.map(_.wire)))
       .and(expect.same(Groth16ErrorKind.values.toVector.map(_.wire) ++ typeMismatch, JGroth16.Kind.values.toVector.map(_.wire)))

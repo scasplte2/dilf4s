@@ -56,7 +56,7 @@ object Signatures {
     key:     Array[Byte],
     message: Array[Byte]
   ): Result[Array[Byte], JCryptoError] =
-    crypto(codec.signingKey(bv(key)).map(k => signer.sign(k, bv(message)).bytes.toArray))
+    crypto(codec.signingKey(bv(key)).flatMap(k => signer.sign(k, bv(message))).map(_.bytes.toArray))
 
   private def publicKeyWith[S](codec: SchemeCodec[S], p: PublicKeyOf[S])(key: Array[Byte]): Result[Array[Byte], JCryptoError] =
     crypto(codec.signingKey(bv(key)).map(k => p.verifyingKey(k).bytes.toArray))
@@ -125,7 +125,15 @@ object Signatures {
   private def index(i: Signing.ChildIndex): Either[KeyError, ChildIndex] =
     if (i.hardened()) ChildIndex.hardened(i.value()) else ChildIndex.soft(i.value())
 
-  private def path(p: java.util.List[Signing.ChildIndex]): Either[KeyError, List[ChildIndex]] = p.asScala.toList.traverse(index)
+  /** A key call's outcome ([[CallerRead.outcome]]): a null the caller gave as the family's `TypeMismatch`. */
+  private def keyRead[A](e: Either[CallerRead[KeyError], A]): Result[A, JKeyError] =
+    CallerRead.outcome(e)(Errors.keyError, new JKeyError.TypeMismatch(_))
+
+  /** The caller's path, the list at `position`, read once ([[CallerRead.captured]]): each index as it was read. */
+  private def indices(p: java.util.List[Signing.ChildIndex], position: Int): Either[CallerRead[Nothing], Vector[Signing.ChildIndex]] =
+    CallerRead.captured(p, HostType.CHILD_INDEX, position)(Some(_))
+
+  private def path(is: Vector[Signing.ChildIndex]): Either[KeyError, List[ChildIndex]] = is.toList.traverse(index)
 
   /**
    * The root from its 96-byte secret (`Ed25519Bip32.root`), clamped. Not `Ed25519Bip32.icarus`: its PBKDF2 builds a
@@ -133,13 +141,19 @@ object Signatures {
    */
   def icarusRoot(secret: Array[Byte]): Result[Signing.ExtendedKey, JKeyError] = keys(Ed25519Bip32.root(Secret(bv(secret))).map(extended))
 
+  /** The path, the list at argument 1, read once ([[indices]]); then the root's key, then each index, then the derivation. */
   def icarusDerive(root: Signing.ExtendedKey, p: java.util.List[Signing.ChildIndex]): Result[Signing.ExtendedKey, JKeyError] =
-    keys((icarusKey(root), path(p)).tupled.flatMap { case (r, cs) => Ed25519Bip32.derive(r, cs) }.map(extended))
+    keyRead(
+      indices(p, 1).flatMap(is =>
+        CallerRead.refused((icarusKey(root), path(is)).tupled.flatMap { case (r, cs) => Ed25519Bip32.derive(r, cs) }.map(extended))
+      )
+    )
 
   // ---- SLIP-10 Ed25519 and derivation paths
 
+  /** The path, the list at argument 1, read once ([[indices]]), then derived from the seed. */
   def slip10Derive(seed: Array[Byte], p: java.util.List[Signing.ChildIndex]): Result[Signing.ExtendedKey, JKeyError] =
-    keys(path(p).flatMap(Slip10Ed25519.derive(Secret(bv(seed)), _)).map(extended))
+    keyRead(indices(p, 1).flatMap(is => CallerRead.refused(path(is).flatMap(Slip10Ed25519.derive(Secret(bv(seed)), _)).map(extended))))
 
   def parsePath(p: String): Result[java.util.List[Signing.ChildIndex], JKeyError] =
     keys(ChildIndex.path(p).map(_.map(i => new Signing.ChildIndex(i.value, i.hardened)).asJava))
@@ -164,8 +178,9 @@ object Signatures {
   def wordListCountFits(l: xyz.kd5ujc.dilf4s.Bip39.Language, count: Int): Result[java.lang.Boolean, JKeyError] =
     keys(Either.cond(count == 2048, java.lang.Boolean.TRUE, KeyError.InvalidWordList(language(l), KeyError.WordListReason.Count(count))))
 
+  /** The words, the list at argument 1, read once ([[CallerRead.captured]]); then the list's checks, on the words read. */
   def wordList(l: xyz.kd5ujc.dilf4s.Bip39.Language, words: java.util.List[String]): Result[WordList, JKeyError] =
-    keys(WordList(language(l), words.asScala.toVector))
+    keyRead(CallerRead.captured(words, HostType.TEXT, 1)(Some(_)).flatMap(ws => CallerRead.refused(WordList(language(l), ws))))
 
   def toMnemonic(entropy: Array[Byte], words: WordList): Result[Mnemonic, JKeyError] = keys(Bip39.toMnemonic(Secret(bv(entropy)), words))
 
@@ -217,8 +232,11 @@ object Signatures {
   def taggedFromSeed(b: Secp256k1, seed: Array[Byte]): Result[Signing.KeyPair, JCryptoError] =
     crypto(b.taggedSchnorrSeedDerivation.fromSeed(bv(seed)).map(pair))
 
+  /** The path, the list at argument 2, read once ([[indices]]), then derived from the seed. */
   def bip32Derive(b: Secp256k1, seed: Array[Byte], p: java.util.List[Signing.ChildIndex]): Result[Signing.ExtendedKey, JKeyError] =
-    keys(path(p).flatMap(new Bip32Secp256k1(b).derive(Secret(bv(seed)), _)).map(extended))
+    keyRead(
+      indices(p, 2).flatMap(is => CallerRead.refused(path(is).flatMap(new Bip32Secp256k1(b).derive(Secret(bv(seed)), _)).map(extended)))
+    )
 
   def bip32PublicChild(
     b:         Secp256k1,
@@ -392,21 +410,25 @@ object Signatures {
   // ---- KES (docs/specs/kes.md): dilf4s's sum and product compositions over any hash, and Cardano's sum. Keys cross the
   // boundary as their bytes and period, so no key is tied to a scheme instance outside this object.
 
-  private def kes[A](e: Either[xyz.kd5ujc.crypto.kes.KesError, A]): Result[A, JKesError] = Values.result(e.left.map(Errors.kesError))
+  private def kes[A](e: Either[KesRefusal, A]): Result[A, JKesError] = Values.result(e.left.map(Errors.kesRefusal))
 
-  /** One KES construction, its key type closed over. */
+  /**
+   * One KES construction, its key type closed over. An operation that signs with a leaf (a signature, a product's key
+   * certified by its super leaf) may be refused as the leaf's signer refuses ([[KesRefusal]]).
+   */
   final private case class Kes(
     total:     Long,
     keyLength: Long,
     sigLength: Long,
     verify:    (ByteVector, Long, ByteVector, ByteVector) => Either[KesErr, Boolean],
-    generate:  ByteVector => Either[KesErr, (ByteVector, Long, ByteVector)],
-    sign:      (ByteVector, Long, ByteVector) => Either[KesErr, ByteVector],
-    evolve:    (ByteVector, Long) => Either[KesErr, (ByteVector, Long, ByteVector)],
+    generate:  ByteVector => Either[KesRefusal, (ByteVector, Long, ByteVector)],
+    sign:      (ByteVector, Long, ByteVector) => Either[KesRefusal, ByteVector],
+    evolve:    (ByteVector, Long) => Either[KesRefusal, (ByteVector, Long, ByteVector)],
     load:      (ByteVector, Long) => Either[KesErr, (ByteVector, Long, ByteVector)]
   )
 
   private type KesErr = xyz.kd5ujc.crypto.kes.KesError
+  private type KesRefusal = xyz.kd5ujc.crypto.kes.KesRefusal
 
   private def sum[H](h: Hasher[H], height: Int): Either[KesErr, Kes] =
     KesSum[H](height)(using h).map { k =>
@@ -447,7 +469,7 @@ object Signatures {
         k.signatureLength,
         k.verify,
         seed => k.generate(seed).map(out),
-        (raw, period, m) => k.load(raw, period).map(k.sign(_, m)),
+        (raw, period, m) => k.load(raw, period).flatMap(k.sign(_, m)),
         (raw, period) => k.load(raw, period).flatMap(k.evolve).map(out),
         (raw, period) => k.load(raw, period).map(out)
       )

@@ -280,7 +280,12 @@ object CollidingKeysSuite extends SimpleIOSuite {
         val (_, plainDecoding) = cost(Codec.textMap(Codec.uint).decoder.decode(plain))
         val (record, recording) = cost(CanonicalDecoder.record(Set("a", "b"))(f => f.optional[BigInt]("a")).decode(m))
         val (alternative, choosing) =
-          cost(Codec.selectAlternative(m, List((Set("a"), Set("a", "b"), CanonicalDecoder.record(Set("a", "b"))(_ => 1.asRight)))))
+          cost(
+            Codec.selectAlternative(
+              m,
+              List((Set("a"), Set("a", "b"), CanonicalDecoder.record(Set("a", "b"))(_ => CanonicalDecoder.decoded(1))))
+            )
+          )
         expect(equal, "equal maps are equal, and a different key is not")
           // two trees in one order are walked side by side, their keys compared by `equals`: the order is barely asked
           .and(expect(equality <= 2L * log2(N), s"equality made $equality comparisons"))

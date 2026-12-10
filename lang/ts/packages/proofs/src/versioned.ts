@@ -10,7 +10,7 @@
  * checked before it is used.
  */
 import { BytesValue, cbor, codec, decodeUtf8, err, isValue, MapValue, models, ok, Preview, utf8Length, type HashAlgorithm, type HostType, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, isArrayGuarded, isArrayLength, isRevokedProxy, keepGiven, mint, misused, ownBytes, ownCopy, readGuarded, receiverType, REVOKED, toHexOf, valueType } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, isArrayLength, isReadableArray, isRevokedProxy, keepGiven, mint, misused, ownCopy, readGuarded, receiverType, REVOKED, toHexOf, valueType } from "@kd5ujc/dilf4s-core/internal";
 
 import { ascii, bytesEqual, compareBytes, concatBytes, copyBytes, fromAscii, isAscii } from "./bytes.js";
 import { invalidLength } from "./causes.js";
@@ -174,11 +174,12 @@ export class StateKey {
   /**
    * The key of trie-key bytes (UTF-8). Bytes longer than `MAX_KEY_LENGTH` are refused by their length, before they are
    * read; then bytes that are not well-formed UTF-8; then {@link StateKey.parse}. What is not a `Uint8Array` is a
-   * `TypeMismatch`; the bytes are read through a plain view of their own memory, their own `length` not believed.
+   * `TypeMismatch`; the bytes are measured through a plain view of their own memory, their own `length` not believed,
+   * and copied once.
    */
   static fromBytes(bytes: Uint8Array): Result<StateKey, StateKeyError | TypeMismatch> {
     // within the key's bound: longer bytes are refused by their length, uncopied
-    const b = ownBytes(bytes, MAX_KEY_LENGTH);
+    const b = ownCopy(bytes, MAX_KEY_LENGTH);
     if (b === undefined) return err(argumentType("bytes", 0));
     return typeof b === "number" ? err({ kind: "TooLong", limit: MAX_KEY_LENGTH }) : keyFromBytes(b);
   }
@@ -352,7 +353,7 @@ function bigEndian(width: number, max: bigint): VersionKey<bigint> {
     },
     decode: (bytes: Uint8Array): C<bigint> => {
       // within the key's width: longer bytes are refused by their length, uncopied
-      const b = ownBytes(bytes, width);
+      const b = ownCopy(bytes, width);
       if (b === undefined) return err(KEY_NOT_BYTES);
       const got = typeof b === "number" ? b : b.length;
       if (typeof b === "number" || got !== width) return encodedWidth(width, got);
@@ -904,9 +905,10 @@ export class VersionedTrie<V> {
    */
   bytesHash(b: Uint8Array): C<Uint8Array> {
     if (!PROFILE.has(this)) return err(notAProfile());
-    const view = ownBytes(b, cbor.MAX_ENCODED_BYTES - 1);
-    if (view === undefined) return err(argumentType("bytes", 0));
-    return typeof view === "number" ? viaTrieHash(err({ kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES })) : ok(TRIE.bytesHash(this.hashing, view));
+    // measured within the ceiling, then one snapshot (core's boundary): a longer one refused from its length, uncopied
+    const own = ownCopy(b, cbor.MAX_ENCODED_BYTES - 1);
+    if (own === undefined) return err(argumentType("bytes", 0));
+    return typeof own === "number" ? viaTrieHash(err({ kind: "TooLarge", limit: cbor.MAX_ENCODED_BYTES })) : ok(TRIE.bytesHash(this.hashing, own));
   }
 
   #bytesHash(b: Uint8Array): Uint8Array {
@@ -1116,7 +1118,7 @@ export class VersionedTrie<V> {
   /** {@link decodeChunk} of a caller's bytes: what is not bytes is `refusal` (the call's argument 0 unless given). */
   #decodeChunkArg(bytes: unknown, bound?: CheckChunkSize, refusal: TypeMismatch = argumentType("bytes", 0)): C<SnapshotChunk<V>> {
     // within the chunk bound: a longer chunk is refused by its length, uncopied
-    const b = ownBytes(bytes, MAX_CHUNK_BYTES);
+    const b = ownCopy(bytes, MAX_CHUNK_BYTES);
     if (b === undefined) return err(refusal);
     return typeof b === "number" ? err({ kind: "TooLarge", subject: { kind: "SnapshotChunk" }, limit: MAX_CHUNK_BYTES }) : this.#decodeChunk(b, bound);
   }
@@ -1161,7 +1163,7 @@ export class VersionedTrie<V> {
     return proof === undefined ? malformed({ kind: "MissingProof", part }) : viaTrie(TRIE.check(this.hashing, mode, root, proof));
   }
 
-  /** The checked arguments every rule starts from: a root (a plain view, of the digest's size) and a proof (a frozen copy). */
+  /** The checked arguments every rule starts from: a root (a snapshot, of the digest's size) and a proof (a frozen copy). */
   #args(root: unknown, proof: unknown): C<readonly [Uint8Array, MeasuredProof<V>]> {
     // the trusted root copied first: the proof's getters, and a caller's version key later, are caller code
     const r = digestField(root, this.hashing.size);
@@ -1680,7 +1682,7 @@ export class SnapshotReader<V> {
     item: (e: unknown, i: number) => Result<T, TypeMismatch>,
     chunk: (items: readonly T[]) => MeasuredChunk<V>,
   ): C<SnapshotReader<V>> {
-    if (!isArrayGuarded(x)) return err(refusal);
+    if (!isReadableArray(x)) return err(refusal);
     const length = readGuarded(x, "length");
     if (!isArrayLength(length)) return err(refusal);
     let reader = initial;

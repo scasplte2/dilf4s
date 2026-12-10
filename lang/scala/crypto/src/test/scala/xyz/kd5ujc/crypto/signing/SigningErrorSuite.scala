@@ -8,7 +8,7 @@ import xyz.kd5ujc.crypto.signing.CryptoError.{DecodeFailure, EncodingReason, Key
 import xyz.kd5ujc.models.crypto_errors.{CryptoErrorKind, KeyErrorKind}
 
 import scodec.bits.ByteVector
-import weaver.SimpleIOSuite
+import weaver.{Expectations, SimpleIOSuite}
 
 object SigningErrorSuite extends SimpleIOSuite {
   pureTest("wrong widths retain the subject and exact expected and actual byte counts") {
@@ -75,6 +75,33 @@ object SigningErrorSuite extends SimpleIOSuite {
             .and(expect.same(KeyError.DerivationReason.Crypto(error), derived.reason))
         case other => failure(s"expected a retained secp256k1 decoding cause, got $other")
       }
+    }
+  }
+
+  test("an ECDSA signer whose key's array its caller changed after decoding refuses as BackendFailure, the backend's throw kept") {
+    // a key decoded from a view of an array its caller keeps, then zeroed: no longer a key either backend signs with
+    def zeroedAfterDecoding[K](decode: ByteVector => Either[CryptoError, K]): Either[CryptoError, K] = {
+      val backing = ByteVector.fill(32)(0x11).toArray
+      val key = decode(ByteVector.view(backing))
+      java.util.Arrays.fill(backing, 0.toByte)
+      key
+    }
+    val message = ByteVector.view("ecdsa".getBytes(java.nio.charset.StandardCharsets.US_ASCII))
+    def refused(r: Either[CryptoError, ?], cause: Class[?]): Expectations = r match {
+      case Left(CryptoError.BackendFailure(operation, thrown)) =>
+        expect.same(Operation.EcdsaSign, operation).and(expect.same(cause, thrown.getClass))
+      case other => failure(s"expected an ECDSA BackendFailure with the backend's throw, got $other")
+    }
+    Secp256k1.load[IO].map { backend =>
+      refused(
+        zeroedAfterDecoding(backend.ecdsaCodec.signingKey).flatMap(backend.ecdsaSigner.sign(_, message)),
+        classOf[fr.acinq.secp256k1.Secp256k1Exception]
+      ).and(
+        refused(
+          zeroedAfterDecoding(P256Ecdsa.codec.signingKey).flatMap(P256Ecdsa.signer.sign(_, message)),
+          classOf[IllegalArgumentException]
+        )
+      )
     }
   }
 

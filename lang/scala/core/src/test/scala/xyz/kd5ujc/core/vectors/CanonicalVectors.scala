@@ -457,7 +457,34 @@ object CanonicalVectors {
     hex"c35affffffff" ++ ByteVector.fill(4)(0xff),
     // the wrapped item's head is read before its kind: a float is Unsupported, a truncated head UnexpectedEnd
     hex"c2f90000",
-    hex"c279"
+    hex"c279",
+    // no indefinite length is read, whatever holds it: a map's and a text's head, one inside an array and inside a map's
+    // value, and a break with nothing open
+    hex"bf616101ff",
+    hex"7f6161ff",
+    hex"82019fff",
+    hex"a161619f01ff",
+    hex"ff",
+    // nor on the major types that have no indefinite form (unsigned and negative integers, tags), nor alone
+    hex"1f",
+    hex"3f",
+    hex"df",
+    hex"9f",
+    // a tag's wrapped head is read before its shape: a rational of an indefinite array, a bignum of indefinite bytes
+    // whose chunks would join to 2^64, and a bignum of an indefinite array
+    hex"d81e9f0102ff",
+    hex"c25f41014800000000000000000000ff",
+    hex"c29fff",
+    // an unsupported tag is refused before what it wraps is read
+    hex"c19fff",
+    // an indefinite head at the depth limit is refused as itself, before the depth is checked
+    ByteVector.fill(256)(0x81) ++ hex"9fff",
+    // a break inside a definite array, indefinite bytes in an array, and an indefinite map as a key
+    hex"81ff",
+    hex"815f4100ff",
+    hex"a1bfff01",
+    // major type 7's additional information 28 is a float or simple head, not a reserved value
+    hex"fc"
   )
 
   private val tagMessages: List[ByteVector] = List(ByteVector.empty, ByteVector("abc".getBytes(UTF_8)), hex"00ff00ff")

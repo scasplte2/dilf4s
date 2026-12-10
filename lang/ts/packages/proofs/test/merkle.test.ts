@@ -126,7 +126,7 @@ describe("JLVM merkle_verify", () => {
 
   it("a value leaf verifies through its commitment, a bytes leaf with the same CBOR does not", () => {
     const leafValue = Value.text("a");
-    if (!leafValue.ok) throw new Error("text");
+    if (!leafValue.ok) throw new Error("text", { cause: leafValue.error });
     const hashes = [expectOk(tagged.leaf(leafValue.value), "encodes"), ...leafHashes.slice(1, 5)];
     const r = expectOk(merkle.merkleRoot(tagged, hashes), "root");
     const proof = valueOf(tree.inclusion[0] ?? "");

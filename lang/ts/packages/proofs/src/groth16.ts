@@ -20,7 +20,7 @@ import { pippenger } from "@noble/curves/abstract/curve.js";
 import { bn254 } from "@noble/curves/bn254.js";
 
 import { canonical, g1At, g1Of, g2Of, G1_BYTES, G2_BYTES, negate, pairingIsOne, word, WORD_BYTES, type G1Point, type G2Point, type ZkError } from "./bn254.js";
-import { bytesArg, exactBytes, exactCopy, readArray } from "./check.js";
+import { bytesArg, exactBytes, readArray } from "./check.js";
 
 /** Why a proof was not accepted (generated from `shared/schemas/crypto-errors.cddl`). */
 export type Groth16Error = models.cryptoErrors.Groth16Error;
@@ -111,7 +111,7 @@ export class VerifyingKey {
    */
   static of(alpha: Uint8Array, beta: Uint8Array, gamma: Uint8Array, delta: Uint8Array, ic: readonly Uint8Array[]): Result<VerifyingKey, Groth16Error | TypeMismatch> {
     const points = readArray(ic, "array", 4, (x, i) => {
-      const b = exactCopy(x, G1_BYTES);
+      const b = exactBytes(x, G1_BYTES);
       return b === undefined ? err(argumentType("bytes", 4, i)) : ok(b);
     });
     if (!points.ok) return points;
@@ -195,25 +195,48 @@ function parse(proof: Measured): Result<Parsed, Groth16Error> {
 const countError = (points: Points, n: number): Groth16Error | undefined =>
   n === points.ic.length ? undefined : { kind: "Malformed", reason: { kind: "InputCount", expected: points.ic.length, actual: n } };
 
-/**
- * The rest of the check, in the reference's order: the inputs' number, then each in `[0, r)`; `L`; then `-A`, `B` and
- * `C` decoded, in that order; then the pairing equation.
- */
-function check(points: Points, proof: Parsed, inputs: readonly bigint[]): Result<undefined, Groth16Error> {
+/** The refusal of `inputs` under `points`, in the reference's order: their number, then the first not in `[0, r)`. */
+function inputsError(points: Points, inputs: readonly bigint[]): Groth16Error | undefined {
   const count = countError(points, inputs.length);
-  if (count !== undefined) return err(count);
+  if (count !== undefined) return count;
   const outside = inputs.findIndex((x) => x < 0n || x >= R);
-  if (outside !== -1) return invalid({ kind: "InputNotInField", index: outside });
-  // every point is a valid G1 point and every scalar below r, as pippenger requires: it cannot throw
-  const l = pippenger(G1, [...points.ic], [...inputs]).add(points.ic0);
+  return outside === -1 ? undefined : { kind: "InvalidProof", reason: { kind: "InputNotInField", index: outside } };
+}
+
+/** A proof's points, decoded: `-A`, `B` and `C`. */
+interface Decoded {
+  readonly negA: G1Point;
+  readonly b: G2Point;
+  readonly c: G1Point;
+}
+
+/** `-A`, `B` and `C` decoded, in that order, each refused as the curve refuses it. */
+function decode(proof: Parsed): Result<Decoded, Groth16Error> {
   const negA = g1At(proof.ax, negate(proof.ay));
   if (!negA.ok) return groth16Of(negA.error);
   const b = g2Of(proof.b);
   if (!b.ok) return groth16Of(b.error);
   const c = g1Of(proof.c);
-  if (!c.ok) return groth16Of(c.error);
-  const pairs = [[negA.value, b.value], [points.alpha, points.beta], [l, points.gamma], [c.value, points.delta]] as const;
+  return c.ok ? ok({ negA: negA.value, b: b.value, c: c.value }) : groth16Of(c.error);
+}
+
+/** The pairing equation for decoded points and inputs whose number and range have been checked. */
+function pairingCheck(points: Points, proof: Decoded, inputs: readonly bigint[]): Result<undefined, Groth16Error> {
+  // every point is a valid G1 point and every scalar below r, as pippenger requires: it cannot throw
+  const l = pippenger(G1, [...points.ic], [...inputs]).add(points.ic0);
+  const pairs = [[proof.negA, proof.b], [points.alpha, points.beta], [l, points.gamma], [proof.c, points.delta]] as const;
   return pairingIsOne(pairs) ? ok(undefined) : err({ kind: "PairingCheckFailed" });
+}
+
+/**
+ * The rest of the check, in the reference's order: the inputs' number, then each in `[0, r)`; then `-A`, `B` and `C`
+ * decoded, in that order (`L`, computed before them in the reference, cannot fail); then the pairing equation.
+ */
+function check(points: Points, proof: Parsed, inputs: readonly bigint[]): Result<undefined, Groth16Error> {
+  const refused = inputsError(points, inputs);
+  if (refused !== undefined) return err(refused);
+  const decoded = decode(proof);
+  return decoded.ok ? pairingCheck(points, decoded.value, inputs) : decoded;
 }
 
 /**
@@ -223,7 +246,7 @@ function check(points: Points, proof: Parsed, inputs: readonly bigint[]): Result
  */
 export function verify(vk: VerifyingKey, proof: Uint8Array, inputs: readonly bigint[]): Result<undefined, Groth16Error | TypeMismatch> {
   if (!isKey(vk)) return err(argumentType("groth16VerifyingKey", 0));
-  const own = exactCopy(proof, PROOF_BYTES);
+  const own = exactBytes(proof, PROOF_BYTES);
   if (own === undefined) return err(argumentType("bytes", 1));
   const parsed = parse(own);
   if (!parsed.ok) return parsed;
@@ -309,15 +332,14 @@ function hashPublicValues(publicValues: Uint8Array): Result<bigint, TypeMismatch
 
 /**
  * The SP1 checks, in the reference's order (Rust `zk/groth16.rs`, `sp1::verify_with`): `programVKey`'s and
- * `proofBytes`' widths (measured, so `publicValues` is not read when one is refused), the selector, the exit code and
- * the VK root, then the proof for the public inputs `[programVKey, sha256(publicValues) mod 2^253, exitCode, vkRoot,
- * nonce]`.
+ * `proofBytes`' widths (measured, so `publicValues` is not read when one is refused), the selector, the exit code,
+ * the VK root, the proof's encoding, the inputs' number and range, and the proof's points (`publicValues` is copied
+ * only once they pass: its digest is always in the field), then the pairing equation for the public inputs
+ * `[programVKey, sha256(publicValues) mod 2^253, exitCode, vkRoot, nonce]`.
  */
 function sp1Check(points: Points, program: Measured, publicValues: unknown, framed: Measured, valuesAt: number): Result<undefined, Groth16Error | TypeMismatch> {
   if (typeof program === "number" || program.length !== WORD_BYTES) return wrongWidth("programVKey", WORD_BYTES, lengthOf(program));
   if (typeof framed === "number" || framed.length !== SP1_PROOF_BYTES) return wrongWidth("proofBytes", SP1_PROOF_BYTES, lengthOf(framed));
-  const values = bytesArg(publicValues, valuesAt);
-  if (!values.ok) return values;
   const selector = framed.subarray(0, 4).reduce((n, x) => n * 256 + x, 0);
   if (selector !== SELECTOR) return rejected("selector");
   const header = framed.subarray(4, HEADER_BYTES);
@@ -325,7 +347,17 @@ function sp1Check(points: Points, program: Measured, publicValues: unknown, fram
   if (exitCode !== 0n) return rejected("exitCode");
   if (vkRoot !== VK_ROOT) return rejected("vkRoot");
   const proof = parse(framed.subarray(HEADER_BYTES));
-  return proof.ok ? check(points, proof.value, [word(program, 0), digestInput(values.value), exitCode, vkRoot, nonce]) : proof;
+  if (!proof.ok) return proof;
+  // the inputs' number and range, as check refuses them: the digest's place held by 0, as the digest (below 2^253,
+  // its top three bits cleared) is always in the field, so its value decides neither
+  const known = inputsError(points, [word(program, 0), 0n, exitCode, vkRoot, nonce]);
+  if (known !== undefined) return err(known);
+  const decoded = decode(proof.value);
+  if (!decoded.ok) return decoded;
+  // publicValues, of any length (its type checked by the caller), copied last, once every check it cannot change has
+  // passed: only the pairing equation is left
+  const values = bytesArg(publicValues, valuesAt);
+  return values.ok ? pairingCheck(points, decoded.value, [word(program, 0), digestInput(values.value), exitCode, vkRoot, nonce]) : values;
 }
 
 /**

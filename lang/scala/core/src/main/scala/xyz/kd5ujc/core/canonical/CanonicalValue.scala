@@ -453,6 +453,22 @@ private[canonical] object Utf16 {
       else measured(s, i + 1, acc + (if (c < 0x80) 1 else if (c < 0x800) 2 else 3))
     }
 
+  /**
+   * The length an encoder charges a text before checking it (canonical-encoding.md section 2): its UTF-8 length, a
+   * surrogate pair 4 bytes, and each unpaired surrogate 3, the length of its code unit's three-byte form, as TypeScript
+   * charges one, so a text is charged the same whether its check then passes or refuses it.
+   */
+  def chargedLength(s: String): Long = charged(s, 0, 0L)
+
+  @tailrec
+  private def charged(s: String, i: Int, acc: Long): Long =
+    if (i >= s.length) acc
+    else {
+      val c = s.charAt(i)
+      if (Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s.charAt(i + 1))) charged(s, i + 2, acc + 4)
+      else charged(s, i + 1, acc + (if (c < 0x80) 1 else if (c < 0x800) 2 else 3))
+    }
+
   /** The UTF-8 length of well-formed text, without encoding it: a surrogate pair is 4 bytes. */
   def utf8Length(s: String): Long = utf8(s, 0, 0L)
 

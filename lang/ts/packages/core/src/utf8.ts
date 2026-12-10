@@ -10,7 +10,7 @@
  * faster; short text stays by hand, where a call to the host costs more than the work.
  */
 
-import { isBytes, isStableBuffer, ownBytes, UNBOUNDED } from "./bytes.js";
+import { isBytes, isStableBuffer, ownCopy, UNBOUNDED } from "./bytes.js";
 import { argumentType, type TypeMismatch } from "./error.js";
 import { err, ok, type Result } from "./result.js";
 
@@ -138,13 +138,13 @@ function isAscii(a: Uint8Array): boolean {
 
 /**
  * The text of well-formed UTF-8, or `undefined` if `a` is not well-formed, or not a `Uint8Array` at all (from a
- * JavaScript caller, or a cast). The bytes pass through core's byte boundary (`ownBytes`, unbounded): measured by their own slots
- * (a subclass's `length` is not believed), and a view of stable memory or else one copy, so the validation and the
- * decoding read one snapshot.
+ * JavaScript caller, or a cast). The bytes pass through core's byte boundary (`ownCopy`, unbounded): measured by their
+ * own slots (a subclass's `length` is not believed) and copied once, so the validation and the decoding, which read a
+ * byte more than once, read one snapshot.
  */
 export function decodeUtf8(a: Uint8Array): string | undefined {
   // text of any length decodes
-  const bytes = ownBytes(a, UNBOUNDED);
+  const bytes = ownCopy(a, UNBOUNDED);
   return bytes === undefined || typeof bytes === "number" ? undefined : utf8Text(bytes);
 }
 

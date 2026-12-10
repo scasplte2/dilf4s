@@ -435,6 +435,16 @@ path:
 - Host bindings must be identical on every node that evaluates the program: consensus context such as the snapshot
   ordinal, never wall-clock time or any other per-node value. Deadlines are counted in ordinals; a time a caller
   asserts is part of the input data.
+- Host bindings are read as the host gives them, by name, and never merged: no binding is dropped or replaced. Before
+  the program is compiled or run, with no gas used, an evaluation refuses, in this order: a gas limit outside its
+  range (`Limit`, §7); a name the host gives twice, two keys of the same text (`Malformed` `DuplicateBinding`); a name
+  that is not text, one holding a lone surrogate (`Malformed` `BindingName`, previewed), the first such name in
+  code-point order with a lone surrogate as its own code point. Only then is the program compiled (a program that
+  does not compile uses no gas, §7). The bindings are read once, after the limit, so the names checked are the names
+  bound: an SDK that checks each binding's host type (the Java binding each entry for null, the Python binding each
+  entry's `str` name and `Value`) does so then, before the names; one that need not reads none past the second
+  appearance of a name given twice. A host whose map cannot hold either refusal (a Rust `BTreeMap<String, _>`) never
+  reaches it.
 
 ### 4.2 Lazy forms
 

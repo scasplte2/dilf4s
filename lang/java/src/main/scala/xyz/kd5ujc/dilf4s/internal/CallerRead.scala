@@ -46,9 +46,19 @@ private[internal] object CallerRead {
   def captured[A, B](as: java.util.List[A], element: HostType, position: Int)(
     parts: A => Option[B]
   ): Either[CallerRead[Nothing], Vector[B]] =
-    as.asScala
-      .to(LazyList)
-      .foldLeftM(Vector.empty[B])((done, a) =>
-        Option(a).flatMap(parts).toRight(HostNull(element, position, done.size.toLong)).map(done :+ _)
-      )
+    folded(as, element, position)(Vector.empty[B])((done, a) => parts(a).map(done :+ _))
+
+  /**
+   * The caller's list read once, as [[captured]] reads it, each element taken apart by `step` with what the elements
+   * before it gave, so a read can settle on an answer and take no more than the null checks from the elements after
+   * it. The list is read through one iterator alone: no other method of it runs, so a list whose size or emptiness it
+   * finds by reading itself is read once all the same.
+   */
+  def folded[A, S](as: java.util.List[A], element: HostType, position: Int)(z: S)(
+    step: (S, A) => Option[S]
+  ): Either[CallerRead[Nothing], S] =
+    LazyList
+      .from(as.iterator.asScala)
+      .zipWithIndex
+      .foldLeftM(z) { case (s, (a, i)) => Option(a).flatMap(step(s, _)).toRight(HostNull(element, position, i.toLong)) }
 }

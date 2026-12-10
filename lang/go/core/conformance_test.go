@@ -309,8 +309,8 @@ func TestCommitmentLimits(t *testing.T) {
 
 func TestCanonicalRenderAndCBORRejections(t *testing.T) {
 	vectors := canonical(t)
-	if len(vectors.RenderRejections) != 3 || len(vectors.CborRejections) != 62 {
-		t.Fatalf("%d render and %d CBOR rejections, want exactly 3 and 62", len(vectors.RenderRejections), len(vectors.CborRejections))
+	if len(vectors.RenderRejections) != 3 || len(vectors.CborRejections) != 80 {
+		t.Fatalf("%d render and %d CBOR rejections, want exactly 3 and 80", len(vectors.RenderRejections), len(vectors.CborRejections))
 	}
 	for _, c := range vectors.RenderRejections {
 		value, err := core.Decode(fromHex(t, c.Cbor))
