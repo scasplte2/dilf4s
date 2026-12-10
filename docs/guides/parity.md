@@ -9,8 +9,9 @@ of a vector file in `shared/vectors`. Each cell gives the public entry point, th
 vectors, and any known difference. Gaps are marked **GAP-n** and ranked in [section 8](#8-gaps-ranked-by-risk).
 `porting.md` says how a new language reaches every row.
 
-Line numbers drift. When you change an area, re-check its cells, and run `tools/docs/citations.py follow <base> --fix`
-before you push: it rewrites each citation your diff moved and names those whose cited line you changed or deleted.
+Line numbers drift. When you change an area, re-check its cells, and before you push run
+`tools/docs/citations.py follow $(git merge-base HEAD origin/<target>) --fix`, the base being the commit your change
+merges onto: it rewrites each citation your diff moved and names those whose cited line you changed or deleted.
 Java binds Scala and Python binds Rust; Go independently implements the canonical core. The inventory below is not a
 claim of full Go protocol coverage.
 

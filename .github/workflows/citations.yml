@@ -1,0 +1,28 @@
+name: citations
+
+# A push carries the docs' citations from the commit it replaced, so two pull requests merged in a race, each green
+# against its own base, are checked together.
+on:
+  push:
+    branches: [main, guest/v2]
+
+permissions:
+  contents: read
+
+jobs:
+  follow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+            echo "no commit before this push: nothing to follow from"
+            exit 0
+          fi
+          if ! git fetch --no-tags --depth=1 origin "$BEFORE"; then
+            echo "::notice::$BEFORE is not on the remote (a forced push?): nothing to follow from"
+            exit 0
+          fi
+          python3 tools/docs/citations.py follow "$BEFORE"
