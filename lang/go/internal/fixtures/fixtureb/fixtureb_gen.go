@@ -110,6 +110,18 @@ type ChoiceItem struct {
 	Value fixturea.Item
 }
 
+// ShowAt writes x into s as fmt formats it, its value by core.ShowValue, depth levels in (core.Show).
+func (x ChoiceItem) ShowAt(s *core.Show, depth int) {
+	s.Text("{")
+	core.ShowValue(s, depth, x.Value)
+	s.Text("}")
+}
+
+// ShowPointer shows the wrapper x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *ChoiceItem) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[ChoiceItem])(s, depth, x)
+}
+
 // ChoiceEmpty is the text "empty", an alternative of Choice.
 type ChoiceEmpty struct{}
 
@@ -117,6 +129,18 @@ type ChoiceEmpty struct{}
 type ChoiceMode struct {
 	// Value is the alternative.
 	Value fixturea.Mode
+}
+
+// ShowAt writes x into s as fmt formats it, its value by core.ShowValue, depth levels in (core.Show).
+func (x ChoiceMode) ShowAt(s *core.Show, depth int) {
+	s.Text("{")
+	core.ShowValue(s, depth, x.Value)
+	s.Text("}")
+}
+
+// ShowPointer shows the wrapper x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *ChoiceMode) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[ChoiceMode])(s, depth, x)
 }
 
 func (ChoiceItem) isChoice() {}
@@ -749,6 +773,32 @@ func (NodeCodec) Decode(v core.Value) (Node, error) {
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *NodeCodec) IsNil() bool { return c == nil }
 
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x Node) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "Node{") {
+		return
+	}
+	s.Text("Value: ")
+	core.ShowValue[uint64](s, depth+1, x.Value)
+	s.Text(", Next: ")
+	core.ShowOptionalOf(core.ShowPointerOf(core.ShowValue[Node]))(s, depth+1, x.Next)
+	s.Text(", Children: ")
+	core.ShowSliceOf(core.ShowValue[Node])(s, depth+1, x.Children)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x Node) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x Node) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *Node) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[Node])(s, depth, x)
+}
+
 // Op is `op` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Op string
 
@@ -770,6 +820,15 @@ func (x Op) Valid() bool {
 // AllOp is every member of Op, in schema order: a fresh slice.
 func AllOp() []Op {
 	return []Op{OpNot, OpEq}
+}
+
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x Op) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *Op) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[Op])(s, depth, x)
 }
 
 // EncodeOp is the canonical value of x; a value that is not a member is a TypeMismatch.
@@ -959,6 +1018,15 @@ func AllOuterErrorKind() []OuterErrorKind {
 	return []OuterErrorKind{OuterErrorKindWrap, OuterErrorKindBare}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x OuterErrorKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *OuterErrorKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[OuterErrorKind])(s, depth, x)
+}
+
 // EncodeOuterErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeOuterErrorKind(x OuterErrorKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "OuterErrorKind", at)
@@ -1033,6 +1101,28 @@ func (PingCodec) Decode(v core.Value) (Ping, error) {
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *PingCodec) IsNil() bool { return c == nil }
 
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x Ping) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "Ping{") {
+		return
+	}
+	s.Text("Pong: ")
+	core.ShowOptionalOf(core.ShowPointerOf(core.ShowValue[Pong]))(s, depth+1, x.Pong)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x Ping) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x Ping) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *Ping) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[Ping])(s, depth, x)
+}
+
 // Pong is `pong` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Pong struct {
 	// Ping is the `ping` entry.
@@ -1080,6 +1170,28 @@ func (PongCodec) Decode(v core.Value) (Pong, error) {
 
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *PongCodec) IsNil() bool { return c == nil }
+
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x Pong) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "Pong{") {
+		return
+	}
+	s.Text("Ping: ")
+	core.ShowPointerOf(core.ShowValue[Ping])(s, depth+1, x.Ping)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x Pong) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x Pong) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *Pong) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[Pong])(s, depth, x)
+}
 
 // Tree is `tree` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 //
@@ -1141,6 +1253,30 @@ func (TreeCodec) Decode(v core.Value) (Tree, error) {
 
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *TreeCodec) IsNil() bool { return c == nil }
+
+// ShowAt writes x into s, depth levels into a recursive model: from core.DebugDepth levels on, "…" (core.Show).
+func (x Tree) ShowAt(s *core.Show, depth int) {
+	if !s.Open(depth, "Tree{") {
+		return
+	}
+	s.Text("Left: ")
+	core.ShowValue[Branch](s, depth+1, x.Left)
+	s.Text(", Right: ")
+	core.ShowValue[Branch](s, depth+1, x.Right)
+	s.Text("}")
+}
+
+// String is x shown within core.DebugDepth levels and core.DebugBudget bytes, the rest elided as "…".
+func (x Tree) String() string { return core.ShowOf(x) }
+
+// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+func (x Tree) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }
+
+// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+// none is an alternative, and a nil one is never followed.
+func (x *Tree) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[Tree])(s, depth, x)
+}
 
 // Wide is `wide` (lang/go/internal/fixtures/schemas/fixture-b.cddl).
 type Wide uint32

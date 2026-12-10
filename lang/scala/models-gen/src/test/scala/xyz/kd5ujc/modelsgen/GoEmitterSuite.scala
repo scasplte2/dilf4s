@@ -141,6 +141,28 @@ object GoEmitterSuite extends SimpleIOSuite {
         expect(
           out.exists(
             _.contains(
+              "func (x ChoiceItem) ShowAt(s *core.Show, depth int) {\n\ts.Text(\"{\")\n\tcore.ShowValue(s, depth, x.Value)\n" +
+              "\ts.Text(\"}\")\n}"
+            )
+          ),
+          "a wrapper shows its value within a recursive model's bound, as fmt formats it"
+        )
+      )
+      .and(
+        expect(
+          out.exists(
+            _.contains(
+              "func (x *ChoiceItem) ShowPointer(s *core.Show, depth int) {\n\tcore.ShowPointerOf(core.ShowValue[ChoiceItem])(s, depth, x)\n}"
+            )
+          ),
+          "a pointer to a wrapper, never followed when nil"
+        )
+      )
+      .and(expect(out.exists(s => !s.contains("func (x ChoiceEmpty) ShowAt")), "a text's struct holds nothing to show"))
+      .and(
+        expect(
+          out.exists(
+            _.contains(
               "import (\n\t\"github.com/scasplte2/dilf4s/lang/go/core\"\n\t\"github.com/scasplte2/dilf4s/lang/go/core/generated/a\"\n)"
             )
           ),
@@ -162,6 +184,16 @@ object GoEmitterSuite extends SimpleIOSuite {
       .and(expect(out.exists(_.contains("const KindBC Kind = \"b-c\"")), "a member"))
       .and(expect(out.exists(_.contains("const OpNot Op = \"!\"")), "a named text"))
       .and(expect(out.exists(_.contains("func AllOp() []Op {\n\treturn []Op{OpNot, OpEq}\n}")), "every member"))
+      .and(expect(out.exists(_.contains("func (x Kind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }")), "shown as text"))
+      .and(expect(out.exists(_.contains("func (x Op) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }")), "named texts too"))
+      .and(
+        expect(
+          out.exists(
+            _.contains("func (x *Kind) ShowPointer(s *core.Show, depth int) {\n\tcore.ShowPointerOf(core.ShowValue[Kind])(s, depth, x)\n}")
+          ),
+          "a pointer to one, never followed when nil"
+        )
+      )
   }
 
   pureTest("an enumeration is numbered from 1, written as its integers, however wide") {
@@ -285,6 +317,84 @@ object GoEmitterSuite extends SimpleIOSuite {
       .and(expect(out.exists(_.contains("\tL []A\n")), "a slice"))
   }
 
+  pureTest("each record of a recursive model's cycle formats itself within a bound; a record of no cycle does not") {
+    // a cycle through three rules, which Rust's walks refuse (`ProfileRefusal.RecursionThroughSeveral`)
+    val out = goOnly("a = { \"b\": b, \"u\": u, \"l\": [* a] }\nb = { ? \"a\": a }\nu = a / c\nc = { \"z\": uint }\n")
+    val shows = Vector(
+      "\ts.Text(\"B: \")\n\tcore.ShowPointerOf(core.ShowValue[B])(s, depth+1, x.B)\n",
+      "\ts.Text(\", U: \")\n\tcore.ShowValue[U](s, depth+1, x.U)\n",
+      "\ts.Text(\", L: \")\n\tcore.ShowSliceOf(core.ShowValue[A])(s, depth+1, x.L)\n",
+      "\ts.Text(\"A: \")\n\tcore.ShowOptionalOf(core.ShowPointerOf(core.ShowValue[A]))(s, depth+1, x.A)\n"
+    )
+    val methods = for {
+      t <- Vector("A", "B")
+      m <- Vector(
+        s"func (x $t) ShowAt(s *core.Show, depth int) {\n\tif !s.Open(depth, \"$t{\") {\n\t\treturn\n\t}\n",
+        s"func (x $t) String() string { return core.ShowOf(x) }\n",
+        s"func (x $t) Format(f fmt.State, verb rune) { core.FormatShown(f, verb, x) }\n",
+        s"func (x *$t) ShowPointer(s *core.Show, depth int) {\n\tcore.ShowPointerOf(core.ShowValue[$t])(s, depth, x)\n}\n"
+      )
+    } yield m
+    (shows ++ methods)
+      .map(code => expect(out.exists(_.contains(code)), s"generates $code"))
+      .reduce(_ and _)
+      .and(expect(out.exists(!_.contains("func (x C) ShowAt")), "a record of no cycle formats as fmt does"))
+      .and(expect(out.exists(_.contains("import (\n\t\"fmt\"\n")), "imports fmt"))
+      .and(expect(go("r = { \"x\": uint }\n").exists(s => !s.contains("ShowAt") && !s.contains("\"fmt\"")), "nothing shown, no fmt"))
+  }
+
+  pureTest("a recursive model's record imports the package each alias it holds expands to, another module's alias included") {
+    val leaf = "item = { \"v\": uint }\n"
+    val middle = ";# import leaf as leaf\nitems = [* leaf.item]\n"
+    val top = ";# import middle as middle\nchain = { \"items\": middle.items, ? \"next\": chain }\n"
+    val out = gen("leaf" -> leaf, "middle" -> middle, "top" -> top).map(_.getOrElse(GoEmitter.pathOf("top"), ""))
+    val path = "github.com/scasplte2/dilf4s/lang/go/core/generated"
+    expect(out.exists(_.contains("\tcore.ShowSliceOf(core.ShowValue[leaf.Item])(s, depth+1, x.Items)\n")), "the alias expanded")
+      .and(
+        expect(
+          out.exists(
+            _.contains(s"import (\n\t\"fmt\"\n\t\"github.com/scasplte2/dilf4s/lang/go/core\"\n\t\"$path/leaf\"\n\t\"$path/middle\"\n)")
+          ),
+          out.map(identity).fixtureAt("the generated sources")
+        )
+      )
+      // a record of no cycle names the alias alone
+      .and(
+        expect(
+          gen("leaf" -> leaf, "middle" -> middle, "flat" -> ";# import middle as middle\nflat = { \"items\": middle.items }\n")
+            .exists(m => m.get(GoEmitter.pathOf("flat")).exists(!_.contains(s"$path/leaf"))),
+          "no leaf import"
+        )
+      )
+  }
+
+  pureTest("a field of a recursive model's record named like a method its type has is refused, as is a core module's Show") {
+    def refused(key: String, method: String) =
+      Left(
+        GenError.Unsupported(
+          "t:n",
+          UnsupportedFeature.OutsideProfile(ProfileRefusal.ForLanguage(Language.Go, ProfileRefusal.MethodField(key, method)))
+        )
+      )
+    Vector("string" -> "String", "format" -> "Format", "show-at" -> "ShowAt", "show-pointer" -> "ShowPointer").map {
+      case (key, method) => expect.same(refused(key, method), goOnly(s"n = { \"$key\": uint, ? \"next\": n }\n"))
+    }
+      .reduce(_ and _)
+      // a record of no cycle has no such method
+      .and(
+        expect(
+          goOnly("r = { \"string\": uint, \"format\": uint, \"show-at\": uint, \"show-pointer\": uint }\n").isRight,
+          "no cycle, no methods"
+        )
+      )
+      .and(
+        expect.same(
+          Some(GenError.ReservedName("codec-errors", Language.Go, "Show")),
+          gen("codec-errors" -> "show = uint\n").swap.toOption
+        )
+      )
+  }
+
   pureTest("names Go would declare twice, packages it could not import, and cycles between packages are generator errors") {
     expect(
       gen("t" -> "x = uint\nencode-x = { \"y\": uint }\n").swap.exists {
@@ -311,6 +421,9 @@ object GoEmitterSuite extends SimpleIOSuite {
           "a keyword"
         )
       )
+      // the parameters of a recursive model's ShowAt and Format, which would shadow a package of that name
+      .and(expect.same(Left(GenError.ReservedName("s", Language.Go, "s")), gen("s" -> "r = uint\n")))
+      .and(expect.same(Left(GenError.ReservedName("verb", Language.Go, "verb")), gen("verb" -> "r = uint\n")))
       .and(
         expect.same(
           Left(

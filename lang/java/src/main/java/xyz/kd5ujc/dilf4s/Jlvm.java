@@ -4,8 +4,11 @@ import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
 
 import xyz.kd5ujc.dilf4s.error.JlvmError;
+import xyz.kd5ujc.dilf4s.error.SchemaReason;
 import xyz.kd5ujc.dilf4s.internal.Programs;
 import xyz.kd5ujc.dilf4s.internal.Values;
 
@@ -213,20 +216,22 @@ public final class Jlvm {
     }
   }
 
-  /** The host bindings, the map at argument 3, read once by the bridge: each entry, its key and its value as they are taken. */
-  private static Result<List<Map.Entry<String, xyz.kd5ujc.core.canonical.CanonicalValue>>, JlvmError> bindings(Map<String, ? extends Value> env) {
-    return Values.readEntries(env, 3, Wrap::scala).mapErr(JlvmError.TypeMismatch::new);
-  }
+  /** The host bindings' map, refused for an entry, name or value it gives as null on its one read. */
+  private static final SchemaReason.ArgumentType NULL_BINDING = new SchemaReason.ArgumentType(MAP, 3, OptionalLong.empty());
 
-  private static Outcome outcome(Programs.Evaluated e) {
-    return new Outcome(e.gasUsed(), e.result().map(Wrap::of), e.warnings());
+  /** An evaluation's outcome, or the map's {@code TypeMismatch} when its one read found a null. */
+  private static Result<Outcome, JlvmError> outcome(Optional<Programs.Evaluated> e) {
+    return e.<Result<Outcome, JlvmError>>map(o -> Result.ok(new Outcome(o.gasUsed(), o.result().map(Wrap::of), o.warnings())))
+      .orElseGet(() -> Result.err(new JlvmError.TypeMismatch(NULL_BINDING)));
   }
 
   /**
    * Compiles and evaluates {@code program} against {@code data}, with the host bindings {@code env} (read as {@code
    * $name}; {@code let} and callback bindings shadow them), under the published gas schedule. A program that does not
    * compile uses no gas, and a limit outside 0 to {@link #MAX_GAS_LIMIT} is {@code Limit}, with no gas used, before the
-   * program is compiled.
+   * program is compiled. Each argument is checked for null first, then the limit, then the bindings, read once (each
+   * entry, and its name and value, taken a single time; an entry, name or value that is null is {@code TypeMismatch}
+   * of the map), then the names (jlvm.md section 4.1): one given twice, then one that is not text.
    *
    * @param backends the loaded backends
    * @param program the program
@@ -237,8 +242,7 @@ public final class Jlvm {
    */
   public static Result<Outcome, JlvmError> evaluate(Backends backends, Program program, Value data, Map<String, ? extends Value> env, long gasLimit) {
     return Args.of(0, BACKENDS, backends).and(1, PROGRAM, program).and(2, VALUE, data).and(3, MAP, env)
-      .then(JlvmError.TypeMismatch::new, () -> bindings(env)
-        .map(b -> outcome(Programs.evaluate(backends.jlvm, program.scala, Wrap.scala(data), b, gasLimit))));
+      .then(JlvmError.TypeMismatch::new, () -> outcome(Programs.evaluate(backends.jlvm, program.scala, Wrap.scala(data), env, Wrap::scala, gasLimit)));
   }
 
   /**
@@ -257,8 +261,7 @@ public final class Jlvm {
       .and(1, COMPILED_PROGRAM, compiled)
       .and(2, VALUE, data)
       .and(3, MAP, env)
-      .then(JlvmError.TypeMismatch::new, () -> bindings(env)
-        .map(b -> outcome(Programs.evaluateCompiled(backends.jlvm, compiled.scala, Wrap.scala(data), b, gasLimit))));
+      .then(JlvmError.TypeMismatch::new, () -> outcome(Programs.evaluateCompiled(backends.jlvm, compiled.scala, Wrap.scala(data), env, Wrap::scala, gasLimit)));
   }
 
   /**

@@ -1,25 +1,25 @@
 //! A proved call's statement and its check (docs/specs/zk-jlvm.md sections 2 and 3) for `dilf4s.jlvm`: the Rust SDK's
 //! `dilf4s_jlvm::proved`, its statement and refusals as the dataclasses of `dilf4s._proved_types`.
 
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeMap;
 use alloc::string::String;
-use dilf4s_core::cbor::TooLarge;
+use dilf4s_core::cbor::{self, TooLarge};
 use dilf4s_core::codec::ToCborError;
 
 use dilf4s_core::error::{DecodeRefusal, EncodeError, HostType};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmError, ZkJlvmOutcome, ZkJlvmStatement};
-use dilf4s_core::{Preview, Value};
-use dilf4s_jlvm::GasLimit;
+use dilf4s_core::{CanonicalError, Preview, Value};
 use dilf4s_jlvm::proved::{self, Call, CheckRefusal, Mismatch, NoStatement, Undecodable};
+use dilf4s_jlvm::{GasLimit, GasSchedule, Program, VERSION};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyInt, PyString};
+use pyo3::types::{PyInt, PyString};
 
 use crate::boundary::{
-    Answer, At, Fail, Fault, Module, at, bytes, bytes_len, call, instance, is_int, py_bool, py_bytes, py_none, py_u64,
-    text,
+    Answer, At, Fail, Fault, HostName, Module, at, bytes, bytes_len, call, distinct_names, first_not_text, instance,
+    is_int, py_bool, py_bytes, py_none, py_u64,
 };
 use crate::errors::{Refusal, preview};
-use crate::jlvm::{jlvm, program_arg};
+use crate::jlvm::{bindings_held, bindings_type, jlvm, program_arg};
 use crate::value::PyValue;
 
 /// A schema text (a kind, a site) as its wire text: the generated `Display` of a choice of texts writes each
@@ -88,7 +88,7 @@ fn no_statement<'py>(py: Python<'py>, e: &NoStatement) -> Result<Bound<'py, PyAn
         NoStatement::Program(cause) => proved(py, "ProgramUnencodable", &[("cause", cause.py(py)?)]),
         NoStatement::Input(cause) => proved(py, "InputTooLarge", &[("cause", too_large(py, *cause)?)]),
         NoStatement::BindingName { name, cause } => {
-            proved(py, "BindingNameTooLarge", &[("name", preview(py, name)?), ("cause", too_large(py, *cause)?)])
+            proved(py, "BindingNameUnencodable", &[("name", preview(py, name)?), ("cause", too_large(py, *cause)?)])
         }
         NoStatement::BindingValue { name, cause } => {
             proved(py, "BindingValueTooLarge", &[("name", preview(py, name)?), ("cause", too_large(py, *cause)?)])
@@ -190,44 +190,104 @@ fn gas_limit<'py>(g: Option<&Bound<'py, PyAny>>) -> Result<Result<u64, Unread>, 
     Ok(Ok(g.extract::<u64>()?))
 }
 
-/// The bindings' type: `None` or a `dict`, else a `TypeMismatch` (`bindings`), in O(1), nothing read.
-fn bindings_type<'py>(bindings: Option<&Bound<'py, PyAny>>, place: At) -> Result<(), Fail<'py>> {
-    match bindings.filter(|b| !b.is_none()) {
-        Some(b) if b.cast::<PyDict>().is_err() => Err(place.refused(HostType::Bindings)),
-        _ => Ok(()),
-    }
+/// The bindings as the guest reads them, or the names that refuse them where their digest is computed.
+enum Env {
+    /// Every name is text: the bindings by name.
+    Text(BTreeMap<String, Value>),
+    /// A name is not text (it holds a surrogate code point, which no CBOR text encodes): the first such name in
+    /// code-point order, previewed, and the refusal of the first text name before it in that order whose encoding
+    /// passes the ceiling, if one does, which the bindings' digest reads first.
+    NotText { first: Preview, before: Option<NoStatement> },
 }
 
 /// The bindings, in the dict's order. Every entry's type first, each in O(1) as the dict's iterator gives it and
-/// nothing converted: a `str` name and a `Value` (else a `TypeMismatch`, `bindings`, and nothing past it taken). Then the names, in order, each read as text (a `str` no Rust text holds
-/// is no binding name: a `TypeMismatch`, `bindings`) up to the first found again ([`Unread::DuplicateBinding`]),
-/// compared and never hashed. Only then is a name or a value copied.
-fn env<'py>(
-    bindings: Option<&Bound<'py, PyAny>>,
-    place: At,
-) -> Result<Result<BTreeMap<String, Value>, Unread>, Fail<'py>> {
-    let Some(b) = bindings.filter(|b| !b.is_none()) else { return Ok(Ok(BTreeMap::new())) };
-    let not_bindings = || place.refused(HostType::Bindings);
-    // each entry checked as the dict's iterator gives it, none past the first not of its type taken
-    let held = b
-        .cast::<PyDict>()
-        .map_err(|_| not_bindings())?
+/// nothing converted: a `str` name and a `Value` (else a `TypeMismatch`, `bindings`, and nothing past it taken). Then
+/// the names, in order, each read once, up to the first found again ([`Unread::DuplicateBinding`]), with none past it
+/// read, compared and never hashed. Only then is a name or a value copied.
+fn env<'py>(bindings: Option<&Bound<'py, PyAny>>, place: At) -> Result<Result<Env, Unread>, Fail<'py>> {
+    let held = bindings_held(bindings, place)?;
+    let names = match distinct_names(held.iter().map(|(k, _)| k))? {
+        Ok(names) => names,
+        Err(name) => return Ok(Err(Unread::DuplicateBinding(name.preview()))),
+    };
+    Ok(Ok(match first_not_text(&names) {
+        Some(first) => Env::NotText { first: first.preview(), before: unencodable_before(&names, first) },
+        None => Env::Text(
+            names
+                .iter()
+                .zip(&held)
+                .filter_map(|(n, (_, v))| n.text().map(|t| (String::from(t), v.get().0.clone())))
+                .collect(),
+        ),
+    }))
+}
+
+/// The refusal of the first text name before `first` in code-point order whose encoding passes the ceiling (known from
+/// its length, so no name is copied to find it): the bindings' digest reads it before `first`.
+fn unencodable_before(names: &[HostName<'_>], first: &HostName<'_>) -> Option<NoStatement> {
+    first_refused_before(names, first, |t| cbor::encodable_text(t).map(drop))
+}
+
+/// The refusal of the first text name before `first`, in code-point order, that `encodable` refuses.
+fn first_refused_before(
+    names: &[HostName<'_>],
+    first: &HostName<'_>,
+    encodable: impl Fn(&str) -> Result<(), TooLarge>,
+) -> Option<NoStatement> {
+    names
         .iter()
-        .map(|(k, v)| match (k.cast_into::<PyString>(), v.cast_into::<PyValue>()) {
-            (Ok(k), Ok(v)) => Ok((k.into_any(), v)),
-            _ => Err(not_bindings()),
-        })
-        .collect::<Result<Vec<_>, Fail<'py>>>()?;
-    let mut names = Vec::with_capacity(held.len());
-    let mut seen = BTreeSet::new();
-    for (k, _) in &held {
-        let name = text(k, HostType::Bindings, place)?.ok_or_else(not_bindings)?;
-        if !seen.insert(name) {
-            return Ok(Err(Unread::DuplicateBinding(Preview::of(name))));
+        .filter(|n| *n < first)
+        .filter_map(|n| n.text().and_then(|t| encodable(t).err().map(|cause| (n, t, cause))))
+        .min_by(|a, b| a.0.cmp(b.0))
+        .map(|(_, t, cause)| NoStatement::BindingName { name: Preview::of(t), cause })
+}
+
+/// The refusal of bindings holding a name that is not text, where the bindings' digest is computed: after the
+/// program's and the input's digests, and after the text name before it ([`unencodable_before`]).
+fn before_not_text(program: &Program, data: &Value, before: Option<NoStatement>) -> Result<(), NoStatement> {
+    proved::program_digest(program)?;
+    proved::input_digest(data)?;
+    before.map_or(Ok(()), Err)
+}
+
+/// What `proved::check_statement` checks before it reads a binding, in its order: the public values decoded, then
+/// `language`, `schedule`, `gasLimit`, `program` and `input` compared, the call's value first. Bindings holding a name
+/// the Rust SDK's call cannot hold are refused after these, where the bindings' digest is computed.
+fn check_before_bindings(
+    program: &Program,
+    data: &Value,
+    gas_limit: u64,
+    public_values: &[u8],
+) -> Result<(), CheckRefusal> {
+    fn same<T: PartialEq>(
+        expected: T,
+        committed: T,
+        mismatch: impl FnOnce(T, T) -> Mismatch,
+    ) -> Result<(), CheckRefusal> {
+        if expected == committed {
+            Ok(())
+        } else {
+            Err(CheckRefusal::Mismatch(Box::new(mismatch(expected, committed))))
         }
-        names.push(name);
     }
-    Ok(Ok(names.into_iter().zip(&held).map(|(name, (_, v))| (String::from(name), v.get().0.clone())).collect()))
+    let committed = proved::decode_statement(public_values).map_err(CheckRefusal::PublicValues)?;
+    same(u64::from(VERSION), committed.language, |expected, committed| Mismatch::Language { expected, committed })?;
+    let schedule = u64::from(GasSchedule::LATEST.version);
+    same(schedule, committed.schedule, |expected, committed| Mismatch::Schedule { expected, committed })?;
+    same(gas_limit, committed.gas_limit, |expected, committed| Mismatch::GasLimit { expected, committed })?;
+    let p = proved::program_digest(program).map_err(CheckRefusal::NoStatement)?;
+    same(p, committed.program, |expected, committed| Mismatch::Program { expected, committed })?;
+    let input = proved::input_digest(data).map_err(CheckRefusal::NoStatement)?;
+    same(input, committed.input, |expected, committed| Mismatch::Input { expected, committed })
+}
+
+/// The refusal of a name that is not text: `BindingName`, with the canonical refusal of its unpaired surrogate.
+fn not_text<'py>(py: Python<'py>, first: &Preview) -> Result<Bound<'py, PyAny>, Fault> {
+    proved(
+        py,
+        "BindingNameUnencodable",
+        &[("name", preview(py, first)?), ("cause", CanonicalError::UnpairedSurrogate.py(py)?)],
+    )
 }
 
 #[pyfunction]
@@ -247,7 +307,14 @@ fn jlvm_statement(
         bindings_type(bindings, at(2))?;
         let g = gas_type(gas_limit, at(3))?;
         let limit = self::gas_limit(g.as_ref())?.map_err(|u| refused(unread(py, &u)))?;
-        let env = env(bindings, at(2))?.map_err(|u| refused(unread(py, &u)))?;
+        let env = match env(bindings, at(2))?.map_err(|u| refused(unread(py, &u)))? {
+            Env::Text(env) => env,
+            Env::NotText { first, before } => {
+                let data = d.get().0.clone();
+                py.detach(|| before_not_text(p, &data, before)).map_err(|e| refused(no_statement(py, &e)))?;
+                return Err(refused(not_text(py, &first)));
+            }
+        };
         let c = Call { program: p.clone(), data: d.get().0.clone(), env, gas_limit: limit };
         let jlvm = jlvm()?;
         let s = py.detach(|| proved::statement(jlvm, &c)).map_err(|e| refused(no_statement(py, &e)))?;
@@ -288,6 +355,21 @@ fn jlvm_check_statement(
         let limit = self::gas_limit(g.as_ref())?.map_err(no_statement)?;
         let env = env(bindings, at(3))?.map_err(no_statement)?;
         let b = bytes(public_values, at(2))?;
+        let env = match env {
+            Env::Text(env) => env,
+            Env::NotText { first, before } => {
+                let data = d.get().0.clone();
+                // the program's and the input's digests computed once, by the fields compared
+                py.detach(|| {
+                    check_before_bindings(p, &data, limit, &b)?;
+                    before.map_or(Ok(()), |e| Err(CheckRefusal::NoStatement(e)))
+                })
+                .map_err(|e| refused(check_refusal(py, &e)))?;
+                return Err(refused(
+                    not_text(py, &first).and_then(|e| proved(py, "NoStatementRefused", &[("cause", e)])),
+                ));
+            }
+        };
         let c = Call { program: p.clone(), data: d.get().0.clone(), env, gas_limit: limit };
         let jlvm = jlvm()?;
         let s = py.detach(|| proved::check_statement(jlvm, &c, &b)).map_err(|e| refused(check_refusal(py, &e)))?;
@@ -304,4 +386,39 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("JLVM_BINDINGS_TAG", proved::BINDINGS_TAG)?;
     m.add("JLVM_RESULT_TAG", proved::RESULT_TAG)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::rc::Rc;
+
+    use dilf4s_core::Preview;
+    use dilf4s_core::cbor::TooLarge;
+    use dilf4s_jlvm::proved::NoStatement;
+
+    use super::first_refused_before;
+    use crate::boundary::HostName;
+
+    /// Of the text names before the first that is not text, the first in code-point order that is refused, whatever
+    /// the dict's order: here every name of two bytes or more, under a ceiling of one byte.
+    #[test]
+    fn the_first_refused_name_before_the_first_that_is_not_text_is_the_first_in_code_point_order() {
+        let ceiling = TooLarge { limit: 1 };
+        let short = |t: &str| if t.len() < 2 { Ok(()) } else { Err(ceiling) };
+        let surrogate = HostName::NotText(Rc::new(b"\xed\xa0\x80".to_vec()));
+        let names = [
+            HostName::Text("bb"),
+            HostName::Text("\u{e000}x"),
+            HostName::Text("ab"),
+            HostName::Text("a"),
+            surrogate.clone(),
+        ];
+        let refused = |t: &str| Some(NoStatement::BindingName { name: Preview::of(t), cause: ceiling });
+        assert_eq!(first_refused_before(&names, &surrogate, short), refused("ab"), "the first in code-point order");
+        let mut reversed = names.clone();
+        reversed.reverse();
+        assert_eq!(first_refused_before(&reversed, &surrogate, short), refused("ab"), "in any order");
+        assert_eq!(first_refused_before(&names[3..], &surrogate, short), None, "none refused before it");
+        assert_eq!(first_refused_before(&names, &surrogate, |_| Ok(())), None, "none refused");
+    }
 }

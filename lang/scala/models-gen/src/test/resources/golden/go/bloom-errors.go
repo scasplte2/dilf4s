@@ -375,6 +375,15 @@ func AllBloomErrorKind() []BloomErrorKind {
 	return []BloomErrorKind{BloomErrorKindInvalidBits, BloomErrorKindInvalidHashes, BloomErrorKindMismatch, BloomErrorKindByteLength, BloomErrorKindInvalidFields, BloomErrorKindInvalidShape}
 }
 
+// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
+// may build one of any length, which a recursive model holding it would otherwise format whole.
+func (x BloomErrorKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
+
+// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
+func (x *BloomErrorKind) ShowPointer(s *core.Show, depth int) {
+	core.ShowPointerOf(core.ShowValue[BloomErrorKind])(s, depth, x)
+}
+
 // EncodeBloomErrorKind is the canonical value of x; a value that is not a member is a TypeMismatch.
 func EncodeBloomErrorKind(x BloomErrorKind, at core.Encoding) (core.Value, error) {
 	return core.EncodeTextChoice(x, x.Valid(), "BloomErrorKind", at)

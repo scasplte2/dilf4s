@@ -291,16 +291,18 @@ class InputTooLarge:
 
 @final
 @dataclass(frozen=True, slots=True)
-class BindingNameTooLarge:
-    """A binding's name's encoding is past the encoder's ceiling.
+class BindingNameUnencodable:
+    """A binding's name has no CBOR encoding: the first such name in code-point order, a surrogate its own code point.
+
+    It is not text (it holds a surrogate code point), or its encoding is past the encoder's ceiling.
 
     Attributes:
-        name: The name, previewed.
-        cause: The ceiling.
+        name: The name, previewed: each surrogate as U+FFFD.
+        cause: Why: its unpaired surrogate, or the ceiling.
     """
 
     name: Preview
-    cause: encode.TooLarge
+    cause: canonical.UnpairedSurrogate | encode.TooLarge
     kind: Literal["BindingName"] = field(default="BindingName", init=False)
 
 
@@ -337,7 +339,7 @@ type NoStatement = (
     | DuplicateBinding
     | ProgramUnencodable
     | InputTooLarge
-    | BindingNameTooLarge
+    | BindingNameUnencodable
     | BindingValueTooLarge
     | ResultTooLarge
 )

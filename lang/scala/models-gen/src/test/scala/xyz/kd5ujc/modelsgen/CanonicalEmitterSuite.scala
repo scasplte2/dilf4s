@@ -225,6 +225,8 @@ object CanonicalEmitterSuite extends FunSuite {
       ProfileRefusal.InvalidMemberIdentifier("X") -> "member X has no identifier form",
       ProfileRefusal.NoExportedFieldName("x")     -> "key \"x\" has no exported Go name",
       ProfileRefusal.NoExportedTypeName("D")      -> "name D has no exported Go form",
+      ProfileRefusal.MethodField("string", "String") ->
+      "key \"string\" is String in Go, a method of its recursive model's type, which formats it within a bound",
       ProfileRefusal.ErrorField(FieldType.Ref(QName("m", "r"))) ->
       "error field of type r (an integer, a boolean, a kind, a pattern, a preview, an error or a bounded array)",
       ProfileRefusal.UnboundedErrorArray -> "an unbounded array in an error (an error's array has a finite maximum, [m*n T])",

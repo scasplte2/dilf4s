@@ -108,6 +108,40 @@ final class GoEmitter(
     go(List(from), Set.empty)
   }
 
+  /** The rules each rule names: a record's fields' (through arrays and maps), an alias's target's, a union's alternatives. */
+  private val namesOf: Map[QName, Set[QName]] = {
+    def refs(t: FieldType): Set[QName] = t match {
+      case FieldType.Ref(q)       => Set(q)
+      case FieldType.TextMap(v)   => refs(v)
+      case FieldType.Vec(e, _, _) => refs(e)
+      case _                      => Set.empty
+    }
+    models.collect {
+      case (q, ModelRule.Record(fs))       => q -> fs.flatMap(f => refs(f.tpe)).toSet
+      case (q, ModelRule.Alias(t))         => q -> refs(t)
+      case (q, ModelRule.Union(as, _, cs)) => q -> (as.map(_.rule) ++ cs.map(_.rule)).toSet
+    }
+  }
+
+  /**
+   * The records of a recursive model's cycle, each naming itself through its fields: what fmt's own walk would format
+   * recursing once per level of a model a caller builds, so each formats itself within a bound (core.Show).
+   */
+  private val cyclic: Set[QName] = {
+    @scala.annotation.tailrec
+    def reachable(frontier: List[QName], seen: Set[QName]): Set[QName] = frontier match {
+      case Nil                  => seen
+      case q :: rest if seen(q) => reachable(rest, seen)
+      case q :: rest            => reachable(namesOf.getOrElse(q, Set.empty).toList ++ rest, seen + q)
+    }
+    models.collect {
+      case (q, ModelRule.Record(_)) if reachable(namesOf.getOrElse(q, Set.empty).toList, Set.empty)(q) => q
+    }.toSet
+  }
+
+  /** The methods a cyclic record's type, or a pointer to it, has, which no field of it may be named. */
+  private val ShowMethods: Vector[String] = Vector("ShowAt", "String", "Format", "ShowPointer")
+
   /** The record a field type holds by value, through aliases, if any. */
   @scala.annotation.tailrec
   private def recordOf(t: FieldType, seen: Set[QName] = Set.empty): Option[QName] = t match {
@@ -195,6 +229,69 @@ final class GoEmitter(
       s"${qualify(from, q, s"${typeName(q)}Codec")}{}"
     )
 
+  /**
+   * A Go `func(*core.Show, int, T)` showing a value of `t` (core.Show): an array, a map and an alias by their structure,
+   * so that a cyclic record in one is shown at the depth it is reached, and anything else by core.ShowValue, which a
+   * cyclic record, a union holding one, an Optional or a TextMap answers by showing itself, as do a text choice and a
+   * union's wrapper of another package's alternative.
+   */
+  private def shower(rule: QName, t: FieldType, from: String): Either[GenError, String] = t match {
+    case FieldType.Ref(q) =>
+      models.get(q) match {
+        case Some(ModelRule.Alias(target)) => shower(q, target, from)
+        case _                             => s"${rt(from, "ShowValue")}[${named(from, q).tpe}]".asRight
+      }
+    case FieldType.Vec(e, _, _) => shower(rule, e, from).map(e => s"${rt(from, "ShowSliceOf")}($e)")
+    case FieldType.TextMap(v)   => shower(rule, v, from).map(v => s"${rt(from, "ShowTextMapOf")}($v)")
+    case other                  => go(rule, other, Set.empty, from).map(g => s"${rt(from, "ShowValue")}[${g.tpe}]")
+  }
+
+  /**
+   * A cyclic record's ShowAt, String and Format: its fields, each by its shower one level deeper, within core.Show's
+   * bound, so neither fmt nor the record recurses more than core.DebugDepth levels however deep a caller builds it.
+   */
+  private def shows(rule: QName, n: String, fs: Vector[(Field, FieldType)]): Either[GenError, String] = {
+    val from = rule.module
+    val show = s"*${rt(from, "Show")}"
+    fs.traverse {
+      case (f, t) =>
+        shower(rule, t, from).map { base =>
+          val boxed = if (f.boxed) s"${rt(from, "ShowPointerOf")}($base)" else base
+          val held = if (f.optional) s"${rt(from, "ShowOptionalOf")}($boxed)" else boxed
+          (f.name, s"$held(s, depth+1, x.${f.name})")
+        }
+    }.map { shown =>
+      val body = shown.zipWithIndex.map {
+        case ((name, call), i) => s"\ts.Text(${string(if (i == 0) s"$name: " else s", $name: ")})\n\t$call"
+      }
+      s"""
+         |// ShowAt writes x into s, depth levels into a recursive model: from ${rt(from, "DebugDepth")} levels on, "…" (${rt(
+          from,
+          "Show"
+        )}).
+         |func (x $n) ShowAt(s $show, depth int) {
+         |\tif !s.Open(depth, ${string(s"$n{")}) {
+         |\t\treturn
+         |\t}
+         |${body.mkString("\n")}
+         |\ts.Text("}")
+         |}
+         |
+         |// String is x shown within ${rt(from, "DebugDepth")} levels and ${rt(from, "DebugBudget")} bytes, the rest elided as "…".
+         |func (x $n) String() string { return ${rt(from, "ShowOf")}(x) }
+         |
+         |// Format writes String under verb as fmt formats a string: fmt's own walk of x would recurse once per level.
+         |func (x $n) Format(f fmt.State, verb rune) { ${rt(from, "FormatShown")}(f, verb, x) }
+         |
+         |// ShowPointer shows the record x points to, depth levels in, or "nil": a choice may hold a pointer to one, though
+         |// none is an alternative, and a nil one is never followed.
+         |func (x *$n) ShowPointer(s $show, depth int) {
+         |	${rt(from, "ShowPointerOf")}(${rt(from, "ShowValue")}[$n])(s, depth, x)
+         |}
+         |""".stripMargin
+    }
+  }
+
   /** Literals carry no data, so they only make sense as required record fields. */
   private def element(rule: QName, g: Go): Either[GenError, Go] =
     Either.cond(g.storage == Storage.Data, g, outside(rule, ProfileRefusal.LiteralOutsideRecord))
@@ -221,7 +318,16 @@ final class GoEmitter(
   private def documented(text: Vector[String], fallback: String, indent: String): String =
     (if (text.isEmpty) Vector(s"$indent// $fallback") else lines(text, indent)).mkString("\n")
 
-  private final case class Field(key: String, name: String, go: Go, optional: Boolean, literal: Option[FieldType], doc: Vector[String])
+  /** A record's field: `boxed` when it holds its record's own cycle by value, which Go holds through a pointer. */
+  private final case class Field(
+    key:      String,
+    name:     String,
+    go:       Go,
+    optional: Boolean,
+    literal:  Option[FieldType],
+    doc:      Vector[String],
+    boxed:    Boolean
+  )
 
   private def fields(rule: QName, profiled: Vector[ProfileField], inError: Boolean): Either[GenError, Vector[Field]] =
     profiled.traverse { f =>
@@ -238,7 +344,7 @@ final class GoEmitter(
         else {
           val pointer = s"${rt(rule.module, "Pointer")}[${g.tpe}]{Elem: ${g.codec}}"
           val held = if (boxed) Go(s"*${g.tpe}", s"$pointer.Encode", s"$pointer.Decode", pointer) else g
-          Field(f.key, name, held, f.optional, literal, f.doc).asRight
+          Field(f.key, name, held, f.optional, literal, f.doc, boxed).asRight
         }
       }
     }.flatMap { fs =>
@@ -289,47 +395,58 @@ final class GoEmitter(
   }
 
   private def record(rule: QName, profiled: Vector[ProfileField]): Either[GenError, String] =
-    fields(rule, profiled, inError = false).map { fs =>
+    fields(rule, profiled, inError = false).flatMap { fs =>
       val n = typeName(rule)
-      val from = rule.module
-      val value = rt(from, "Value")
-      val data = fs.filter(_.literal.isEmpty)
-      val fail = s"return $value{}, err"
-      val encodes = fs.zipWithIndex.map {
-        case (f, i) =>
-          f.literal match {
-            case Some(l) =>
-              s"\tf$i, err := ${literalValue(l, from)._1}\n\tif err != nil {\n\t\t$fail\n\t}"
-            case None if f.optional =>
-              s"\tf$i, err := ${rt(from, "EncodeOptional")}(x.${f.name}, inner, ${f.go.codec})\n\tif err != nil {\n\t\t$fail\n\t}"
-            case None =>
-              s"\tf$i, err := ${f.go.enc}(x.${f.name}, inner)\n\tif err != nil {\n\t\t$fail\n\t}"
-          }
-      }
-      val entries = fs.zipWithIndex.map {
-        case (f, i) => if (f.optional) s"${rt(from, "Opt")}(${string(f.key)}, f$i)" else s"${rt(from, "Req")}(${string(f.key)}, f$i)"
-      }
-      val nested = s"\tinner, err := at.Nested()\n\tif err != nil {\n\t\t$fail\n\t}"
-      val encodeBody = (nested +: encodes :+ s"\treturn inner.Record(${entries.mkString(", ")})").mkString("\n")
-      val zero = s"$n{}"
-      val keys = fs.map(f => string(f.key)).mkString(", ")
-      val decodes = fs.zipWithIndex.map {
-        case (f, i) =>
-          f.literal match {
-            case Some(l) =>
-              s"\tif _, err := ${rt(from, "Required")}(f, ${string(f.key)}, ${literalValue(l, from)._2}); err != nil {\n\t\treturn $zero, err\n\t}"
-            case None =>
-              val call = if (f.optional) "OptionalField" else "Required"
-              s"\tf$i, err := ${rt(from, call)}(f, ${string(f.key)}, ${f.go.codec})\n\tif err != nil {\n\t\treturn $zero, err\n\t}"
-          }
-      }
-      val build = fs.zipWithIndex.collect { case (f, i) if f.literal.isEmpty => s"${f.name}: f$i" }.mkString(", ")
-      val decodeBody =
-        if (fs.isEmpty) s"\tif _, err := ${rt(from, "RecordFields")}(v); err != nil {\n\t\treturn $zero, err\n\t}\n\treturn $zero, nil"
+      val typed = fs.zip(profiled.map(_.tpe)).filter(_._1.literal.isEmpty)
+      val shown =
+        if (!cyclic(rule)) "".asRight
         else
-          s"\tf, err := ${rt(from, "RecordFields")}(v${if (keys.isEmpty) "" else s", $keys"})\n\tif err != nil {\n\t\treturn $zero, err\n\t}\n${decodes.mkString("\n")}\n\treturn $n{$build}, nil"
-      val fallback = (f: Field) => s"${f.name} is the `${string(f.key).drop(1).dropRight(1)}` entry."
-      s"""${doc(rule, n)}
+          typed.collectFirst { case (f, _) if ShowMethods.contains(f.name) => outside(rule, ProfileRefusal.MethodField(f.key, f.name)) }
+            .toLeft(())
+            .flatMap(_ => shows(rule, n, typed))
+      shown.map(shown => recordSource(rule, n, fs, shown))
+    }
+
+  private def recordSource(rule: QName, n: String, fs: Vector[Field], shown: String): String = {
+    val from = rule.module
+    val value = rt(from, "Value")
+    val data = fs.filter(_.literal.isEmpty)
+    val fail = s"return $value{}, err"
+    val encodes = fs.zipWithIndex.map {
+      case (f, i) =>
+        f.literal match {
+          case Some(l) =>
+            s"\tf$i, err := ${literalValue(l, from)._1}\n\tif err != nil {\n\t\t$fail\n\t}"
+          case None if f.optional =>
+            s"\tf$i, err := ${rt(from, "EncodeOptional")}(x.${f.name}, inner, ${f.go.codec})\n\tif err != nil {\n\t\t$fail\n\t}"
+          case None =>
+            s"\tf$i, err := ${f.go.enc}(x.${f.name}, inner)\n\tif err != nil {\n\t\t$fail\n\t}"
+        }
+    }
+    val entries = fs.zipWithIndex.map {
+      case (f, i) => if (f.optional) s"${rt(from, "Opt")}(${string(f.key)}, f$i)" else s"${rt(from, "Req")}(${string(f.key)}, f$i)"
+    }
+    val nested = s"\tinner, err := at.Nested()\n\tif err != nil {\n\t\t$fail\n\t}"
+    val encodeBody = (nested +: encodes :+ s"\treturn inner.Record(${entries.mkString(", ")})").mkString("\n")
+    val zero = s"$n{}"
+    val keys = fs.map(f => string(f.key)).mkString(", ")
+    val decodes = fs.zipWithIndex.map {
+      case (f, i) =>
+        f.literal match {
+          case Some(l) =>
+            s"\tif _, err := ${rt(from, "Required")}(f, ${string(f.key)}, ${literalValue(l, from)._2}); err != nil {\n\t\treturn $zero, err\n\t}"
+          case None =>
+            val call = if (f.optional) "OptionalField" else "Required"
+            s"\tf$i, err := ${rt(from, call)}(f, ${string(f.key)}, ${f.go.codec})\n\tif err != nil {\n\t\treturn $zero, err\n\t}"
+        }
+    }
+    val build = fs.zipWithIndex.collect { case (f, i) if f.literal.isEmpty => s"${f.name}: f$i" }.mkString(", ")
+    val decodeBody =
+      if (fs.isEmpty) s"\tif _, err := ${rt(from, "RecordFields")}(v); err != nil {\n\t\treturn $zero, err\n\t}\n\treturn $zero, nil"
+      else
+        s"\tf, err := ${rt(from, "RecordFields")}(v${if (keys.isEmpty) "" else s", $keys"})\n\tif err != nil {\n\t\treturn $zero, err\n\t}\n${decodes.mkString("\n")}\n\treturn $n{$build}, nil"
+    val fallback = (f: Field) => s"${f.name} is the `${string(f.key).drop(1).dropRight(1)}` entry."
+    s"""${doc(rule, n)}
          |${struct(n, data, from, fallback)}
          |
          |// Encode$n is the canonical value of x, encoded at at.
@@ -342,8 +459,8 @@ final class GoEmitter(
          |$decodeBody
          |}
          |${codecType(n, from)}
-         |""".stripMargin
-    }
+         |$shown""".stripMargin
+  }
 
   /** The constants, `Valid`, `AllX`, `extra` and codec functions of a closed type whose members are constants. */
   private def closed(
@@ -353,7 +470,7 @@ final class GoEmitter(
     members:    Vector[(String, String, Vector[String])],
     enc:        String,
     dec:        String,
-    extra:      String = ""
+    extra:      String
   ): String = {
     val from = rule.module
     val value = rt(from, "Value")
@@ -418,12 +535,31 @@ final class GoEmitter(
     closed(rule, n, "uint32", members, enc, dec, extra)
   }
 
+  /**
+   * The `ShowPointer` of `n`, whose `ShowAt` has a value receiver, so that a pointer to one (which a choice or an
+   * `Optional` may hold) is a `core.PointerShower`, never dereferenced when nil: a pointer's method set holds `ShowAt`
+   * too, which `core.ShowValue` would otherwise call on it.
+   */
+  private def pointerShow(from: String, n: String, what: String): String =
+    s"""
+       |// ShowPointer shows the $what x points to, depth levels in, or "nil": a nil one is never followed (${rt(from, "Show")}).
+       |func (x *$n) ShowPointer(s *${rt(from, "Show")}, depth int) {
+       |\t${rt(from, "ShowPointerOf")}(${rt(from, "ShowValue")}[$n])(s, depth, x)
+       |}""".stripMargin
+
   /** A choice of texts alone, or named texts: a string type with a constant per member. */
   private def texts(rule: QName, members: Vector[(String, String, Vector[String])]): String = {
     val n = typeName(rule)
     val enc = s"""${rt(rule.module, "EncodeTextChoice")}(x, x.Valid(), ${string(n)}, at)"""
     val dec = s"""${rt(rule.module, "DecodeTextChoice")}(v, $n.Valid)"""
-    closed(rule, n, "string", members.map { case (m, t, d) => (m, string(t), d) }, enc, dec)
+    val show =
+      s"""
+         |
+         |// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (${rt(rule.module, "Show")}): a caller
+         |// may build one of any length, which a recursive model holding it would otherwise format whole.
+         |func (x $n) ShowAt(s *${rt(rule.module, "Show")}, _ int) { s.Text(string(x)) }
+         |${pointerShow(rule.module, n, "text")}""".stripMargin
+    closed(rule, n, "string", members.map { case (m, t, d) => (m, string(t), d) }, enc, dec, show)
   }
 
   /** The constant naming `text` in the closed text type `q`. */
@@ -487,7 +623,18 @@ final class GoEmitter(
         val wrappers = declared.map { a =>
           val body = a.wraps.fold("struct{}")(w => s"struct {\n\t// Value is the alternative.\n\tValue $w\n}")
           val what = a.wraps.fold(s"the text ${a.source}")(w => s"a $w")
-          s"// ${a.tpe} is $what, an alternative of $n.\ntype ${a.tpe} $body"
+          // a wrapper shows its value as a recursive model's own does, so a text choice or a cyclic record it holds is
+          // read only as far as the budget holds
+          val show = a.wraps.fold("")(_ => s"""
+             |
+             |// ShowAt writes x into s as fmt formats it, its value by ${rt(from, "ShowValue")}, depth levels in (${rt(from, "Show")}).
+             |func (x ${a.tpe}) ShowAt(s *${rt(from, "Show")}, depth int) {
+             |\ts.Text("{")
+             |\t${rt(from, "ShowValue")}(s, depth, x.Value)
+             |\ts.Text("}")
+             |}
+             |${pointerShow(from, a.tpe, "wrapper")}""".stripMargin)
+          s"// ${a.tpe} is $what, an alternative of $n.\ntype ${a.tpe} $body$show"
         }
         val markers = all.map(a => s"func (${a.tpe}) $marker() {}")
         val cases = all.map { a =>
@@ -741,7 +888,10 @@ final class GoEmitter(
         }
     }
 
-  /** The modules each module's code names, so its package imports them. */
+  /**
+   * The modules each module's code names, so its package imports them: a cyclic record's show code names, besides its
+   * fields' types, what each alias it holds expands to ([[shower]]), another module's alias included.
+   */
   def references(name: String): Set[String] = {
     def refs(t: FieldType): Set[QName] = t match {
       case FieldType.Ref(q)       => Set(q)
@@ -749,14 +899,30 @@ final class GoEmitter(
       case FieldType.Vec(e, _, _) => refs(e)
       case _                      => Set.empty
     }
-    models.toVector.collect { case (q, m) if q.module == name => m }.flatMap {
+    def expanded(t: FieldType, seen: Set[QName]): Set[QName] = t match {
+      case FieldType.Ref(q) if !seen(q) =>
+        models.get(q) match {
+          case Some(ModelRule.Alias(target)) => expanded(target, seen + q) + q
+          case _                             => Set(q)
+        }
+      case FieldType.TextMap(v)   => expanded(v, seen)
+      case FieldType.Vec(e, _, _) => expanded(e, seen)
+      case _                      => Set.empty
+    }
+    models.toVector.collect { case (q, m) if q.module == name => q -> m }.flatMap {
+      case (q, ModelRule.Record(fs)) if cyclic(q) => fs.flatMap(f => expanded(f.tpe, Set.empty))
+      case (_, m)                                 => ruleReferences(m, refs)
+    }.map(_.module).filterNot(samePackage(name, _)).toSet
+  }
+
+  private def ruleReferences(m: ModelRule, refs: FieldType => Set[QName]): Vector[QName] =
+    m match {
       case ModelRule.Record(fs)          => fs.flatMap(f => refs(f.tpe))
       case ModelRule.Union(as, _, cs)    => as.map(_.rule) ++ cs.map(_.rule)
       case ModelRule.ErrorFamily(ks, cs) => ks +: cs.flatMap(_.fields.flatMap(f => refs(f.tpe)))
       case ModelRule.Alias(t)            => refs(t).toVector
       case _                             => Vector.empty
-    }.map(_.module).filterNot(samePackage(name, _)).toSet
-  }
+    }
 
   /** The first cycle among the packages the modules make, as the modules on it, if any. */
   private def importCycle(modules: Vector[String]): Option[Vector[String]] = {
@@ -1037,8 +1203,11 @@ object GoEmitter {
     "MaxRationalBits",
     "MaxRenderBytes",
     "MaxWeight",
+    "DebugBudget",
+    "DebugDepth",
     "Encoding",
     "EncodingWithin",
+    "FormatShown",
     "DefaultEncodingWeight",
     "ToCBORWithin",
     "NewDomainTag",
@@ -1056,6 +1225,15 @@ object GoEmitter {
     "PreviewOf",
     "Rational",
     "RationalOf",
+    "Show",
+    "ShowOf",
+    "ShowOptionalOf",
+    "ShowPointerOf",
+    "ShowSliceOf",
+    "ShowTextMapOf",
+    "ShowValue",
+    "Shower",
+    "PointerShower",
     "Req",
     "Required",
     "SizedBytes",
@@ -1172,6 +1350,8 @@ object GoEmitter {
     "inner",
     "depth",
     "at",
+    "s",
+    "verb",
     "core",
     "fmt",
     "generated"
