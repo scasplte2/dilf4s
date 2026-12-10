@@ -389,7 +389,6 @@ test checks each public-key row against SEC 1's forms and the curve equation ins
 no signing, so no ecrecover. It is also pinned through `jlvm_v2.json`'s 33 programs that call `ecrecover` (27 of them an
 `ecrecover` call, 6 wallet programs) and the `zk_jlvm_v2.json` wallet calls, and each SDK has its own unit tests (`rs/signing/tests/ecrecover.rs:41`,
 `ts/signing/test/ecrecover.test.ts:60`).
-cases and the `zk_jlvm_v2.json` wallet calls, whose statements all three recompute; each SDK also has its own unit tests (`rs/signing/tests/ecrecover.rs:38`, `ts/signing/test/ecrecover.test.ts:60`). The guest's ecrecover cases come from the secp256k1 signing rows and ten fixed cases, among them go-ethereum's
 
 **Typed signing and key reasons.** Every refusal row of `signing_v2.json` holds its whole error (`crypto-error` or
 `key-error`), and every SDK gives it exactly. Reconciling the SDKs to the reference's check order changed these:
