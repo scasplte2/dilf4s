@@ -7,7 +7,7 @@ import scala.annotation.tailrec
 
 import xyz.kd5ujc.accumulators.trie.Node.{Branch, Leaf}
 import xyz.kd5ujc.accumulators.{ProofInput, ValueCommitment}
-import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor}
 import xyz.kd5ujc.core.hash.{Digest, Hasher}
 import xyz.kd5ujc.models.{trie => W}
 
@@ -535,17 +535,20 @@ object TrieProofs {
 
   /**
    * Pre-order records through the generated codec of shared/schemas/trie.cddl. A proof every verifier would refuse is
-   * never emitted: one heavier than `ProofInput.MaxProofWeight` is `TooLarge` (docs/specs/conformance.md §5).
+   * never emitted: one heavier than `ProofInput.MaxProofWeight` is `TooLarge` (docs/specs/conformance.md §5), from its
+   * nodes' weight before its records are built, and from the encoder's budget, that limit, as they are encoded.
    */
   def encode[H](proof: TrieProof[H]): Either[TrieError, CanonicalValue] =
     Either
       .cond(proof.top.forall(withinProofWeight), (), TrieError.TooLarge(ProofInput.MaxProofWeight))
       .flatMap(_ =>
         W.TrieProof.codec
-          .encode(proof.top.fold(Vector.empty[W.TrieRecord])(t => records(List(t), Nil).toVector))
-          .leftMap(e => TrieError.Encoding(TrieError.EncodingReason.Canonical(e)))
+          .encodeWithin(proof.top.fold(Vector.empty[W.TrieRecord])(t => records(List(t), Nil).toVector), ProofInput.MaxProofWeight)
+          .leftMap {
+            case e: CanonicalError => TrieError.Encoding(TrieError.EncodingReason.Canonical(e))
+            case t: Cbor.TooLarge  => TrieError.TooLarge(t.limit.toLong)
+          }
       )
-      .flatMap(v => Either.cond(v.weight <= ProofInput.MaxProofWeight, v, TrieError.TooLarge(ProofInput.MaxProofWeight)))
 
   /**
    * Whether the flat encoding of the proof under `top` weighs at most `MaxProofWeight`: its exact weight

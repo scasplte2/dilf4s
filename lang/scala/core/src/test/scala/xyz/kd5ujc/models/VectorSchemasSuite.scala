@@ -39,7 +39,7 @@ object VectorSchemasSuite extends SimpleIOSuite {
     "zk_v2.json"                 -> zk_vectors.ZkVectors.codec
   )
 
-  private def lossless[A](codec: Codec[A], json: String): Either[CanonicalError | DecodeFailure | CanonicalJson.RenderError, Boolean] =
+  private def lossless[A](codec: Codec[A], json: String): Either[Codec.Refusal | DecodeFailure | CanonicalJson.RenderError, Boolean] =
     for {
       value   <- CanonicalJson.parse(json)
       decoded <- codec.decoder.decode(value)

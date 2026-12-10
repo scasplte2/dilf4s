@@ -5,7 +5,7 @@ import cats.syntax.all._
 import scala.annotation.tailrec
 import scala.collection.immutable.TreeMap
 
-import xyz.kd5ujc.core.canonical.{CanonicalEntries, CanonicalError, CanonicalJson, CanonicalValue, Cbor, CodePointOrder, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalEntries, CanonicalError, CanonicalJson, CanonicalValue, Cbor, CodePointOrder, Codec, Preview}
 import xyz.kd5ujc.core.hash.{Digest, DomainTag, Hasher, TaggedHash}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.jlvm.SurfaceTree.{Kind, Source}
@@ -510,7 +510,17 @@ object Parser {
       }
     }
 
-  def canonical(p: Program): Either[JlvmError, CanonicalValue] = CanonicalForm.write(toWire(p.expr)).leftMap(canonicalError)
+  def canonical(p: Program): Either[JlvmError, CanonicalValue] =
+    CanonicalForm.write(toWire(p.expr), MaxCanonicalWeight).leftMap(encodingError)
+
+  /**
+   * An encoder's refusal: past its weight budget, the heaviest form a program may have, is a [[JlvmError.Limit]]
+   * (`CanonicalWeight`, as a form read past it is); the rest as [[canonicalError]].
+   */
+  private def encodingError(e: Codec.Refusal): JlvmError = e match {
+    case c: CanonicalError => canonicalError(c)
+    case t: Cbor.TooLarge  => JlvmError.Limit(LimitReason.CanonicalWeight(t.limit.toLong))
+  }
 
   /** A depth bound is a [[JlvmError.Limit]], however it is reached; anything else malformed is [[JlvmError.Malformed]]. */
   private def canonicalError(e: CanonicalError): JlvmError = e match {

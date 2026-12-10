@@ -684,7 +684,7 @@ object ParserSuite extends SimpleIOSuite with Checkers {
         val generated = xyz.kd5ujc.models.jlvm.JlvmProgram.codec.encode(xyz.kd5ujc.models.jlvm.JlvmProgram(1, wire))
         val changed = generated.map(atMap(_, n, mutation)._1)
         def decoded(f: CanonicalValue) = xyz.kd5ujc.models.jlvm.JlvmProgram.codec.decoder.decode(f).map(_.expr)
-        val written = CanonicalForm.write(wire)
+        val written = CanonicalForm.write(wire, Parser.MaxCanonicalWeight)
         val read = changed.map(CanonicalForm.read)
         expect(written == generated, s"written\n$written\ngenerated\n$generated")
           .and(expect(read == changed.map(decoded), s"read\n$read\ndecoded\n${changed.map(decoded)}"))
