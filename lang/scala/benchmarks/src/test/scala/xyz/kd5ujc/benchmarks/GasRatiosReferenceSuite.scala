@@ -265,6 +265,14 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       .and(expect.same(Left(GasRatios.Error.HeapArgument(Preview.of("12g"))), GasRatios.Heap.parse("12g")))
   }
 
+  pureTest("a warm-up argument is chosen or mixed, refused with its exact text otherwise") {
+    expect
+      .same(Right(GasRatios.WarmUp.Chosen), GasRatios.WarmUp.parse("chosen"))
+      .and(expect.same(Right(GasRatios.WarmUp.Mixed), GasRatios.WarmUp.parse("mixed")))
+      .and(expect.same(Left(GasRatios.Error.WarmUpArgument(Preview.of("Mixed"))), GasRatios.WarmUp.parse("Mixed")))
+      .and(expect.same(Left(GasRatios.Error.WarmUpArgument(Preview.of(""))), GasRatios.WarmUp.parse("")))
+  }
+
   /** The rate an input or result case's group names, by its work (IoCases' groups); an evaluation is charged its gas. */
   private def rate(work: Work): String =
     work match {
@@ -473,8 +481,8 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     case GasRatios.Error.RecipeWork(_, _)     => Some(Reason.RecipeWork)
     case GasRatios.Error.Unevaluated(_, _)    => Some(Reason.Unevaluated)
     case GasRatios.Error.Refused(_, _) | GasRatios.Error.ChargeRange(_) | GasRatios.Error.UnexpectedDedup(_, _, _) |
-        GasRatios.Error.HeapArgument(_) | GasRatios.Error.RoundsArgument(_) | GasRatios.Error.MissingUnits(_) |
-        GasRatios.Error.DuplicateNames(_) =>
+        GasRatios.Error.HeapArgument(_) | GasRatios.Error.RoundsArgument(_) | GasRatios.Error.WarmUpArgument(_) |
+        GasRatios.Error.MissingUnits(_) | GasRatios.Error.DuplicateNames(_) =>
       None
   }
 

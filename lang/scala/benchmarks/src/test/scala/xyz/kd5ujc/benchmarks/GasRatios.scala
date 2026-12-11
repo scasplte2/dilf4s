@@ -85,6 +85,7 @@ object GasRatios extends IOApp {
     case UnexpectedDedup(name: String, expected: Either[JlvmError, CanonicalValue], actual: Either[JlvmError, CanonicalValue])
     case HeapArgument(value: Preview)
     case RoundsArgument(value: Preview)
+    case WarmUpArgument(value: Preview)
     case MissingUnits(cases: Int)
     case DuplicateNames(names: List[String])
   }
@@ -635,6 +636,21 @@ object GasRatios extends IOApp {
       }
     }
 
+  /**
+   * What runs before the timed rounds. `Chosen`: the anchor, the reference and the chosen cases. `Mixed`: every case of
+   * [[GasCases]] and of the cases file first, then those, so the rounds meet the profile of a node that has run every
+   * operation: a call site shared by many value kinds can compile differently once it has seen them all.
+   */
+  enum WarmUp { case Chosen, Mixed }
+
+  object WarmUp {
+    def parse(text: String): Either[Error, WarmUp] = text match {
+      case "chosen" => Right(Chosen)
+      case "mixed"  => Right(Mixed)
+      case other    => Left(Error.WarmUpArgument(Preview.of(other)))
+    }
+  }
+
   /** Every case and baseline run for at least `nanos`: the JIT sees every operation before anything is timed. */
   private def warm(b: Bench, cs: List[Prepared], nanos: Double): IO[Unit] =
     cs.traverse_(c => size(b, c, c.program, nanos, 1) *> size(b, c, c.baseline, nanos, 1).void)
@@ -691,6 +707,7 @@ object GasRatios extends IOApp {
             .leftMap(Failure(_))
             .liftTo[IO]
           heap          <- rest.drop(3).headOption.fold(Reference.Heap.asRight[Error])(Heap.parse).leftMap(Failure(_)).liftTo[IO]
+          warmUp        <- rest.drop(4).headOption.fold(WarmUp.Chosen.asRight[Error])(WarmUp.parse).leftMap(Failure(_)).liftTo[IO]
           configuration <- Reference.check(heap).flatMap(_.leftMap(Reference.Rejected(_)).liftTo[IO])
           loaded        <- rest.drop(2).headOption.filter(_.nonEmpty).fold(load)(readCases)
           (jlvm, cases) = loaded
@@ -701,10 +718,16 @@ object GasRatios extends IOApp {
           }).liftTo[IO]
           (anchor, reference) = units
           chosen = prepared.zipWithIndex.drop(2).filter { case (c, _) => filter.forall(_.findFirstIn(c.c.name).isDefined) }
+          mix <- warmUp match {
+            case WarmUp.Chosen => IO.pure(List.empty[Prepared])
+            case WarmUp.Mixed =>
+              load.flatMap { case (_, all) => IO.fromEither(all.traverse(prepare(jlvm)).leftMap(Failure(_))) }.map(_ ++ prepared.drop(2))
+          }
           _ <- IO.println(
             s"# backend JVM ${System.getProperty("java.version")}; ${chosen.size} cases; $rounds rounds; probe $ProbeSteps steps"
           )
           _ <- IO.println(s"# configuration ${configuration.label}")
+          _ <- IO.println(s"# warm-up ${warmUp.toString.toLowerCase}; ${mix.size} mixed cases first")
           _ <- IO.println(
             f"# protocol $Protocol; target $Target%.0f ns; $CleanBatches clean baselines per unit after $ProbeWarmup probes before each case's rounds; program, baseline, baseline per occurrence; no settle, collections counted per batch"
           )
@@ -718,7 +741,7 @@ object GasRatios extends IOApp {
               g    <- collectors
               sink <- Ref.of[IO, Sink](Sink.empty)
               b = Bench(jlvm, g, sink)
-              _ <- warm(b, anchor :: reference :: chosen.map(_._1), 2e8)
+              _ <- warm(b, mix ++ (anchor :: reference :: chosen.map(_._1)), 2e8)
               _ <- size(b, anchor, anchor.program, 3e9, 1)
               a <- unit(b, anchor)
               r <- unit(b, reference)
@@ -729,6 +752,7 @@ object GasRatios extends IOApp {
           }
         } yield ExitCode.Success
       case _ =>
-        IO.println("usage: GasRatios export <file> | check [cases] | measure [rounds] [regex] [cases] [heap GiB]").as(ExitCode.Error)
+        IO.println("usage: GasRatios export <file> | check [cases] | measure [rounds] [regex] [cases] [heap GiB] [chosen|mixed]")
+          .as(ExitCode.Error)
     }
 }
