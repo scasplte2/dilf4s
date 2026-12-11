@@ -10,11 +10,12 @@ An informative overview (the machine, what the language can express, and how it 
 Plutus Core) is `docs/guides/jlvm.md`.
 
 The JLVM is a strict, metered expression language for ledgers, written in JsonLogic syntax. A result is a function of
-exactly five things:
+exactly six things:
 
 - the program;
 - the input data;
 - the host bindings;
+- the gas limit;
 - the language version;
 - the gas-schedule version.
 

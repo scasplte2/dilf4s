@@ -107,8 +107,8 @@ enum SizeUnit {
 }
 
 /**
- * A gas schedule. Schedules are versioned data: a result is a function of the program, the input, the language
- * version and the schedule version, so every evaluation names its schedule (docs/specs/jlvm.md).
+ * A gas schedule. Schedules are versioned data: a result is a function of the program, the input, the gas limit, the
+ * language version and the schedule version, so every evaluation names its schedule (docs/specs/jlvm.md).
  */
 final case class GasSchedule(
   version:        Int,
@@ -261,9 +261,9 @@ object GasSchedule {
    * weight, and everything that walks a collection pays per element.
    *
    * Priced against `secp256k1_verify`, the anchor (7,318 gas for an 18-byte message): each charge is at least the work's
-   * time as a ratio to the anchor's, times the anchor's charge, on the slower of the two node backends (the JVM and
-   * Rust), measured with `benchmarks` GasRatios (docs/specs/jlvm.md §7). A per-unit rate of 1 is the floor for work that
-   * grows with its input, even where the measured rate is lower.
+   * time as a ratio to the anchor's, times the anchor's charge, at the higher of the two node backends' ratios (the
+   * JVM's and Rust's), measured with `benchmarks` GasRatios (docs/specs/jlvm.md §7). A per-unit rate of 1 is the floor
+   * for work that grows with its input, even where the measured rate is lower.
    */
   val V1: GasSchedule = GasSchedule(
     version = 1,
