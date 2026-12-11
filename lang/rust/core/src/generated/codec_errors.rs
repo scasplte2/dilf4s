@@ -1494,8 +1494,10 @@ impl core::fmt::Display for EncodeErrorKind {
 /// verified trie proof; a trie record; a trie entry; a `\[key, value\]` trie pair; a `\[key, valueHash\]` pair; a state key;
 /// a state namespace; a version key; a versioned trie; a versioned head; a versioned-trie proof; a `\[version, root\]`
 /// pair; a `\[stateKey, value\]` pair; a verified state; a snapshot chunk; a snapshot reader; a snapshot; a delta; a
-/// replica. JLVM: a program; a program or a compiled program; a compiled program; host bindings; a published gas
-/// schedule.
+/// replica. JLVM: a program; a compiled program; host bindings; a published gas schedule; a program or a program's
+/// text or canonical CBOR (TypeScript `Program | Input`); a program, a compiled program, or a program's text or
+/// canonical CBOR; a value, or data's text or canonical CBOR; a program's or data's text or canonical CBOR (Java
+/// `Jlvm.Input`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HostType {
     /// The text `boolean`.
@@ -1682,14 +1684,20 @@ pub enum HostType {
     Replica,
     /// The text `program`.
     Program,
-    /// The text `programOrCompiled`.
-    ProgramOrCompiled,
     /// The text `compiledProgram`.
     CompiledProgram,
     /// The text `bindings`.
     Bindings,
     /// The text `gasSchedule`.
     GasSchedule,
+    /// The text `programSource`.
+    ProgramSource,
+    /// The text `givenProgram`.
+    GivenProgram,
+    /// The text `givenData`.
+    GivenData,
+    /// The text `input`.
+    Input,
 }
 
 impl c::Model for HostType {
@@ -1787,15 +1795,18 @@ impl c::Model for HostType {
             Self::Delta => at.leaf(c::Value::text("delta")),
             Self::Replica => at.leaf(c::Value::text("replica")),
             Self::Program => at.leaf(c::Value::text("program")),
-            Self::ProgramOrCompiled => at.leaf(c::Value::text("programOrCompiled")),
             Self::CompiledProgram => at.leaf(c::Value::text("compiledProgram")),
             Self::Bindings => at.leaf(c::Value::text("bindings")),
             Self::GasSchedule => at.leaf(c::Value::text("gasSchedule")),
+            Self::ProgramSource => at.leaf(c::Value::text("programSource")),
+            Self::GivenProgram => at.leaf(c::Value::text("givenProgram")),
+            Self::GivenData => at.leaf(c::Value::text("givenData")),
+            Self::Input => at.leaf(c::Value::text("input")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["boolean", "integer", "natural", "number", "wholeNumber", "int64", "safeSize", "uint32", "uint64", "text", "scalarText", "character", "bytes", "function", "array", "iterable", "iteratorResult", "record", "map", "mapEntry", "options", "optional", "value", "rational", "mapShape", "preview", "hashAlgorithm", "domainTag", "hashState", "hashing", "taggedHash", "buildStep", "callerResult", "backends", "bloomFilter", "signatureScheme", "signingScheme", "vrfSuite", "signingKey", "blsSigningKey", "verifyingKey", "signature", "vrfProof", "extendedKey", "childIndex", "secret", "randomness", "noRandomness", "mnemonic", "wordList", "wordListLanguage", "message32", "kesSum", "kesProduct", "cardanoSumKes", "kesConstruction", "kesKey", "sigmaProposition", "groth16VerifyingKey", "fr", "pointPair", "merkleHashing", "merkleHead", "inclusionProof", "consistencyProof", "proofOfAlgorithm", "poseidonMerkleProof", "positionedLeaf", "keyMode", "trieHashing", "segment", "trieProof", "verifiedTrieProof", "trieRecord", "trieEntry", "keyValue", "keyValueHash", "stateKey", "stateNamespace", "versionKey", "versionedTrie", "versionedHead", "versionedTrieProof", "versionRoot", "stateEntry", "verifiedState", "snapshotChunk", "snapshotReader", "snapshot", "delta", "replica", "program", "programOrCompiled", "compiledProgram", "bindings", "gasSchedule"])? {
+        match c::select_alternative(value, &[], &["boolean", "integer", "natural", "number", "wholeNumber", "int64", "safeSize", "uint32", "uint64", "text", "scalarText", "character", "bytes", "function", "array", "iterable", "iteratorResult", "record", "map", "mapEntry", "options", "optional", "value", "rational", "mapShape", "preview", "hashAlgorithm", "domainTag", "hashState", "hashing", "taggedHash", "buildStep", "callerResult", "backends", "bloomFilter", "signatureScheme", "signingScheme", "vrfSuite", "signingKey", "blsSigningKey", "verifyingKey", "signature", "vrfProof", "extendedKey", "childIndex", "secret", "randomness", "noRandomness", "mnemonic", "wordList", "wordListLanguage", "message32", "kesSum", "kesProduct", "cardanoSumKes", "kesConstruction", "kesKey", "sigmaProposition", "groth16VerifyingKey", "fr", "pointPair", "merkleHashing", "merkleHead", "inclusionProof", "consistencyProof", "proofOfAlgorithm", "poseidonMerkleProof", "positionedLeaf", "keyMode", "trieHashing", "segment", "trieProof", "verifiedTrieProof", "trieRecord", "trieEntry", "keyValue", "keyValueHash", "stateKey", "stateNamespace", "versionKey", "versionedTrie", "versionedHead", "versionedTrieProof", "versionRoot", "stateEntry", "verifiedState", "snapshotChunk", "snapshotReader", "snapshot", "delta", "replica", "program", "compiledProgram", "bindings", "gasSchedule", "programSource", "givenProgram", "givenData", "input"])? {
             0 => Ok(Self::Boolean),
             1 => Ok(Self::Integer),
             2 => Ok(Self::Natural),
@@ -1888,17 +1899,20 @@ impl c::Model for HostType {
             89 => Ok(Self::Delta),
             90 => Ok(Self::Replica),
             91 => Ok(Self::Program),
-            92 => Ok(Self::ProgramOrCompiled),
-            93 => Ok(Self::CompiledProgram),
-            94 => Ok(Self::Bindings),
-            _ => Ok(Self::GasSchedule),
+            92 => Ok(Self::CompiledProgram),
+            93 => Ok(Self::Bindings),
+            94 => Ok(Self::GasSchedule),
+            95 => Ok(Self::ProgramSource),
+            96 => Ok(Self::GivenProgram),
+            97 => Ok(Self::GivenData),
+            _ => Ok(Self::Input),
         }
     }
 }
 
 impl HostType {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 96] = [Self::Boolean, Self::Integer, Self::Natural, Self::Number, Self::WholeNumber, Self::Int64, Self::SafeSize, Self::Uint32, Self::Uint64, Self::Text, Self::ScalarText, Self::Character, Self::Bytes, Self::Function, Self::Array, Self::Iterable, Self::IteratorResult, Self::Record, Self::Map, Self::MapEntry, Self::Options, Self::Optional, Self::Value, Self::Rational, Self::MapShape, Self::Preview, Self::HashAlgorithm, Self::DomainTag, Self::HashState, Self::Hashing, Self::TaggedHash, Self::BuildStep, Self::CallerResult, Self::Backends, Self::BloomFilter, Self::SignatureScheme, Self::SigningScheme, Self::VrfSuite, Self::SigningKey, Self::BlsSigningKey, Self::VerifyingKey, Self::Signature, Self::VrfProof, Self::ExtendedKey, Self::ChildIndex, Self::Secret, Self::Randomness, Self::NoRandomness, Self::Mnemonic, Self::WordList, Self::WordListLanguage, Self::Message32, Self::KesSum, Self::KesProduct, Self::CardanoSumKes, Self::KesConstruction, Self::KesKey, Self::SigmaProposition, Self::Groth16VerifyingKey, Self::Fr, Self::PointPair, Self::MerkleHashing, Self::MerkleHead, Self::InclusionProof, Self::ConsistencyProof, Self::ProofOfAlgorithm, Self::PoseidonMerkleProof, Self::PositionedLeaf, Self::KeyMode, Self::TrieHashing, Self::Segment, Self::TrieProof, Self::VerifiedTrieProof, Self::TrieRecord, Self::TrieEntry, Self::KeyValue, Self::KeyValueHash, Self::StateKey, Self::StateNamespace, Self::VersionKey, Self::VersionedTrie, Self::VersionedHead, Self::VersionedTrieProof, Self::VersionRoot, Self::StateEntry, Self::VerifiedState, Self::SnapshotChunk, Self::SnapshotReader, Self::Snapshot, Self::Delta, Self::Replica, Self::Program, Self::ProgramOrCompiled, Self::CompiledProgram, Self::Bindings, Self::GasSchedule];
+    pub const ALL: [Self; 99] = [Self::Boolean, Self::Integer, Self::Natural, Self::Number, Self::WholeNumber, Self::Int64, Self::SafeSize, Self::Uint32, Self::Uint64, Self::Text, Self::ScalarText, Self::Character, Self::Bytes, Self::Function, Self::Array, Self::Iterable, Self::IteratorResult, Self::Record, Self::Map, Self::MapEntry, Self::Options, Self::Optional, Self::Value, Self::Rational, Self::MapShape, Self::Preview, Self::HashAlgorithm, Self::DomainTag, Self::HashState, Self::Hashing, Self::TaggedHash, Self::BuildStep, Self::CallerResult, Self::Backends, Self::BloomFilter, Self::SignatureScheme, Self::SigningScheme, Self::VrfSuite, Self::SigningKey, Self::BlsSigningKey, Self::VerifyingKey, Self::Signature, Self::VrfProof, Self::ExtendedKey, Self::ChildIndex, Self::Secret, Self::Randomness, Self::NoRandomness, Self::Mnemonic, Self::WordList, Self::WordListLanguage, Self::Message32, Self::KesSum, Self::KesProduct, Self::CardanoSumKes, Self::KesConstruction, Self::KesKey, Self::SigmaProposition, Self::Groth16VerifyingKey, Self::Fr, Self::PointPair, Self::MerkleHashing, Self::MerkleHead, Self::InclusionProof, Self::ConsistencyProof, Self::ProofOfAlgorithm, Self::PoseidonMerkleProof, Self::PositionedLeaf, Self::KeyMode, Self::TrieHashing, Self::Segment, Self::TrieProof, Self::VerifiedTrieProof, Self::TrieRecord, Self::TrieEntry, Self::KeyValue, Self::KeyValueHash, Self::StateKey, Self::StateNamespace, Self::VersionKey, Self::VersionedTrie, Self::VersionedHead, Self::VersionedTrieProof, Self::VersionRoot, Self::StateEntry, Self::VerifiedState, Self::SnapshotChunk, Self::SnapshotReader, Self::Snapshot, Self::Delta, Self::Replica, Self::Program, Self::CompiledProgram, Self::Bindings, Self::GasSchedule, Self::ProgramSource, Self::GivenProgram, Self::GivenData, Self::Input];
 
     /// This alternative's position in [`Self::ALL`].
     pub const fn index(self) -> usize {
@@ -1995,10 +2009,13 @@ impl HostType {
             Self::Delta => 89,
             Self::Replica => 90,
             Self::Program => 91,
-            Self::ProgramOrCompiled => 92,
-            Self::CompiledProgram => 93,
-            Self::Bindings => 94,
-            Self::GasSchedule => 95,
+            Self::CompiledProgram => 92,
+            Self::Bindings => 93,
+            Self::GasSchedule => 94,
+            Self::ProgramSource => 95,
+            Self::GivenProgram => 96,
+            Self::GivenData => 97,
+            Self::Input => 98,
         }
     }
 }
@@ -2098,10 +2115,13 @@ impl core::fmt::Display for HostType {
             Self::Delta => f.write_str("delta"),
             Self::Replica => f.write_str("replica"),
             Self::Program => f.write_str("program"),
-            Self::ProgramOrCompiled => f.write_str("programOrCompiled"),
             Self::CompiledProgram => f.write_str("compiledProgram"),
             Self::Bindings => f.write_str("bindings"),
             Self::GasSchedule => f.write_str("gasSchedule"),
+            Self::ProgramSource => f.write_str("programSource"),
+            Self::GivenProgram => f.write_str("givenProgram"),
+            Self::GivenData => f.write_str("givenData"),
+            Self::Input => f.write_str("input"),
         }
     }
 }

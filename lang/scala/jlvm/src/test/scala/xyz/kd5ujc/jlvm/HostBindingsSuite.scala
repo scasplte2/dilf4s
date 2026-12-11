@@ -142,7 +142,13 @@ object HostBindingsSuite extends IOSuite {
       expect
         .same(Right(CInt(7)), run.result)
         .and(expect.same(run, jlvm.evaluate(readA, CNull, asMap, Config())))
-        .and(expect.same(Outcome(Gas.Zero, Left(refusedLet)), jlvm.evaluate(uncompilable, CNull, entries, Config())))
+        // the program and the data, given as values, are charged as their encodings before the program is compiled
+        .and(
+          expect.same(
+            Outcome(IoCharges.V2.program(Parser.encode(uncompilable).fixture.size) + IoCharges.V2.data(1L), Left(refusedLet)),
+            jlvm.evaluate(uncompilable, CNull, entries, Config())
+          )
+        )
     }
   }
 }

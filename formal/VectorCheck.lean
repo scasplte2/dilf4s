@@ -8,9 +8,11 @@ Runs the Lean model against the pinned vectors:
 - shared/vectors/jlvm_v3.json: every case in scope (below), comparing the outcome (the value's canonical CBOR, or the
   error's kind and `op`), the gas used and the warning kinds and preview contents in order.
 
-A case is in scope when it has no `built` binding and its program text names only operations of the slice: every
-key of a single-key object outside a `{"literal": ...}` is checked, aliases included. The test is on the program's
-text alone, never on its outcome; a program whose text is not JSON is in scope, since its outcome is the parser's.
+A case is in scope when it has no `built` binding, gives its program and data as text (no `programCbor` or
+`dataCbor`: the model does not decode a program's canonical form) and its program text names only operations of the
+slice: every key of a single-key object outside a `{"literal": ...}` is checked, aliases included. The test is on the
+program's text alone, never on its outcome; a program whose text is not JSON is in scope, since its outcome is the
+parser's.
 -/
 
 open Jlvm Jlvm.Json
@@ -58,8 +60,12 @@ def opsInFields : List (String × Json) → List Op
   | (_, x) :: fs => opsIn x ++ opsInFields fs
 end
 
+/-- Whether a case gives its program or its data as canonical CBOR (`programCbor`, `dataCbor`). -/
+def givenAsCbor (case : Json) : Bool :=
+  (field case "programCbor").isSome || (field case "dataCbor").isSome
+
 def inScope (program : String) (case : Json) : Bool :=
-  (field case "built").isNone &&
+  (field case "built").isNone && !givenAsCbor case &&
   match Json.parse program with
   | .ok j => (opsIn j).all Op.inSlice
   | .error _ => true
@@ -175,22 +181,39 @@ def runCase (case : Json) (fileLimit : Nat) : Option (RowOutcome × Nat × List 
   let data ← str? (field case "data")
   let env ← bindingTexts case
   let limit ← gasLimitOf case fileLimit
-  let parsed : Except Err (Jlvm.Expr × Value × List (String × Value)) := do
-    let e ← readProgram program
-    let d ← surface data
-    let bs ← env.mapM (fun (k, v) => do pure (k, ← surface v))
-    pure (e, d, bs)
-  -- as the reference does: the program, data and bindings are read, then the limit is checked, then the program is
-  -- compiled (JlvmVectors.run, Jlvm.evaluate)
-  match parsed with
+  -- as every harness does: each binding's text first, the first refusal the outcome, with no gas
+  -- (jlvm-vectors.cddl); then one evaluation of the program and the data as text, in jlvm.md section 7's order
+  match env.mapM (fun (k, v) => do pure (k, ← surface v)) with
   | .error e => pure (errOutcome e, 0, [])
-  | .ok (e, d, bs) =>
-    if maxGasLimit < limit then pure (errOutcome .limit, 0, [])
-    else match compile e with
-      | .error err => pure (errOutcome err, 0, [])
-      | .ok root =>
-        let o := evaluate root d bs limit
-        pure (outcomeOf o.result, o.gasUsed, o.warnings.map warningView)
+  | .ok bs =>
+    let o := evaluateText program data bs limit
+    pure (outcomeOf o.result, o.gasUsed, o.warnings.map warningView)
+
+/-- The cases that give their program or data as canonical CBOR, exactly, in file order: out of scope, since the model
+does not decode a program's canonical form (README). -/
+def givenAsCborCases : List String := [
+  "contract erc721: mint with too little gas",
+  "dilf4s input charges: a program given as its canonical form is charged per byte of it",
+  "dilf4s input charges: data given as its canonical encoding is charged per byte of it",
+  "dilf4s input charges: a program and data both given as encodings",
+  "dilf4s input charges: a rational literal in a program's canonical form pays its rational charge",
+  "dilf4s input charges: a rational whose parts are in their heads counts no limb: (8 + 0 + 0)^2 units",
+  "dilf4s input charges: a rational's 8-byte head part counts no limb",
+  "dilf4s input charges: a rational's 16-byte numerator counts 2 limbs",
+  "dilf4s input charges: a rational's 17-byte numerator counts 3 limbs",
+  "dilf4s input charges: a rational's 24-byte numerator counts 3 limbs",
+  "dilf4s input charges: a rational's 25-byte numerator counts 4 limbs",
+  "dilf4s input charges: a rational of two 9-byte bignum parts counts 2 limbs each",
+  "dilf4s input charges: a rational's charge is taken before its lowest terms are checked: at its charge, RationalNotReduced",
+  "dilf4s input charges: a rational's charge is taken before its lowest terms are checked: one short, OutOfGas",
+  "dilf4s input charges: a rational's shape is checked before its charge: RationalDenominator at the byte charges",
+  "dilf4s input charges: a rational, then a reserved byte: at the rational's charge, the reserved byte",
+  "dilf4s input charges: a rational, then a reserved byte: one short of the rational's charge, OutOfGas",
+  "dilf4s input charges: a limit of 0 runs out before an encoding cut short is read",
+  "dilf4s input charges: an encoding cut short is charged its bytes before it is read: at the byte charges, Malformed",
+  "dilf4s input charges: an encoding cut short is charged its bytes before it is read: one short, OutOfGas",
+  "dilf4s gas limit: 2^53 is Limit before the program is read: an encoding cut short"
+]
 
 /-- A run as text, for the report alone. -/
 def showRun (r : RowOutcome × Nat × List WarningView) : String :=
@@ -206,11 +229,13 @@ def checkJlvm (path : String) : IO Bool := do
     | some (.arr xs) => xs
     | _ => []
   let mut inScopeCount := 0
+  let mut cborNames : Array String := #[]
   let mut passed := 0
   let mut failures : Array String := #[]
   let mut errors := 0
   let mut outOfGas := 0
   for c in cases do
+    if givenAsCbor c then cborNames := cborNames.push ((str? (field c "name")).getD "(unnamed)")
     let program := (str? (field c "program")).getD ""
     if inScope program c then
       inScopeCount := inScopeCount + 1
@@ -231,14 +256,16 @@ def checkJlvm (path : String) : IO Bool := do
         if got == expected then passed := passed + 1
         else failures := failures.push s!"{name}: got {showRun got}, want {showRun expected}"
       | _, _ => failures := failures.push s!"{name}: unreadable case, outcome, gas or warnings"
-  IO.println s!"jlvm_v3.json: {cases.length} cases, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
+  IO.println s!"jlvm_v3.json: {cases.length} cases, {cborNames.size} given as canonical CBOR, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
-  let counts := [("corpus", cases.length, 3498), ("in scope", inScopeCount, 876),
-    ("excluded", cases.length - inScopeCount, 2622), ("values", inScopeCount - errors, 468),
-    ("errors", errors, 408), ("OutOfGas", outOfGas, 10)]
+  let counts := [("corpus", cases.length, 3555), ("given as canonical CBOR", cborNames.size, 21),
+    ("in scope", inScopeCount, 907), ("excluded by the operation/binding filter", cases.length - cborNames.size - inScopeCount, 2627),
+    ("values", inScopeCount - errors, 484), ("errors", errors, 423), ("OutOfGas", outOfGas, 15)]
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"
-  pure (failures.isEmpty && counts.all (fun (_, got, want) => got == want))
+  let cborExact := cborNames.toList == givenAsCborCases
+  if !cborExact then IO.println s!"  FAIL the cases given as canonical CBOR: got {cborNames.toList}"
+  pure (failures.isEmpty && cborExact && counts.all (fun (_, got, want) => got == want))
 
 /-- `canonical-error-kind` (codec-errors.cddl). -/
 inductive CanonicalKind where

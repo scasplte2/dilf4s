@@ -14,6 +14,7 @@ use num_bigint::BigInt;
 use num_traits::{One, Signed, Zero, pow};
 
 use crate::error::{CanonicalError, JsonSyntaxReason, NotJson, NumberBound, size};
+use crate::metering::{Allowance, InputCharge, Stopped, Unlimited};
 use crate::preview::Preview;
 use crate::value::{Array, MAX_DEPTH, Map, Rational, Text, Value};
 
@@ -47,7 +48,20 @@ pub fn parse_with_max_scale(text: &str, max_scale: u32) -> Result<Value, Canonic
             },
         });
     }
-    Parser { text, bytes: text.as_bytes(), max_scale, spent: Cell::new(0) }.run()
+    crate::metering::unlimited(
+        Parser { text, bytes: text.as_bytes(), max_scale, spent: Cell::new(0), allowance: &mut Unlimited }.run(),
+    )
+}
+
+/// [`parse`], taking each number's exponent charge ([`InputCharge::Exponent`], its magnitude in the budget's units)
+/// from `allowance` once the number's text has passed its checks and before it is converted: the first charge it
+/// refuses stops the read there (docs/specs/jlvm.md section 7, "Inputs and results"). A number with no exponent, or
+/// an exponent of 0, asks for none.
+///
+/// # Errors
+/// The text is refused ([`Stopped::Refused`]), or a charge is ([`Stopped::Exhausted`]).
+pub fn parse_metered<A: Allowance>(text: &str, allowance: &mut A) -> Result<Value, Stopped<A::Stop>> {
+    Parser { text, bytes: text.as_bytes(), max_scale: DEFAULT_MAX_SCALE, spent: Cell::new(0), allowance }.run()
 }
 
 /// A text kept as generalised UTF-8 (WTF-8) while parsing: `\u` escapes may leave an unpaired surrogate, which is
@@ -70,19 +84,32 @@ enum Delivered {
     Done(Value),
 }
 
-struct Parser<'a> {
+struct Parser<'a, S> {
     text: &'a str,
     bytes: &'a [u8],
     max_scale: u32,
     /// What the numbers read so far have spent on their exponents.
     spent: Cell<u64>,
+    allowance: &'a mut dyn Allowance<Stop = S>,
+}
+
+/// A number's text, checked, not yet converted: its digits, sign and scale, where it starts and ends, and its
+/// exponent's magnitude in the budget's units.
+struct Checked<'t> {
+    int_digits: &'t str,
+    frac_digits: &'t str,
+    negative: bool,
+    scale: i128,
+    start: usize,
+    end: usize,
+    units: u64,
 }
 
 fn syntax(offset: usize, reason: JsonSyntaxReason) -> CanonicalError {
     CanonicalError::JsonSyntax { offset: size(offset), reason }
 }
 
-impl Parser<'_> {
+impl<'a, S> Parser<'a, S> {
     fn at(&self, i: usize) -> Option<u8> {
         self.bytes.get(i).copied()
     }
@@ -101,7 +128,7 @@ impl Parser<'_> {
         i
     }
 
-    fn run(&self) -> Result<Value, CanonicalError> {
+    fn run(&mut self) -> Result<Value, Stopped<S>> {
         let mut stack: Vec<Frame> = Vec::new();
         let mut pos = 0usize;
         let mut state = State::ExpectValue;
@@ -117,13 +144,13 @@ impl Parser<'_> {
         }
     }
 
-    fn expect_value(&self, stack: &mut Vec<Frame>, pos: usize) -> Result<(State, usize), CanonicalError> {
+    fn expect_value(&mut self, stack: &mut Vec<Frame>, pos: usize) -> Result<(State, usize), Stopped<S>> {
         let p = self.skip_ws(pos);
         match self.at(p) {
             // a container opened inside MAX_DEPTH open ones is refused at its bracket, an empty one too
             // (canonical-encoding.md section 3): the first fault in reading order
             Some(b'{' | b'[') if stack.len() >= MAX_DEPTH => {
-                Err(CanonicalError::DepthExceeded { limit: size(MAX_DEPTH) })
+                Err(CanonicalError::DepthExceeded { limit: size(MAX_DEPTH) }.into())
             }
             Some(open @ (b'{' | b'[')) => {
                 let q = self.skip_ws(p.saturating_add(1));
@@ -143,8 +170,19 @@ impl Parser<'_> {
                     Ok((State::ExpectValue, q))
                 }
             }
-            Some(_) => self.scalar(p).map(|(v, next)| (State::Deliver(v), next)),
-            None => Err(syntax(p, JsonSyntaxReason::ExpectedValue)),
+            Some(c) if c == b'-' || c.is_ascii_digit() => {
+                let checked = self.number(p)?;
+                // the exponent's charge after the number's text checks and before it is converted (jlvm.md section 7)
+                if checked.units > 0 {
+                    self.allowance
+                        .take(InputCharge::Exponent { magnitude: checked.units })
+                        .map_err(Stopped::Exhausted)?;
+                }
+                let end = checked.end;
+                Ok((State::Deliver(Self::converted(&checked)?), end))
+            }
+            Some(_) => Ok(self.scalar(p).map(|(v, next)| (State::Deliver(v), next))?),
+            None => Err(syntax(p, JsonSyntaxReason::ExpectedValue).into()),
         }
     }
 
@@ -213,15 +251,15 @@ impl Parser<'_> {
             Some(b't') if rest.starts_with("true") => Ok((Value::Bool(true), p.saturating_add(4))),
             Some(b'f') if rest.starts_with("false") => Ok((Value::Bool(false), p.saturating_add(5))),
             Some(b'n') if rest.starts_with("null") => Ok((Value::Null, p.saturating_add(4))),
-            Some(c) if c == b'-' || c.is_ascii_digit() => self.number(p),
             _ => Err(syntax(p, JsonSyntaxReason::ExpectedValue)),
         }
     }
 
-    /// `-? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?`, converted exactly. Its digits are counted, then its
-    /// scale checked, then its exponent charged to the text's budget ([`MAX_JSON_EXPONENTS`]), before any conversion.
-    /// A refusal describes the number by its length and byte offset, never its text, whose size the caller chose.
-    fn number(&self, p: usize) -> Result<(Value, usize), CanonicalError> {
+    /// `-? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?`, checked before any conversion: its digits counted, then
+    /// its scale checked, then its exponent charged to the text's budget ([`MAX_JSON_EXPONENTS`]). A refusal describes
+    /// the number by its length and byte offset, never its text, whose size the caller chose.
+    fn number(&self, p: usize) -> Result<Checked<'a>, CanonicalError> {
+        let text: &'a str = self.text;
         let negative = self.at(p) == Some(b'-');
         let int_start = if negative { p.saturating_add(1) } else { p };
         let int_end = self.digits(int_start);
@@ -235,7 +273,7 @@ impl Parser<'_> {
             frac_end.saturating_add(1)
         };
         let end = if has_exp { self.digits(exp_start) } else { frac_end };
-        let slice = |a: usize, b: usize| self.text.get(a..b).unwrap_or("");
+        let slice = |a: usize, b: usize| text.get(a..b).unwrap_or("");
         let invalid = |bound| CanonicalError::InvalidNumber {
             length: Some(size(end.saturating_sub(p))),
             offset: Some(size(p)),
@@ -282,20 +320,29 @@ impl Parser<'_> {
             return Err(bounded(NumberBound::Exponents { exponents: total, limit: MAX_JSON_EXPONENTS }));
         }
         self.spent.set(total);
-        let mut all_digits = String::with_capacity(int_digits.len().saturating_add(frac_digits.len()));
-        all_digits.push_str(int_digits);
-        all_digits.push_str(frac_digits);
-        let unscaled = BigInt::parse_bytes(all_digits.as_bytes(), 10).ok_or_else(|| invalid(None))?;
-        let unscaled = if negative { -unscaled } else { unscaled };
-        let magnitude = usize::try_from(scale.unsigned_abs()).map_err(|_| invalid(None))?;
+        Ok(Checked { int_digits, frac_digits, negative, scale, start: p, end, units: cost })
+    }
+
+    /// A checked number, converted exactly.
+    fn converted(n: &Checked<'_>) -> Result<Value, CanonicalError> {
+        let invalid = || CanonicalError::InvalidNumber {
+            length: Some(size(n.end.saturating_sub(n.start))),
+            offset: Some(size(n.start)),
+            bound: None,
+        };
+        let mut all_digits = String::with_capacity(n.int_digits.len().saturating_add(n.frac_digits.len()));
+        all_digits.push_str(n.int_digits);
+        all_digits.push_str(n.frac_digits);
+        let unscaled = BigInt::parse_bytes(all_digits.as_bytes(), 10).ok_or_else(invalid)?;
+        let unscaled = if n.negative { -unscaled } else { unscaled };
+        let magnitude = usize::try_from(n.scale.unsigned_abs()).map_err(|_| invalid())?;
         // a decimal's denominator is 10^scale: reduced by its primes 2 and 5 alone, never by a general gcd
-        let value = if scale >= 0 {
-            Value::decimal(&unscaled, magnitude)?
+        if n.scale >= 0 {
+            Ok(Value::decimal(&unscaled, magnitude)?)
         } else {
             // a positive exponent can take an integer past MAX_INTEGER_BITS (9e9999): refused, as every producer does
-            Value::integer(unscaled * pow(BigInt::from(10u8), magnitude))?
-        };
-        Ok((value, end))
+            Ok(Value::integer(unscaled * pow(BigInt::from(10u8), magnitude))?)
+        }
     }
 
     /// A JSON string from its opening quote, as WTF-8, and the offset after the closing quote.

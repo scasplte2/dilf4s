@@ -477,7 +477,25 @@ object Cbor {
     keys:     KeyOrder,
     numbers:  Numbers
   ): Either[CanonicalError, CanonicalValue] =
-    run(FlatBytes(bytes), math.max(0, math.min(maxDepth, CanonicalValue.MaxDepth)), keys, numbers, Read(0L, Nil, 0))
+    Metered.unlimited(decodeMetered(bytes, maxDepth, keys, numbers, Allowance.Unlimited, ()))
+
+  /**
+   * [[decode]], taking each non-integer rational's charge ([[InputCharge.Rational]]) from `left` once its shape is
+   * checked and before its gcd: the first charge `allowance` refuses stops the read there, and a refusal of the input
+   * keeps what the charges before it left (docs/specs/jlvm.md §7, "Inputs and results").
+   */
+  def decodeMetered[A, S](bytes: ByteVector, maxDepth: Int, allowance: Allowance[A, S], left: A): Metered[S, A, CanonicalValue] =
+    decodeMetered(bytes, maxDepth, KeyOrder.Default, Numbers.Default, allowance, left)
+
+  private[canonical] def decodeMetered[A, S](
+    bytes:     ByteVector,
+    maxDepth:  Int,
+    keys:      KeyOrder,
+    numbers:   Numbers,
+    allowance: Allowance[A, S],
+    left:      A
+  ): Metered[S, A, CanonicalValue] =
+    run(FlatBytes(bytes), math.max(0, math.min(maxDepth, CanonicalValue.MaxDepth)), keys, numbers, allowance, Read(0L, Nil, 0), left)
 
   sealed private trait Frame
   final private case class ArrayFrame(remaining: Long, acc: Vector[CanonicalValue]) extends Frame
@@ -499,55 +517,99 @@ object Cbor {
 
   sealed private trait Item
   final private case class Scalar(value: CanonicalValue, end: Long) extends Item
+
+  /**
+   * A rational whose shape has been checked, not yet its lowest terms: its parts, their encoded widths
+   * ([[InputCharge.Rational]]), where it starts and where it ends.
+   */
+  final private case class Fraction(numerator: Part, denominator: Part, pos: Long, end: Long) extends Item
+
+  /** A rational's numerator or denominator, its encoded width and where it ends. */
+  final private case class Part(value: BigInt, width: Long, end: Long)
   final private case class OpenArray(count: Long, end: Long) extends Item
   final private case class OpenMap(count: Long, end: Long) extends Item
 
   final private case class Head(major: Int, argument: BigInt, end: Long)
 
   @tailrec
-  private def run(
-    in:       ByteVector,
-    maxDepth: Int,
-    keys:     KeyOrder,
-    numbers:  Numbers,
-    step:     Step
-  ): Either[CanonicalError, CanonicalValue] =
+  private def run[A, S](
+    in:        ByteVector,
+    maxDepth:  Int,
+    keys:      KeyOrder,
+    numbers:   Numbers,
+    allowance: Allowance[A, S],
+    step:      Step,
+    left:      A
+  ): Metered[S, A, CanonicalValue] =
     step match {
       case Read(pos, stack, depth) =>
         readItem(in, pos, numbers) match {
-          case Left(e)                       => e.asLeft
-          case Right(Scalar(v, end))         => run(in, maxDepth, keys, numbers, Deliver(v, pos, end, stack, depth))
-          case Right(_) if depth >= maxDepth => DepthExceeded(maxDepth).asLeft // an empty array or map is one level too
-          case Right(OpenArray(0L, end))     => run(in, maxDepth, keys, numbers, Deliver(EmptyArray, pos, end, stack, depth))
-          case Right(OpenMap(0L, end))       => run(in, maxDepth, keys, numbers, Deliver(EmptyMap, pos, end, stack, depth))
-          case Right(OpenArray(n, end))      => run(in, maxDepth, keys, numbers, Read(end, ArrayFrame(n, Vector.empty) :: stack, depth + 1))
+          case Left(e)               => Metered.Refused(e, left)
+          case Right(Scalar(v, end)) => run(in, maxDepth, keys, numbers, allowance, Deliver(v, pos, end, stack, depth), left)
+          case Right(Fraction(n, d, at, end)) =>
+            // the charge before the gcd, and the gcd's refusal after it (docs/specs/jlvm.md §7)
+            allowance.take(left, InputCharge.Rational(n.width, d.width)) match {
+              case Left(stop) => Metered.Exhausted(stop)
+              case Right(now) =>
+                numbers
+                  .lowestTerms(n.value, d.value)
+                  .toRight(NonCanonical(at, NonCanonicalReason.RationalNotReduced))
+                  .flatMap(CanonicalValue.number) match {
+                  case Right(v) => run(in, maxDepth, keys, numbers, allowance, Deliver(v, pos, end, stack, depth), now)
+                  case Left(e)  => Metered.Refused(e, now)
+                }
+            }
+          case Right(_) if depth >= maxDepth => Metered.Refused(DepthExceeded(maxDepth), left) // an empty array or map is one level too
+          case Right(OpenArray(0L, end)) => run(in, maxDepth, keys, numbers, allowance, Deliver(EmptyArray, pos, end, stack, depth), left)
+          case Right(OpenMap(0L, end))   => run(in, maxDepth, keys, numbers, allowance, Deliver(EmptyMap, pos, end, stack, depth), left)
+          case Right(OpenArray(n, end)) =>
+            run(in, maxDepth, keys, numbers, allowance, Read(end, ArrayFrame(n, Vector.empty) :: stack, depth + 1), left)
           case Right(OpenMap(n, end)) =>
-            run(in, maxDepth, keys, numbers, Read(end, MapFrame(n, Vector.empty, None, None) :: stack, depth + 1))
+            run(in, maxDepth, keys, numbers, allowance, Read(end, MapFrame(n, Vector.empty, None, None) :: stack, depth + 1), left)
         }
 
       case Deliver(v, _, end, Nil, _) =>
-        Either.cond(end == in.size, v, TrailingBytes(end))
+        if (end == in.size) Metered.Read(v, left) else Metered.Refused(TrailingBytes(end), left)
 
       case Deliver(v, _, end, ArrayFrame(remaining, acc) :: rest, depth) =>
-        if (remaining == 1) run(in, maxDepth, keys, numbers, Deliver(CanonicalValue.decodedArray(acc :+ v), end, end, rest, depth - 1))
-        else run(in, maxDepth, keys, numbers, Read(end, ArrayFrame(remaining - 1, acc :+ v) :: rest, depth))
+        if (remaining == 1)
+          run(in, maxDepth, keys, numbers, allowance, Deliver(CanonicalValue.decodedArray(acc :+ v), end, end, rest, depth - 1), left)
+        else run(in, maxDepth, keys, numbers, allowance, Read(end, ArrayFrame(remaining - 1, acc :+ v) :: rest, depth), left)
 
       case Deliver(key: CText, start, end, MapFrame(remaining, acc, lastKey, None) :: rest, depth) =>
         val keyBytes = in.slice(start, end)
         if (lastKey.exists(compareBytes(_, keyBytes) >= 0))
-          NonCanonical(start, NonCanonicalReason.KeyOrder).asLeft
-        else run(in, maxDepth, keys, numbers, Read(end, MapFrame(remaining, acc, lastKey, Some((key, keyBytes))) :: rest, depth))
+          Metered.Refused(NonCanonical(start, NonCanonicalReason.KeyOrder), left)
+        else
+          run(in, maxDepth, keys, numbers, allowance, Read(end, MapFrame(remaining, acc, lastKey, Some((key, keyBytes))) :: rest, depth), left)
 
       case Deliver(_, start, _, MapFrame(_, _, _, None) :: _, _) =>
-        Unsupported(start, UnsupportedItem.NonTextKey).asLeft
+        Metered.Refused(Unsupported(start, UnsupportedItem.NonTextKey), left)
 
       case Deliver(CNull, start, _, MapFrame(_, _, _, Some(_)) :: _, _) =>
-        NonCanonical(start, NonCanonicalReason.NullMapValue).asLeft
+        Metered.Refused(NonCanonical(start, NonCanonicalReason.NullMapValue), left)
 
       case Deliver(v, _, end, MapFrame(remaining, acc, _, Some((key, keyBytes))) :: rest, depth) =>
         if (remaining == 1)
-          run(in, maxDepth, keys, numbers, Deliver(CanonicalValue.decodedMap(acc :+ (key -> v), keys), end, end, rest, depth - 1))
-        else run(in, maxDepth, keys, numbers, Read(end, MapFrame(remaining - 1, acc :+ (key -> v), Some(keyBytes), None) :: rest, depth))
+          run(
+            in,
+            maxDepth,
+            keys,
+            numbers,
+            allowance,
+            Deliver(CanonicalValue.decodedMap(acc :+ (key -> v), keys), end, end, rest, depth - 1),
+            left
+          )
+        else
+          run(
+            in,
+            maxDepth,
+            keys,
+            numbers,
+            allowance,
+            Read(end, MapFrame(remaining - 1, acc :+ (key -> v), Some(keyBytes), None) :: rest, depth),
+            left
+          )
     }
 
   private def readItem(in: ByteVector, pos: Long, numbers: Numbers): Either[CanonicalError, Item] =
@@ -558,7 +620,7 @@ object Cbor {
       case Head(3, n, end) => readText(in, end, n).map { case (t, e) => Scalar(t, e) }
       case Head(4, n, end) => count(in, end, n, 1).map(OpenArray(_, end))
       case Head(5, n, end) => count(in, end, n, 2).map(OpenMap(_, end))
-      case Head(6, t, end) => readTagged(in, pos, t, end, numbers).map { case (v, e) => Scalar(v, e) }
+      case Head(6, t, end) => readTagged(in, pos, t, end, numbers)
       case Head(_, n, end) =>
         n.toInt match {
           case 20 => Scalar(False, end).asRight
@@ -590,18 +652,12 @@ object Cbor {
         }
     }
 
-  private def readTagged(
-    in:      ByteVector,
-    pos:     Long,
-    tag:     BigInt,
-    end:     Long,
-    numbers: Numbers
-  ): Either[CanonicalError, (CanonicalValue, Long)] =
+  private def readTagged(in: ByteVector, pos: Long, tag: BigInt, end: Long, numbers: Numbers): Either[CanonicalError, Item] =
     tag.toInt match {
       case TagPositiveBignum | TagNegativeBignum if tag.isValidInt =>
         val tooWide = IntegerTooWide(CanonicalValue.MaxIntegerBits)
         readBignum(in, pos, tag.toInt, end, CanonicalValue.MaxIntegerBits, tooWide, numbers).flatMap {
-          case (n, e) => CanonicalValue.int(n).map((_, e))
+          case (n, e) => CanonicalValue.int(n).map(Scalar(_, e))
         }
       case TagRational if tag.isValidInt => readRational(in, pos, end, numbers)
       case _                             => Unsupported(pos, UnsupportedItem.Tag(tag)).asLeft
@@ -639,37 +695,33 @@ object Cbor {
 
   /**
    * A rational's numerator or denominator, refused when wider than [[CanonicalValue.MaxRationalBits]]: a bignum's width
-   * is checked from its length, before it is built and before any gcd, so a wide part costs no more than reading it.
+   * is checked from its length, before it is built and before any gcd, so a wide part costs no more than reading it. Its
+   * encoded width ([[InputCharge.Rational]]) is the head argument's for a part in its head, the payload's for a bignum.
    */
-  private def readPart(in: ByteVector, pos: Long, numbers: Numbers): Either[CanonicalError, (BigInt, Long)] =
+  private def readPart(in: ByteVector, pos: Long, numbers: Numbers): Either[CanonicalError, Part] =
     readHead(in, pos).flatMap {
-      case Head(0, n, end) => (n, end).asRight
-      case Head(1, n, end) => (-1 - n, end).asRight
+      case Head(0, n, end) => Part(n, end - pos - 1, end).asRight
+      case Head(1, n, end) => Part(-1 - n, end - pos - 1, end).asRight
       case Head(6, t, end) if t == TagPositiveBignum || t == TagNegativeBignum =>
         val tooWide = RationalTooWide(CanonicalValue.MaxRationalBits)
-        readBignum(in, pos, t.toInt, end, CanonicalValue.MaxRationalBits, tooWide, numbers)
+        readBignum(in, pos, t.toInt, end, CanonicalValue.MaxRationalBits, tooWide, numbers).map {
+          case (n, e) => Part(n, Metered.partWidth(n), e)
+        }
       case _ => NonCanonical(pos, NonCanonicalReason.RationalNotInteger).asLeft
     }
 
   /**
-   * In order: the pair, the numerator and its width, the denominator and its width, the denominator's range, and last
-   * the one gcd that checks lowest terms (docs/specs/conformance.md §5).
+   * In order: the pair, the numerator and its width, the denominator and its width, the denominator's range
+   * (docs/specs/conformance.md §5). Lowest terms, the one gcd, is checked by the caller, after the rational's charge.
    */
-  private def readRational(
-    in:      ByteVector,
-    pos:     Long,
-    end:     Long,
-    numbers: Numbers
-  ): Either[CanonicalError, (CanonicalValue, Long)] =
+  private def readRational(in: ByteVector, pos: Long, end: Long, numbers: Numbers): Either[CanonicalError, Item] =
     for {
       pair <- readHead(in, end)
       _    <- Either.cond(pair.major == 4 && pair.argument == BigInt(2), (), NonCanonical(pos, NonCanonicalReason.RationalNotPair))
       num  <- readPart(in, pair.end, numbers)
-      den  <- readPart(in, num._2, numbers)
-      _    <- Either.cond(den._1 >= 2, (), NonCanonical(pos, NonCanonicalReason.RationalDenominator))
-      r    <- numbers.lowestTerms(num._1, den._1).toRight(NonCanonical(pos, NonCanonicalReason.RationalNotReduced))
-      v    <- CanonicalValue.number(r)
-    } yield (v, den._2)
+      den  <- readPart(in, num.end, numbers)
+      _    <- Either.cond(den.value >= 2, (), NonCanonical(pos, NonCanonicalReason.RationalDenominator))
+    } yield Fraction(num, den, pos, den.end)
 
   private def readText(in: ByteVector, pos: Long, len: BigInt): Either[CanonicalError, (CText, Long)] =
     readSpan(in, pos, len).flatMap {

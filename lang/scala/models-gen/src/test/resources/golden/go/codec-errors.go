@@ -2439,8 +2439,10 @@ func (c *EncodeErrorKindCodec) IsNil() bool { return c == nil }
 // verified trie proof; a trie record; a trie entry; a `[key, value]` trie pair; a `[key, valueHash]` pair; a state key;
 // a state namespace; a version key; a versioned trie; a versioned head; a versioned-trie proof; a `[version, root]`
 // pair; a `[stateKey, value]` pair; a verified state; a snapshot chunk; a snapshot reader; a snapshot; a delta; a
-// replica. JLVM: a program; a program or a compiled program; a compiled program; host bindings; a published gas
-// schedule.
+// replica. JLVM: a program; a compiled program; host bindings; a published gas schedule; a program or a program's
+// text or canonical CBOR (TypeScript `Program | Input`); a program, a compiled program, or a program's text or
+// canonical CBOR; a value, or data's text or canonical CBOR; a program's or data's text or canonical CBOR (Java
+// `Jlvm.Input`).
 type HostType string
 
 // HostTypeBoolean is the text "boolean".
@@ -2719,9 +2721,6 @@ const HostTypeReplica HostType = "replica"
 // HostTypeProgram is the text "program".
 const HostTypeProgram HostType = "program"
 
-// HostTypeProgramOrCompiled is the text "programOrCompiled".
-const HostTypeProgramOrCompiled HostType = "programOrCompiled"
-
 // HostTypeCompiledProgram is the text "compiledProgram".
 const HostTypeCompiledProgram HostType = "compiledProgram"
 
@@ -2731,10 +2730,22 @@ const HostTypeBindings HostType = "bindings"
 // HostTypeGasSchedule is the text "gasSchedule".
 const HostTypeGasSchedule HostType = "gasSchedule"
 
+// HostTypeProgramSource is the text "programSource".
+const HostTypeProgramSource HostType = "programSource"
+
+// HostTypeGivenProgram is the text "givenProgram".
+const HostTypeGivenProgram HostType = "givenProgram"
+
+// HostTypeGivenData is the text "givenData".
+const HostTypeGivenData HostType = "givenData"
+
+// HostTypeInput is the text "input".
+const HostTypeInput HostType = "input"
+
 // Valid reports whether x is a member of HostType.
 func (x HostType) Valid() bool {
 	switch x {
-	case HostTypeBoolean, HostTypeInteger, HostTypeNatural, HostTypeNumber, HostTypeWholeNumber, HostTypeInt64, HostTypeSafeSize, HostTypeUint32, HostTypeUint64, HostTypeText, HostTypeScalarText, HostTypeCharacter, HostTypeBytes, HostTypeFunction, HostTypeArray, HostTypeIterable, HostTypeIteratorResult, HostTypeRecord, HostTypeMap, HostTypeMapEntry, HostTypeOptions, HostTypeOptional, HostTypeValue, HostTypeRational, HostTypeMapShape, HostTypePreview, HostTypeHashAlgorithm, HostTypeDomainTag, HostTypeHashState, HostTypeHashing, HostTypeTaggedHash, HostTypeBuildStep, HostTypeCallerResult, HostTypeBackends, HostTypeBloomFilter, HostTypeSignatureScheme, HostTypeSigningScheme, HostTypeVrfSuite, HostTypeSigningKey, HostTypeBlsSigningKey, HostTypeVerifyingKey, HostTypeSignature, HostTypeVrfProof, HostTypeExtendedKey, HostTypeChildIndex, HostTypeSecret, HostTypeRandomness, HostTypeNoRandomness, HostTypeMnemonic, HostTypeWordList, HostTypeWordListLanguage, HostTypeMessage32, HostTypeKesSum, HostTypeKesProduct, HostTypeCardanoSumKes, HostTypeKesConstruction, HostTypeKesKey, HostTypeSigmaProposition, HostTypeGroth16VerifyingKey, HostTypeFr, HostTypePointPair, HostTypeMerkleHashing, HostTypeMerkleHead, HostTypeInclusionProof, HostTypeConsistencyProof, HostTypeProofOfAlgorithm, HostTypePoseidonMerkleProof, HostTypePositionedLeaf, HostTypeKeyMode, HostTypeTrieHashing, HostTypeSegment, HostTypeTrieProof, HostTypeVerifiedTrieProof, HostTypeTrieRecord, HostTypeTrieEntry, HostTypeKeyValue, HostTypeKeyValueHash, HostTypeStateKey, HostTypeStateNamespace, HostTypeVersionKey, HostTypeVersionedTrie, HostTypeVersionedHead, HostTypeVersionedTrieProof, HostTypeVersionRoot, HostTypeStateEntry, HostTypeVerifiedState, HostTypeSnapshotChunk, HostTypeSnapshotReader, HostTypeSnapshot, HostTypeDelta, HostTypeReplica, HostTypeProgram, HostTypeProgramOrCompiled, HostTypeCompiledProgram, HostTypeBindings, HostTypeGasSchedule:
+	case HostTypeBoolean, HostTypeInteger, HostTypeNatural, HostTypeNumber, HostTypeWholeNumber, HostTypeInt64, HostTypeSafeSize, HostTypeUint32, HostTypeUint64, HostTypeText, HostTypeScalarText, HostTypeCharacter, HostTypeBytes, HostTypeFunction, HostTypeArray, HostTypeIterable, HostTypeIteratorResult, HostTypeRecord, HostTypeMap, HostTypeMapEntry, HostTypeOptions, HostTypeOptional, HostTypeValue, HostTypeRational, HostTypeMapShape, HostTypePreview, HostTypeHashAlgorithm, HostTypeDomainTag, HostTypeHashState, HostTypeHashing, HostTypeTaggedHash, HostTypeBuildStep, HostTypeCallerResult, HostTypeBackends, HostTypeBloomFilter, HostTypeSignatureScheme, HostTypeSigningScheme, HostTypeVrfSuite, HostTypeSigningKey, HostTypeBlsSigningKey, HostTypeVerifyingKey, HostTypeSignature, HostTypeVrfProof, HostTypeExtendedKey, HostTypeChildIndex, HostTypeSecret, HostTypeRandomness, HostTypeNoRandomness, HostTypeMnemonic, HostTypeWordList, HostTypeWordListLanguage, HostTypeMessage32, HostTypeKesSum, HostTypeKesProduct, HostTypeCardanoSumKes, HostTypeKesConstruction, HostTypeKesKey, HostTypeSigmaProposition, HostTypeGroth16VerifyingKey, HostTypeFr, HostTypePointPair, HostTypeMerkleHashing, HostTypeMerkleHead, HostTypeInclusionProof, HostTypeConsistencyProof, HostTypeProofOfAlgorithm, HostTypePoseidonMerkleProof, HostTypePositionedLeaf, HostTypeKeyMode, HostTypeTrieHashing, HostTypeSegment, HostTypeTrieProof, HostTypeVerifiedTrieProof, HostTypeTrieRecord, HostTypeTrieEntry, HostTypeKeyValue, HostTypeKeyValueHash, HostTypeStateKey, HostTypeStateNamespace, HostTypeVersionKey, HostTypeVersionedTrie, HostTypeVersionedHead, HostTypeVersionedTrieProof, HostTypeVersionRoot, HostTypeStateEntry, HostTypeVerifiedState, HostTypeSnapshotChunk, HostTypeSnapshotReader, HostTypeSnapshot, HostTypeDelta, HostTypeReplica, HostTypeProgram, HostTypeCompiledProgram, HostTypeBindings, HostTypeGasSchedule, HostTypeProgramSource, HostTypeGivenProgram, HostTypeGivenData, HostTypeInput:
 		return true
 	}
 	return false
@@ -2742,7 +2753,7 @@ func (x HostType) Valid() bool {
 
 // AllHostType is every member of HostType, in schema order: a fresh slice.
 func AllHostType() []HostType {
-	return []HostType{HostTypeBoolean, HostTypeInteger, HostTypeNatural, HostTypeNumber, HostTypeWholeNumber, HostTypeInt64, HostTypeSafeSize, HostTypeUint32, HostTypeUint64, HostTypeText, HostTypeScalarText, HostTypeCharacter, HostTypeBytes, HostTypeFunction, HostTypeArray, HostTypeIterable, HostTypeIteratorResult, HostTypeRecord, HostTypeMap, HostTypeMapEntry, HostTypeOptions, HostTypeOptional, HostTypeValue, HostTypeRational, HostTypeMapShape, HostTypePreview, HostTypeHashAlgorithm, HostTypeDomainTag, HostTypeHashState, HostTypeHashing, HostTypeTaggedHash, HostTypeBuildStep, HostTypeCallerResult, HostTypeBackends, HostTypeBloomFilter, HostTypeSignatureScheme, HostTypeSigningScheme, HostTypeVrfSuite, HostTypeSigningKey, HostTypeBlsSigningKey, HostTypeVerifyingKey, HostTypeSignature, HostTypeVrfProof, HostTypeExtendedKey, HostTypeChildIndex, HostTypeSecret, HostTypeRandomness, HostTypeNoRandomness, HostTypeMnemonic, HostTypeWordList, HostTypeWordListLanguage, HostTypeMessage32, HostTypeKesSum, HostTypeKesProduct, HostTypeCardanoSumKes, HostTypeKesConstruction, HostTypeKesKey, HostTypeSigmaProposition, HostTypeGroth16VerifyingKey, HostTypeFr, HostTypePointPair, HostTypeMerkleHashing, HostTypeMerkleHead, HostTypeInclusionProof, HostTypeConsistencyProof, HostTypeProofOfAlgorithm, HostTypePoseidonMerkleProof, HostTypePositionedLeaf, HostTypeKeyMode, HostTypeTrieHashing, HostTypeSegment, HostTypeTrieProof, HostTypeVerifiedTrieProof, HostTypeTrieRecord, HostTypeTrieEntry, HostTypeKeyValue, HostTypeKeyValueHash, HostTypeStateKey, HostTypeStateNamespace, HostTypeVersionKey, HostTypeVersionedTrie, HostTypeVersionedHead, HostTypeVersionedTrieProof, HostTypeVersionRoot, HostTypeStateEntry, HostTypeVerifiedState, HostTypeSnapshotChunk, HostTypeSnapshotReader, HostTypeSnapshot, HostTypeDelta, HostTypeReplica, HostTypeProgram, HostTypeProgramOrCompiled, HostTypeCompiledProgram, HostTypeBindings, HostTypeGasSchedule}
+	return []HostType{HostTypeBoolean, HostTypeInteger, HostTypeNatural, HostTypeNumber, HostTypeWholeNumber, HostTypeInt64, HostTypeSafeSize, HostTypeUint32, HostTypeUint64, HostTypeText, HostTypeScalarText, HostTypeCharacter, HostTypeBytes, HostTypeFunction, HostTypeArray, HostTypeIterable, HostTypeIteratorResult, HostTypeRecord, HostTypeMap, HostTypeMapEntry, HostTypeOptions, HostTypeOptional, HostTypeValue, HostTypeRational, HostTypeMapShape, HostTypePreview, HostTypeHashAlgorithm, HostTypeDomainTag, HostTypeHashState, HostTypeHashing, HostTypeTaggedHash, HostTypeBuildStep, HostTypeCallerResult, HostTypeBackends, HostTypeBloomFilter, HostTypeSignatureScheme, HostTypeSigningScheme, HostTypeVrfSuite, HostTypeSigningKey, HostTypeBlsSigningKey, HostTypeVerifyingKey, HostTypeSignature, HostTypeVrfProof, HostTypeExtendedKey, HostTypeChildIndex, HostTypeSecret, HostTypeRandomness, HostTypeNoRandomness, HostTypeMnemonic, HostTypeWordList, HostTypeWordListLanguage, HostTypeMessage32, HostTypeKesSum, HostTypeKesProduct, HostTypeCardanoSumKes, HostTypeKesConstruction, HostTypeKesKey, HostTypeSigmaProposition, HostTypeGroth16VerifyingKey, HostTypeFr, HostTypePointPair, HostTypeMerkleHashing, HostTypeMerkleHead, HostTypeInclusionProof, HostTypeConsistencyProof, HostTypeProofOfAlgorithm, HostTypePoseidonMerkleProof, HostTypePositionedLeaf, HostTypeKeyMode, HostTypeTrieHashing, HostTypeSegment, HostTypeTrieProof, HostTypeVerifiedTrieProof, HostTypeTrieRecord, HostTypeTrieEntry, HostTypeKeyValue, HostTypeKeyValueHash, HostTypeStateKey, HostTypeStateNamespace, HostTypeVersionKey, HostTypeVersionedTrie, HostTypeVersionedHead, HostTypeVersionedTrieProof, HostTypeVersionRoot, HostTypeStateEntry, HostTypeVerifiedState, HostTypeSnapshotChunk, HostTypeSnapshotReader, HostTypeSnapshot, HostTypeDelta, HostTypeReplica, HostTypeProgram, HostTypeCompiledProgram, HostTypeBindings, HostTypeGasSchedule, HostTypeProgramSource, HostTypeGivenProgram, HostTypeGivenData, HostTypeInput}
 }
 
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (Show): a caller

@@ -63,8 +63,11 @@ object Parser {
    * production passes the default.
    */
   private[jlvm] def parse(json: String, kernels: Kernels): Either[JlvmError, Program] =
+    SurfaceTree.read(json, kernels.steps.spanned).leftMap(canonicalError).flatMap(program(_, kernels))
+
+  /** The program of text the strict parser accepted, split into its tree ([[SurfaceTree.read]]). */
+  private[jlvm] def program(read: Option[Source], kernels: Kernels): Either[JlvmError, Program] =
     for {
-      read <- SurfaceTree.read(json, kernels.steps.spanned).leftMap(canonicalError)
       src  <- read.toRight(JlvmError.Malformed(MalformedReason.NotJson))
       expr <- expression(src.root)(using src, kernels)
       prog <- Program.from(expr, kernels)
@@ -523,7 +526,7 @@ object Parser {
   }
 
   /** A depth bound is a [[JlvmError.Limit]], however it is reached; anything else malformed is [[JlvmError.Malformed]]. */
-  private def canonicalError(e: CanonicalError): JlvmError = e match {
+  private[jlvm] def canonicalError(e: CanonicalError): JlvmError = e match {
     case CanonicalError.DepthExceeded(n) => JlvmError.Limit(LimitReason.CanonicalDepth(n))
     case other                           => JlvmError.Malformed(MalformedReason.Canonical(other))
   }

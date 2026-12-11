@@ -21,7 +21,7 @@ These are deliberately above the default evaluation gas budget: measurement uses
 
 A calibration job times one shape, written as a token (`shape.py`): `dedup:<kind>:<count>:<order>:<op>` is one such
 input, and `suite:<name>` a fixed list of named cases of the export, timed one after another in each process: the
-shapes behind schedule v2's provisional prices (docs/specs/jlvm.md §7). `io-decode`, `io-parse`, `io-rational`,
+shapes behind schedule v2's campaign prices and its input and result rates (docs/specs/jlvm.md §7). `io-decode`, `io-parse`, `io-rational`,
 `io-exponent` and `io-result` time a node's work on an evaluation's inputs and result (`IoCases`); `extrema`, `frames`
 and `map-bound` the `min`/`max` accumulator, the frame search of a plain path inside callbacks and `map`'s running
 weight; `ed25519` strict and ZIP-215 verification. `shape.py --verify` checks that every suite's names are in an export,

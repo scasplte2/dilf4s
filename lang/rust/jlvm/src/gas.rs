@@ -236,9 +236,9 @@ pub struct GasSchedule {
 }
 
 impl GasSchedule {
-    /// Version 1 (`GasSchedule.V2`).
+    /// Version 2 (`GasSchedule.V2`): the operations' costs, and the charges for what an evaluation reads and returns.
     pub const V2: Self = Self {
-        version: 1,
+        version: 2,
         costs: v2,
         literal: Gas::new(10),
         element: Gas::new(11),
@@ -246,7 +246,7 @@ impl GasSchedule {
         per_path_segment: Gas::new(4),
         callback_run: Gas::new(18),
         rendering: Gas::new(2),
-        io: None,
+        io: Some(IoCharges::V2),
     };
 
     /// The latest schedule.
@@ -473,7 +473,7 @@ const fn v2(op: Op) -> OpCost {
 }
 
 /// A gas limit for one evaluation: an amount from 0 to [`GasLimit::MAX`]. Evaluation refuses a larger one as `Limit`,
-/// with no gas used, before it compiles the program (jlvm.md section 7).
+/// with no gas used, before it charges or reads the program or the data (jlvm.md section 7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GasLimit(pub Gas);
 

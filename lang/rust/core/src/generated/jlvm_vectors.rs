@@ -170,6 +170,10 @@ pub struct JlvmCase {
     pub program: String,
     /// The `data` entry.
     pub data: String,
+    /// the program as given, canonical CBOR (jlvm.cddl's jlvm-program) or bytes no reader accepts
+    pub program_cbor: Option<Hex>,
+    /// the data as given, canonical CBOR or bytes no reader accepts
+    pub data_cbor: Option<Hex>,
     /// The `env` entry.
     pub env: Option<BTreeMap<String, String>>,
     /// The `built` entry.
@@ -194,6 +198,8 @@ impl c::Model for JlvmCase {
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("program", &c::Text, &self.program, inner)?,
             c::field("data", &c::Text, &self.data, inner)?,
+            c::optional_field("programCbor", &HEX, self.program_cbor.as_ref(), inner)?,
+            c::optional_field("dataCbor", &HEX, self.data_cbor.as_ref(), inner)?,
             c::optional_field("env", &c::TextMapOf(c::Text), self.env.as_ref(), inner)?,
             c::optional_field("built", &c::TextMapOf(c::ModelOf::<BuiltValue>::NEW), self.built.as_ref(), inner)?,
             c::optional_field("gasLimit", &c::UINT, self.gas_limit.as_ref(), inner)?,
@@ -205,18 +211,20 @@ impl c::Model for JlvmCase {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["name", "program", "data", "env", "built", "gasLimit", "sweep", "outcome", "gasUsed", "warnings"])?;
+        let fields = c::Fields::of(value, &["name", "program", "data", "programCbor", "dataCbor", "env", "built", "gasLimit", "sweep", "outcome", "gasUsed", "warnings"])?;
         let f0 = fields.required("name", &c::Text)?;
         let f1 = fields.required("program", &c::Text)?;
         let f2 = fields.required("data", &c::Text)?;
-        let f3 = fields.optional("env", &c::TextMapOf(c::Text))?;
-        let f4 = fields.optional("built", &c::TextMapOf(c::ModelOf::<BuiltValue>::NEW))?;
-        let f5 = fields.optional("gasLimit", &c::UINT)?;
-        let f6 = fields.optional("sweep", &c::ModelOf::<JlvmSweep>::NEW)?;
-        let f7 = fields.required("outcome", &c::ModelOf::<JlvmOutcome>::NEW)?;
-        let f8 = fields.required("gasUsed", &c::UINT)?;
-        let f9 = fields.required("warnings", &c::VecOf { element: c::ModelOf::<super::jlvm_errors::JlvmWarning>::NEW, min: 0, max: None })?;
-        Ok(Self { name: f0, program: f1, data: f2, env: f3, built: f4, gas_limit: f5, sweep: f6, outcome: f7, gas_used: f8, warnings: f9 })
+        let f3 = fields.optional("programCbor", &HEX)?;
+        let f4 = fields.optional("dataCbor", &HEX)?;
+        let f5 = fields.optional("env", &c::TextMapOf(c::Text))?;
+        let f6 = fields.optional("built", &c::TextMapOf(c::ModelOf::<BuiltValue>::NEW))?;
+        let f7 = fields.optional("gasLimit", &c::UINT)?;
+        let f8 = fields.optional("sweep", &c::ModelOf::<JlvmSweep>::NEW)?;
+        let f9 = fields.required("outcome", &c::ModelOf::<JlvmOutcome>::NEW)?;
+        let f10 = fields.required("gasUsed", &c::UINT)?;
+        let f11 = fields.required("warnings", &c::VecOf { element: c::ModelOf::<super::jlvm_errors::JlvmWarning>::NEW, min: 0, max: None })?;
+        Ok(Self { name: f0, program: f1, data: f2, program_cbor: f3, data_cbor: f4, env: f5, built: f6, gas_limit: f7, sweep: f8, outcome: f9, gas_used: f10, warnings: f11 })
     }
 }
 
@@ -427,7 +435,7 @@ impl c::Model for JlvmVectors {
             c::field("spec", &c::LiteralText("docs/specs/jlvm.md"), &(), inner)?,
             c::field("version", &c::LiteralInt(3), &(), inner)?,
             c::field("language", &c::LiteralInt(1), &(), inner)?,
-            c::field("schedule", &c::LiteralInt(1), &(), inner)?,
+            c::field("schedule", &c::LiteralInt(2), &(), inner)?,
             c::field("gasLimit", &c::UINT, &self.gas_limit, inner)?,
             c::field("source", &c::Text, &self.source, inner)?,
             c::field("cases", &c::VecOf { element: c::ModelOf::<JlvmCase>::NEW, min: 0, max: None }, &self.cases, inner)?,
@@ -441,7 +449,7 @@ impl c::Model for JlvmVectors {
         fields.required("spec", &c::LiteralText("docs/specs/jlvm.md"))?;
         fields.required("version", &c::LiteralInt(3))?;
         fields.required("language", &c::LiteralInt(1))?;
-        fields.required("schedule", &c::LiteralInt(1))?;
+        fields.required("schedule", &c::LiteralInt(2))?;
         let f4 = fields.required("gasLimit", &c::UINT)?;
         let f5 = fields.required("source", &c::Text)?;
         let f6 = fields.required("cases", &c::VecOf { element: c::ModelOf::<JlvmCase>::NEW, min: 0, max: None })?;

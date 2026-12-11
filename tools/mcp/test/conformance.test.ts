@@ -10,7 +10,8 @@
  * `shared/vectors/zk_jlvm_v3.json` gives the file's statement, whose canonical CBOR is the proof's public values.
  *
  * The cases whose bindings are built with shared parts (`built`) are heavier than any text the server accepts: each is
- * checked to be so.
+ * checked to be so. The cases that give their program or data as canonical CBOR, which the server takes only as text,
+ * are not called: they are counted, and named by their group.
  */
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -37,7 +38,10 @@ const committed: ReadonlyMap<string, unknown> = new Map(
   ),
 );
 
-const textual = vectors.cases.filter((c) => c.built === undefined);
+/** The cases whose program or data the vectors give as canonical CBOR (`programCbor`, `dataCbor`), which no text argument carries. */
+const encoded = vectors.cases.filter((c) => c.programCbor !== undefined || c.dataCbor !== undefined);
+
+const textual = vectors.cases.filter((c) => c.built === undefined && c.programCbor === undefined && c.dataCbor === undefined);
 
 /**
  * The key a statement gives each cause's family (`zk-jlvm.cddl` `zk-jlvm-cause`), written out here apart from every
@@ -150,7 +154,6 @@ const ADMITTED: ReadonlyMap<string, Admission> = new Map<string, Admission>([
   ["dilf4s gas limit: 2^53 - 1, the largest, is metered like any other", { kind: "GasLimitOutOfRange", where: { argument: "gasLimit" } }],
   ["dilf4s gas limit: 2^53 is Limit, with no gas used", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
   ["dilf4s gas limit: 2^53 is Limit before the program is compiled", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
-  ["dilf4s gas limit: a program that is not JSON is Malformed, even at 2^53", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
   ["dilf4s gas limit: a binding that is not JSON is Malformed, even at 2^53", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
   ["reason: a gas limit of 2^54 - 1 is Limit GasRange by its exact 54 bits", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
   ["reason: a gas limit of 2^63 - 1 is Limit GasRange by its exact 63 bits", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
@@ -179,10 +182,16 @@ async function calledOverStdio(c: Case, limit: bigint): Promise<Called> {
 
 describe("jlvm_v3.json through jlvm_evaluate", { timeout: 600_000 }, () => {
   it("the file holds exactly the textual and built cases this test covers", () => {
-    expect(vectors.cases.length, "cases").toBe(3498);
-    expect(textual.length, "textual cases").toBe(3471);
-    expect(vectors.cases.filter((c) => c.built !== undefined).length, "built cases").toBe(27);
-    expect(committed.size, "the file's rows, each named once").toBe(3498);
+    expect(vectors.cases.length, "cases").toBe(3555);
+    expect(textual.length, "textual cases").toBe(3503);
+    expect(vectors.cases.filter((c) => c.built !== undefined).length, "built cases").toBe(31);
+    expect(encoded.length, "cases given as canonical CBOR").toBe(21);
+    expect(encoded.filter((c) => c.built !== undefined).length, "of them built").toBe(0);
+    expect(
+      encoded.map((c) => c.name.slice(0, c.name.indexOf(":"))).reduce((n, g) => n.set(g, (n.get(g) ?? 0) + 1), new Map<string, number>()),
+      "their groups",
+    ).toEqual(new Map([["contract erc721", 1], ["dilf4s input charges", 19], ["dilf4s gas limit", 1]]));
+    expect(committed.size, "the file's rows, each named once").toBe(3555);
   });
 
   it("every text of every case a text carries is within the server's caps, but the rows past the exponent budget", () => {
@@ -222,16 +231,16 @@ describe("jlvm_v3.json through jlvm_evaluate", { timeout: 600_000 }, () => {
       "reason: a gas limit of 2^54 - 1 is Limit GasRange by its exact 54 bits",
       "reason: a gas limit of 2^63 - 1 is Limit GasRange by its exact 63 bits",
     ]);
-    // every textual case the vectors record as an error holds the row's error as its reason, but the eight of those
+    // every textual case the vectors record as an error holds the row's error as its reason, but the seven of those
     // the server refuses before the JLVM reads them
-    expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2316);
-    expect([...ADMITTED.keys()].filter((name) => committed.get(name) !== undefined).length, "the error rows refused before the JLVM").toBe(8);
-    expect(reasoned, "the cases whose result holds the row's error as its typed reason").toBe(2308);
+    expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2332);
+    expect([...ADMITTED.keys()].filter((name) => committed.get(name) !== undefined).length, "the error rows refused before the JLVM").toBe(7);
+    expect(reasoned, "the cases whose result holds the row's error as its typed reason").toBe(2325);
   });
 
   it("each case whose bindings are built with shared parts has a binding no text within the cap can carry", () => {
     const heavy = vectors.cases.filter((c) => c.built !== undefined);
-    expect(heavy.length, "the built cases this test checks").toBe(27);
+    expect(heavy.length, "the built cases this test checks").toBe(31);
     for (const c of heavy) {
       const renderings = [...(c.built ?? new Map<string, models.jlvmVectors.BuiltValue>()).values()].map((b) => json.renderWithin(built(b), MAX_TEXT_BYTES));
       expect(

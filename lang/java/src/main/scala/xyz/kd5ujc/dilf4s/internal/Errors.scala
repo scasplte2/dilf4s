@@ -1583,6 +1583,7 @@ object Errors {
     import xyz.kd5ujc.dilf4s.error.JlvmError.{MalformedReason => J}
     r match {
       case S.Canonical(cause)                    => new J.Canonical(canonicalError(cause))
+      case S.Data(cause)                         => new J.Data(canonicalError(cause))
       case S.Render(cause)                       => new J.Render(renderError(cause))
       case S.Decode(failure)                     => new J.Decode(canonicalDecodeFailure(failure))
       case S.NotJson                             => new J.NotJson()

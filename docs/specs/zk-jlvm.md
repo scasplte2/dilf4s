@@ -17,7 +17,7 @@ A call is exactly the six things a JLVM result is a function of (`jlvm.md`), the
 - the input data;
 - the host bindings, each a name and a value;
 - the gas limit;
-- the language version and the gas schedule, which are the guest's: language 1, the latest schedule (1).
+- the language version and the gas schedule, which are the guest's: language 1, the latest schedule (2).
 
 The guest `dilf4s-zk-jlvm-call` (`lang/rust/zk/guest/src/bin/jlvm_call.rs`) reads the call in canonical form:
 
@@ -29,18 +29,25 @@ The guest `dilf4s-zk-jlvm-call` (`lang/rust/zk/guest/src/bin/jlvm_call.rs`) read
 It decodes each strictly: the program as `jlvm.md` §1, "Reading a canonical form", gives it, and the data and each
 value with the canonical CBOR decoder, a value as it is (a byte string is bytes, with no `0x` text to convert). It
 then evaluates with the Rust JLVM (`dilf4s-jlvm`, its `Native` backend on the SP1-patched cryptography) and commits
-the statement. The guest links no JSON parser. Whoever runs the guest writes the call: the host (`dilf4s-zk-jlvm`)
-writes it from surface texts (`jlvm.md` §1, as `jlvm_v3.json` holds them), each parsed as the conformance vectors
-are run and then encoded.
+the statement. The evaluation charges the program and the data as the canonical CBOR the guest read (`jlvm.md` §7,
+"Inputs given as values"): `programByte` per byte of the program's canonical CBOR, `dataByte` per byte of the data's
+(a byte string's head and payload, not its commitment's `0x00 ‖ b`), `inputRationalLimbs2` per non-integer rational in
+either, and no exponent charge. A call's `gasUsed` is therefore that of the same evaluation given those bytes, and
+differs from that of `jlvm_v3.json`'s row of the same name, which gives the program and the data as text, by the
+inputs' charges. Decoding before the evaluation is the prover's work, never metered: bytes that do not decode make a
+call with no statement (below). The guest links no JSON parser. Whoever runs the guest writes the call: the host
+(`dilf4s-zk-jlvm`) writes it from surface texts (`jlvm.md` §1, as `jlvm_v3.json` holds them), each parsed as the
+conformance vectors are run and then encoded.
 
 - **A call with no statement.** The guest halts with exit code 1 when the program's bytes are not a program's
   canonical form (any refusal of `jlvm.md` §1, "Reading a canonical form"), the data's or a binding's bytes are not
   canonical CBOR, or a binding is named twice; with 2 when the JLVM does not start. Neither commits anything. SP1's
   Groth16 wrapper carries the exit code as a public input, and `groth16_verify` refuses any exit code but 0 (`zk.md`
   §2), so no such run has a proof that verifies.
-- **Every evaluation has one.** A program that decodes but does not compile, an error, and running out of gas are
-  outcomes like a value (§2), committed with exit code 0. So is a gas limit over 2^53 − 1, which the guest reads as
-  any 64-bit unsigned integer: it is `Limit` with no gas used, whatever the program (`jlvm.md` §7).
+- **Every evaluation has one.** A program that decodes but does not compile (with the inputs' charges as its gas), an
+  error, and running out of gas are outcomes like a value (§2), committed with exit code 0. So is a gas limit over
+  2^53 − 1, which the guest reads as any 64-bit unsigned integer: it is `Limit` with no gas used, whatever the program
+  (`jlvm.md` §7).
 - **The input is transport.** The statement holds the program's identity, the tagged hash of its canonical form
   (`jlvm.md` §1), and digests of the data and the bindings (§2), never the bytes the guest read. A program has one
   canonical form and a value one canonical encoding, so any texts that parse to one program and one input give one
@@ -135,12 +142,12 @@ committed. `OutOfGas` is pinned by its kind and `gasUsed`, which is then the lim
 | Field | Value |
 |---|---|
 | `language` | the JLVM language version, 1 |
-| `schedule` | the gas schedule's version, 1 |
+| `schedule` | the gas schedule's version, 2 |
 | `program` | the program's identity, `taggedHash_SHA-256("dilf4s/jlvm/program/v1", cbor(program))` |
 | `input` | `taggedHash_SHA-256("dilf4s/zk/jlvm/input/v1", commit(data))` |
 | `bindings` | `taggedHash_SHA-256("dilf4s/zk/jlvm/bindings/v1", e₁ ‖ … ‖ eₙ)`, the bindings in name order (UTF-8 byte order, which is code-point order; an SDK whose names can hold a lone surrogate, which is not text, ranks it as its own code point, the order of the names' WTF-8 encodings, so that every SDK refuses the same one first), each `eᵢ = taggedHash_SHA-256("dilf4s/zk/jlvm/binding/v1", cbor(nameᵢ) ‖ commit(valueᵢ))`; no bindings is the tagged hash of nothing |
 | `gasLimit` | the call's gas limit, as the guest read it, even one over the maximum |
-| `gasUsed` | the gas the evaluation used (`jlvm.md` §7); 0 for a program that does not compile, and for a gas limit over the maximum |
+| `gasUsed` | the gas the evaluation used (`jlvm.md` §7), the inputs' charges included (§1); for a program that does not compile, the inputs' charges; 0 for a gas limit over the maximum |
 | `outcome` | `{"result": taggedHash_SHA-256("dilf4s/zk/jlvm/result/v1", commit(value))}`, or the error record |
 
 `commit(v)` is the value commitment of `merkle.md` §2: `0x00 ‖ b` for a byte string `b`, `0x01 ‖ cbor(v)` for any

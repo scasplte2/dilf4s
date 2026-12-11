@@ -83,7 +83,7 @@ CI runs the same commands in the `sp1-guest` job of `.github/workflows/ci.yml`.
 | BN254 and SP1 Groth16 | Every add, mul, pairing and `sp1Groth16` case |
 | Poseidon | Hashes and Merkle roots |
 | VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v2.json`, one family per suite; also prints the guest's cycles and gas per verification |
-| JLVM | 759 of the 3498 rows of `jlvm_v3.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
+| JLVM | 770 of the 3555 rows of `jlvm_v3.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
 
 For each family the test asserts four things:
 
@@ -165,7 +165,8 @@ of it one bounds test that builds 508,399 digests.
 
 - **Guest against native.** For each call of `shared/vectors/zk_jlvm_v3.json`, the guest exits 0 and commits exactly
   the canonical CBOR of the statement native code computes, and that statement agrees with the call's `jlvm_v3.json`
-  row (outcome and gas). The calls are a success that calls `ecrecover` twice (the one proved), a `Crypto` error from
+  row: the same outcome, and the row's texts evaluated natively use the row's gas, while the statement uses the gas
+  of the call's canonical CBOR evaluated natively (the inputs' charges differ, `docs/specs/zk-jlvm.md` section 1). The calls are a success that calls `ecrecover` twice (the one proved), a `Crypto` error from
   `ecrecover`, `OutOfGas` with a host binding, a sigma threshold, a binding read, a `Type` and an `Arithmetic` error,
   and a `Crypto` error with a cause. The proved call must reach the secp256k1 and Keccak precompiles.
 - **No statement.** A call whose program's bytes are not a program's canonical form (not CBOR, no program, trailing

@@ -20,6 +20,7 @@ pub mod generated;
 pub mod hash;
 pub mod hex;
 pub mod json;
+pub mod metering;
 pub mod preview;
 pub mod value;
 

@@ -49,13 +49,17 @@ no transport parser reads the program before the JLVM's own parser does:
 
 ```
 {"name": "...", "program": "<hex of the surface text>" | "form": "<hex of canonical CBOR>", "data": "<hex>",
- "env": [["<hex name>", "<hex text>"], ...], "built": [["<hex name>", <built-value>], ...], "gasLimit": 123}
+ "dataCbor": "<hex of canonical CBOR>", "env": [["<hex name>", "<hex text>"], ...],
+ "built": [["<hex name>", <built-value>], ...], "gasLimit": 123}
 ```
 
-A case with `form` is read by `decode` instead of the surface parser. The runner records the refusal whole, or the
-program decoded and its evaluation. The program is read first, then the data, then each binding in the order the case
-lists them: a case taken from the vectors lists them in code-point order of their names, the order `JlvmVectors.run`
-reads them in. The first that fails is the outcome, with no gas.
+A case with `form` gives the evaluation the program's canonical CBOR instead of its text, as a vector row's
+`programCbor` does, and one with `dataCbor` the data's (the text is then kept, as the row keeps it, but not read).
+Each binding is read first, in the order the case lists them: a case taken from the vectors lists them in code-point
+order of their names, the order `JlvmVectors.run` reads them in. The first that fails is the outcome, with no gas. The
+program and the data are then given to one evaluation as they are, which charges and reads them in `jlvm.md` section
+7's order: a program or data that does not read is that evaluation's refusal, with the gas its charges took. The
+runner records the refusal whole, or the program read and its evaluation.
 
 Records are compared whole, every field of the error included. A `JsonSyntax` or `InvalidNumber` offset counts UTF-16
 code units in Scala and TypeScript and UTF-8 bytes in Rust (`docs/specs/conformance.md` section 3). The driver

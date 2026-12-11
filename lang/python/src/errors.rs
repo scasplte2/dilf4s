@@ -1213,7 +1213,7 @@ impl Refusal for JlvmMalformedReason {
         let k = self.kind().index();
         let m = Module::JlvmMalformedReason;
         match self {
-            Self::Canonical { cause } | Self::ObjectKey { cause } => kind!(py, m, k, cause),
+            Self::Canonical { cause } | Self::Data { cause } | Self::ObjectKey { cause } => kind!(py, m, k, cause),
             Self::Render { cause } => kind!(py, m, k, cause),
             Self::Decode { reason, path, depth } => kind!(py, m, k, reason, path, depth),
             Self::NotJson

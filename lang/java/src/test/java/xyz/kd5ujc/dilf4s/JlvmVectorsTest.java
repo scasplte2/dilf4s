@@ -126,24 +126,26 @@ public class JlvmVectorsTest {
   }
 
   /**
-   * One case as the reference's harness runs it: the program, the data, then the bindings in code-point order of their
-   * names, each read only once those before it are (a refusal there is the outcome, using no gas); the built bindings
-   * built; then the evaluation at the case's gas limit.
+   * One case as the reference's harness runs it: the bindings in code-point order of their names, each read only once
+   * those before it are (a refusal there is the outcome, using no gas); the built bindings built; then the evaluation
+   * at the case's gas limit of the program and the data as the case gives them, its text or its canonical CBOR
+   * ({@code programCbor}, {@code dataCbor}), each read and charged by the evaluation (jlvm.md section 7).
    */
   static Jlvm.Outcome run(Value.Map c) {
-    final Result<Read, JlvmError> read = Jlvm.parse(str(c, "program"))
-      .flatMap(program -> Jlvm.parseValue(str(c, "data")).flatMap(data -> bindings(c).map(env -> new Read(program, data, env))));
-    return read.fold(e -> new Jlvm.Outcome(0L, Result.<Value, JlvmError>err(e), List.of()), r -> {
+    return bindings(c).fold(e -> new Jlvm.Outcome(0L, Result.<Value, JlvmError>err(e), List.of()), env -> {
       final Map<String, Value> bindings = new LinkedHashMap<>();
-      r.env().forEach(b -> bindings.put(b.getKey(), b.getValue()));
+      env.forEach(b -> bindings.put(b.getKey(), b.getValue()));
       opt(c, "built").ifPresent(b -> map(b).entries().forEach((k, recipe) -> bindings.put(k, built(recipe))));
       final long limit = opt(c, "gasLimit").map(l -> big(l).longValueExact()).orElse(Jlvm.DEFAULT_GAS_LIMIT);
-      return ok(Jlvm.evaluate(V.backends(), r.program(), r.data(), bindings, limit), str(c, "name"));
+      return ok(Jlvm.evaluate(V.backends(), given(c, "program", "programCbor"), given(c, "data", "dataCbor"), bindings, limit), str(c, "name"));
     });
   }
 
-  /** A case's texts, read. */
-  private record Read(Jlvm.Program program, Value data, List<Map.Entry<String, Value>> env) {}
+  /** A case's program or data as it gives it: its canonical CBOR when the row has one, else its text. */
+  private static Jlvm.Input given(Value.Map c, String text, String cbor) {
+    final String what = str(c, "name") + ": " + text;
+    return opt(c, cbor).map(h -> ok(Jlvm.Input.cbor(hexAt(c, cbor)), what)).orElseGet(() -> ok(Jlvm.Input.text(str(c, text)), what));
+  }
 
   /** Code-point order on text ({@code String}'s own order is UTF-16's, which differs past U+FFFF). */
   private static final Comparator<String> CODE_POINT_ORDER = (a, b) -> Arrays.compare(a.codePoints().toArray(), b.codePoints().toArray());
@@ -210,7 +212,7 @@ public class JlvmVectorsTest {
   @Test
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
-    assertEquals(3498, rows.size(), "the cases");
+    assertEquals(3555, rows.size(), "the cases");
     assertEquals(
       GNARK.keySet(),
       rows.stream().map(c -> str(c, "name")).filter(GNARK::containsKey).collect(Collectors.toSet()),
@@ -264,9 +266,9 @@ public class JlvmVectorsTest {
       .count();
     final long built = rows.stream().filter(c -> c.get("built").isPresent()).count();
     assertAll(
-      () -> assertEquals(1165L, values, "the cases with a value"),
+      () -> assertEquals(1192L, values, "the cases with a value"),
       () -> assertEquals(116L, causes, "the cases with a Crypto cause"),
-      () -> assertEquals(27L, built, "the cases with built bindings"),
+      () -> assertEquals(31L, built, "the cases with built bindings"),
       () -> assertTrue(rows.stream().filter(c -> c.get("built").isPresent()).flatMap(c -> map(get(c, "built")).entries().values().stream().map(V::built))
         .anyMatch(v -> v.weight() > (1L << 20)), "a built binding is far heavier than its description")
     );

@@ -504,10 +504,13 @@ const HOST_TYPES: Readonly<Record<HostType, string>> = Object.freeze({
   delta: "a delta",
   replica: "a replica",
   program: "a Program",
-  programOrCompiled: "a Program or a Compiled program",
   compiledProgram: "a Compiled program",
   bindings: "host Bindings",
   gasSchedule: "a published gas schedule",
+  programSource: "a Program or an Input",
+  givenProgram: "a Program, a Compiled program or an Input",
+  givenData: "a canonical value or an Input",
+  input: "a program's or data's text or canonical CBOR (Java's Jlvm.Input)",
 } satisfies Record<HostType, string>);
 
 // ------------------------------------------------------------------------------------------------ reading a reason

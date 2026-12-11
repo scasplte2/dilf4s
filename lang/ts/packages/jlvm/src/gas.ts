@@ -10,7 +10,6 @@
  */
 import { models, type Value } from "@kd5ujc/dilf4s-core";
 
-import type { IoCharges } from "./io-charges.js";
 import type { JlvmOp } from "./op.js";
 import { elements, renderedBits, SEARCH_BLOCK } from "./values.js";
 
@@ -275,12 +274,30 @@ function frozen<T extends object>(o: T): T {
   return o;
 }
 
+/** The rates of what an evaluation reads and returns (`IoCharges`, jlvm.md section 7, "Inputs and results"). Counts below 0 are 0, and amounts saturate at {@link GAS_CAP} (2^53), as every amount in this package does. */
+export interface IoCharges {
+  /** Per byte of the program as given (its text or canonical form): read, then compiled. */
+  readonly programByte: number;
+  /** Per byte of the data's encoding as given: read only. */
+  readonly dataByte: number;
+  /** Per unit of `(GCD_LIMBS + L(n) + L(d))^2` of each non-integer rational decoded, for its parts' encoded widths `n` and `d` in bytes, where `L(w)` is 0 for a part of at most 8 bytes and `ceil(w/8)` for a bignum's payload. */
+  readonly inputRationalLimbs2: number;
+  /** Per unit of each number literal's exponent magnitude, before it is converted. */
+  readonly literalExponent: number;
+  /** Per byte of the result's canonical encoding. */
+  readonly resultByte: number;
+}
+
+/** Schedule v2's (`IoCharges.V2`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, `resultByte` in those of 2026-12-05 and `inputRationalLimbs2` in those of 2026-12-10, rounded up (the JVM is the higher backend for each). */
+export const IO_CHARGES_V2: IoCharges = Object.freeze({ programByte: 208, dataByte: 49, inputRationalLimbs2: 5, literalExponent: 6, resultByte: 27 });
+
 /**
- * Version 1 (`GasSchedule.V2`): frozen throughout, its costs, rates, searches and merges included. `evaluate` takes
- * only a published schedule, by identity, so a schedule a caller builds, or copies, is refused.
+ * Version 2 (`GasSchedule.V2`): the operations' costs, and the charges for what an evaluation reads and returns.
+ * Frozen throughout, its costs, rates, searches and merges included. `evaluate` takes only a published schedule, by
+ * identity, so a schedule a caller builds, or copies, is refused.
  */
 export const SCHEDULE_V2: GasSchedule = frozen({
-  version: 1,
+  version: 2,
   costs: V2,
   literal: 10,
   element: 11,
@@ -288,6 +305,7 @@ export const SCHEDULE_V2: GasSchedule = frozen({
   perPathSegment: 4,
   callbackRun: 18,
   rendering: 2,
+  io: IO_CHARGES_V2,
 });
 
 /** The latest schedule. */

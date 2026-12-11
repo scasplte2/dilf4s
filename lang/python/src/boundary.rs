@@ -567,13 +567,21 @@ pub(crate) fn first_not_text<'n, 'a>(names: &'n [HostName<'a>]) -> Option<&'n Ho
 /// the same UTF-8 offset (both are 3 bytes). The lexical state is tracked across the text, so an escape the input
 /// begins is never completed by the transcription. Anything but a `str` is a `TypeMismatch` (`text`, at `at`).
 pub(crate) fn json_text<'a, 'py>(obj: &'a Bound<'py, PyAny>, at: At) -> Result<Cow<'a, str>, Fail<'py>> {
+    json_text_given(obj, at).map(|(text, _)| text)
+}
+
+/// [`json_text`], with the length of the text as given: its UTF-8, each surrogate code point counted as the 3 bytes of
+/// its generalized UTF-8 form (what a JLVM evaluation charges for it, jlvm.md section 7).
+pub(crate) fn json_text_given<'a, 'py>(obj: &'a Bound<'py, PyAny>, at: At) -> Result<(Cow<'a, str>, u64), Fail<'py>> {
     let py = obj.py();
     let s = obj.cast::<PyString>().map_err(|_| at.refused(HostType::Text))?;
     match s.to_str() {
-        Ok(t) => Ok(Cow::Borrowed(t)),
+        Ok(t) => Ok((Cow::Borrowed(t), u64::try_from(t.len()).unwrap_or(u64::MAX))),
         Err(e) if e.is_instance_of::<PyUnicodeEncodeError>(py) => {
             let mut lexer = JsonLexer::default();
-            Ok(Cow::Owned(from_wtf8(&surrogates_passed(s)?, |out, code| {
+            let wtf8 = surrogates_passed(s)?;
+            let given = u64::try_from(wtf8.len()).unwrap_or(u64::MAX);
+            let text = from_wtf8(&wtf8, |out, code| {
                 lexer.advance(out.as_bytes().get(lexer.seen..).unwrap_or_default());
                 if lexer.in_string && !lexer.escaped {
                     out.push_str("\\u");
@@ -583,7 +591,8 @@ pub(crate) fn json_text<'a, 'py>(obj: &'a Bound<'py, PyAny>, at: At) -> Result<C
                     lexer.escaped = false;
                 }
                 lexer.seen = out.len();
-            })))
+            });
+            Ok((Cow::Owned(text), given))
         }
         Err(e) => Err(e.into()),
     }

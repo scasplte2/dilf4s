@@ -6,8 +6,8 @@ import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
  * Schedule v2's charges for what an evaluation reads and what it returns (docs/specs/jlvm.md §7, "Inputs and
  * results"). Each is taken before the work it pays for, and each is computed from sizes known before that work: the
  * bytes of an input as given, a rational's part lengths as its encoding states them, a literal's exponent as written,
- * the result's encoded length. Provisional until schedule v2 activates: priced from the hosted-runner calibration
- * campaign of 2026-12-02, `resultByte` from those of 2026-12-05 and `inputRationalLimbs2` from those of 2026-12-10.
+ * the result's encoded length. Priced from the hosted-runner calibration campaign of 2026-12-02, `resultByte` from
+ * those of 2026-12-05 and `inputRationalLimbs2` from those of 2026-12-10.
  *
  * @param programByte
  *   per byte of the program as given (its text or canonical form): read, then compiled
@@ -32,10 +32,13 @@ final case class IoCharges(programByte: Gas, dataByte: Gas, inputRationalLimbs2:
   def data(bytes: Long): Gas = dataByte * bytes
 
   /** A non-integer rational whose numerator's and denominator's payloads are `numerator` and `denominator` bytes. */
-  def rational(numerator: Long, denominator: Long): Gas = {
-    val limbs = Gas(GasSchedule.GcdLimbs) + Gas(IoCharges.partLimbs(numerator)) + Gas(IoCharges.partLimbs(denominator))
-    inputRationalLimbs2 * limbs.value * limbs.value
-  }
+  def rational(numerator: Long, denominator: Long): Gas = rationals(IoCharges.rationalUnits(numerator, denominator))
+
+  /** Rationals of `units` units of `(GcdLimbs + L(n) + L(d))^2` in all. */
+  def rationals(units: Long): Gas = inputRationalLimbs2 * units
+
+  /** A program's read again: its basis's bytes, rationals and exponents at this schedule's rates. */
+  def basis(b: ChargeBasis): Gas = program(b.bytes) + rationals(b.rationalUnits) + exponents(b.exponentUnits)
 
   /** Number literals whose exponents' magnitudes total `magnitude`. */
   def exponents(magnitude: Long): Gas = literalExponent * magnitude
@@ -60,6 +63,24 @@ final case class IoCharges(programByte: Gas, dataByte: Gas, inputRationalLimbs2:
 }
 
 object IoCharges {
+
+  /** No charge for inputs or results: a schedule without [[GasSchedule.io]] reads and returns as this one does. */
+  val Free: IoCharges = IoCharges(Gas.Zero, Gas.Zero, Gas.Zero, Gas.Zero, Gas.Zero)
+
+  /**
+   * A rational's units, `(GcdLimbs + L(n) + L(d))^2`, for its parts' encoded widths `n` and `d` in bytes, saturating
+   * at `Long.MaxValue` as gas does.
+   */
+  def rationalUnits(numerator: Long, denominator: Long): Long = {
+    val limbs = saturatingAdd(saturatingAdd(GasSchedule.GcdLimbs, partLimbs(numerator)), partLimbs(denominator))
+    if (limbs > MaxSquared) Long.MaxValue else limbs * limbs
+  }
+
+  /** The largest non-negative long whose square is a long. */
+  private val MaxSquared: Long = 3037000499L
+
+  /** `a + b` for non-negative `a` and `b`, saturating at `Long.MaxValue`. */
+  private def saturatingAdd(a: Long, b: Long): Long = if (a > Long.MaxValue - b) Long.MaxValue else a + b
 
   /**
    * `L`, the limbs a rational's part counts from its encoded width of `bytes` bytes. A part of at most 8 bytes (below 0

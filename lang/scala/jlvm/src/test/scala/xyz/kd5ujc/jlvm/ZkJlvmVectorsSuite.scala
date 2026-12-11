@@ -139,7 +139,7 @@ object ZkJlvmVectorsSuite extends IOSuite {
   /** The refused calls, by name, and each one's whole refusal; every other call has a result. */
   private val refusals: Map[String, JlvmError] = Map(
     "contract multisig_wallet: an unrecoverable signature is an error" -> JlvmError.Crypto(Op.Ecrecover, CryptoReason.NoRecoveredKey),
-    "contract erc721: mint with too little gas"                        -> JlvmError.OutOfGas(534L, 500L),
+    "contract erc721: mint with too little gas"                        -> JlvmError.OutOfGas(455607L, 455573L),
     "metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)" ->
     JlvmError.Type(Op.HexToInt, TypeReason.Expected(Vector(ValueKind.Bytes, ValueKind.Text), ValueKind.Int)),
     "metakit JsonLogicSpec: division by zero should throw error for integer division" ->

@@ -601,6 +601,9 @@ impl fmt::Display for PathRefusal {
 pub enum MalformedReason {
     /// The strict parser or the canonical CBOR decoder refused it.
     Canonical(CanonicalError),
+    /// The strict parser or the canonical CBOR decoder refused the data's text or encoding (jlvm.md section 7, "Inputs
+    /// and results").
+    Data(CanonicalError),
     /// A canonical form that is not a `jlvm-program`, as its generated decoder refuses it: the path is from the form's
     /// root.
     Decode(DecodeFailure),
@@ -691,6 +694,7 @@ impl MalformedReason {
         use views::JlvmMalformedReason as W;
         match self {
             Self::Canonical(cause) => W::Canonical { cause: cause.clone() },
+            Self::Data(cause) => W::Data { cause: cause.clone() },
             Self::Decode(f) => W::Decode {
                 reason: f.reason.clone(),
                 path: f.path.iter().take(MAX_WIRE_PATH).cloned().collect(),
@@ -730,7 +734,7 @@ impl MalformedReason {
 
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
-            Self::Canonical(e) | Self::ObjectKey(e) => Some(e),
+            Self::Canonical(e) | Self::Data(e) | Self::ObjectKey(e) => Some(e),
             Self::Decode(e) => Some(e),
             Self::Render(e) => Some(e),
             Self::IndexFault(_, e) => Some(e),
@@ -766,6 +770,7 @@ impl fmt::Display for MalformedReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Canonical(e) => e.fmt(f),
+            Self::Data(e) => write!(f, "the data: {e}"),
             Self::Decode(e) => write!(f, "not a canonical program: {e}"),
             Self::NotJson => f.write_str("not JSON"),
             Self::Render(e) => write!(f, "a literal has no surface form: {e}"),

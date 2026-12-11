@@ -249,8 +249,8 @@ describe("the streaming internals stay internal", () => {
     }
   });
 
-  it("the public cbor namespace is everything cbor.ts exports but the streaming internals", () => {
-    const internals = new Set(["Feeding", "encodeIntoWithin", "feedFitting", "fitsWithin", "STAGED_BYTES", "bignums"]);
+  it("the public cbor namespace is everything cbor.ts exports but the streaming internals and the JLVM's metered reads", () => {
+    const internals = new Set(["Feeding", "encodeIntoWithin", "feedFitting", "fitsWithin", "STAGED_BYTES", "bignums", "decodeMetered", "encodedLengthUpTo"]);
     const expected = Object.keys(cborModule).filter((k) => !internals.has(k)).sort();
     expect(Object.keys(cbor).sort()).toEqual(expected);
   });

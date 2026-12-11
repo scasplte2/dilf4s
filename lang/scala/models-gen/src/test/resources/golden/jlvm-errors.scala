@@ -1646,13 +1646,23 @@ sealed trait JlvmMalformedReason extends Product with Serializable {
 
 object JlvmMalformedReason {
   /**
-   * The strict JSON parser refused the text, or the CBOR decoder the encoding (a depth past the bound is Limit
-   * CanonicalDepth instead).
+   * The strict JSON parser refused the program's text, or the CBOR decoder its encoding (a depth past the bound is
+   * Limit CanonicalDepth instead).
    *
    * @param cause The refusal.
    */
   final case class Canonical(cause: xyz.kd5ujc.models.codec_errors.CanonicalError) extends JlvmMalformedReason {
     def kind: JlvmMalformedReasonKind = JlvmMalformedReasonKind.Canonical
+  }
+
+  /**
+   * The strict JSON parser refused the data's text, or the CBOR decoder its encoding, a depth past the bound too
+   * (docs/specs/jlvm.md section 7, "Inputs and results").
+   *
+   * @param cause The refusal.
+   */
+  final case class Data(cause: xyz.kd5ujc.models.codec_errors.CanonicalError) extends JlvmMalformedReason {
+    def kind: JlvmMalformedReasonKind = JlvmMalformedReasonKind.Data
   }
 
   /**
@@ -1872,6 +1882,7 @@ object JlvmMalformedReason {
   }
 
   private lazy val field_Canonical_cause: Codec[xyz.kd5ujc.models.codec_errors.CanonicalError] = Codec.defer(xyz.kd5ujc.models.codec_errors.CanonicalError.codec)
+  private lazy val field_Data_cause: Codec[xyz.kd5ujc.models.codec_errors.CanonicalError] = Codec.defer(xyz.kd5ujc.models.codec_errors.CanonicalError.codec)
   private lazy val field_Render_cause: Codec[xyz.kd5ujc.models.codec_errors.RenderError] = Codec.defer(xyz.kd5ujc.models.codec_errors.RenderError.codec)
   private lazy val field_Decode_reason: Codec[xyz.kd5ujc.models.codec_errors.DecodeReason] = Codec.defer(xyz.kd5ujc.models.codec_errors.DecodeReason.codec)
   private lazy val field_Decode_path: Codec[Vector[xyz.kd5ujc.models.codec_errors.PathSegment]] = Codec.vector(Codec.defer(xyz.kd5ujc.models.codec_errors.PathSegment.codec), 0, Some(16))
@@ -1897,6 +1908,11 @@ object JlvmMalformedReason {
           Codec.record(level)(inner => List(
             Codec.field("kind", Codec.text, "Canonical", inner),
             Codec.field("cause", field_Canonical_cause, a.cause, inner)
+          ))
+        case a: JlvmMalformedReason.Data =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "Data", inner),
+            Codec.field("cause", field_Data_cause, a.cause, inner)
           ))
         case a: JlvmMalformedReason.Render =>
           Codec.record(level)(inner => List(
@@ -2041,6 +2057,11 @@ object JlvmMalformedReason {
             cause <- fields$.required("cause")(using field_Canonical_cause.decoder)
           } yield JlvmMalformedReason.Canonical(cause)
         },
+      "Data" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmMalformedReason](Set("kind", "cause")) { fields$ =>
+          for {
+            cause <- fields$.required("cause")(using field_Data_cause.decoder)
+          } yield JlvmMalformedReason.Data(cause)
+        },
       "Render" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmMalformedReason](Set("kind", "cause")) { fields$ =>
           for {
             cause <- fields$.required("cause")(using field_Render_cause.decoder)
@@ -2152,6 +2173,7 @@ object JlvmMalformedReason {
 
 enum JlvmMalformedReasonKind(val wire: String) {
   case Canonical extends JlvmMalformedReasonKind("Canonical")
+  case Data extends JlvmMalformedReasonKind("Data")
   case Render extends JlvmMalformedReasonKind("Render")
   case Decode extends JlvmMalformedReasonKind("Decode")
   case NotJson extends JlvmMalformedReasonKind("NotJson")
@@ -2194,7 +2216,7 @@ object JlvmMalformedReasonKind {
 
   lazy val codec: Codec[JlvmMalformedReasonKind] = Codec.leveled(
     (m, level) => Codec.text.encodeAt(m.wire, level),
-    Codec.choice[JlvmMalformedReasonKind](List(), List(("Canonical", JlvmMalformedReasonKind.Canonical), ("Render", JlvmMalformedReasonKind.Render), ("Decode", JlvmMalformedReasonKind.Decode), ("NotJson", JlvmMalformedReasonKind.NotJson), ("HexTextSurface", JlvmMalformedReasonKind.HexTextSurface), ("MissingSubexpression", JlvmMalformedReasonKind.MissingSubexpression), ("ObjectShape", JlvmMalformedReasonKind.ObjectShape), ("VarPathShape", JlvmMalformedReasonKind.VarPathShape), ("VarArguments", JlvmMalformedReasonKind.VarArguments), ("UnquotedDefault", JlvmMalformedReasonKind.UnquotedDefault), ("VarPath", JlvmMalformedReasonKind.VarPath), ("UnspellablePath", JlvmMalformedReasonKind.UnspellablePath), ("NullDefault", JlvmMalformedReasonKind.NullDefault), ("SpreadUnsupported", JlvmMalformedReasonKind.SpreadUnsupported), ("SpreadArgumentList", JlvmMalformedReasonKind.SpreadArgumentList), ("SpreadKind", JlvmMalformedReasonKind.SpreadKind), ("BindingShadow", JlvmMalformedReasonKind.BindingShadow), ("ObjectKey", JlvmMalformedReasonKind.ObjectKey), ("FormArguments", JlvmMalformedReasonKind.FormArguments), ("BindingName", JlvmMalformedReasonKind.BindingName), ("BindingShape", JlvmMalformedReasonKind.BindingShape), ("BindingsShape", JlvmMalformedReasonKind.BindingsShape), ("DuplicateBinding", JlvmMalformedReasonKind.DuplicateBinding), ("UnboundBinding", JlvmMalformedReasonKind.UnboundBinding), ("UnsupportedOperation", JlvmMalformedReasonKind.UnsupportedOperation), ("IndexFault", JlvmMalformedReasonKind.IndexFault), ("ArrayCall", JlvmMalformedReasonKind.ArrayCall), ("RemovedOperation", JlvmMalformedReasonKind.RemovedOperation), ("UnknownOperation", JlvmMalformedReasonKind.UnknownOperation)))
+    Codec.choice[JlvmMalformedReasonKind](List(), List(("Canonical", JlvmMalformedReasonKind.Canonical), ("Data", JlvmMalformedReasonKind.Data), ("Render", JlvmMalformedReasonKind.Render), ("Decode", JlvmMalformedReasonKind.Decode), ("NotJson", JlvmMalformedReasonKind.NotJson), ("HexTextSurface", JlvmMalformedReasonKind.HexTextSurface), ("MissingSubexpression", JlvmMalformedReasonKind.MissingSubexpression), ("ObjectShape", JlvmMalformedReasonKind.ObjectShape), ("VarPathShape", JlvmMalformedReasonKind.VarPathShape), ("VarArguments", JlvmMalformedReasonKind.VarArguments), ("UnquotedDefault", JlvmMalformedReasonKind.UnquotedDefault), ("VarPath", JlvmMalformedReasonKind.VarPath), ("UnspellablePath", JlvmMalformedReasonKind.UnspellablePath), ("NullDefault", JlvmMalformedReasonKind.NullDefault), ("SpreadUnsupported", JlvmMalformedReasonKind.SpreadUnsupported), ("SpreadArgumentList", JlvmMalformedReasonKind.SpreadArgumentList), ("SpreadKind", JlvmMalformedReasonKind.SpreadKind), ("BindingShadow", JlvmMalformedReasonKind.BindingShadow), ("ObjectKey", JlvmMalformedReasonKind.ObjectKey), ("FormArguments", JlvmMalformedReasonKind.FormArguments), ("BindingName", JlvmMalformedReasonKind.BindingName), ("BindingShape", JlvmMalformedReasonKind.BindingShape), ("BindingsShape", JlvmMalformedReasonKind.BindingsShape), ("DuplicateBinding", JlvmMalformedReasonKind.DuplicateBinding), ("UnboundBinding", JlvmMalformedReasonKind.UnboundBinding), ("UnsupportedOperation", JlvmMalformedReasonKind.UnsupportedOperation), ("IndexFault", JlvmMalformedReasonKind.IndexFault), ("ArrayCall", JlvmMalformedReasonKind.ArrayCall), ("RemovedOperation", JlvmMalformedReasonKind.RemovedOperation), ("UnknownOperation", JlvmMalformedReasonKind.UnknownOperation)))
   )
 }
 

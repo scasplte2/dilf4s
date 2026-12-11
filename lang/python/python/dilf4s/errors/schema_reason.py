@@ -108,10 +108,13 @@ HostType: TypeAlias = Literal[
     "delta",
     "replica",
     "program",
-    "programOrCompiled",
     "compiledProgram",
     "bindings",
     "gasSchedule",
+    "programSource",
+    "givenProgram",
+    "givenData",
+    "input",
 ]
 
 SchemaReasonKind: TypeAlias = Literal[

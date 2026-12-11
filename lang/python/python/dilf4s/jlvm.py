@@ -1,12 +1,11 @@
 """The JLVM: a strict, deterministic, gas-metered expression language for ledgers, in JsonLogic syntax.
 
-Language version 1 on gas schedule version 1 (docs/specs/jlvm.md): the Rust SDK's evaluator, over its native
+Language version 1 on gas schedule version 2 (docs/specs/jlvm.md): the Rust SDK's evaluator, over its native
 cryptographic backend. A result is a function of the program, the data, the bindings, the gas limit, the language
-version and the gas schedule; an evaluation reports the gas it used whether it succeeded or failed::
+version and the gas schedule; an evaluation reports the gas it used whether it succeeded or failed. A program and data
+are given as text (`str`), canonical CBOR (`bytes`) or the SDK's own objects, and charged as given::
 
-    match jlvm.parse('{"+": [1, {"var": "x"}]}'), jlvm.parse_value('{"x": 2}'):
-        case Ok(program), Ok(data):
-            outcome = jlvm.evaluate(program, data)
+    outcome = jlvm.evaluate('{"+": [1, {"var": "x"}]}', '{"x": 2}')
 
 Evaluation releases the GIL, so contracts run on other threads in parallel.
 
@@ -18,7 +17,7 @@ guest's key (`dilf4s.proofs`, or the JLVM's `groth16_verify`) has accepted them.
 from typing import Final
 
 from dilf4s import _native
-from dilf4s._jlvm_types import Outcome
+from dilf4s._jlvm_types import Outcome, Refused
 from dilf4s._native import Compiled, Program
 from dilf4s._native import jlvm_check_statement as check_statement
 from dilf4s._native import jlvm_compile as compile  # noqa: A004 - the Rust SDK's name
@@ -157,6 +156,7 @@ __all__ = [
     "ProgramMismatch",
     "ProgramUnencodable",
     "PublicValuesRefused",
+    "Refused",
     "ResultTooLarge",
     "Returned",
     "ScheduleMismatch",

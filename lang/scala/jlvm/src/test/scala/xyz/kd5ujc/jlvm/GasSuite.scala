@@ -17,7 +17,7 @@ object GasSuite extends SimpleIOSuite {
       .and(expect.same(12L, (Gas(4) * 3).value))
   }
 
-  pureTest("schedule v1 prices every operation of language version 1") {
+  pureTest("schedule v2 prices every operation of language version 1") {
     val unpriced = Op.values.toList.filterNot(GasSchedule.V2.ops.contains)
     expect(unpriced.isEmpty, s"unpriced: ${unpriced.map(_.wire).mkString(", ")}")
   }

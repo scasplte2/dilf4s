@@ -66,7 +66,12 @@ object DiffFuzzSuite extends IOSuite {
   }
 
   test("a position in JSON text is counted as each runner counts it: UTF-16 units in TypeScript, UTF-8 bytes in Rust") { res =>
+    // a number refused in the data is the data's reason; in the program's surface, the canonical reader's
     def number(offset: Long): Record.Outcome =
+      Record.Outcome.Error(
+        views.JlvmError.Malformed(views.JlvmMalformedReason.Data(codecViews.CanonicalError.InvalidNumber(Some(2L), Some(offset), None)))
+      )
+    def inProgram(offset: Long): Record.Outcome =
       Record.Outcome.Error(
         views.JlvmError.Malformed(
           views.JlvmMalformedReason.Canonical(codecViews.CanonicalError.InvalidNumber(Some(2L), Some(offset), None))
@@ -85,7 +90,7 @@ object DiffFuzzSuite extends IOSuite {
         .and(
           expect
             .same(
-              (number(12), number(12), number(13)),
+              (inProgram(12), inProgram(12), inProgram(13)),
               offsets(FuzzCase("x", FuzzCase.Source.Surface("{\"cat\":[\"\u00e9\",01]}"), "null"))
             )
         )
@@ -223,8 +228,8 @@ object DiffFuzzSuite extends IOSuite {
     val cases = res.corpus.all
     cases.traverse(c => IO.defer(res.attempt(c).leftMap(Fault.Failure(_)).liftTo[IO]).tupleLeft(c)).map { records =>
       val coverage = expect
-        .same(3498, cases.size)
-        .and(expect.same(3498, res.rows.size))
+        .same(3555, cases.size)
+        .and(expect.same(3555, res.rows.size))
         .and(expect.same(res.rows.keySet, cases.map(_.name).toSet))
       records.foldLeft(coverage) {
         case (acc, (c, record)) =>
@@ -389,14 +394,14 @@ object DiffFuzzSuite extends IOSuite {
         (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 74,
         (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 5,
         (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 7,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 152,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 151,
         (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 6,
-        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 4,
+        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 8,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
-        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 204,
+        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 200,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        // 39 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
-        (CaseSource.Form, JlvmErrorKind.Malformed) -> 357,
+        // 40 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
+        (CaseSource.Form, JlvmErrorKind.Malformed) -> 361,
         (CaseSource.Form, JlvmErrorKind.Limit)     -> 25
       )
       // each refusal for a literal with no surface form, by the index of its case and its whole reason: the generator
@@ -425,7 +430,9 @@ object DiffFuzzSuite extends IOSuite {
             List(
               263  -> overLong,
               280  -> overLong,
+              297  -> overLong,
               336  -> overLong,
+              341  -> hexText,
               545  -> hexText,
               559  -> hexText,
               701  -> overLong,
@@ -441,7 +448,6 @@ object DiffFuzzSuite extends IOSuite {
               1847 -> overLong,
               1981 -> hexText,
               2014 -> hexText,
-              2128 -> hexText,
               2179 -> overLong,
               2343 -> overLong,
               2519 -> overLong,

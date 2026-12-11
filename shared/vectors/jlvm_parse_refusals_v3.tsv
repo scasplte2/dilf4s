@@ -43,6 +43,10 @@ metakit zk_opcode vector 343	Malformed
 metakit zk_opcode vector 344	Malformed
 metakit zk_opcode vector 345	Malformed
 metakit zk_opcode vector 346	Malformed
+dilf4s input charges: a literal too wide for a value is refused after its exponent's charge: 9e9999	Malformed
+dilf4s input charges: a scale past the bound is refused before any exponent charge: 1e10001	Malformed
+dilf4s input charges: a program's text that is not JSON, at the byte charges, is Malformed	Malformed
+dilf4s input charges: the program is read before the data: both not JSON, the program's refusal	Malformed
 dilf4s surface: a repeated member name is refused	Malformed
 dilf4s surface: a repeated member name is refused when its first value is null	Malformed
 dilf4s surface: a repeated member name inside a literal is refused	Malformed
@@ -63,7 +67,6 @@ dilf4s surface: a literal of 10,000 nines, of 33220 bits, is refused	Malformed
 dilf4s surface: a literal of 10,000 digits times 10^10000 is refused	Malformed
 dilf4s surface: a path written 9e9999 is refused	Malformed
 dilf4s surface: text nested 257 levels deep is Limit	Limit
-dilf4s gas limit: a program that is not JSON is Malformed, even at 2^53	Malformed
 dilf4s JSON exponent budget: a program past it is refused	Malformed
 reason: object given other than an object is Malformed ObjectShape	Malformed
 reason: var given three arguments is Malformed VarArguments	Malformed

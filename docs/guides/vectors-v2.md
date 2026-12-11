@@ -19,8 +19,9 @@ Version 2 changes three things:
 - **Gas.** `unique` and `intersect` deduplicate at most 2^22 elements per array (`jlvm.md` §2), and schedule v1's
   rates for them rise from 540 to 711 (`unique`) and from 450 to 462 (`intersect`) per element (`jlvm.md` §7). Of the
   version 1 rows that call either, the 70 in which one reads an element were repriced, and the 7 in which neither does
-  (no arguments, an empty array, or a program refused before either runs) use the gas they did. The input and result rates of schedule v2 (`IoCharges`)
-  are still provisional and price no row.
+  (no arguments, an empty array, or a program refused before either runs) use the gas they did. The input and result
+  rates of schedule v2 (`IoCharges`) price no version 2 row: they took effect with the version 3 rows
+  (`vectors-v3.md`).
 - **The bit-length rule.** A field that reports a bit length names the caller's integer by its sign and the bit length
   of its magnitude: 0 has 0 bits, 1 and -1 have 1, and `2^k` and `-2^k` have `k + 1` (`conformance.md` §8). Before,
   some fields used Java's `bitLength`, where -1 has 0 bits and `-2^k` has `k`, and had no sign. Rows now pin the rule

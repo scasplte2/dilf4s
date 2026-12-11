@@ -3569,8 +3569,8 @@ type JlvmMalformedReason interface {
 	isJlvmMalformedReason()
 }
 
-// The strict JSON parser refused the text, or the CBOR decoder the encoding (a depth past the bound is Limit
-// CanonicalDepth instead).
+// The strict JSON parser refused the program's text, or the CBOR decoder its encoding (a depth past the bound is
+// Limit CanonicalDepth instead).
 type JlvmMalformedReasonCanonical struct {
 	// The refusal.
 	Cause core.CanonicalError
@@ -3586,6 +3586,25 @@ func (JlvmMalformedReasonCanonical) isJlvmMalformedReason() {}
 // Error is the kind and its fields.
 func (e JlvmMalformedReasonCanonical) Error() string {
 	return fmt.Sprintf("Canonical (cause: %v)", e.Cause)
+}
+
+// The strict JSON parser refused the data's text, or the CBOR decoder its encoding, a depth past the bound too
+// (docs/specs/jlvm.md section 7, "Inputs and results").
+type JlvmMalformedReasonData struct {
+	// The refusal.
+	Cause core.CanonicalError
+}
+
+// Kind is JlvmMalformedReasonKindData.
+func (JlvmMalformedReasonData) Kind() JlvmMalformedReasonKind {
+	return JlvmMalformedReasonKindData
+}
+
+func (JlvmMalformedReasonData) isJlvmMalformedReason() {}
+
+// Error is the kind and its fields.
+func (e JlvmMalformedReasonData) Error() string {
+	return fmt.Sprintf("Data (cause: %v)", e.Cause)
 }
 
 // A value with no JSON rendering within the rendering bound.
@@ -4099,6 +4118,16 @@ func EncodeJlvmMalformedReason(x JlvmMalformedReason, at core.Encoding) (core.Va
 			return core.Value{}, err
 		}
 		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
+	case JlvmMalformedReasonData:
+		f0, err := core.EncodeLiteralText("Data", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodeCanonicalError(e.Cause, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("cause", f1))
 	case JlvmMalformedReasonRender:
 		f0, err := core.EncodeLiteralText("Render", inner)
 		if err != nil {
@@ -4369,7 +4398,7 @@ func EncodeJlvmMalformedReason(x JlvmMalformedReason, at core.Encoding) (core.Va
 
 // DecodeJlvmMalformedReason is the JlvmMalformedReason that v is, by its "kind" first.
 func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
-	i, err := core.KindOf(v, []string{"Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "IndexFault", "ArrayCall", "RemovedOperation", "UnknownOperation"})
+	i, err := core.KindOf(v, []string{"Canonical", "Data", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "IndexFault", "ArrayCall", "RemovedOperation", "UnknownOperation"})
 	if err != nil {
 		return nil, err
 	}
@@ -4389,12 +4418,22 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
+		f0, err := core.Required(f, "cause", core.CanonicalErrorCodec{})
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonData{Cause: f0}, nil
+	case 2:
+		f, err := core.RecordFields(v, "kind", "cause")
+		if err != nil {
+			return nil, err
+		}
 		f0, err := core.Required(f, "cause", core.RenderErrorCodec{})
 		if err != nil {
 			return nil, err
 		}
 		return JlvmMalformedReasonRender{Cause: f0}, nil
-	case 2:
+	case 3:
 		f, err := core.RecordFields(v, "kind", "reason", "path", "depth")
 		if err != nil {
 			return nil, err
@@ -4412,42 +4451,42 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonDecode{Reason: f0, Path: f1, Depth: f2}, nil
-	case 3:
-		if _, err := core.RecordFields(v, "kind"); err != nil {
-			return nil, err
-		}
-		return JlvmMalformedReasonNotJson{}, nil
 	case 4:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
-		return JlvmMalformedReasonHexTextSurface{}, nil
+		return JlvmMalformedReasonNotJson{}, nil
 	case 5:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
-		return JlvmMalformedReasonMissingSubexpression{}, nil
+		return JlvmMalformedReasonHexTextSurface{}, nil
 	case 6:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
-		return JlvmMalformedReasonObjectShape{}, nil
+		return JlvmMalformedReasonMissingSubexpression{}, nil
 	case 7:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
-		return JlvmMalformedReasonVarPathShape{}, nil
+		return JlvmMalformedReasonObjectShape{}, nil
 	case 8:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
-		return JlvmMalformedReasonVarArguments{}, nil
+		return JlvmMalformedReasonVarPathShape{}, nil
 	case 9:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
-		return JlvmMalformedReasonUnquotedDefault{}, nil
+		return JlvmMalformedReasonVarArguments{}, nil
 	case 10:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonUnquotedDefault{}, nil
+	case 11:
 		f, err := core.RecordFields(v, "kind", "refusal")
 		if err != nil {
 			return nil, err
@@ -4457,7 +4496,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonVarPath{Refusal: f0}, nil
-	case 11:
+	case 12:
 		f, err := core.RecordFields(v, "kind", "path")
 		if err != nil {
 			return nil, err
@@ -4467,21 +4506,11 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonUnspellablePath{Path: f0}, nil
-	case 12:
+	case 13:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
 		return JlvmMalformedReasonNullDefault{}, nil
-	case 13:
-		f, err := core.RecordFields(v, "kind", "op")
-		if err != nil {
-			return nil, err
-		}
-		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
-		if err != nil {
-			return nil, err
-		}
-		return JlvmMalformedReasonSpreadUnsupported{Op: f0}, nil
 	case 14:
 		f, err := core.RecordFields(v, "kind", "op")
 		if err != nil {
@@ -4491,8 +4520,18 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 		if err != nil {
 			return nil, err
 		}
-		return JlvmMalformedReasonSpreadArgumentList{Op: f0}, nil
+		return JlvmMalformedReasonSpreadUnsupported{Op: f0}, nil
 	case 15:
+		f, err := core.RecordFields(v, "kind", "op")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "op", jlvm.JlvmOpCodec{})
+		if err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonSpreadArgumentList{Op: f0}, nil
+	case 16:
 		f, err := core.RecordFields(v, "kind", "op", "actual")
 		if err != nil {
 			return nil, err
@@ -4506,7 +4545,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonSpreadKind{Op: f0, Actual: f1}, nil
-	case 16:
+	case 17:
 		f, err := core.RecordFields(v, "kind", "path", "name")
 		if err != nil {
 			return nil, err
@@ -4520,7 +4559,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonBindingShadow{Path: f0, Name: f1}, nil
-	case 17:
+	case 18:
 		f, err := core.RecordFields(v, "kind", "cause")
 		if err != nil {
 			return nil, err
@@ -4530,7 +4569,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonObjectKey{Cause: f0}, nil
-	case 18:
+	case 19:
 		f, err := core.RecordFields(v, "kind", "op", "expected", "actual")
 		if err != nil {
 			return nil, err
@@ -4548,7 +4587,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonFormArguments{Op: f0, Expected: f1, Actual: f2}, nil
-	case 19:
+	case 20:
 		f, err := core.RecordFields(v, "kind", "name")
 		if err != nil {
 			return nil, err
@@ -4558,22 +4597,22 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonBindingName{Name: f0}, nil
-	case 20:
-		if _, err := core.RecordFields(v, "kind"); err != nil {
-			return nil, err
-		}
-		return JlvmMalformedReasonBindingShape{}, nil
 	case 21:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
-		return JlvmMalformedReasonBindingsShape{}, nil
+		return JlvmMalformedReasonBindingShape{}, nil
 	case 22:
 		if _, err := core.RecordFields(v, "kind"); err != nil {
 			return nil, err
 		}
-		return JlvmMalformedReasonDuplicateBinding{}, nil
+		return JlvmMalformedReasonBindingsShape{}, nil
 	case 23:
+		if _, err := core.RecordFields(v, "kind"); err != nil {
+			return nil, err
+		}
+		return JlvmMalformedReasonDuplicateBinding{}, nil
+	case 24:
 		f, err := core.RecordFields(v, "kind", "name")
 		if err != nil {
 			return nil, err
@@ -4583,7 +4622,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonUnboundBinding{Name: f0}, nil
-	case 24:
+	case 25:
 		f, err := core.RecordFields(v, "kind", "op", "form")
 		if err != nil {
 			return nil, err
@@ -4597,7 +4636,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonUnsupportedOperation{Op: f0, Form: f1}, nil
-	case 25:
+	case 26:
 		f, err := core.RecordFields(v, "kind", "op")
 		if err != nil {
 			return nil, err
@@ -4607,7 +4646,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonIndexFault{Op: f0}, nil
-	case 26:
+	case 27:
 		f, err := core.RecordFields(v, "kind", "call")
 		if err != nil {
 			return nil, err
@@ -4617,7 +4656,7 @@ func DecodeJlvmMalformedReason(v core.Value) (JlvmMalformedReason, error) {
 			return nil, err
 		}
 		return JlvmMalformedReasonArrayCall{Call: f0}, nil
-	case 27:
+	case 28:
 		f, err := core.RecordFields(v, "kind", "op")
 		if err != nil {
 			return nil, err
@@ -4661,6 +4700,9 @@ type JlvmMalformedReasonKind string
 
 // JlvmMalformedReasonKindCanonical is the text "Canonical".
 const JlvmMalformedReasonKindCanonical JlvmMalformedReasonKind = "Canonical"
+
+// JlvmMalformedReasonKindData is the text "Data".
+const JlvmMalformedReasonKindData JlvmMalformedReasonKind = "Data"
 
 // JlvmMalformedReasonKindRender is the text "Render".
 const JlvmMalformedReasonKindRender JlvmMalformedReasonKind = "Render"
@@ -4749,7 +4791,7 @@ const JlvmMalformedReasonKindUnknownOperation JlvmMalformedReasonKind = "Unknown
 // Valid reports whether x is a member of JlvmMalformedReasonKind.
 func (x JlvmMalformedReasonKind) Valid() bool {
 	switch x {
-	case JlvmMalformedReasonKindCanonical, JlvmMalformedReasonKindRender, JlvmMalformedReasonKindDecode, JlvmMalformedReasonKindNotJson, JlvmMalformedReasonKindHexTextSurface, JlvmMalformedReasonKindMissingSubexpression, JlvmMalformedReasonKindObjectShape, JlvmMalformedReasonKindVarPathShape, JlvmMalformedReasonKindVarArguments, JlvmMalformedReasonKindUnquotedDefault, JlvmMalformedReasonKindVarPath, JlvmMalformedReasonKindUnspellablePath, JlvmMalformedReasonKindNullDefault, JlvmMalformedReasonKindSpreadUnsupported, JlvmMalformedReasonKindSpreadArgumentList, JlvmMalformedReasonKindSpreadKind, JlvmMalformedReasonKindBindingShadow, JlvmMalformedReasonKindObjectKey, JlvmMalformedReasonKindFormArguments, JlvmMalformedReasonKindBindingName, JlvmMalformedReasonKindBindingShape, JlvmMalformedReasonKindBindingsShape, JlvmMalformedReasonKindDuplicateBinding, JlvmMalformedReasonKindUnboundBinding, JlvmMalformedReasonKindUnsupportedOperation, JlvmMalformedReasonKindIndexFault, JlvmMalformedReasonKindArrayCall, JlvmMalformedReasonKindRemovedOperation, JlvmMalformedReasonKindUnknownOperation:
+	case JlvmMalformedReasonKindCanonical, JlvmMalformedReasonKindData, JlvmMalformedReasonKindRender, JlvmMalformedReasonKindDecode, JlvmMalformedReasonKindNotJson, JlvmMalformedReasonKindHexTextSurface, JlvmMalformedReasonKindMissingSubexpression, JlvmMalformedReasonKindObjectShape, JlvmMalformedReasonKindVarPathShape, JlvmMalformedReasonKindVarArguments, JlvmMalformedReasonKindUnquotedDefault, JlvmMalformedReasonKindVarPath, JlvmMalformedReasonKindUnspellablePath, JlvmMalformedReasonKindNullDefault, JlvmMalformedReasonKindSpreadUnsupported, JlvmMalformedReasonKindSpreadArgumentList, JlvmMalformedReasonKindSpreadKind, JlvmMalformedReasonKindBindingShadow, JlvmMalformedReasonKindObjectKey, JlvmMalformedReasonKindFormArguments, JlvmMalformedReasonKindBindingName, JlvmMalformedReasonKindBindingShape, JlvmMalformedReasonKindBindingsShape, JlvmMalformedReasonKindDuplicateBinding, JlvmMalformedReasonKindUnboundBinding, JlvmMalformedReasonKindUnsupportedOperation, JlvmMalformedReasonKindIndexFault, JlvmMalformedReasonKindArrayCall, JlvmMalformedReasonKindRemovedOperation, JlvmMalformedReasonKindUnknownOperation:
 		return true
 	}
 	return false
@@ -4757,7 +4799,7 @@ func (x JlvmMalformedReasonKind) Valid() bool {
 
 // AllJlvmMalformedReasonKind is every member of JlvmMalformedReasonKind, in schema order: a fresh slice.
 func AllJlvmMalformedReasonKind() []JlvmMalformedReasonKind {
-	return []JlvmMalformedReasonKind{JlvmMalformedReasonKindCanonical, JlvmMalformedReasonKindRender, JlvmMalformedReasonKindDecode, JlvmMalformedReasonKindNotJson, JlvmMalformedReasonKindHexTextSurface, JlvmMalformedReasonKindMissingSubexpression, JlvmMalformedReasonKindObjectShape, JlvmMalformedReasonKindVarPathShape, JlvmMalformedReasonKindVarArguments, JlvmMalformedReasonKindUnquotedDefault, JlvmMalformedReasonKindVarPath, JlvmMalformedReasonKindUnspellablePath, JlvmMalformedReasonKindNullDefault, JlvmMalformedReasonKindSpreadUnsupported, JlvmMalformedReasonKindSpreadArgumentList, JlvmMalformedReasonKindSpreadKind, JlvmMalformedReasonKindBindingShadow, JlvmMalformedReasonKindObjectKey, JlvmMalformedReasonKindFormArguments, JlvmMalformedReasonKindBindingName, JlvmMalformedReasonKindBindingShape, JlvmMalformedReasonKindBindingsShape, JlvmMalformedReasonKindDuplicateBinding, JlvmMalformedReasonKindUnboundBinding, JlvmMalformedReasonKindUnsupportedOperation, JlvmMalformedReasonKindIndexFault, JlvmMalformedReasonKindArrayCall, JlvmMalformedReasonKindRemovedOperation, JlvmMalformedReasonKindUnknownOperation}
+	return []JlvmMalformedReasonKind{JlvmMalformedReasonKindCanonical, JlvmMalformedReasonKindData, JlvmMalformedReasonKindRender, JlvmMalformedReasonKindDecode, JlvmMalformedReasonKindNotJson, JlvmMalformedReasonKindHexTextSurface, JlvmMalformedReasonKindMissingSubexpression, JlvmMalformedReasonKindObjectShape, JlvmMalformedReasonKindVarPathShape, JlvmMalformedReasonKindVarArguments, JlvmMalformedReasonKindUnquotedDefault, JlvmMalformedReasonKindVarPath, JlvmMalformedReasonKindUnspellablePath, JlvmMalformedReasonKindNullDefault, JlvmMalformedReasonKindSpreadUnsupported, JlvmMalformedReasonKindSpreadArgumentList, JlvmMalformedReasonKindSpreadKind, JlvmMalformedReasonKindBindingShadow, JlvmMalformedReasonKindObjectKey, JlvmMalformedReasonKindFormArguments, JlvmMalformedReasonKindBindingName, JlvmMalformedReasonKindBindingShape, JlvmMalformedReasonKindBindingsShape, JlvmMalformedReasonKindDuplicateBinding, JlvmMalformedReasonKindUnboundBinding, JlvmMalformedReasonKindUnsupportedOperation, JlvmMalformedReasonKindIndexFault, JlvmMalformedReasonKindArrayCall, JlvmMalformedReasonKindRemovedOperation, JlvmMalformedReasonKindUnknownOperation}
 }
 
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller

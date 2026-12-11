@@ -2083,9 +2083,15 @@ impl core::fmt::Display for JlvmLimitReasonKind {
 /// JSON surface form (`render`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JlvmMalformedReason {
-    /// The strict JSON parser refused the text, or the CBOR decoder the encoding (a depth past the bound is Limit
-    /// CanonicalDepth instead).
+    /// The strict JSON parser refused the program's text, or the CBOR decoder its encoding (a depth past the bound is
+    /// Limit CanonicalDepth instead).
     Canonical {
+        /// The refusal.
+        cause: super::codec_errors::CanonicalError,
+    },
+    /// The strict JSON parser refused the data's text, or the CBOR decoder its encoding, a depth past the bound too
+    /// (docs/specs/jlvm.md section 7, "Inputs and results").
+    Data {
         /// The refusal.
         cause: super::codec_errors::CanonicalError,
     },
@@ -2218,6 +2224,7 @@ impl JlvmMalformedReason {
     pub const fn kind(&self) -> JlvmMalformedReasonKind {
         match self {
             Self::Canonical { .. } => JlvmMalformedReasonKind::Canonical,
+            Self::Data { .. } => JlvmMalformedReasonKind::Data,
             Self::Render { .. } => JlvmMalformedReasonKind::Render,
             Self::Decode { .. } => JlvmMalformedReasonKind::Decode,
             Self::NotJson => JlvmMalformedReasonKind::NotJson,
@@ -2254,6 +2261,7 @@ impl core::fmt::Display for JlvmMalformedReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Canonical { cause: a0 } => write!(f, "Canonical (cause: {a0})"),
+            Self::Data { cause: a0 } => write!(f, "Data (cause: {a0})"),
             Self::Render { cause: a0 } => write!(f, "Render (cause: {a0})"),
             Self::Decode { reason: a0, path: a1, depth: a2 } => write!(f, "Decode (reason: {a0}, path: {a1:?}, depth: {a2})"),
             Self::NotJson => f.write_str("NotJson"),
@@ -2294,6 +2302,10 @@ impl c::Model for JlvmMalformedReason {
         match self {
             Self::Canonical { cause: a0 } => inner.record([
                 c::field("kind", &c::LiteralText("Canonical"), &(), inner)?,
+                c::field("cause", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW, a0, inner)?,
+            ]),
+            Self::Data { cause: a0 } => inner.record([
+                c::field("kind", &c::LiteralText("Data"), &(), inner)?,
                 c::field("cause", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW, a0, inner)?,
             ]),
             Self::Render { cause: a0 } => inner.record([
@@ -2408,7 +2420,7 @@ impl c::Model for JlvmMalformedReason {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::kind_of(value, &["Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "IndexFault", "ArrayCall", "RemovedOperation", "UnknownOperation"])? {
+        match c::kind_of(value, &["Canonical", "Data", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "IndexFault", "ArrayCall", "RemovedOperation", "UnknownOperation"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "cause"])?;
                 let f0 = fields.required("cause", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW)?;
@@ -2416,98 +2428,103 @@ impl c::Model for JlvmMalformedReason {
             },
             1 => {
                 let fields = c::Fields::of(value, &["kind", "cause"])?;
+                let f0 = fields.required("cause", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW)?;
+                Ok(Self::Data { cause: f0 })
+            },
+            2 => {
+                let fields = c::Fields::of(value, &["kind", "cause"])?;
                 let f0 = fields.required("cause", &c::ModelOf::<super::codec_errors::RenderError>::NEW)?;
                 Ok(Self::Render { cause: f0 })
             },
-            2 => {
+            3 => {
                 let fields = c::Fields::of(value, &["kind", "reason", "path", "depth"])?;
                 let f0 = fields.required("reason", &c::ModelOf::<super::codec_errors::DecodeReason>::NEW)?;
                 let f1 = fields.required("path", &c::VecOf { element: c::ModelOf::<super::codec_errors::PathSegment>::NEW, min: 0, max: Some(16) })?;
                 let f2 = fields.required("depth", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::Decode { reason: f0, path: f1, depth: f2 })
             },
-            3 => c::Fields::of(value, &["kind"]).map(|_| Self::NotJson),
-            4 => c::Fields::of(value, &["kind"]).map(|_| Self::HexTextSurface),
-            5 => c::Fields::of(value, &["kind"]).map(|_| Self::MissingSubexpression),
-            6 => c::Fields::of(value, &["kind"]).map(|_| Self::ObjectShape),
-            7 => c::Fields::of(value, &["kind"]).map(|_| Self::VarPathShape),
-            8 => c::Fields::of(value, &["kind"]).map(|_| Self::VarArguments),
-            9 => c::Fields::of(value, &["kind"]).map(|_| Self::UnquotedDefault),
-            10 => {
+            4 => c::Fields::of(value, &["kind"]).map(|_| Self::NotJson),
+            5 => c::Fields::of(value, &["kind"]).map(|_| Self::HexTextSurface),
+            6 => c::Fields::of(value, &["kind"]).map(|_| Self::MissingSubexpression),
+            7 => c::Fields::of(value, &["kind"]).map(|_| Self::ObjectShape),
+            8 => c::Fields::of(value, &["kind"]).map(|_| Self::VarPathShape),
+            9 => c::Fields::of(value, &["kind"]).map(|_| Self::VarArguments),
+            10 => c::Fields::of(value, &["kind"]).map(|_| Self::UnquotedDefault),
+            11 => {
                 let fields = c::Fields::of(value, &["kind", "refusal"])?;
                 let f0 = fields.required("refusal", &c::ModelOf::<JlvmPathRefusal>::NEW)?;
                 Ok(Self::VarPath { refusal: f0 })
             },
-            11 => {
+            12 => {
                 let fields = c::Fields::of(value, &["kind", "path"])?;
                 let f0 = fields.required("path", &c::Previewed)?;
                 Ok(Self::UnspellablePath { path: f0 })
             },
-            12 => c::Fields::of(value, &["kind"]).map(|_| Self::NullDefault),
-            13 => {
+            13 => c::Fields::of(value, &["kind"]).map(|_| Self::NullDefault),
+            14 => {
                 let fields = c::Fields::of(value, &["kind", "op"])?;
                 let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
                 Ok(Self::SpreadUnsupported { op: f0 })
             },
-            14 => {
+            15 => {
                 let fields = c::Fields::of(value, &["kind", "op"])?;
                 let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
                 Ok(Self::SpreadArgumentList { op: f0 })
             },
-            15 => {
+            16 => {
                 let fields = c::Fields::of(value, &["kind", "op", "actual"])?;
                 let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
                 let f1 = fields.required("actual", &c::ModelOf::<super::codec_errors::ValueKind>::NEW)?;
                 Ok(Self::SpreadKind { op: f0, actual: f1 })
             },
-            16 => {
+            17 => {
                 let fields = c::Fields::of(value, &["kind", "path", "name"])?;
                 let f0 = fields.required("path", &c::Previewed)?;
                 let f1 = fields.required("name", &c::Previewed)?;
                 Ok(Self::BindingShadow { path: f0, name: f1 })
             },
-            17 => {
+            18 => {
                 let fields = c::Fields::of(value, &["kind", "cause"])?;
                 let f0 = fields.required("cause", &c::ModelOf::<super::codec_errors::CanonicalError>::NEW)?;
                 Ok(Self::ObjectKey { cause: f0 })
             },
-            18 => {
+            19 => {
                 let fields = c::Fields::of(value, &["kind", "op", "expected", "actual"])?;
                 let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
                 let f1 = fields.required("expected", &c::ModelOf::<JlvmArgumentCount>::NEW)?;
                 let f2 = fields.required("actual", &c::U64In { lo: 0, hi: 9_007_199_254_740_991 })?;
                 Ok(Self::FormArguments { op: f0, expected: f1, actual: f2 })
             },
-            19 => {
+            20 => {
                 let fields = c::Fields::of(value, &["kind", "name"])?;
                 let f0 = fields.required("name", &c::Previewed)?;
                 Ok(Self::BindingName { name: f0 })
             },
-            20 => c::Fields::of(value, &["kind"]).map(|_| Self::BindingShape),
-            21 => c::Fields::of(value, &["kind"]).map(|_| Self::BindingsShape),
-            22 => c::Fields::of(value, &["kind"]).map(|_| Self::DuplicateBinding),
-            23 => {
+            21 => c::Fields::of(value, &["kind"]).map(|_| Self::BindingShape),
+            22 => c::Fields::of(value, &["kind"]).map(|_| Self::BindingsShape),
+            23 => c::Fields::of(value, &["kind"]).map(|_| Self::DuplicateBinding),
+            24 => {
                 let fields = c::Fields::of(value, &["kind", "name"])?;
                 let f0 = fields.required("name", &c::Previewed)?;
                 Ok(Self::UnboundBinding { name: f0 })
             },
-            24 => {
+            25 => {
                 let fields = c::Fields::of(value, &["kind", "op", "form"])?;
                 let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
                 let f1 = fields.required("form", &c::ModelOf::<JlvmOperationForm>::NEW)?;
                 Ok(Self::UnsupportedOperation { op: f0, form: f1 })
             },
-            25 => {
+            26 => {
                 let fields = c::Fields::of(value, &["kind", "op"])?;
                 let f0 = fields.required("op", &c::ModelOf::<super::jlvm::JlvmOp>::NEW)?;
                 Ok(Self::IndexFault { op: f0 })
             },
-            26 => {
+            27 => {
                 let fields = c::Fields::of(value, &["kind", "call"])?;
                 let f0 = fields.required("call", &c::ModelOf::<JlvmCallName>::NEW)?;
                 Ok(Self::ArrayCall { call: f0 })
             },
-            27 => {
+            28 => {
                 let fields = c::Fields::of(value, &["kind", "op"])?;
                 let f0 = fields.required("op", &c::ModelOf::<JlvmRemovedOp>::NEW)?;
                 Ok(Self::RemovedOperation { op: f0 })
@@ -2544,6 +2561,8 @@ impl From<super::codec_errors::RenderError> for JlvmMalformedReason {
 pub enum JlvmMalformedReasonKind {
     /// The text `Canonical`.
     Canonical,
+    /// The text `Data`.
+    Data,
     /// The text `Render`.
     Render,
     /// The text `Decode`.
@@ -2606,6 +2625,7 @@ impl c::Model for JlvmMalformedReasonKind {
     fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
         match self {
             Self::Canonical => at.leaf(c::Value::text("Canonical")),
+            Self::Data => at.leaf(c::Value::text("Data")),
             Self::Render => at.leaf(c::Value::text("Render")),
             Self::Decode => at.leaf(c::Value::text("Decode")),
             Self::NotJson => at.leaf(c::Value::text("NotJson")),
@@ -2638,35 +2658,36 @@ impl c::Model for JlvmMalformedReasonKind {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["Canonical", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "IndexFault", "ArrayCall", "RemovedOperation", "UnknownOperation"])? {
+        match c::select_alternative(value, &[], &["Canonical", "Data", "Render", "Decode", "NotJson", "HexTextSurface", "MissingSubexpression", "ObjectShape", "VarPathShape", "VarArguments", "UnquotedDefault", "VarPath", "UnspellablePath", "NullDefault", "SpreadUnsupported", "SpreadArgumentList", "SpreadKind", "BindingShadow", "ObjectKey", "FormArguments", "BindingName", "BindingShape", "BindingsShape", "DuplicateBinding", "UnboundBinding", "UnsupportedOperation", "IndexFault", "ArrayCall", "RemovedOperation", "UnknownOperation"])? {
             0 => Ok(Self::Canonical),
-            1 => Ok(Self::Render),
-            2 => Ok(Self::Decode),
-            3 => Ok(Self::NotJson),
-            4 => Ok(Self::HexTextSurface),
-            5 => Ok(Self::MissingSubexpression),
-            6 => Ok(Self::ObjectShape),
-            7 => Ok(Self::VarPathShape),
-            8 => Ok(Self::VarArguments),
-            9 => Ok(Self::UnquotedDefault),
-            10 => Ok(Self::VarPath),
-            11 => Ok(Self::UnspellablePath),
-            12 => Ok(Self::NullDefault),
-            13 => Ok(Self::SpreadUnsupported),
-            14 => Ok(Self::SpreadArgumentList),
-            15 => Ok(Self::SpreadKind),
-            16 => Ok(Self::BindingShadow),
-            17 => Ok(Self::ObjectKey),
-            18 => Ok(Self::FormArguments),
-            19 => Ok(Self::BindingName),
-            20 => Ok(Self::BindingShape),
-            21 => Ok(Self::BindingsShape),
-            22 => Ok(Self::DuplicateBinding),
-            23 => Ok(Self::UnboundBinding),
-            24 => Ok(Self::UnsupportedOperation),
-            25 => Ok(Self::IndexFault),
-            26 => Ok(Self::ArrayCall),
-            27 => Ok(Self::RemovedOperation),
+            1 => Ok(Self::Data),
+            2 => Ok(Self::Render),
+            3 => Ok(Self::Decode),
+            4 => Ok(Self::NotJson),
+            5 => Ok(Self::HexTextSurface),
+            6 => Ok(Self::MissingSubexpression),
+            7 => Ok(Self::ObjectShape),
+            8 => Ok(Self::VarPathShape),
+            9 => Ok(Self::VarArguments),
+            10 => Ok(Self::UnquotedDefault),
+            11 => Ok(Self::VarPath),
+            12 => Ok(Self::UnspellablePath),
+            13 => Ok(Self::NullDefault),
+            14 => Ok(Self::SpreadUnsupported),
+            15 => Ok(Self::SpreadArgumentList),
+            16 => Ok(Self::SpreadKind),
+            17 => Ok(Self::BindingShadow),
+            18 => Ok(Self::ObjectKey),
+            19 => Ok(Self::FormArguments),
+            20 => Ok(Self::BindingName),
+            21 => Ok(Self::BindingShape),
+            22 => Ok(Self::BindingsShape),
+            23 => Ok(Self::DuplicateBinding),
+            24 => Ok(Self::UnboundBinding),
+            25 => Ok(Self::UnsupportedOperation),
+            26 => Ok(Self::IndexFault),
+            27 => Ok(Self::ArrayCall),
+            28 => Ok(Self::RemovedOperation),
             _ => Ok(Self::UnknownOperation),
         }
     }
@@ -2674,40 +2695,41 @@ impl c::Model for JlvmMalformedReasonKind {
 
 impl JlvmMalformedReasonKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 29] = [Self::Canonical, Self::Render, Self::Decode, Self::NotJson, Self::HexTextSurface, Self::MissingSubexpression, Self::ObjectShape, Self::VarPathShape, Self::VarArguments, Self::UnquotedDefault, Self::VarPath, Self::UnspellablePath, Self::NullDefault, Self::SpreadUnsupported, Self::SpreadArgumentList, Self::SpreadKind, Self::BindingShadow, Self::ObjectKey, Self::FormArguments, Self::BindingName, Self::BindingShape, Self::BindingsShape, Self::DuplicateBinding, Self::UnboundBinding, Self::UnsupportedOperation, Self::IndexFault, Self::ArrayCall, Self::RemovedOperation, Self::UnknownOperation];
+    pub const ALL: [Self; 30] = [Self::Canonical, Self::Data, Self::Render, Self::Decode, Self::NotJson, Self::HexTextSurface, Self::MissingSubexpression, Self::ObjectShape, Self::VarPathShape, Self::VarArguments, Self::UnquotedDefault, Self::VarPath, Self::UnspellablePath, Self::NullDefault, Self::SpreadUnsupported, Self::SpreadArgumentList, Self::SpreadKind, Self::BindingShadow, Self::ObjectKey, Self::FormArguments, Self::BindingName, Self::BindingShape, Self::BindingsShape, Self::DuplicateBinding, Self::UnboundBinding, Self::UnsupportedOperation, Self::IndexFault, Self::ArrayCall, Self::RemovedOperation, Self::UnknownOperation];
 
     /// This alternative's position in [`Self::ALL`].
     pub const fn index(self) -> usize {
         match self {
             Self::Canonical => 0,
-            Self::Render => 1,
-            Self::Decode => 2,
-            Self::NotJson => 3,
-            Self::HexTextSurface => 4,
-            Self::MissingSubexpression => 5,
-            Self::ObjectShape => 6,
-            Self::VarPathShape => 7,
-            Self::VarArguments => 8,
-            Self::UnquotedDefault => 9,
-            Self::VarPath => 10,
-            Self::UnspellablePath => 11,
-            Self::NullDefault => 12,
-            Self::SpreadUnsupported => 13,
-            Self::SpreadArgumentList => 14,
-            Self::SpreadKind => 15,
-            Self::BindingShadow => 16,
-            Self::ObjectKey => 17,
-            Self::FormArguments => 18,
-            Self::BindingName => 19,
-            Self::BindingShape => 20,
-            Self::BindingsShape => 21,
-            Self::DuplicateBinding => 22,
-            Self::UnboundBinding => 23,
-            Self::UnsupportedOperation => 24,
-            Self::IndexFault => 25,
-            Self::ArrayCall => 26,
-            Self::RemovedOperation => 27,
-            Self::UnknownOperation => 28,
+            Self::Data => 1,
+            Self::Render => 2,
+            Self::Decode => 3,
+            Self::NotJson => 4,
+            Self::HexTextSurface => 5,
+            Self::MissingSubexpression => 6,
+            Self::ObjectShape => 7,
+            Self::VarPathShape => 8,
+            Self::VarArguments => 9,
+            Self::UnquotedDefault => 10,
+            Self::VarPath => 11,
+            Self::UnspellablePath => 12,
+            Self::NullDefault => 13,
+            Self::SpreadUnsupported => 14,
+            Self::SpreadArgumentList => 15,
+            Self::SpreadKind => 16,
+            Self::BindingShadow => 17,
+            Self::ObjectKey => 18,
+            Self::FormArguments => 19,
+            Self::BindingName => 20,
+            Self::BindingShape => 21,
+            Self::BindingsShape => 22,
+            Self::DuplicateBinding => 23,
+            Self::UnboundBinding => 24,
+            Self::UnsupportedOperation => 25,
+            Self::IndexFault => 26,
+            Self::ArrayCall => 27,
+            Self::RemovedOperation => 28,
+            Self::UnknownOperation => 29,
         }
     }
 }
@@ -2716,6 +2738,7 @@ impl core::fmt::Display for JlvmMalformedReasonKind {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Canonical => f.write_str("Canonical"),
+            Self::Data => f.write_str("Data"),
             Self::Render => f.write_str("Render"),
             Self::Decode => f.write_str("Decode"),
             Self::NotJson => f.write_str("NotJson"),

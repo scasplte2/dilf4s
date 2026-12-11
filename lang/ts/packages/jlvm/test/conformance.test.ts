@@ -18,8 +18,8 @@ const vectors = loadVectors("jlvm_v3.json", models.jlvmVectors.JlvmVectors);
 
 describe("jlvm_v3.json", { timeout: 600_000 }, () => {
   it("every case gives the vector's outcome, whole, its gas and its warnings", () => {
-    expect(vectors.cases).toHaveLength(3498);
-    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2333);
+    expect(vectors.cases).toHaveLength(3555);
+    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2363);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];
@@ -45,8 +45,8 @@ describe("jlvm_v3.json", { timeout: 600_000 }, () => {
   });
 
   it("every program the parser refuses is refused with its case row's whole error", () => {
-    const refusals = readRepoFile("shared/vectors/jlvm_parse_refusals_v2.tsv").trimEnd().split("\n").map((l) => l.split("\t")[0] ?? "");
-    expect(refusals).toHaveLength(74);
+    const refusals = readRepoFile("shared/vectors/jlvm_parse_refusals_v3.tsv").trimEnd().split("\n").map((l) => l.split("\t")[0] ?? "");
+    expect(refusals).toHaveLength(77);
     const byName = new Map(vectors.cases.map((c) => [c.name, c] as const));
     for (const name of refusals) {
       const c = byName.get(name) ?? expect.unreachable(`${name} is a case`);

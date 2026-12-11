@@ -323,6 +323,11 @@ a fixed order, the same in every implementation, in three stages:
    (`NotCovered`, or `Malformed` for a slot that does not hold the head's value). Only then does it read the history
    and state tries' structure, in the order `versioned-trie.md` §5 gives.
 
+A JLVM evaluation follows the same order, with gas (`jlvm.md` §7, "The order of an evaluation"): the caller's
+arguments (the gas limit's range, then the host bindings' names), with no gas used; then the program's and the data's
+byte charges, from their lengths alone, so no byte of an input is read without gas to pay for it; then the program read,
+the data read and the compilation, each refusal with the gas the charges before it took.
+
 Within canonical CBOR, a bignum's faults come in the order `canonical-encoding.md` §2
 gives (the wrapped item's head, that it is a byte string, present in full, in canonical form, then its width), and a rational's faults in the order it
 gives: its pair, its numerator then the numerator's width, its denominator then the denominator's width, the
@@ -363,7 +368,7 @@ key (`{"merkle": merkle-error}`). Every refusal kind a spec defines must have a 
 | zk | `ZkError`, `Groth16Error` | `zk_v2.json`, each refusal whole |
 | canonical codecs | `CanonicalError`, `EncodeError`, `RenderError` | `canonical_encoding_v3.json`: `json` and `cborRejections` (the whole `canonical-error`), `renderRejections` (the whole `render-error`), and `limits` (the byte budgets of encoding and rendering: the whole `encode-error` or `render-error`, `TooLarge` with its `limit`, or what JSON refuses first); `TypeMismatch`, a typed encoder's refusal, by the `schema` outcome of `versioned_trie_v3.json`'s `stateKeys` (the whole error, its `PatternMismatch` reason) and by `typedMaps` (a typed text-keyed map's refusal by its count as it opens, or its first refusal in the encoded keys' order: the whole `canonical-error`, its `IntegerRange` reason, or the whole `encode-error`) |
 | state keys | `StateKeyError` | `versioned_trie_v3.json`: `stateKeys`, `stateKeyBytes` and `namespaces`; the `error` of `refusals_v3.json`'s `Key` rows; each refusal whole |
-| JLVM | `JlvmError` (`jlvm-errors.cddl`) | `jlvm_v3.json`: each failing case's `outcome` and each refused `decodings` row, the error whole under `error`; the cases whose program does not parse, by `jlvm_parse_refusals_v2.tsv` (the parse refusal is the case's outcome) |
+| JLVM | `JlvmError` (`jlvm-errors.cddl`) | `jlvm_v3.json`: each failing case's `outcome` and each refused `decodings` row, the error whole under `error`; the cases whose program text does not parse, by `jlvm_parse_refusals_v3.tsv` (the parse refusal is the case's outcome, after the inputs' byte charges) |
 | hashing | `HashError` | `canonical_encoding_v3.json`: `domainTags`, `algorithms` (names), `digestHex` (digest lengths and hex, `InvalidHex` with its normative `offset`) and `expansions` (`expand_message_xmd`, `InvalidExpansion` with its normative `refusal`) |
 | Bloom filter | `BloomError` (`bloom-errors.cddl`) | `bloom_v1.json`: `params` (the bits before the hashes), `combinations` (`Mismatch`, the left filter first) and `decodings` (shape, fields, bits, hashes, then length), each refusal whole |
 
@@ -633,9 +638,10 @@ render or trie-key refusal its own family's error. A `Crypto` error's `cause` is
 project onto their views (`WireProjection`); Rust's `JlvmError::view()`, TypeScript's `toWire`, the Java binding's
 records and the Python binding's refusals give the same value. The rows of `jlvm_v3.json` record each error whole:
 the reference, Rust, TypeScript, the Java binding and the Python binding compare every case's outcome, each refused
-`decodings` row and each parse refusal whole. Every harness reads a case's texts in one order: the program, then the
-data, then each binding in code-point order of its name, none after the first refusal, which is the outcome, with no
-gas (`jlvm-vectors.cddl`); a row with two bindings that do not parse pins it. The rows are the reference's with the pure BN254 engine, as
+`decodings` row and each parse refusal whole. Every harness reads a case's binding texts first, in code-point order of
+their names, none after the first refusal, which is the outcome, with no gas; a row with two bindings that do not parse
+pins it. It then gives the program and the data to the evaluation as the row does, as text or as canonical CBOR
+(`programCbor`, `dataCbor`), and the evaluation charges and reads them in `jlvm.md` §7's order (`jlvm-vectors.cddl`). The rows are the reference's with the pure BN254 engine, as
 `zk_v2.json`'s are: the reference's production engine, gnark, gives every row but one, a pairing's off-curve G1 point,
 which it refuses as zk `Backend` (status 4, 192 input bytes); the reference's suite and the Java binding's, which runs
 gnark, name that row and check gnark's refusal whole. The reference's `JlvmErrorCoverageSuite` checks every kind of

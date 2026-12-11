@@ -27,7 +27,7 @@ function render(io: IoCharges): string {
   )
     .map(([k, g]) => `\`${k}\` ${g.toString()}`)
     .join(", ");
-  return [BEGIN, "", `Schedule v2, inputs and results (provisional): ${rates}.`, "", END].join("\n");
+  return [BEGIN, "", `Schedule v2, inputs and results: ${rates}.`, "", END].join("\n");
 }
 
 describe("schedule v2's input and result charges", () => {
@@ -97,8 +97,10 @@ describe("schedule v2's input and result charges", () => {
 });
 
 describe("a schedule with input and result charges", () => {
-  // no published schedule has them yet: the machine runs schedule v1 with schedule v2's rates
-  const withIo: GasSchedule = { ...SCHEDULE_V2, io: IO_CHARGES_V2 };
+  // the machine takes the result's charge; an evaluation takes the inputs' before it runs (reading.ts), so the machine
+  // run here on schedule v2 differs from one on its operations alone by the result's charge only
+  const withIo: GasSchedule = SCHEDULE_V2;
+  const opsOnly: GasSchedule = { ...SCHEDULE_V2, io: undefined };
   const limit = DEFAULT_GAS_LIMIT;
 
   /** 60 texts, then `[acc, acc]` `doublings` times: shared, so cheap to build, and its encoding doubles each time. */
@@ -110,12 +112,12 @@ describe("a schedule with input and result charges", () => {
   }
 
   function ran(program: string, data: Value, schedule: GasSchedule, gasLimit: number = limit): Ran {
-    return run(schedule, expectOk(compile(expectOk(parse(program), program)), program), data, undefined, gasLimit);
+    return run(schedule, expectOk(compile(expectOk(parse(program), program)), program), data, undefined, gasLimit, 0);
   }
 
   it("charges a result within the gas left per byte of its encoding", () => {
     const data = doubled(2);
-    const [v1, v2] = [ran('{"var":""}', data, SCHEDULE_V2), ran('{"var":""}', data, withIo)];
+    const [v1, v2] = [ran('{"var":""}', data, opsOnly), ran('{"var":""}', data, withIo)];
     const bytes = expectOk(cbor.encode(data), "the encoding").length;
     expect(v1.result).toEqual({ ok: true, value: data });
     expect(v2.result).toEqual({ ok: true, value: data });
@@ -124,7 +126,7 @@ describe("a schedule with input and result charges", () => {
 
   it("refuses a shared result the gas left cannot pay for as OutOfGas, one byte past it", () => {
     const data = doubled(12);
-    const [v1, v2] = [ran('{"var":""}', data, SCHEDULE_V2), ran('{"var":""}', data, withIo)];
+    const [v1, v2] = [ran('{"var":""}', data, opsOnly), ran('{"var":""}', data, withIo)];
     const payable = Math.floor((limit - v1.used) / 27);
     expect(v1.result).toEqual({ ok: true, value: data });
     expect(cbor.encodedLengthWithin(data, payable).ok).toBe(false);
@@ -134,7 +136,7 @@ describe("a schedule with input and result charges", () => {
 
   it("passes a result the gas left pays for exactly, and refuses it with one gas less, measured from its length", () => {
     const data = doubled(2);
-    const used = ran('{"var":""}', data, SCHEDULE_V2).used;
+    const used = ran('{"var":""}', data, opsOnly).used;
     const bytes = expectOk(cbor.encode(data), "the encoding").length;
     expect(data.weight < BigInt(bytes)).toBe(true);
     const exact = ran('{"var":""}', data, withIo, used + 27 * bytes);
@@ -146,7 +148,7 @@ describe("a schedule with input and result charges", () => {
   });
 
   it("charges a failure nothing for its result", () => {
-    const [v1, v2] = [ran('{"/":[1,0]}', Value.null, SCHEDULE_V2), ran('{"/":[1,0]}', Value.null, withIo)];
+    const [v1, v2] = [ran('{"/":[1,0]}', Value.null, opsOnly), ran('{"/":[1,0]}', Value.null, withIo)];
     expect(v1.result.ok).toBe(false);
     expect(v2.result).toEqual(v1.result);
     expect(v2.used).toBe(v1.used);

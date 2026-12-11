@@ -14,10 +14,10 @@ const vectors = loadVectors("jlvm_v3.json", models.jlvmVectors.JlvmVectors);
 describe("rendering", { timeout: 120_000 }, () => {
   it("reads back as the same program, for every program of the vectors that parses", () => {
     const cases = vectors.cases;
-    expect(cases).toHaveLength(3498);
+    expect(cases).toHaveLength(3555);
     expect(vectors.aliases).toHaveLength(4);
-    const expected = readRepoFile("shared/vectors/jlvm_parse_refusals_v2.tsv").trimEnd().split("\n").map(line => line.split("\t"));
-    expect(expected).toHaveLength(74);
+    const expected = readRepoFile("shared/vectors/jlvm_parse_refusals_v3.tsv").trimEnd().split("\n").map(line => line.split("\t"));
+    expect(expected).toHaveLength(77);
     const parsed = cases.map(c => ({ name: c.name, result: parse(c.program) }));
     expect(parsed.flatMap(c => c.result.ok ? [] : [[c.name, c.result.error.kind]])).toEqual(expected);
     const accepted = parsed.flatMap(c => c.result.ok ? [{ name: c.name, program: c.result.value }] : []);
@@ -31,7 +31,7 @@ describe("rendering", { timeout: 120_000 }, () => {
       expect(expectOk(render(back), "renders again")).toBe(surface);
       rendered++;
     }
-    expect(rendered).toBe(3432);
+    expect(rendered).toBe(3486);
   });
 
   it("writes single-key maps as object, quotes data headed by a call's name, and bytes as 0x text", () => {

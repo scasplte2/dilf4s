@@ -35,7 +35,8 @@ class Operation(enum.Enum):
 
 
 class Suite(enum.Enum):
-    """A named list of cases of the export: the shapes behind schedule v2's provisional prices (docs/specs/jlvm.md §7)."""
+    """A named list of cases of the export: the shapes behind schedule v2's campaign prices and input and result rates
+    (docs/specs/jlvm.md §7)."""
     IO_DECODE = 'io-decode'
     IO_PARSE = 'io-parse'
     IO_RATIONAL = 'io-rational'

@@ -386,6 +386,12 @@ type JlvmCase struct {
 	// Data is the `data` entry.
 	Data string
 
+	// the program as given, canonical CBOR (jlvm.cddl's jlvm-program) or bytes no reader accepts
+	ProgramCbor core.Optional[Hex]
+
+	// the data as given, canonical CBOR or bytes no reader accepts
+	DataCbor core.Optional[Hex]
+
 	// Env is the `env` entry.
 	Env core.Optional[core.TextMap[string]]
 
@@ -427,40 +433,48 @@ func EncodeJlvmCase(x JlvmCase, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeOptional(x.Env, inner, core.TextMapCodec[string]{Value: core.TextCodec{}})
+	f3, err := core.EncodeOptional(x.ProgramCbor, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := core.EncodeOptional(x.Built, inner, core.TextMapCodec[BuiltValue]{Value: BuiltValueCodec{}})
+	f4, err := core.EncodeOptional(x.DataCbor, inner, HexCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f5, err := core.EncodeOptional(x.GasLimit, inner, core.UintCodec{})
+	f5, err := core.EncodeOptional(x.Env, inner, core.TextMapCodec[string]{Value: core.TextCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f6, err := core.EncodeOptional(x.Sweep, inner, JlvmSweepCodec{})
+	f6, err := core.EncodeOptional(x.Built, inner, core.TextMapCodec[BuiltValue]{Value: BuiltValueCodec{}})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := EncodeJlvmOutcome(x.Outcome, inner)
+	f7, err := core.EncodeOptional(x.GasLimit, inner, core.UintCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.EncodeUint(x.GasUsed, inner)
+	f8, err := core.EncodeOptional(x.Sweep, inner, JlvmSweepCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: core.None[int](), Elem: jlvmerrors.JlvmWarningCodec{}}.Encode(x.Warnings, inner)
+	f9, err := EncodeJlvmOutcome(x.Outcome, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("name", f0), core.Req("program", f1), core.Req("data", f2), core.Opt("env", f3), core.Opt("built", f4), core.Opt("gasLimit", f5), core.Opt("sweep", f6), core.Req("outcome", f7), core.Req("gasUsed", f8), core.Req("warnings", f9))
+	f10, err := core.EncodeUint(x.GasUsed, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f11, err := core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: core.None[int](), Elem: jlvmerrors.JlvmWarningCodec{}}.Encode(x.Warnings, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("program", f1), core.Req("data", f2), core.Opt("programCbor", f3), core.Opt("dataCbor", f4), core.Opt("env", f5), core.Opt("built", f6), core.Opt("gasLimit", f7), core.Opt("sweep", f8), core.Req("outcome", f9), core.Req("gasUsed", f10), core.Req("warnings", f11))
 }
 
 // DecodeJlvmCase is the JlvmCase of v.
 func DecodeJlvmCase(v core.Value) (JlvmCase, error) {
-	f, err := core.RecordFields(v, "name", "program", "data", "env", "built", "gasLimit", "sweep", "outcome", "gasUsed", "warnings")
+	f, err := core.RecordFields(v, "name", "program", "data", "programCbor", "dataCbor", "env", "built", "gasLimit", "sweep", "outcome", "gasUsed", "warnings")
 	if err != nil {
 		return JlvmCase{}, err
 	}
@@ -476,35 +490,43 @@ func DecodeJlvmCase(v core.Value) (JlvmCase, error) {
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f3, err := core.OptionalField(f, "env", core.TextMapCodec[string]{Value: core.TextCodec{}})
+	f3, err := core.OptionalField(f, "programCbor", HexCodec{})
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f4, err := core.OptionalField(f, "built", core.TextMapCodec[BuiltValue]{Value: BuiltValueCodec{}})
+	f4, err := core.OptionalField(f, "dataCbor", HexCodec{})
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f5, err := core.OptionalField(f, "gasLimit", core.UintCodec{})
+	f5, err := core.OptionalField(f, "env", core.TextMapCodec[string]{Value: core.TextCodec{}})
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f6, err := core.OptionalField(f, "sweep", JlvmSweepCodec{})
+	f6, err := core.OptionalField(f, "built", core.TextMapCodec[BuiltValue]{Value: BuiltValueCodec{}})
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f7, err := core.Required(f, "outcome", JlvmOutcomeCodec{})
+	f7, err := core.OptionalField(f, "gasLimit", core.UintCodec{})
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f8, err := core.Required(f, "gasUsed", core.UintCodec{})
+	f8, err := core.OptionalField(f, "sweep", JlvmSweepCodec{})
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f9, err := core.Required(f, "warnings", core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: core.None[int](), Elem: jlvmerrors.JlvmWarningCodec{}})
+	f9, err := core.Required(f, "outcome", JlvmOutcomeCodec{})
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	return JlvmCase{Name: f0, Program: f1, Data: f2, Env: f3, Built: f4, GasLimit: f5, Sweep: f6, Outcome: f7, GasUsed: f8, Warnings: f9}, nil
+	f10, err := core.Required(f, "gasUsed", core.UintCodec{})
+	if err != nil {
+		return JlvmCase{}, err
+	}
+	f11, err := core.Required(f, "warnings", core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: core.None[int](), Elem: jlvmerrors.JlvmWarningCodec{}})
+	if err != nil {
+		return JlvmCase{}, err
+	}
+	return JlvmCase{Name: f0, Program: f1, Data: f2, ProgramCbor: f3, DataCbor: f4, Env: f5, Built: f6, GasLimit: f7, Sweep: f8, Outcome: f9, GasUsed: f10, Warnings: f11}, nil
 }
 
 // JlvmCaseCodec is JlvmCase's codec (EncodeJlvmCase, DecodeJlvmCase), as composites and entry points take it.
@@ -969,7 +991,7 @@ func EncodeJlvmVectors(x JlvmVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeLiteralInt(1, inner)
+	f3, err := core.EncodeLiteralInt(2, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1011,7 +1033,7 @@ func DecodeJlvmVectors(v core.Value) (JlvmVectors, error) {
 	if _, err := core.Required(f, "language", core.LiteralInt{Lit: 1}); err != nil {
 		return JlvmVectors{}, err
 	}
-	if _, err := core.Required(f, "schedule", core.LiteralInt{Lit: 1}); err != nil {
+	if _, err := core.Required(f, "schedule", core.LiteralInt{Lit: 2}); err != nil {
 		return JlvmVectors{}, err
 	}
 	f4, err := core.Required(f, "gasLimit", core.UintCodec{})

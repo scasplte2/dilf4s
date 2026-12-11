@@ -53,7 +53,7 @@ const REASON_TYPES = ["ArgumentCount", "ArithmeticReason", "CallName", "Construc
 
 describe("the JLVM's errors are typed", () => {
   it("reads exactly the package's source files", () => {
-    expect(FILES).toEqual(["ast.ts", "bindings.ts", "crypto.ts", "error.ts", "gas.ts", "index.ts", "io-charges.ts", "machine.ts", "node.ts", "op.ts", "ops.ts", "proved.ts", "radix.ts", "ratio.ts", "render.ts", "surface.ts", "values.ts"]);
+    expect(FILES).toEqual(["ast.ts", "bindings.ts", "crypto.ts", "error.ts", "gas.ts", "index.ts", "io-charges.ts", "machine.ts", "node.ts", "op.ts", "ops.ts", "proved.ts", "radix.ts", "ratio.ts", "reading.ts", "render.ts", "surface.ts", "values.ts"]);
   });
 
   it("never throws", () => {
@@ -417,7 +417,7 @@ describe("toWire and messageOf are total: what is not a JLVM error is NOT_A_JLVM
 
   it("reads an evaluation the meter stopped at its saturation, 2^53, as the error it is", () => {
     const node = expectOk(compile(expectOk(parse("1"), "parses")), "compiles");
-    const saturated = run({ ...SCHEDULE_V2, literal: GAS_CAP }, node, NO_DATA, undefined, DEFAULT_GAS_LIMIT).result;
+    const saturated = run({ ...SCHEDULE_V2, literal: GAS_CAP }, node, NO_DATA, undefined, DEFAULT_GAS_LIMIT, 0).result;
     expect(saturated).toStrictEqual({ ok: false, error: { kind: "OutOfGas", required: GAS_CAP, available: DEFAULT_GAS_LIMIT } });
     const e = expectErr(saturated, "out of gas");
     expect(toWire(e)).toStrictEqual({ kind: "OutOfGas", available: DEFAULT_GAS_LIMIT });

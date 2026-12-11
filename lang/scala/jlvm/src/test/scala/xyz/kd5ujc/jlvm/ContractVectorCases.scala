@@ -8,8 +8,8 @@ import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleTree}
-import xyz.kd5ujc.core.canonical.CanonicalValue
 import xyz.kd5ujc.core.canonical.CanonicalValue.{CBytes, CInt}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
 import xyz.kd5ujc.core.hash.{Blake2b256, Hasher, Sha256}
 import xyz.kd5ujc.crypto.sigma.{Secp256k1Group, SigmaProp, SigmaProver}
 import xyz.kd5ujc.test.fixture
@@ -27,6 +27,7 @@ import ContractHarness._
  */
 object ContractVectorCases extends IOApp {
 
+  /** `encoded`: the row gives the evaluation the program's and the data's canonical encodings, not their text. */
   final case class Case(
     name:     String,
     program:  String,
@@ -34,8 +35,12 @@ object ContractVectorCases extends IOApp {
     call:     String,
     env:      List[(String, CanonicalValue)],
     gasLimit: Option[Long] = None,
-    inputs:   List[(String, CanonicalValue)] = Nil
+    inputs:   List[(String, CanonicalValue)] = Nil,
+    encoded:  Boolean = false
   )
+
+  private def programEncoding(text: String): ByteVector = Parser.parse(text).flatMap(Parser.encode).fixture
+  private def dataEncoding(v:       CanonicalValue): ByteVector = Cbor.encode(v).fixture
 
   private def programText(name: String): IO[String] =
     IO.blocking(
@@ -57,10 +62,10 @@ object ContractVectorCases extends IOApp {
   private val pool = value("""{"reserve0": 1000000, "reserve1": 4000000, "totalSupply": 1000000, "lp": {"lp1": 1000000}}""")
   private val swap = """{"method": "swap", "zeroForOne": true, "amountIn": 10000, "minOut": 0}"""
 
-  /** The exact gas a call uses suffices; one less does not. */
+  /** The exact gas a call uses, run as its row runs it (the program's and the data's text), suffices; one less does not. */
   private def boundary(jlvm: Jlvm): IO[List[Case]] =
-    load("uniswap_v2").map { p =>
-      val used = Contract(jlvm, p).run(pool, swap, s("trader")).gasUsed.value
+    programText("uniswap_v2").map { p =>
+      val used = jlvm.evaluate(Input.Text(p), Input.Text(render(data(pool, swap, Nil))), Map(s("trader")), Config()).gasUsed.value
       List(
         Case("swap with exactly the gas it uses", "uniswap_v2", pool, swap, List(s("trader")), Some(used)),
         Case("swap with one gas too few", "uniswap_v2", pool, swap, List(s("trader")), Some(used - 1))
@@ -70,6 +75,7 @@ object ContractVectorCases extends IOApp {
   private def cases(jlvm: Jlvm, random: SecureRandom[IO]): IO[List[Case]] =
     for {
       // ---- Ethereum
+      erc721Text <- programText("erc721")
       erc721 <- IO.pure {
         val nft0 = value("""{"minter": "mint", "owners": {}, "approvals": {}, "operators": {}, "balances": {}}""")
         val s1 =
@@ -91,14 +97,13 @@ object ContractVectorCases extends IOApp {
             """{"method": "transferFrom", "from": "bob", "to": "carol", "tokenId": "7"}""",
             List(s("bob"))
           ),
-          Case(
-            "mint with too little gas",
-            "erc721",
-            nft0,
-            """{"method": "mint", "tokenId": "7", "to": "alice"}""",
-            List(s("mint")),
-            Some(500L)
-          )
+          // given as encodings, as a proved call is charged for it (zk-jlvm.md section 1), 500 gas into its run past their
+          // input charges: where it ran out before inputs were charged, here and as a proved call
+          {
+            val mint = """{"method": "mint", "tokenId": "7", "to": "alice"}"""
+            val charges = InputChargesOf(Input.Cbor(programEncoding(erc721Text)), Input.Cbor(dataEncoding(data(nft0, mint, Nil))))
+            Case("mint with too little gas", "erc721", nft0, mint, List(s("mint")), Some(500L + charges.value), encoded = true)
+          }
         )
       }
       wallet <- IO.pure {
@@ -404,12 +409,14 @@ object ContractVectorCases extends IOApp {
       .flatMap { cs =>
         cs.traverse { c =>
           programText(c.program).map { program =>
-            val data = render(ContractHarness.data(c.state, c.call, c.inputs))
+            val value = ContractHarness.data(c.state, c.call, c.inputs)
             val env = c.env.map { case (k, v) => k -> render(v) }
             Json.fromFields(
-              List("name" -> s"contract ${c.program}: ${c.name}".asJson, "program" -> program.asJson, "data" -> data.asJson) ++
+              List("name" -> s"contract ${c.program}: ${c.name}".asJson, "program" -> program.asJson, "data" -> render(value).asJson) ++
               Option.when(env.nonEmpty)("env" -> Json.fromFields(env.map { case (k, v) => k -> v.asJson })) ++
-              c.gasLimit.map(l => "gasLimit" -> l.asJson)
+              c.gasLimit.map(l => "gasLimit" -> l.asJson) ++
+              Option.when(c.encoded)("programCbor" -> programEncoding(program).toHex.asJson) ++
+              Option.when(c.encoded)("dataCbor" -> dataEncoding(value).toHex.asJson)
             )
           }
         }.flatMap { rows =>

@@ -1,6 +1,6 @@
 //! Schedule v2's charges for what an evaluation reads and what it returns (`IoCharges.scala`, jlvm.md section 7,
-//! "Inputs and results"). Provisional until schedule v2 activates: priced from the hosted-runner calibration campaign of
-//! 2026-12-02, `result_byte` from those of 2026-12-05 and `input_rational_limbs2` from those of 2026-12-10.
+//! "Inputs and results"). Priced from the hosted-runner calibration campaign of 2026-12-02, `result_byte` from those of
+//! 2026-12-05 and `input_rational_limbs2` from those of 2026-12-10.
 
 use dilf4s_core::Value;
 
@@ -47,14 +47,41 @@ impl IoCharges {
         self.data_byte.times(bytes)
     }
 
-    /// A non-integer rational whose numerator's and denominator's payloads are `numerator` and `denominator` bytes.
+    /// No charge: a schedule without input and result charges reads and returns for nothing.
+    pub const FREE: Self = Self {
+        program_byte: Gas::ZERO,
+        data_byte: Gas::ZERO,
+        input_rational_limbs2: Gas::ZERO,
+        literal_exponent: Gas::ZERO,
+        result_byte: Gas::ZERO,
+    };
+
+    /// A non-integer rational whose numerator's and denominator's encoded widths are `numerator` and `denominator`
+    /// bytes.
     #[must_use]
     pub const fn rational(&self, numerator: u64, denominator: u64) -> Gas {
-        let limbs = Gas::new(GCD_LIMBS)
-            .plus(Gas::new(Self::part_limbs(numerator)))
-            .plus(Gas::new(Self::part_limbs(denominator)))
-            .value();
-        self.input_rational_limbs2.times(limbs).times(limbs)
+        self.rationals(Self::rational_units(numerator, denominator))
+    }
+
+    /// Non-integer rationals of `units` units of `(GCD_LIMBS + L(n) + L(d))^2` in all.
+    #[must_use]
+    pub const fn rationals(&self, units: u64) -> Gas {
+        self.input_rational_limbs2.times(units)
+    }
+
+    /// The units of `(GCD_LIMBS + L(n) + L(d))^2` of a non-integer rational whose parts' encoded widths are `numerator`
+    /// and `denominator` bytes (`IoCharges.rationalUnits`), saturated.
+    #[must_use]
+    pub const fn rational_units(numerator: u64, denominator: u64) -> u64 {
+        let limbs = GCD_LIMBS.saturating_add(Self::part_limbs(numerator)).saturating_add(Self::part_limbs(denominator));
+        limbs.saturating_mul(limbs)
+    }
+
+    /// What a program read is charged again when its [`crate::Compiled`] form is evaluated: its bytes, its rationals'
+    /// units and its exponents' units.
+    #[must_use]
+    pub const fn basis(&self, basis: &crate::ChargeBasis) -> Gas {
+        self.program(basis.bytes).plus(self.rationals(basis.rational_units)).plus(self.exponents(basis.exponent_units))
     }
 
     /// `L`, the limbs a rational's part counts from its encoded width of `bytes` bytes. A part of at most 8 bytes is a
@@ -128,7 +155,14 @@ mod tests {
     use super::IoCharges;
     use crate::{Config, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Outcome, parse};
 
-    const WITH_IO: GasSchedule = GasSchedule { io: Some(IoCharges::V2), ..GasSchedule::V2 };
+    /// Schedule v2's operations with no input or result charge: the baseline the result charge is measured against.
+    const NO_IO: GasSchedule = GasSchedule { io: None, ..GasSchedule::V2 };
+
+    /// Schedule v2's operations with its result charge alone, so the inputs' charges do not move the gas compared.
+    const WITH_IO: GasSchedule = GasSchedule {
+        io: Some(IoCharges { result_byte: IoCharges::V2.result_byte, ..IoCharges::FREE }),
+        ..GasSchedule::V2
+    };
 
     /// 60 texts, then `[acc, acc]` `doublings` times: shared, so cheap to build, and its encoding doubles each time.
     fn doubled(doublings: u32) -> Value {
@@ -149,7 +183,7 @@ mod tests {
     #[test]
     fn a_result_within_the_gas_left_pays_per_byte_of_its_encoding() {
         let data = doubled(2);
-        let (v1, v2) = (run(r#"{"var":""}"#, &data, GasSchedule::V2), run(r#"{"var":""}"#, &data, WITH_IO));
+        let (v1, v2) = (run(r#"{"var":""}"#, &data, NO_IO), run(r#"{"var":""}"#, &data, WITH_IO));
         let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).unwrap().len()).unwrap_or(u64::MAX);
         assert_eq!(v1.result, Ok(data.clone()));
         assert_eq!(v2.result, Ok(data));
@@ -159,7 +193,7 @@ mod tests {
     #[test]
     fn a_shared_result_the_gas_left_cannot_pay_for_is_out_of_gas_one_byte_past_it() {
         let data = doubled(12);
-        let (v1, v2) = (run(r#"{"var":""}"#, &data, GasSchedule::V2), run(r#"{"var":""}"#, &data, WITH_IO));
+        let (v1, v2) = (run(r#"{"var":""}"#, &data, NO_IO), run(r#"{"var":""}"#, &data, WITH_IO));
         let limit = GasLimit::DEFAULT.0.value();
         let payable = (limit - v1.gas_used.value()) / 27;
         assert_eq!(v1.result, Ok(data.clone()));
@@ -174,7 +208,7 @@ mod tests {
     #[test]
     fn a_result_the_gas_left_pays_for_exactly_passes_and_one_gas_less_is_out_of_gas() {
         let data = doubled(2);
-        let used = run(r#"{"var":""}"#, &data, GasSchedule::V2).gas_used.value();
+        let used = run(r#"{"var":""}"#, &data, NO_IO).gas_used.value();
         let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).unwrap().len()).unwrap_or(u64::MAX);
         assert!(data.weight() < bytes, "the weight fits under the budget, so the length is measured");
         let exact = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 27 * bytes);
@@ -190,8 +224,7 @@ mod tests {
 
     #[test]
     fn a_failure_pays_no_result_charge() {
-        let (v1, v2) =
-            (run(r#"{"/":[1,0]}"#, &Value::Null, GasSchedule::V2), run(r#"{"/":[1,0]}"#, &Value::Null, WITH_IO));
+        let (v1, v2) = (run(r#"{"/":[1,0]}"#, &Value::Null, NO_IO), run(r#"{"/":[1,0]}"#, &Value::Null, WITH_IO));
         assert!(v1.result.is_err());
         assert_eq!(v1.result, v2.result);
         assert_eq!(v1.gas_used, v2.gas_used);

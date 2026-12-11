@@ -28,7 +28,7 @@ import weaver.IOSuite
 object JlvmVectors {
 
   val path: Path = Paths.get("shared", "vectors", "jlvm_v3.json")
-  val parseRefusalsPath: Path = Paths.get("shared", "vectors", "jlvm_parse_refusals_v2.tsv")
+  val parseRefusalsPath: Path = Paths.get("shared", "vectors", "jlvm_parse_refusals_v3.tsv")
 
   def renderParseRefusals(in: Inputs): String =
     in.cases.flatMap(i => Parser.parse(i.program).left.toOption.map(e => s"${i.name}\t${e.kind.wire}\n")).mkString
@@ -36,24 +36,39 @@ object JlvmVectors {
   /**
    * `env` holds host bindings as JSON surface text, and `built` host bindings too heavy to write out, as `built-value`
    * recipes (shared/schemas/jlvm-vectors.cddl); `gasLimit` replaces the default limit; `sweep` marks a row of the
-   * operation sweep (`jlvm-sweep`), which holds no real input.
+   * operation sweep (`jlvm-sweep`), which holds no real input. `programCbor` and `dataCbor`, hex, are the bytes the
+   * evaluation is given instead of the program's or the data's text, which is then the surface they encode or were cut
+   * from.
    */
   final case class Input(
-    name:     String,
-    program:  String,
-    data:     String,
-    env:      Option[Map[String, String]],
-    built:    Option[Map[String, Json]],
-    gasLimit: Option[Long],
-    sweep:    Option[JlvmSweep]
-  )
+    name:        String,
+    program:     String,
+    data:        String,
+    env:         Option[Map[String, String]],
+    built:       Option[Map[String, Json]],
+    gasLimit:    Option[Long],
+    sweep:       Option[JlvmSweep],
+    programCbor: Option[String] = scala.None,
+    dataCbor:    Option[String] = scala.None
+  ) {
+
+    /** The program as the evaluation is given it. */
+    def programInput: xyz.kd5ujc.jlvm.Input = asGiven(program, programCbor)
+
+    /** The data as the evaluation is given it. */
+    def dataInput: xyz.kd5ujc.jlvm.Input = asGiven(data, dataCbor)
+
+    private def asGiven(text: String, cbor: Option[String]): xyz.kd5ujc.jlvm.Input =
+      cbor.fold(xyz.kd5ujc.jlvm.Input.Text(text))(h => xyz.kd5ujc.jlvm.Input.Cbor(FixtureHex.digits(h).getOrElse(unexpected(h, name))))
+  }
   final case class Inputs(source: String, cases: List[Input])
 
   /** A `jlvm-sweep` read through its generated codec: a fixture that does not decode is a broken input file. */
   private given Decoder[JlvmSweep] =
     Decoder[Json].map(j => CanonicalCirce.fromCirce(j).flatMap(JlvmSweep.codec.decoder.decode).fixtureAt("sweep"))
 
-  given Decoder[Input] = Decoder.forProduct7("name", "program", "data", "env", "built", "gasLimit", "sweep")(Input.apply)
+  given Decoder[Input] =
+    Decoder.forProduct9("name", "program", "data", "env", "built", "gasLimit", "sweep", "programCbor", "dataCbor")(Input.apply)
   given Decoder[Inputs] = Decoder.forProduct2("source", "cases")(Inputs.apply)
 
   /**
@@ -85,16 +100,14 @@ object JlvmVectors {
     xyz.kd5ujc.core.canonical.CodePointOrder.sorted(env.getOrElse(Map.empty).toVector)
 
   /**
-   * A case's run: the program, the data, then the bindings in code-point order of their names (`jlvm-vectors.cddl`
-   * `env`), each read only once those before it are; the first refusal is the outcome, with no gas.
+   * A case's run: the bindings in code-point order of their names (`jlvm-vectors.cddl` `env`), each read only once those
+   * before it are, the first refusal the outcome with no gas; then one evaluation of the program and the data as given
+   * (text, or `programCbor` and `dataCbor`), which reads and charges them (jlvm.md §7).
    */
   def run(jlvm: Jlvm, i: Input, driver: Config.Driver = Config.Driver.Direct): Outcome =
-    (for {
-      p   <- Parser.parse(i.program)
-      d   <- JsonSurface.parse(i.data)
-      env <- bindingOrder(i.env).traverse { case (k, v) => JsonSurface.parse(v).map(k -> _) }
-    } yield (p, d, env)).map {
-      case (p, d, env) =>
+    bindingOrder(i.env)
+      .traverse { case (k, v) => JsonSurface.parse(v).map(k -> _) }
+      .map { env =>
         // a recipe that does not build is a broken vector file, not an outcome
         val built = i.built.getOrElse(Map.empty).toList.map {
           case (k, b) =>
@@ -104,15 +117,15 @@ object JlvmVectors {
               .flatMap(BuiltValues.built)
               .fixtureAt(s"${i.name}: $k")
         }
-        (p, d, env ++ built)
-    }
+        env ++ built
+      }
       .fold(
         e => Outcome(Gas.Zero, Left(e)),
-        {
-          case (p, d, env) =>
-            jlvm.evaluate(p, d, env.toMap, Config(limit = i.gasLimit.fold(GasLimit.Default)(l => GasLimit(Gas(l))), driver = driver))
-        }
+        env => jlvm.evaluate(i.programInput, i.dataInput, env.toMap, Config(limit = limitOf(i), driver = driver))
       )
+
+  /** A case's gas limit: its own, or the default. */
+  def limitOf(i: Input): GasLimit = i.gasLimit.fold(GasLimit.Default)(l => GasLimit(Gas(l)))
 
   private[jlvm] def outcome(o: Outcome): Json =
     o.result.fold(
@@ -357,6 +370,8 @@ object JlvmVectors {
             i.built.map(b => "built" -> Json.fromFields(b.toList.sortBy(_._1))) ++
             i.gasLimit.map(l => "gasLimit" -> l.asJson) ++
             i.sweep.map(w => "sweep" -> JlvmSweep.codec.encode(w).flatMap(CanonicalCirce.toCirce).fixture) ++
+            i.programCbor.map(h => "programCbor" -> h.asJson) ++
+            i.dataCbor.map(h => "dataCbor" -> h.asJson) ++
             List("outcome" -> outcome(o), "gasUsed" -> o.gasUsed.value.asJson, "warnings" -> o.warnings.map(warningJson).asJson)
           )
         }.asJson,
@@ -415,7 +430,7 @@ object JlvmVectorsSuite extends IOSuite {
                 }
               )
             expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3498, in.cases.size))
+        }.and(expect.same(3555, in.cases.size))
       }
   }
 
@@ -481,7 +496,7 @@ object JlvmVectorsSuite extends IOSuite {
   test("committed program parse refusals name exactly the reference's excluded cases") {
     case (_, in) =>
       IO.blocking(new String(Files.readAllBytes(JlvmVectors.parseRefusalsPath), UTF_8)).map { committed =>
-        expect.same(74L, committed.linesIterator.size.toLong).and(expect.same(JlvmVectors.renderParseRefusals(in), committed))
+        expect.same(77L, committed.linesIterator.size.toLong).and(expect.same(JlvmVectors.renderParseRefusals(in), committed))
       }
   }
 
@@ -693,14 +708,17 @@ object JlvmVectorsSuite extends IOSuite {
         // dilf4s's dlog sigma_verify costs less than metakit's limit: it runs, and metakit's BN254 proof is malformed here
         val finishes = Set(
           "metakit gas oog: sigma_verify dlog at 90004",
-          "dilf4s gas boundary: nested + at its cost 286",
-          "dilf4s gas boundary: var lookup at its cost 74",
-          "dilf4s gas boundary: map callback at its cost 1375"
+          "dilf4s gas boundary: nested +: at its cost",
+          "dilf4s gas boundary: var lookup: at its cost",
+          "dilf4s gas boundary: map callback: at its cost",
+          "dilf4s gas boundary: a 100-character text, its result charged last: at its cost"
         )
         val read = GasSchedule.V2.varAccess.value + GasSchedule.V2.perPathSegment.value
-        def named(name: String): Option[Outcome] = in.cases.find(_.name == name).map(JlvmVectors.run(jlvm, _))
+        def named(name: String): Option[(JlvmVectors.Input, Outcome)] = in.cases.find(_.name == name).map(i => (i, JlvmVectors.run(jlvm, i)))
+        // each metakit row's limit is metakit's offset by the row's input charges, so it runs out where metakit's did
+        def inputs(i: JlvmVectors.Input): Long = InputChargesOf.text(i.program, i.data).value
         gas
-          .foldLeft(expect.same(15, gas.size)) { (acc, i) =>
+          .foldLeft(expect.same(17, gas.size)) { (acc, i) =>
             val limit = i.gasLimit.getOrElse(GasLimit.Default.amount.value)
             val o = JlvmVectors.run(jlvm, i)
             val starved = o.result match {
@@ -711,16 +729,17 @@ object JlvmVectorsSuite extends IOSuite {
           }
           // metakit swallowed this failed charge into null for 0 gas
           .and(
-            expect.same(
-              Option(Outcome(Gas(2), Left(JlvmError.OutOfGas(read, 2)))),
-              named("metakit gas oog: var lookup at 2 (metakit gave null for 0 gas)")
-            )
+            named("metakit gas oog: var lookup at 2 (metakit gave null for 0 gas)").fold(failure("the var lookup row is missing")) {
+              case (i, o) =>
+                val limit = inputs(i) + 2L
+                expect.same(Some(limit), i.gasLimit).and(expect.same(Outcome(Gas(limit), Left(JlvmError.OutOfGas(inputs(i) + read, limit))), o))
+            }
           )
-          // one gas short of the cost runs out exactly at the last charge
+          // one gas short of the cost runs out exactly at the last charge, the result's: one byte, 27 gas
           .and(
             expect.same(
-              Option(Outcome(Gas(285), Left(JlvmError.OutOfGas(286, 285)))),
-              named("dilf4s gas boundary: nested + one short, 285")
+              Option(Outcome(Gas(4778), Left(JlvmError.OutOfGas(4779, 4778)))),
+              named("dilf4s gas boundary: nested +: one short").map(_._2)
             )
           )
       }

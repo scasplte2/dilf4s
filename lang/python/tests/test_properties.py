@@ -435,7 +435,7 @@ def test_wrong_types_are_type_mismatches_never_type_errors() -> None:
     assert core.cbor_encode(untyped(b"bytes")) == Err(encode.TypeMismatch(reason=argument("value", 0)))
     assert Value.int(untyped(True)) == mismatch(argument("integer", 0)), "a bool is not an int"
     assert Value.int(untyped(1.0)) == mismatch(argument("integer", 0)), "a float is not an int"
-    assert jlvm.evaluate(untyped("program"), Value.null()) == mismatch(argument("programOrCompiled", 0))
+    assert jlvm.evaluate(untyped(1.5), Value.null()) == mismatch(argument("givenProgram", 0))
     assert Value.text("\ud800") == Err(canonical.UnpairedSurrogate())
     assert Value.map({"\udc00": ok(Value.text("a"), "a")}) == Err(canonical.UnpairedSurrogate()), "a map key"
     assert Value.of("\ud800") == Err(canonical.UnpairedSurrogate()), "Python data's text"

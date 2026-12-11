@@ -547,7 +547,9 @@ async fn jlvm() {
     // no cryptographic operation is the floor each family's own calls must exceed
     let plain = Case::Jlvm {
         program: String::from(r#"{"+": [1, 2]}"#),
+        program_cbor: None,
         data: String::from("null"),
+        data_cbor: None,
         env: Vec::new(),
         built: Vec::new(),
         gas_limit: 1_000_000,
@@ -670,7 +672,7 @@ fn an_operation_the_guest_rows_miss_is_a_typed_miss() {
 #[test]
 fn the_jlvm_sample_is_exact() {
     let sample = vectors::jlvm(real_inputs).unwrap();
-    assert_eq!(sample.rows.len(), 759, "the JLVM rows the guest runs");
+    assert_eq!(sample.rows.len(), 770, "the JLVM rows the guest runs");
 }
 
 /// A value that does not encode crosses SP1's public values with its codec's refusal whole, as that refusal's own
@@ -798,7 +800,9 @@ fn row(program: &str, data: &str, outcome: JlvmOutcome) -> JlvmCase {
     JlvmCase {
         name: String::from("a row"),
         program: program.into(),
+        program_cbor: None,
         data: data.into(),
+        data_cbor: None,
         env: None,
         built: None,
         gas_limit: None,

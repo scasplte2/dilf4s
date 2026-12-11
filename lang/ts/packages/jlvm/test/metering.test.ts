@@ -8,10 +8,11 @@
 import { ArrayValue, MapValue, Preview, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { compared, sized } from "../src/gas.js";
+import { compared, sized, type GasSchedule } from "../src/gas.js";
+import { run } from "../src/machine.js";
+import { compile } from "../src/node.js";
 import {
   DEFAULT_GAS_LIMIT,
-  evaluate,
   MAX_DEDUP_ELEMENTS,
   messageOf,
   parse,
@@ -24,7 +25,12 @@ import {
 } from "../src/index.js";
 import { expectOk } from "./vectors.js";
 
-const S = SCHEDULE_V2;
+/**
+ * Schedule v2's operation costs without its input and result charges: these tests pin what the operations charge,
+ * which the inputs' and the result's charges (io-charges.test.ts, and the vectors) only add to. No published schedule
+ * is this one, so the machine runs it directly, after the program is compiled.
+ */
+const S: GasSchedule = { ...SCHEDULE_V2, io: undefined };
 
 const t = (s: string): V => expectOk(Value.text(s), "text");
 const int = (n: number | bigint): V => expectOk(Value.int(BigInt(n)), "an integer");
@@ -34,8 +40,10 @@ const json = (text: string): V => expectOk(parseValue(text), text);
 const repeat = <T>(x: T, n: number): T[] => Array.from({ length: n }, () => x);
 
 function evalLimit(program: string, data: V, gasLimit: number, env?: MapValue): Outcome {
-  const p = expectOk(parse(program), program.slice(0, 80));
-  return expectOk(evaluate(p, data, env === undefined ? { gasLimit } : { gasLimit, env }), "evaluates");
+  const root = compile(expectOk(parse(program), program.slice(0, 80)));
+  if (!root.ok) return { gasUsed: 0, result: root, warnings: [] };
+  const r = run(S, root.value, data, env, gasLimit, 0);
+  return { gasUsed: r.used, result: r.result, warnings: r.warnings };
 }
 
 const evaluated = (program: string, data: V = Value.null): Outcome => evalLimit(program, data, DEFAULT_GAS_LIMIT);

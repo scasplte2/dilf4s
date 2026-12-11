@@ -91,6 +91,7 @@ public class NeverThrowsTest {
       Map.entry(Kes.Key.class, new Kes.Key(new byte[0], 0, new byte[0])),
       Map.entry(Jlvm.Program.class, program),
       Map.entry(Jlvm.Compiled.class, V.ok(Jlvm.compile(program), "compiled")),
+      Map.entry(Jlvm.Input.class, V.ok(Jlvm.Input.text("1"), "an input")),
       Map.entry(Bip39.Language.class, Bip39.Language.ENGLISH),
       Map.entry(Bip39.WordList.class, words),
       Map.entry(Bip39.Mnemonic.class, V.ok(Bip39.toMnemonic(new byte[16], words), "mnemonic")),
@@ -126,6 +127,7 @@ public class NeverThrowsTest {
     refusal(StateKeyError.class, StateKeyError.TypeMismatch::new),
     refusal(VersionedTrieError.class, VersionedTrieError.TypeMismatch::new),
     refusal(JlvmError.class, JlvmError.TypeMismatch::new),
+    refusal(Jlvm.Refused.class, a -> new Jlvm.Refused(new JlvmError.TypeMismatch(a), 0L)),
     refusal(ProvedCall.NoStatement.class, ProvedCall.NoStatement.TypeMismatch::new),
     refusal(ProvedCall.Undecodable.class, ProvedCall.Undecodable.TypeMismatch::new),
     refusal(ProvedCall.Refusal.class, ProvedCall.Refusal.TypeMismatch::new)
@@ -152,6 +154,7 @@ public class NeverThrowsTest {
     Map.entry(Kes.Key.class, HostType.KES_KEY),
     Map.entry(Jlvm.Program.class, HostType.PROGRAM),
     Map.entry(Jlvm.Compiled.class, HostType.COMPILED_PROGRAM),
+    Map.entry(Jlvm.Input.class, HostType.INPUT),
     Map.entry(Bip39.Language.class, HostType.WORD_LIST_LANGUAGE),
     Map.entry(Bip39.WordList.class, HostType.WORD_LIST),
     Map.entry(Bip39.Mnemonic.class, HostType.MNEMONIC),
@@ -360,8 +363,8 @@ public class NeverThrowsTest {
   }
 
   // the exact sizes of the scan: a method added to the API, or a parameter, changes them
-  private static final int STATIC_METHODS = 245;
-  private static final long STATIC_NULLS = 352;
+  private static final int STATIC_METHODS = 250;
+  private static final long STATIC_NULLS = 363;
   private static final int INSTANCE_CALLS = 77;
   private static final long INSTANCE_NULLS = 13;
 }

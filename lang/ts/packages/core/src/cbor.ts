@@ -4,6 +4,7 @@ import { copyBytes, plainBytes } from "./bytes.js";
 import { argumentType, type CanonicalError, type EncodeError, type NonCanonicalReason, type TooLarge, type TypeMismatch, type UnsupportedItem } from "./error.js";
 import { CANONICAL_MAX_ENCODED_BYTES } from "./generated/limits.js";
 import { toHexOf } from "./hex.js";
+import { exhaustedRead, partWidth, refusedRead, UNLIMITED, unlimitedRead, type Allowance, type Stopped } from "./metering.js";
 import { err, ok, type Result } from "./result.js";
 import { compareBytes, utf8Text } from "./utf8.js";
 import {
@@ -358,6 +359,16 @@ export function encodedLengthWithin(value: Value, maxBytes: number): Result<numb
   return limit.ok ? within(value, limit.value, undefined) : limit;
 }
 
+/**
+ * The length of `value`'s canonical encoding if it is at most `max` (a whole number), counted without encoding it, with
+ * no ceiling but `max`'s; `Err` of a length past `max` otherwise. Internal to this SDK, through
+ * `@kd5ujc/dilf4s-core/internal`.
+ */
+export function encodedLengthUpTo(value: Value, max: number): Result<number, number> {
+  const w = within(value, max, undefined);
+  return w.ok ? w : err(max + 1);
+}
+
 /** `maxBytes` as `checkedLimit` applies it, and at most {@link MAX_ENCODED_BYTES}: a limit past the ceiling is it. */
 function encodingLimit(value: Value, maxBytes: number): Result<number, TypeMismatch> {
   const limit = checkedLimit(value, maxBytes);
@@ -409,9 +420,24 @@ interface Head {
   readonly end: number;
 }
 
+/** A rational's numerator or denominator, and its encoded width. */
+interface Part {
+  readonly value: bigint;
+  readonly width: number;
+  readonly end: number;
+}
+
+/** A rational whose shape is checked, not yet its lowest terms: its parts, and where it starts. */
+interface Fraction {
+  readonly numerator: Part;
+  readonly denominator: Part;
+  readonly pos: number;
+}
+
 type Item =
-  | { readonly open: false; readonly value: Value; readonly end: number }
-  | { readonly open: true; readonly map: boolean; readonly count: number; readonly end: number };
+  | { readonly kind: "scalar"; readonly value: Value; readonly end: number }
+  | { readonly kind: "fraction"; readonly fraction: Fraction; readonly end: number }
+  | { readonly kind: "open"; readonly map: boolean; readonly count: number; readonly end: number };
 
 interface PendingKey {
   readonly key: TextValue;
@@ -447,29 +473,48 @@ export function decode(bytes: Uint8Array, maxDepth: number = MAX_DEPTH): Result<
   if (view === undefined) return err(argumentType("bytes", 0));
   // one snapshot, which nothing else can write: the decoder reads some of its bytes twice
   const input = copyBytes(view);
-  return new Decoder(input, Math.max(0, Math.min(Math.floor(maxDepth), MAX_DEPTH))).run();
+  return unlimitedRead(new Decoder(input, Math.max(0, Math.min(Math.floor(maxDepth), MAX_DEPTH)), UNLIMITED).run());
 }
 
-class Decoder {
+/**
+ * {@link decode} of bytes this SDK owns, taking each non-integer rational's charge (`Rational`) from `allowance` once
+ * its shape is checked and before its gcd: the first charge it refuses stops the read there (docs/specs/jlvm.md section
+ * 7, "Inputs and results"). Unchecked: internal to this SDK, through `@kd5ujc/dilf4s-core/internal`.
+ */
+export function decodeMetered<S>(bytes: Uint8Array, allowance: Allowance<S>): Result<Value, Stopped<S>> {
+  // the bytes are the caller's own copy, which nothing else writes
+  return new Decoder(bytes, MAX_DEPTH, allowance).run();
+}
+
+class Decoder<S> {
   readonly #stack: Frame[] = [];
 
   constructor(
     private readonly input: Uint8Array,
     private readonly maxDepth: number,
+    private readonly allowance: Allowance<S>,
   ) {}
 
-  run(): Result<Value, CanonicalError> {
+  run(): Result<Value, Stopped<S>> {
     let pos = 0;
     for (;;) {
       const item = this.readItem(pos);
-      if (!item.ok) return item;
+      if (!item.ok) return refusedRead(item.error);
       const it = item.value;
       let value: Value;
-      if (!it.open) value = it.value;
-      else if (this.#stack.length >= this.maxDepth) return err({ kind: "DepthExceeded", limit: this.maxDepth });
+      if (it.kind === "scalar") value = it.value;
+      else if (it.kind === "fraction") {
+        // the charge before the gcd, and the gcd's refusal after it (docs/specs/jlvm.md section 7)
+        const { numerator, denominator, pos: at } = it.fraction;
+        const taken = this.allowance.take({ kind: "Rational", numeratorWidth: numerator.width, denominatorWidth: denominator.width });
+        if (!taken.ok) return exhaustedRead(taken.error);
+        const r = RationalValue.of(numerator.value, denominator.value);
+        if (r === undefined) return refusedRead(nonCanonical(at, "rationalNotReduced"));
+        value = r;
+      } else if (this.#stack.length >= this.maxDepth) return refusedRead({ kind: "DepthExceeded", limit: this.maxDepth });
       else if (it.count === 0) {
         const empty = it.map ? mapOfValues([]) : arrayOfValues([]);
-        if (!empty.ok) return empty;
+        if (!empty.ok) return refusedRead(empty.error);
         value = empty.value;
       } else {
         this.#stack.push(
@@ -479,7 +524,7 @@ class Decoder {
         continue;
       }
       const next = this.deliver(value, pos, it.end);
-      if (!next.ok) return next;
+      if (!next.ok) return refusedRead(next.error);
       if (next.value.done) return ok(next.value.value);
       pos = next.value.pos;
     }
@@ -526,7 +571,7 @@ class Decoder {
     const h = this.readHead(pos);
     if (!h.ok) return h;
     const { major, argument, end } = h.value;
-    const scalar = (value: Value, at: number): Result<Item, CanonicalError> => ok({ open: false, value, end: at });
+    const scalar = (value: Value, at: number): Result<Item, CanonicalError> => ok({ kind: "scalar", value, end: at });
     switch (major) {
       case 0:
       case 1: {
@@ -551,12 +596,10 @@ class Decoder {
       case 5: {
         const perEntry = major === 4 ? 1n : 2n;
         if (argument > BigInt(this.input.length - end) / perEntry) return err(unexpectedEnd(end));
-        return ok({ open: true, map: major === 5, count: Number(argument), end });
+        return ok({ kind: "open", map: major === 5, count: Number(argument), end });
       }
-      case 6: {
-        const t = this.readTagged(pos, argument, end);
-        return t.ok ? scalar(t.value.value, t.value.end) : t;
-      }
+      case 6:
+        return this.readTagged(pos, argument, end);
       default:
         switch (argument) {
           case 20n:
@@ -601,12 +644,12 @@ class Decoder {
     }
   }
 
-  private readTagged(pos: number, tag: bigint, end: number): Result<{ readonly value: Value; readonly end: number }, CanonicalError> {
+  private readTagged(pos: number, tag: bigint, end: number): Result<Item, CanonicalError> {
     if (tag === TAG_POSITIVE_BIGNUM || tag === TAG_NEGATIVE_BIGNUM) {
       const b = this.readBignum(pos, tag, end, MAX_INTEGER_BITS, { kind: "IntegerTooWide", limit: MAX_INTEGER_BITS });
       if (!b.ok) return b;
       const n = IntValue.of(b.value.value);
-      return n.ok ? ok({ value: n.value, end: b.value.end }) : n;
+      return n.ok ? ok({ kind: "scalar", value: n.value, end: b.value.end }) : n;
     }
     if (tag === TAG_RATIONAL) return this.readRational(pos, end);
     return err(unsupported(pos, { kind: "Tag", tag }));
@@ -638,10 +681,11 @@ class Decoder {
 
 
   /**
-   * In order: the pair, the numerator and its width, the denominator and its width, the denominator's range, and last
-   * the one gcd that checks lowest terms (docs/specs/conformance.md section 5).
+   * In order: the pair, the numerator and its width, the denominator and its width, the denominator's range
+   * (docs/specs/conformance.md section 5). Lowest terms, the one gcd, is checked by the caller, after the rational's
+   * charge.
    */
-  private readRational(pos: number, end: number): Result<{ readonly value: Value; readonly end: number }, CanonicalError> {
+  private readRational(pos: number, end: number): Result<Item, CanonicalError> {
     const pair = this.readHead(end);
     if (!pair.ok) return pair;
     if (pair.value.major !== 4 || pair.value.argument !== 2n) return err(nonCanonical(pos, "rationalNotPair"));
@@ -650,22 +694,24 @@ class Decoder {
     const den = this.readPart(num.value.end);
     if (!den.ok) return den;
     if (den.value.value < 2n) return err(nonCanonical(pos, "rationalDenominator"));
-    const r = RationalValue.of(num.value.value, den.value.value);
-    return r === undefined ? err(nonCanonical(pos, "rationalNotReduced")) : ok({ value: r, end: den.value.end });
+    return ok({ kind: "fraction", fraction: { numerator: num.value, denominator: den.value, pos }, end: den.value.end });
   }
 
   /**
    * A rational's numerator or denominator, refused when wider than {@link MAX_RATIONAL_BITS}: a bignum's width is
-   * checked from its length, before it is built and before any gcd, so a wide part costs no more than reading it.
+   * checked from its length, before it is built and before any gcd, so a wide part costs no more than reading it. Its
+   * encoded width is the head argument's for a part in its head, the payload's for a bignum.
    */
-  private readPart(pos: number): Result<{ readonly value: bigint; readonly end: number }, CanonicalError> {
+  private readPart(pos: number): Result<Part, CanonicalError> {
     const h = this.readHead(pos);
     if (!h.ok) return h;
     const { major, argument, end } = h.value;
-    if (major === 0) return ok({ value: argument, end });
-    if (major === 1) return ok({ value: -1n - argument, end });
-    if (major === 6 && (argument === TAG_POSITIVE_BIGNUM || argument === TAG_NEGATIVE_BIGNUM))
-      return this.readBignum(pos, argument, end, MAX_RATIONAL_BITS, { kind: "RationalTooWide", limit: MAX_RATIONAL_BITS });
+    if (major === 0) return ok({ value: argument, width: end - pos - 1, end });
+    if (major === 1) return ok({ value: -1n - argument, width: end - pos - 1, end });
+    if (major === 6 && (argument === TAG_POSITIVE_BIGNUM || argument === TAG_NEGATIVE_BIGNUM)) {
+      const b = this.readBignum(pos, argument, end, MAX_RATIONAL_BITS, { kind: "RationalTooWide", limit: MAX_RATIONAL_BITS });
+      return b.ok ? ok({ value: b.value.value, width: partWidth(b.value.value), end: b.value.end }) : b;
+    }
     return err(nonCanonical(pos, "rationalNotInteger"));
   }
 

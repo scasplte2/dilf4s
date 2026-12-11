@@ -132,7 +132,7 @@ final case class GasSchedule(
   /**
    * `min`'s or `max`'s charge on its accumulator before each comparison after the first: the operation's own rate on it
    * (1 per unit of weight), without the further rates its operands pay. Comparing the accumulator again reads it once
-   * more; `<`'s rates on it overcharged wide rationals (jlvm.md §7, "Provisional prices").
+   * more; `<`'s rates on it overcharged wide rationals (jlvm.md §7, "Campaign prices").
    */
   def compared(op: Op, accumulator: CanonicalValue): Gas = {
     val c = cost(op)
@@ -257,7 +257,7 @@ object GasSchedule {
   import SizeUnit.{Arguments, Elements, Limbs2, RationalLimbs2, RationalWeight, Weight}
 
   /**
-   * Version 1. Everything that reads content (comparison, arithmetic, text, bytes, hashing, signature messages) pays by
+   * Version 2. Everything that reads content (comparison, arithmetic, text, bytes, hashing, signature messages) pays by
    * weight, and everything that walks a collection pays per element.
    *
    * Priced against `secp256k1_verify`, the anchor (7,318 gas for an 18-byte message): each charge is at least the work's
@@ -266,7 +266,7 @@ object GasSchedule {
    * for work that grows with its input, even where the measured rate is lower.
    */
   val V2: GasSchedule = GasSchedule(
-    version = 1,
+    version = 2,
     ops = scala.collection.immutable.Map(
       If       -> c(20),
       And      -> c(15),
@@ -397,7 +397,8 @@ object GasSchedule {
     callbackRun = Gas(18),
     // per unit of (6 + bits/64)^2 of a decimal expansion: about 1 gas a unit for the widest numbers (Rust's 1/5^1700
     // the most), and the 6 limbs pay for a small integer's ~100
-    rendering = Gas(2)
+    rendering = Gas(2),
+    io = Some(IoCharges.V2)
   )
 
   val Latest: GasSchedule = V2
@@ -405,7 +406,8 @@ object GasSchedule {
 
 /**
  * A gas limit for one evaluation: an amount from 0 to [[GasLimit.Max]]. Evaluation refuses one outside that range (a
- * negative one, or a larger one) as `Limit`, with no gas used, before it compiles the program (jlvm.md §7).
+ * negative one, or a larger one) as `Limit`, with no gas used, before it charges or reads the program or the data
+ * (jlvm.md §7).
  */
 final case class GasLimit private (requested: Long) {
 

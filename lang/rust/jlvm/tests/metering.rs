@@ -19,7 +19,13 @@ use dilf4s_jlvm::{
     parse_value,
 };
 
-const S: GasSchedule = GasSchedule::V2;
+/// Schedule v2's operation costs without its input and result charges: these tests pin what the operations charge,
+/// which the inputs' and the result's charges (`io_charges.rs` and the vectors) only add to.
+const S: GasSchedule = {
+    let mut s = GasSchedule::V2;
+    s.io = None;
+    s
+};
 
 fn t(s: &str) -> Value {
     Value::text(s)

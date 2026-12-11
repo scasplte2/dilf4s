@@ -595,8 +595,10 @@ schema-reason-kind =
 ; verified trie proof; a trie record; a trie entry; a `[key, value]` trie pair; a `[key, valueHash]` pair; a state key;
 ; a state namespace; a version key; a versioned trie; a versioned head; a versioned-trie proof; a `[version, root]`
 ; pair; a `[stateKey, value]` pair; a verified state; a snapshot chunk; a snapshot reader; a snapshot; a delta; a
-; replica. JLVM: a program; a program or a compiled program; a compiled program; host bindings; a published gas
-; schedule.
+; replica. JLVM: a program; a compiled program; host bindings; a published gas schedule; a program or a program's
+; text or canonical CBOR (TypeScript `Program | Input`); a program, a compiled program, or a program's text or
+; canonical CBOR; a value, or data's text or canonical CBOR; a program's or data's text or canonical CBOR (Java
+; `Jlvm.Input`).
 host-type =
   "boolean" / "integer" / "natural" / "number" / "wholeNumber" / "int64" / "safeSize" / "uint32" / "uint64" / "text" /
   "scalarText" / "character" / "bytes" / "function" / "array" / "iterable" / "iteratorResult" / "record" / "map" /
@@ -612,7 +614,8 @@ host-type =
   "verifiedTrieProof" / "trieRecord" / "trieEntry" / "keyValue" / "keyValueHash" / "stateKey" / "stateNamespace" /
   "versionKey" / "versionedTrie" / "versionedHead" / "versionedTrieProof" / "versionRoot" / "stateEntry" /
   "verifiedState" / "snapshotChunk" / "snapshotReader" / "snapshot" / "delta" / "replica" /
-  "program" / "programOrCompiled" / "compiledProgram" / "bindings" / "gasSchedule"
+  "program" / "compiledProgram" / "bindings" / "gasSchedule" / "programSource" / "givenProgram" / "givenData" /
+  "input"
 
 ; Why a value has no canonical encoding within a limit (each SDK's encoder; the reference's `Cbor.TooLarge`): it is
 ; longer than the limit, or (TypeScript, Java) an argument is not of its type.

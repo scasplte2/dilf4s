@@ -27,7 +27,7 @@ fn load() -> JlvmVectors {
     JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v3.json does not fit its schema: {e}"))
 }
 
-/// Every program of the vectors that parses (the refused ones exactly `jlvm_parse_refusals_v2.tsv`'s, and each alias
+/// Every program of the vectors that parses (the refused ones exactly `jlvm_parse_refusals_v3.tsv`'s, and each alias
 /// row's two texts): its rendering parses back to the same program, with the same canonical encoding, and rendering
 /// that program gives the same text.
 #[test]
@@ -42,7 +42,7 @@ fn every_vector_program_reads_back_from_its_rendering() {
         assert_eq!(render(&back).unwrap(), surface, "rendering is a fixed point");
         rendered += 1;
     }
-    assert_eq!(rendered, 3432, "programs rendered, aliases included");
+    assert_eq!(rendered, 3486, "programs rendered, aliases included");
 }
 
 #[test]

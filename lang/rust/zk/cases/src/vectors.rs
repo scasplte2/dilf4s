@@ -981,7 +981,9 @@ fn jlvm_named(v: &JlvmVectors, c: &JlvmCase) -> Result<Named, VectorError> {
     };
     let case = Case::Jlvm {
         program: c.program.clone(),
+        program_cbor: c.program_cbor.as_deref().map(bytes).transpose()?,
         data: c.data.clone(),
+        data_cbor: c.data_cbor.as_deref().map(bytes).transpose()?,
         env: c.env.iter().flatten().map(|(k, x)| (k.clone(), x.clone())).collect(),
         built: c
             .built

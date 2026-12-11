@@ -20,7 +20,7 @@ fn render(io: &IoCharges) -> String {
     [
         BEGIN.to_owned(),
         String::new(),
-        format!("Schedule v2, inputs and results (provisional): {line}."),
+        format!("Schedule v2, inputs and results: {line}."),
         String::new(),
         END.to_owned(),
     ]

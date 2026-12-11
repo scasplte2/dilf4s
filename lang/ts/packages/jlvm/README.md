@@ -1,26 +1,32 @@
 # @kd5ujc/dilf4s-jlvm
 
 The dilf4s JLVM in TypeScript: the strict, deterministic, gas-metered expression language of
-[`docs/specs/jlvm.md`](../../../../docs/specs/jlvm.md) (language version 1, gas schedule version 1), giving the same
+[`docs/specs/jlvm.md`](../../../../docs/specs/jlvm.md) (language version 1, gas schedule version 2), giving the same
 values, errors and gas as the Scala reference (`lang/scala/jlvm/`) and the Rust crate (`lang/rust/jlvm`). The conformance vectors
 `shared/vectors/jlvm_v3.json` are its gate.
 
 ```ts
-import { parse, parseValue, evaluate } from "@kd5ujc/dilf4s-jlvm";
+import { Input, evaluate } from "@kd5ujc/dilf4s-jlvm";
 
-const program = parse('{"+": [1, {"var": "x"}]}');
-const data = parseValue('{"x": 2}');
+const program = Input.text('{"+": [1, {"var": "x"}]}');
+const data = Input.text('{"x": 2}');
 if (program.ok && data.ok) {
   const outcome = evaluate(program.value, data.value, { gasLimit: 10_000 });
-  // { ok: true, value: { gasUsed, result: { ok: true, value: 3 }, warnings: [] } }
+  // { ok: true, value: { gasUsed: 5623, result: { ok: true, value: 3 }, warnings: [] } }
 }
 ```
 
 - `parse` reads a program's JSON surface (aliases included), and `render` writes it back exactly. `fromCanonical` and
   `decode` read its canonical form (`shared/schemas/jlvm.cddl`). A `Program` is bounded in size and depth, has one
   canonical form, and its `id()` is `taggedHash("dilf4s/jlvm/program/v1", cbor(program))`.
-- `compile` checks the special forms. `evaluate` runs a program or compiled program against data, with host bindings
-  (`env`, a canonical map) and a gas limit. It reports the gas used whether it succeeds or fails.
+- `Input.text` and `Input.cbor` hold a program or data as a host gives it, JSON text or canonical CBOR, read only
+  inside an evaluation. `compile` checks the special forms of a `Program`, or reads an `Input` within a gas limit,
+  charged as an evaluation charges it. `evaluate` runs a program, a compiled program or an `Input` against data (a
+  value or an `Input`), with host bindings (`env`, a canonical map) and a gas limit. It reports the gas used whether it
+  succeeds or fails.
+- Each input is charged as given (spec section 7, "Inputs and results"): its text's or encoding's bytes, from the
+  length before any byte is read, then each literal's exponent or rational as it is read. A `Program` or a value is
+  charged as its canonical CBOR, and a compiled program as the read that made it, again with every evaluation.
 - Every failure is a typed result: the generated `JlvmError` (kind, `op`, `cause`), or `TypeMismatch` for an argument
   of the wrong type. Nothing throws.
 

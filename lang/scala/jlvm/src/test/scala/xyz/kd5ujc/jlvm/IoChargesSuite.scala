@@ -30,7 +30,7 @@ object IoChargesTable {
     List(
       Begin,
       "",
-      "Schedule v2, inputs and results (provisional): " + rates.map { case (k, g) => s"`$k` ${g.value}" }.mkString(", ") + ".",
+      "Schedule v2, inputs and results: " + rates.map { case (k, g) => s"`$k` ${g.value}" }.mkString(", ") + ".",
       "",
       End
     ).mkString("\n")
@@ -116,7 +116,8 @@ object IoChargesSuite extends SimpleIOSuite {
 
 /**
  * A schedule with [[IoCharges]] charges the returned value per byte of its encoding, last, measured only as far as the
- * gas left pays for. No published schedule has them yet, so these run schedule v1 with schedule v2's rates.
+ * gas left pays for. These run schedule v2's operations with its result rate alone, against the same operations with
+ * none, so the inputs' charges do not move the gas compared.
  */
 object IoChargesEvaluationSuite extends weaver.IOSuite {
 
@@ -128,7 +129,11 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
   type Res = Jlvm
   def sharedResource: Resource[IO, Jlvm] = Resource.eval(Jlvm.load[IO])
 
-  private val WithIo = GasSchedule.V2.copy(io = Some(IoCharges.V2))
+  /** Schedule v2's operations with no input or result charge: the baseline the result charge is measured against. */
+  private val NoIo = GasSchedule.V2.copy(io = None)
+
+  /** Schedule v2's operations with its result charge alone, so the inputs' charges do not move the gas compared. */
+  private val WithIo = GasSchedule.V2.copy(io = Some(IoCharges.Free.copy(resultByte = IoCharges.V2.resultByte)))
   private val Limit = GasLimit.Default.amount.value
 
   private def program(json: String): Program = Parser.parse(json).fixture
@@ -146,7 +151,7 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
   test("a result whose encoding the gas left pays for exactly passes; one gas less is OutOfGas, measured from its length") { jlvm =>
     IO {
       val data = doubled(2)
-      val used = run(jlvm, data, GasSchedule.V2).gasUsed.value
+      val used = run(jlvm, data, NoIo).gasUsed.value
       val bytes = Cbor.encode(data).map(_.size).fixture
       val exact = run(jlvm, data, WithIo, used + 27L * bytes)
       val short = run(jlvm, data, WithIo, used + 27L * bytes - 1L)
@@ -161,7 +166,7 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
   test("a result within the gas left pays resultByte per byte of its encoding") { jlvm =>
     IO {
       val data = doubled(2)
-      val v1 = run(jlvm, data, GasSchedule.V2)
+      val v1 = run(jlvm, data, NoIo)
       val v2 = run(jlvm, data, WithIo)
       val bytes = Cbor.encode(data).map(_.size).fixture
       expect
@@ -174,7 +179,7 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
   test("a shared result whose encoding the gas left cannot pay for is OutOfGas, one byte past what it pays for") { jlvm =>
     IO {
       val data = doubled(12)
-      val v1 = run(jlvm, data, GasSchedule.V2)
+      val v1 = run(jlvm, data, NoIo)
       val v2 = run(jlvm, data, WithIo)
       val payable = (Limit - v1.gasUsed.value) / 27L
       expect
@@ -190,7 +195,7 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
   test("a failure pays no result charge") { jlvm =>
     IO {
       val failing = program("""{"/":[1,0]}""")
-      val v1 = jlvm.evaluate(failing, CanonicalValue.CNull, Map.empty, Config(schedule = GasSchedule.V2))
+      val v1 = jlvm.evaluate(failing, CanonicalValue.CNull, Map.empty, Config(schedule = NoIo))
       val v2 = jlvm.evaluate(failing, CanonicalValue.CNull, Map.empty, Config(schedule = WithIo))
       expect(v1.result.isLeft, "1/0 fails").and(expect.same(v1.result, v2.result)).and(expect.eql(v1.gasUsed.value, v2.gasUsed.value))
     }

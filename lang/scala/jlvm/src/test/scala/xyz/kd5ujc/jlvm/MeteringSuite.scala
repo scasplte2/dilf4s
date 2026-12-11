@@ -27,7 +27,11 @@ object MeteringSuite extends IOSuite {
   type Res = Jlvm
   def sharedResource: Resource[IO, Jlvm] = Resource.eval(Jlvm.load[IO])
 
-  private val S = GasSchedule.V2
+  /**
+   * Schedule v2's operation costs without its input and result charges: this suite pins what the operations charge,
+   * which the inputs' and the result's charges (IoChargesSuite, and the vectors) only add to.
+   */
+  private val S = GasSchedule.V2.copy(io = None)
 
   private def get[A](e:     Either[?, A]): A = e.fixture
   private def t(s:          String): CanonicalValue = get(CanonicalValue.text(s))
@@ -36,7 +40,7 @@ object MeteringSuite extends IOSuite {
   private def program(json: String): Program = get(Parser.parse(json))
 
   private def eval(jlvm: Jlvm, p: Program, data: CanonicalValue, limit: Long = GasLimit.Default.amount.value): Outcome =
-    jlvm.evaluate(p, data, Map.empty, Config(limit = GasLimit(Gas(limit))))
+    jlvm.evaluate(p, data, Map.empty, Config(limit = GasLimit(Gas(limit)), schedule = S))
 
   private def isLimit(r: Either[JlvmError, ?]): Boolean = r match {
     case Left(JlvmError.Limit(_)) => true
@@ -74,7 +78,7 @@ object MeteringSuite extends IOSuite {
         val kernels = counting(names)
         val compiled = get(Compiled(p, kernels))
         val before = names.get
-        val result = jlvm.evaluate(compiled, data, Map.empty, Config(), kernels)
+        val result = jlvm.evaluate(compiled, data, Map.empty, Config(schedule = S), kernels)
         (result, names.get - before)
       }
     }
@@ -240,7 +244,7 @@ object MeteringSuite extends IOSuite {
           )
           .map(_._1)
         val kernels = Kernels.Default.copy(key = v => { keyed.incrementAndGet(); Values.sortKey(v) })
-        val o = jlvm.evaluate(get(Compiled(intersect, kernels)), data, Map.empty, Config(), kernels)
+        val o = jlvm.evaluate(get(Compiled(intersect, kernels)), data, Map.empty, Config(schedule = S), kernels)
         expect
           .same(Right(false), generic)
           .and(expect.same(1L, consumed.get))
@@ -259,7 +263,7 @@ object MeteringSuite extends IOSuite {
       case v                                  => Values.sortKey(v)
     })
     val big = arr(Vector(bigText))
-    def run(p: String, data: CanonicalValue) = jlvm.evaluate(get(Compiled(program(p), kernels)), data, Map.empty, Config(), kernels).result
+    def run(p: String, data: CanonicalValue) = jlvm.evaluate(get(Compiled(program(p), kernels)), data, Map.empty, Config(schedule = S), kernels).result
     def limit(o: Either[JlvmError, CanonicalValue]) = o match {
       case Left(JlvmError.Limit(_)) => success
       case other                    => failure(s"expected a Limit, got $other")
@@ -287,7 +291,7 @@ object MeteringSuite extends IOSuite {
     val nothing = arr(Vector(CNull))
     val bound = arr(Vector.fill(Values.MaxDedupElements)(CNull))
     def run(p: String, data: CanonicalValue, kernels: Kernels) =
-      jlvm.evaluate(get(Compiled(program(p), kernels)), data, Map.empty, Config(limit = GasLimit(Gas(1L << 40))), kernels).result
+      jlvm.evaluate(get(Compiled(program(p), kernels)), data, Map.empty, Config(limit = GasLimit(Gas(1L << 40)), schedule = S), kernels).result
     def refused(op: Op) = Left(JlvmError.Limit(JlvmError.LimitReason.DedupElements(op, Values.MaxDedupElements)))
     val unique = """{"unique": {"var": "a"}}"""
     val intersect = """{"intersect": [{"var": "a"}, {"var": "b"}]}"""
@@ -774,7 +778,7 @@ object MeteringSuite extends IOSuite {
     val sum = program("""{"+": [1, 2]}""")
     val twice = program("""{"let": [[["x", 1], ["x", 2]], 1]}""")
     def run(p: Program, limit: Long, d: Config.Driver) =
-      jlvm.evaluate(p, CNull, Map.empty, Config(limit = GasLimit.of(limit), driver = d))
+      jlvm.evaluate(p, CNull, Map.empty, Config(limit = GasLimit.of(limit), schedule = S, driver = d))
     val max = GasLimit.Max.amount.value
     IO(
       expect
@@ -810,7 +814,7 @@ object MeteringSuite extends IOSuite {
    */
   private def refusedAfter(jlvm: Jlvm, p: Program, data: CanonicalValue, limit: Long, required: Long, whole: Long, what: String) =
     Config.Driver.values.toList.foldMap { d =>
-      val out = jlvm.evaluate(p, data, Map.empty, Config(limit = GasLimit.of(limit), driver = d))
+      val out = jlvm.evaluate(p, data, Map.empty, Config(limit = GasLimit.of(limit), schedule = S, driver = d))
       expect
         .same(Left(JlvmError.OutOfGas(required, limit)), out.result)
         .and(expect.same(limit, out.gasUsed.value))
@@ -820,7 +824,7 @@ object MeteringSuite extends IOSuite {
   /** The exact value and gas used at `limit`, under every driver: a charge that is payable is paid in full. */
   private def paidAt(jlvm: Jlvm, p: Program, data: CanonicalValue, limit: Long, value: CanonicalValue) =
     Config.Driver.values.toList.foldMap { d =>
-      val out = jlvm.evaluate(p, data, Map.empty, Config(limit = GasLimit.of(limit), driver = d))
+      val out = jlvm.evaluate(p, data, Map.empty, Config(limit = GasLimit.of(limit), schedule = S, driver = d))
       expect.same(Right(value), out.result).and(expect.same(limit, out.gasUsed.value))
     }
 

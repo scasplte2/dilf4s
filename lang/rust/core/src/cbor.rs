@@ -9,6 +9,7 @@ use num_traits::One;
 
 use crate::error::{CanonicalError, NonCanonicalReason, UnsupportedItem, size};
 use crate::hash::{Hasher, Hashing};
+use crate::metering::{self, Allowance, InputCharge, Stopped, Unlimited};
 use crate::value::{
     Array, Entries, MAX_DEPTH, MAX_INTEGER_BITS, MAX_RATIONAL_BITS, Map, Rational, Text, Value, bit_length,
 };
@@ -188,6 +189,12 @@ pub fn encode_within(value: &Value, max_bytes: usize) -> Result<Vec<u8>, TooLarg
 /// bounds and the refusal of [`encode_within`].
 pub fn encoded_len_within(value: &Value, max_bytes: usize) -> Result<usize, TooLarge> {
     within(value, max_bytes, None)
+}
+
+/// The length of `value`'s canonical encoding if it is at most `max` bytes, with no ceiling but `max`: the walk stops
+/// once it passes it.
+pub(crate) fn measured_within(value: &Value, max: usize) -> Option<usize> {
+    budgeted(value.weight(), max, None, |sink| write_value(sink, value)).ok()
 }
 
 /// [`encode_within`] and [`encoded_len_within`].
@@ -395,7 +402,7 @@ fn write_text<S: Sink>(out: &mut S, s: &str) -> Result<(), S::Error> {
 }
 
 /// A length as a CBOR argument; `usize` is at most 64 bits on every supported target.
-fn length(n: usize) -> u64 {
+pub(crate) fn length(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
@@ -467,7 +474,21 @@ pub fn decode(bytes: &[u8]) -> Result<Value, CanonicalError> {
 /// [`decode`] with a lower nesting limit (it never exceeds [`MAX_DEPTH`]). The decoder keeps its own frame stack,
 /// so input of any nesting is a typed error, never a stack overflow.
 pub fn decode_with_limit(bytes: &[u8], max_depth: usize) -> Result<Value, CanonicalError> {
-    decode_with(bytes, max_depth, &Rational::new, &magnitude)
+    metering::unlimited(decode_with(bytes, max_depth, &Rational::new, &magnitude, &mut Unlimited))
+}
+
+/// [`decode_with_limit`], taking each non-integer rational's charge ([`InputCharge::Rational`]) from `allowance` once
+/// its shape is checked and before its gcd: the first charge it refuses stops the read there (docs/specs/jlvm.md
+/// section 7, "Inputs and results").
+///
+/// # Errors
+/// The bytes are refused ([`Stopped::Refused`]), or a charge is ([`Stopped::Exhausted`]).
+pub fn decode_metered<A: Allowance>(
+    bytes: &[u8],
+    max_depth: usize,
+    allowance: &mut A,
+) -> Result<Value, Stopped<A::Stop>> {
+    decode_with(bytes, max_depth, &Rational::new, &magnitude, allowance)
 }
 
 /// What builds a decoded rational from parts within [`MAX_RATIONAL_BITS`]: [`Rational::new`], which runs the one gcd
@@ -483,14 +504,15 @@ fn magnitude(b: &[u8]) -> BigInt {
     BigInt::from_bytes_be(Sign::Plus, b)
 }
 
-/// [`decode_with_limit`], building rationals with `reduce` and bignums' magnitudes with `magnitude`.
-fn decode_with(
+/// [`decode_metered`], building rationals with `reduce` and bignums' magnitudes with `magnitude`.
+fn decode_with<S>(
     bytes: &[u8],
     max_depth: usize,
     reduce: Reduce<'_>,
     magnitude: Magnitude<'_>,
-) -> Result<Value, CanonicalError> {
-    Decoder { input: bytes, max_depth: max_depth.min(MAX_DEPTH), stack: Vec::new(), reduce, magnitude }.run()
+    allowance: &mut dyn Allowance<Stop = S>,
+) -> Result<Value, Stopped<S>> {
+    Decoder { input: bytes, max_depth: max_depth.min(MAX_DEPTH), stack: Vec::new(), reduce, magnitude, allowance }.run()
 }
 
 /// The Java `bitLength` of a bignum's integer from its magnitude's bytes, `b[0]` non-zero: 8 bits per byte after the
@@ -509,8 +531,21 @@ struct Head {
 
 enum Item {
     Scalar(Value),
+    /// A rational whose shape is checked, not yet its lowest terms: its parts, their encoded widths
+    /// ([`InputCharge::Rational`]), and where it starts.
+    Fraction {
+        numerator: Part,
+        denominator: Part,
+        pos: usize,
+    },
     OpenArray(u64),
     OpenMap(u64),
+}
+
+/// A rational's numerator or denominator and its encoded width.
+struct Part {
+    value: BigInt,
+    width: u64,
 }
 
 /// A key read, waiting for its value: the key and the span of its encoding.
@@ -525,12 +560,13 @@ enum Frame {
     Map { remaining: u64, entries: Vec<(Text, Value)>, last_key: Option<(usize, usize)>, pending: Option<PendingKey> },
 }
 
-struct Decoder<'a> {
+struct Decoder<'a, S> {
     input: &'a [u8],
     max_depth: usize,
     stack: Vec<Frame>,
     reduce: Reduce<'a>,
     magnitude: Magnitude<'a>,
+    allowance: &'a mut dyn Allowance<Stop = S>,
 }
 
 /// What to do after a value is complete: read the next item at an offset, or finish.
@@ -539,15 +575,30 @@ enum Next {
     Done(Value),
 }
 
-impl Decoder<'_> {
-    fn run(mut self) -> Result<Value, CanonicalError> {
+impl<S> Decoder<'_, S> {
+    fn run(mut self) -> Result<Value, Stopped<S>> {
         let mut pos = 0;
         loop {
             let (item, end) = self.read_item(pos)?;
             let value = match item {
                 Item::Scalar(v) => v,
+                Item::Fraction { numerator, denominator, pos: at } => {
+                    // the charge before the gcd, and the gcd's refusal after it (docs/specs/jlvm.md section 7)
+                    self.allowance
+                        .take(InputCharge::Rational {
+                            numerator_width: numerator.width,
+                            denominator_width: denominator.width,
+                        })
+                        .map_err(Stopped::Exhausted)?;
+                    (self.reduce)(numerator.value, denominator.value).map(Value::Rational).ok_or(
+                        CanonicalError::NonCanonical {
+                            offset: size(at),
+                            reason: NonCanonicalReason::RationalNotReduced,
+                        },
+                    )?
+                }
                 _ if self.stack.len() >= self.max_depth => {
-                    return Err(CanonicalError::DepthExceeded { limit: size(self.max_depth) });
+                    return Err(CanonicalError::DepthExceeded { limit: size(self.max_depth) }.into());
                 }
                 Item::OpenArray(0) => Value::Array(Array::new(Vec::new())?),
                 Item::OpenMap(0) => Value::Map(Map::from_sorted(Vec::new())?),
@@ -644,7 +695,7 @@ impl Decoder<'_> {
             }
             MAJOR_ARRAY => self.count(end, argument, 1).map(|n| (Item::OpenArray(n), end)),
             MAJOR_MAP => self.count(end, argument, 2).map(|n| (Item::OpenMap(n), end)),
-            MAJOR_TAG => self.read_tagged(pos, argument, end).map(|(v, e)| (Item::Scalar(v), e)),
+            MAJOR_TAG => self.read_tagged(pos, argument, end),
             _ => match argument {
                 20 => Ok((Item::Scalar(Value::Bool(false)), end)),
                 21 => Ok((Item::Scalar(Value::Bool(true)), end)),
@@ -692,12 +743,12 @@ impl Decoder<'_> {
         }
     }
 
-    fn read_tagged(&self, pos: usize, tag: u64, end: usize) -> Result<(Value, usize), CanonicalError> {
+    fn read_tagged(&self, pos: usize, tag: u64, end: usize) -> Result<(Item, usize), CanonicalError> {
         match tag {
             TAG_POSITIVE_BIGNUM | TAG_NEGATIVE_BIGNUM => {
                 let too_wide = CanonicalError::IntegerTooWide { limit: MAX_INTEGER_BITS };
                 let (n, e) = self.read_bignum(pos, tag, end, MAX_INTEGER_BITS, too_wide)?;
-                Ok((Value::integer(n)?, e))
+                Ok((Item::Scalar(Value::integer(n)?), e))
             }
             TAG_RATIONAL => self.read_rational(pos, end),
             _ => Err(CanonicalError::Unsupported { offset: size(pos), item: UnsupportedItem::Tag { tag } }),
@@ -731,9 +782,10 @@ impl Decoder<'_> {
         }
     }
 
-    /// In order: the pair, the numerator and its width, the denominator and its width, the denominator's range, and
-    /// last the one gcd that checks lowest terms (docs/specs/conformance.md section 5).
-    fn read_rational(&self, pos: usize, end: usize) -> Result<(Value, usize), CanonicalError> {
+    /// In order: the pair, the numerator and its width, the denominator and its width, the denominator's range
+    /// (docs/specs/conformance.md section 5). Lowest terms, the one gcd, is checked by the caller, after the
+    /// rational's charge.
+    fn read_rational(&self, pos: usize, end: usize) -> Result<(Item, usize), CanonicalError> {
         let non_canonical = |reason| CanonicalError::NonCanonical { offset: size(pos), reason };
         let pair = self.read_head(end)?;
         if pair.major != MAJOR_ARRAY || pair.argument != 2 {
@@ -741,24 +793,25 @@ impl Decoder<'_> {
         }
         let (numerator, after_numerator) = self.read_part(pair.end)?;
         let (denominator, after) = self.read_part(after_numerator)?;
-        if denominator < BigInt::from(2) {
+        if denominator.value < BigInt::from(2) {
             return Err(non_canonical(NonCanonicalReason::RationalDenominator));
         }
-        (self.reduce)(numerator, denominator)
-            .map(|r| (Value::Rational(r), after))
-            .ok_or_else(|| non_canonical(NonCanonicalReason::RationalNotReduced))
+        Ok((Item::Fraction { numerator, denominator, pos }, after))
     }
 
     /// A rational's numerator or denominator, refused when wider than [`MAX_RATIONAL_BITS`]: a bignum's width is
     /// checked from its length, before it is built and before any gcd, so a wide part costs no more than reading it.
-    fn read_part(&self, pos: usize) -> Result<(BigInt, usize), CanonicalError> {
+    /// Its encoded width is the head argument's for a part in its head, the payload's for a bignum.
+    fn read_part(&self, pos: usize) -> Result<(Part, usize), CanonicalError> {
         let Head { major, argument, end } = self.read_head(pos)?;
+        let head = length(end.saturating_sub(pos).saturating_sub(1));
         match (major, argument) {
-            (MAJOR_UNSIGNED, n) => Ok((BigInt::from(n), end)),
-            (MAJOR_NEGATIVE, n) => Ok((-BigInt::from(n) - BigInt::one(), end)),
+            (MAJOR_UNSIGNED, n) => Ok((Part { value: BigInt::from(n), width: head }, end)),
+            (MAJOR_NEGATIVE, n) => Ok((Part { value: -BigInt::from(n) - BigInt::one(), width: head }, end)),
             (MAJOR_TAG, t @ (TAG_POSITIVE_BIGNUM | TAG_NEGATIVE_BIGNUM)) => {
                 let too_wide = CanonicalError::RationalTooWide { limit: MAX_RATIONAL_BITS };
                 self.read_bignum(pos, t, end, MAX_RATIONAL_BITS, too_wide)
+                    .map(|(value, e)| (Part { width: metering::part_width(&value), value }, e))
             }
             _ => {
                 Err(CanonicalError::NonCanonical { offset: size(pos), reason: NonCanonicalReason::RationalNotInteger })
@@ -826,7 +879,13 @@ mod tests {
             widest.set(widest.get().max(bit_length(&n)).max(bit_length(&d)));
             Rational::new(n, d)
         };
-        let decoded = decode_with(bytes, MAX_DEPTH, &reduce, &super::magnitude);
+        let decoded = crate::metering::unlimited(decode_with(
+            bytes,
+            MAX_DEPTH,
+            &reduce,
+            &super::magnitude,
+            &mut crate::metering::Unlimited,
+        ));
         (decoded, calls.get(), widest.get())
     }
 
@@ -911,7 +970,13 @@ mod tests {
             widest.set(widest.get().max(b.len()));
             super::magnitude(b)
         };
-        let decoded = decode_with(bytes, MAX_DEPTH, &Rational::new, &magnitude);
+        let decoded = crate::metering::unlimited(decode_with(
+            bytes,
+            MAX_DEPTH,
+            &Rational::new,
+            &magnitude,
+            &mut crate::metering::Unlimited,
+        ));
         (decoded, calls.get(), widest.get())
     }
 
