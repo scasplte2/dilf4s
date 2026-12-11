@@ -7,18 +7,7 @@ import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalWire.given
-import xyz.kd5ujc.core.canonical.{
-  BuiltValues,
-  Canonical,
-  CanonicalEntries,
-  CanonicalError,
-  CanonicalGens,
-  CanonicalJson,
-  CanonicalValue,
-  Cbor,
-  Codec,
-  WireProjection
-}
+import xyz.kd5ujc.core.canonical._
 import xyz.kd5ujc.core.hash._
 import xyz.kd5ujc.core.vectors.VectorJson.{arr, num, obj, str}
 import xyz.kd5ujc.models.canonical_vectors.CanonicalLimitEncoding
