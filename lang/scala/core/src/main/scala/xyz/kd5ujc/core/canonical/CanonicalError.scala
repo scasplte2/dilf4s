@@ -111,7 +111,7 @@ enum SchemaReason {
     case ByteLength(actual, _, _)         => s"byte string of $actual bytes outside the schema size"
     case TextLength(actual, _, _)         => s"text of $actual UTF-8 bytes outside the schema size"
     case ArrayLength(actual, _, _)        => s"array of $actual elements outside the schema size"
-    case PatternMismatch(pattern, actual) => s"$actual does not match ${pattern.regex.regex}"
+    case PatternMismatch(pattern, actual) => s"$actual does not match ${pattern.source}"
     case Misuse(misuse)                   => s"the codec misused: ${misuse.wire}"
   }
 }

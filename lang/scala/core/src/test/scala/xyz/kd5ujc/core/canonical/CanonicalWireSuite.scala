@@ -50,10 +50,10 @@ object CanonicalWireSuite extends SimpleIOSuite {
     cases.foldLeft(expect.same(9, cases.size)) { case (acc, (native, view)) => acc.and(expect.same(view, project(native))) }
   }
 
-  pureTest("each profile pattern projects onto the member written as its regex") {
+  pureTest("each profile pattern projects onto the member written as its source") {
     expect.same(
       TextPattern.values.toList.map(p => Some(project[TextPattern, wire.ProfilePattern](p))),
-      TextPattern.values.toList.map(p => wire.ProfilePattern.fromWire(p.regex.regex))
+      TextPattern.values.toList.map(p => wire.ProfilePattern.fromWire(p.source))
     )
   }
 

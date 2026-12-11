@@ -11,6 +11,7 @@ import { blake2b } from "@noble/hashes/blake2.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { keccak_256, sha3_256, sha3_512 } from "@noble/hashes/sha3.js";
 
+import { isDigit, isLowerDigit } from "./ascii.js";
 import { bytesLength, onePassView, ownCopy, UNBOUNDED } from "./bytes.js";
 
 /**
@@ -495,8 +496,30 @@ export function digest(algorithm: HashAlgorithm, data: Uint8Array): Result<Uint8
   return absorb(h, view, view.length) ? ok(h.digest()) : err(argumentType("bytes", 1));
 }
 
-/** The DomainTag grammar of section 4. Without the `m` flag, `$` matches only at the very end, as Java's `matches`. */
-const DOMAIN_TAG = /^[a-z0-9]+(\/[a-z0-9][a-z0-9._-]*)*\/v[0-9]+$/;
+/**
+ * Whether `tag` is the DomainTag grammar of section 4, `[a-z0-9]+(/[a-z0-9][a-z0-9._-]*)*` then `/v[0-9]+`, whole. One
+ * pass over its `/`-separated parts, as the Scala reference reads it: V8's backtracking engine stacks each repetition
+ * of a group, so the regular expression threw `RangeError` on a tag of about 2.5 million segments (Node 22).
+ */
+function isDomainTagText(tag: string): boolean {
+  const first = tag.indexOf("/");
+  const last = tag.lastIndexOf("/");
+  // the name and the version, at least
+  if (first <= 0) return false;
+  for (let i = 0; i < first; i++) if (!isLowerDigit(tag.charCodeAt(i))) return false;
+  if (tag.length - last < 3 || tag.charCodeAt(last + 1) !== 0x76) return false;
+  for (let i = last + 2; i < tag.length; i++) if (!isDigit(tag.charCodeAt(i))) return false;
+  // each segment between them; `start` is the first index of the segment `i` is in
+  let start = first + 1;
+  for (let i = first + 1; i <= last; i++) {
+    const c = tag.charCodeAt(i);
+    if (c === 0x2f) {
+      if (i === start) return false;
+      start = i + 1;
+    } else if (!isLowerDigit(c) && (i === start || (c !== 0x2e && c !== 0x5f && c !== 0x2d))) return false;
+  }
+  return true;
+}
 
 let isTag!: (x: unknown) => x is DomainTag;
 
@@ -540,11 +563,11 @@ export class DomainTag {
 
   /**
    * The tag, if it matches the grammar (`InvalidDomainTag`, previewed). A JavaScript caller's tag that is not a string is
-   * a `TypeMismatch`, never converted (a regular expression would run its `toString`).
+   * a `TypeMismatch`, never converted (reading it as text would run its `toString`).
    */
   static of(tag: string): Result<DomainTag, HashErrorOf<"InvalidDomainTag"> | TypeMismatch> {
     if (typeof (tag as unknown) !== "string") return err(argumentType("text", 0));
-    return DOMAIN_TAG.test(tag) ? ok(new DomainTag(TAG_KEY, tag)) : err({ kind: "InvalidDomainTag", tag: Preview.of(tag) });
+    return isDomainTagText(tag) ? ok(new DomainTag(TAG_KEY, tag)) : err({ kind: "InvalidDomainTag", tag: Preview.of(tag) });
   }
 }
 Object.freeze(DomainTag);

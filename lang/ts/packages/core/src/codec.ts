@@ -8,6 +8,7 @@
  * of the containers open (at most {@link MAX_DEPTH}), so no codec recurses on the native stack, however its schema nests
  * or refers to itself.
  */
+import { isDigit, isLowerDigit } from "./ascii.js";
 import { bitLengthOf, magnitudeBitsOf } from "./bigint.js";
 import { plainBytes } from "./bytes.js";
 import { byteLimit, tooLarge } from "./budget.js";
@@ -702,20 +703,56 @@ export type TextPattern = "([0-9a-f]{2})*" | "0x([0-9a-f]{2})*" | "0|[1-9][0-9]*
 
 const PATTERNS: readonly unknown[] = Object.freeze(["([0-9a-f]{2})*", "0x([0-9a-f]{2})*", "0|[1-9][0-9]*", "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"] satisfies TextPattern[]);
 
-const lowerHex = (s: string): boolean => s.length % 2 === 0 && /^[0-9a-f]*$/.test(s);
+/** Whether `s` from `from` is lowercase hex of whole bytes. */
+function lowerHex(s: string, from: number): boolean {
+  if ((s.length - from) % 2 !== 0) return false;
+  for (let i = from; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (!isDigit(c) && !(c >= 0x61 && c <= 0x66)) return false;
+  }
+  return true;
+}
 
-/** Whether the whole of `text` matches `pattern`. */
+/** Whether `s` is `0|[1-9][0-9]*`. */
+function decimal(s: string): boolean {
+  if (s === "0") return true;
+  if (s.length === 0 || s.charCodeAt(0) === 0x30) return false;
+  for (let i = 0; i < s.length; i++) if (!isDigit(s.charCodeAt(i))) return false;
+  return true;
+}
+
+/**
+ * Whether `s` is a state key's grammar (versioned-trie.md section 2), without the length limits the domain checks:
+ * every `/`-separated segment non-empty, `[a-z0-9]` then `[a-z0-9._-]`. One pass, as every SDK reads it: V8's
+ * backtracking engine stacks each repetition of a group, so the regular expression threw `RangeError` on a key of about
+ * 2.4 million segments (Node 22).
+ */
+function stateKey(s: string): boolean {
+  // the first index of the segment `i` is in
+  let start = 0;
+  for (let i = 0; i <= s.length; i++) {
+    if (i === s.length || s.charCodeAt(i) === 0x2f) {
+      if (i === start) return false;
+      start = i + 1;
+      continue;
+    }
+    const c = s.charCodeAt(i);
+    if (!isLowerDigit(c) && (i === start || (c !== 0x2e && c !== 0x5f && c !== 0x2d))) return false;
+  }
+  return true;
+}
+
+/** Whether the whole of `text` matches `pattern`: one pass over it, never a regular expression. */
 export function matches(pattern: TextPattern, text: string): boolean {
   switch (pattern) {
     case "([0-9a-f]{2})*":
-      return lowerHex(text);
+      return lowerHex(text, 0);
     case "0x([0-9a-f]{2})*":
-      return text.startsWith("0x") && lowerHex(text.slice(2));
+      return text.startsWith("0x") && lowerHex(text, 2);
     case "0|[1-9][0-9]*":
-      return /^(0|[1-9][0-9]*)$/.test(text);
-    // a versioned-trie state key's grammar (versioned-trie.md section 2), without the length limits the domain checks
+      return decimal(text);
     case "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*":
-      return /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*$/.test(text);
+      return stateKey(text);
   }
 }
 
