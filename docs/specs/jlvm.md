@@ -949,8 +949,9 @@ Schedule v2 adds five rates, each charged before the work it pays for, from a si
   encoding states them. `L(w)` is 0 for `w ≤ 8`, a value below 2^64 held in its head, and `⌈w/8⌉` otherwise, a
   bignum's payload in whole limbs of 8 bytes rounded up: a canonical bignum has at least 9 bytes (a shorter one is
   `BignumInRange`), so `L` is 2 or more for one, and payloads of `8k + 1` to `8k + 8` bytes count `k + 1`. A part in its
-  head counts no limbs because `GcdLimbs`' fixed 8 covers the slowest gcd of two such parts: on its 64 units,
-  `−(2^64 − 3)/(2^63 + 3)`, whose parts take the JVM's binary gcd 63 iterations, measures at most 4.12 gas a unit (run
+  head counts no limbs because `GcdLimbs`' fixed 8 covers their gcd at its slowest: on its 64 units,
+  `−(2^64 − 3)/(2^63 + 3)`, whose parts take the JVM's binary gcd 63 iterations (the most for 64-bit parts; a pair
+  taking 33 rather than 32 of them on two-int operands times the same), measures at most 4.12 gas a unit (run
   48667793456, whose bignum parts measure at most 4.21), `(2^63 + 1)/2^63` 2.40 and `1/3` 1.23. Charged when the decoder
   reaches the rational, before it is built or its gcd taken.
 - **Exponents.** `literalExponent` per unit of each number literal's exponent magnitude in a program's or the data's
@@ -971,7 +972,7 @@ evaluation, as a node does that reads the program with each call. They count tow
 charge; over the limit they are `OutOfGas`, and nothing past the charge is read.
 
 The rates are provisional until schedule v2 activates. They come from the hosted-runner calibration campaign of
-2026-12-02, `resultByte` from two of 2026-12-05 and `inputRationalLimbs2` from two of 2026-12-10: each case is the
+2026-12-02, `resultByte` from two of 2026-12-05 and `inputRationalLimbs2` from three of 2026-12-10: each case is the
 node's own work on an input or result of that kind (a program parsed or decoded and compiled, data parsed or decoded, a
 result measured and encoded), timed against the anchor as Calibration describes, and each rate is the highest process's
 gas per unit at the higher backend, rounded up. The JVM is the higher backend for every rate: Rust is about 1.7 to 1.8

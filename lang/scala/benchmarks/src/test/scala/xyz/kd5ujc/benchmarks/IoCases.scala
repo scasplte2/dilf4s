@@ -189,9 +189,9 @@ object IoCases {
    * pair whose larger part is 64k bits wide has both parts 8k bytes, the widest at their charge: 520, 512 and 112 down
    * to 24 bytes here, where gas per unit is highest (16 bytes measures lower on the JVM, the higher backend). The
    * 33-byte pair and the 33,219-bit parts (4153 bytes) are the narrowest at theirs. Parts held in their heads are
-   * charged the gcd limbs alone: `(2^64 - 3)/(2^63 + 3)` takes the JVM's binary gcd 63 iterations, 32 of them on
-   * two-int operands (`(2^63 + 1)/2^63` takes one), and its negation measures a little higher on both backends. Each
-   * count keeps a case's charge near its neighbours'.
+   * charged the gcd limbs alone: `(2^64 - 3)/(2^63 + 3)` takes the JVM's binary gcd 63 iterations, the most for 64-bit
+   * parts, 32 of them on two-int operands (a pair taking 33 times the same; `(2^63 + 1)/2^63` takes one), and its
+   * negation measures a little higher on both backends. Each count keeps a case's charge near its neighbours'.
    */
   private[benchmarks] def rationalCases: List[GasCase] = {
     // `n` rationals of a pair whose larger part is `bits` wide
