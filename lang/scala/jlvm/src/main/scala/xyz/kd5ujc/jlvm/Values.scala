@@ -150,8 +150,11 @@ object Values {
     case CMap(_)                => "object"
   }
 
-  /** Strict equality is structural equality of canonical values (`2.0` and `2` are the same number). */
-  def equal(a: CanonicalValue, b: CanonicalValue): Boolean = a == b
+  /**
+   * Strict equality is structural equality of canonical values (`2.0` and `2` are the same number), walked by
+   * [[CanonicalValue.same]]: its cost per unit of weight does not depend on what else the process has compared.
+   */
+  def equal(a: CanonicalValue, b: CanonicalValue): Boolean = CanonicalValue.same(a, b)
 
   /** Text compares by Unicode code point; numbers numerically; anything else cannot be ordered. */
   def compare(op: Op, a: CanonicalValue, b: CanonicalValue): Either[JlvmError, Int] =

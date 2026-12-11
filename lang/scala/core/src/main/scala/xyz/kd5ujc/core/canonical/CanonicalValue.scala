@@ -397,6 +397,104 @@ object CanonicalValue {
     }
   }
 
+  /**
+   * Whether `a` and `b` are the same value: the case classes' structural equality (`a == b`). Each pair is checked
+   * cheapest first: one object, then for containers the weights, depths and sizes both values cached when they were
+   * built (equal values have equal ones), then their elements in order, a map's entries in its keys' order (every
+   * [[KeyOrder]] orders keys alike). The first difference ends the walk, so it reads at most the smaller value's weight.
+   * Every test is on a concrete class and every size a field of one, and nothing calls `equals` on a value or the
+   * trait's members: no call here dispatches on the kinds of value the process has met elsewhere.
+   *
+   * A container's elements are compared in a tail-recursive loop, and only a pair of containers descends, so the walk
+   * holds one frame of [[same]] and one of its loop per level of nesting: at most [[MaxDepth]] levels, fewer than the
+   * derived equality's five calls a level. An explicit stack would allocate a frame for every pair of containers, which
+   * costs about twice the walk itself.
+   */
+  def same(a: CanonicalValue, b: CanonicalValue): Boolean =
+    (a eq b) || (a match {
+      case x: CArray =>
+        b match {
+          case y: CArray => x.weight == y.weight && x.depth == y.depth && x.values.size == y.values.size && sameItems(x.values, y.values)
+          case _         => false
+        }
+      case p: CMap =>
+        b match {
+          case q: CMap =>
+            p.weight == q.weight && p.depth == q.depth && p.entries.size == q.entries.size &&
+            sameEntries(p.entries.iterator, q.entries.iterator)
+          case _ => false
+        }
+      case CInt(m) =>
+        b match {
+          case CInt(n) => m.equals(n)
+          case _       => false
+        }
+      case _ => sameScalar(a, b)
+    })
+
+  /**
+   * Whether two arrays of one size have the same elements. One of at most [[ReadByIndex]] elements is one flat array
+   * inside its `Vector`, read by index; a larger one is read by iterators, which take each leaf array in turn instead of
+   * descending the tree for every element (as `Vector`'s own `sameElements` does).
+   */
+  private def sameItems(xs: Vector[CanonicalValue], ys: Vector[CanonicalValue]): Boolean =
+    if (xs.size <= ReadByIndex) sameAt(xs, ys, 0) else sameFrom(xs.iterator, ys.iterator)
+
+  private final val ReadByIndex = 32
+
+  /** Whether the elements of two arrays of one size are the same from position `i` on. */
+  @tailrec
+  private def sameAt(xs: Vector[CanonicalValue], ys: Vector[CanonicalValue], i: Int): Boolean =
+    i >= xs.size || (same(xs(i), ys(i)) && sameAt(xs, ys, i + 1))
+
+  /** Whether the rest of two arrays' elements, as many in each and read in step, are the same. */
+  @tailrec
+  private def sameFrom(xs: Iterator[CanonicalValue], ys: Iterator[CanonicalValue]): Boolean =
+    !xs.hasNext || (same(xs.next(), ys.next()) && sameFrom(xs, ys))
+
+  /**
+   * Whether the rest of two maps' entries, as many in each and read in step in their keys' order, have the same keys
+   * and values. The trees are read in place: a copy of the entries would cost more than comparing them.
+   */
+  @tailrec
+  private def sameEntries(xs: Iterator[(String, CanonicalValue)], ys: Iterator[(String, CanonicalValue)]): Boolean =
+    !xs.hasNext || {
+      val (k, x) = xs.next()
+      val (l, y) = ys.next()
+      k.equals(l) && same(x, y) && sameEntries(xs, ys)
+    }
+
+  /**
+   * Whether `x` and `y` are equal scalars of one kind, for the kinds [[same]] does not compare itself (it compares
+   * containers and integers, the commonest leaves, without a call).
+   */
+  private def sameScalar(x: CanonicalValue, y: CanonicalValue): Boolean =
+    x match {
+      // compared by `same` before it calls this; kept total, so it answers for any pair
+      case CArray(_) | CMap(_) | CInt(_) => same(x, y)
+      case CText(s) =>
+        y match {
+          case CText(t) => s.equals(t)
+          case _        => false
+        }
+      case CBytes(s) =>
+        y match {
+          case CBytes(t) => s.equals(t)
+          case _         => false
+        }
+      case CRational(p) =>
+        y match {
+          case CRational(q) => p.numerator.equals(q.numerator) && p.denominator.equals(q.denominator)
+          case _            => false
+        }
+      case CBool(p) =>
+        y match {
+          case CBool(q) => p == q
+          case _        => false
+        }
+      case CNull => y eq CNull
+    }
+
   private def withinDepth[A <: CanonicalValue](v: A): Either[CanonicalError, A] =
     Either.cond(v.depth <= MaxDepth, v, CanonicalError.DepthExceeded(MaxDepth))
 
