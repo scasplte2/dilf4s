@@ -23,21 +23,14 @@ object CodecRunSuite extends SimpleIOSuite {
           "a record of the codecs' entries"
         )
       )
-      .and(expect(!typeChecks("(CanonicalValue.CBool(true): Codec.Encoded)"), "a value as an encoding"))
-      .and(
-        expect(
-          !typeChecks("Codec.leveled[Boolean]((_, _) => CanonicalValue.CBool(true), CanonicalDecoder.bool)"),
-          "a value no step charged"
-        )
-      )
-      .and(expect(!typeChecks("(Some(\"a\" -> CanonicalValue.CBool(true)): Codec.Entry)"), "an entry no step charged"))
-      .and(
-        expect(
-          !typeChecks("(Codec.field(\"a\", Codec.bool, true, Codec.Level.Root): Option[(String, CanonicalValue)])"),
-          "an entry's value read"
-        )
-      )
       .and(expect(!typeChecks("Codec.Node.Built(CanonicalValue.CBool(true))"), "an instruction of the run built"))
+      .and(expect(!typeChecks("Codec.Field.Absent"), "an absent entry built"))
+      .and(
+        expect(
+          !typeChecks("Codec.Field.Keyed(\"a\", Codec.Node.Whole(CanonicalValue.CBool(true)))"),
+          "an entry built from an instruction of the run"
+        )
+      )
   }
 
   pureTest("a record of no fields and an array and a map of no members are each their own node, weighing 1") {
