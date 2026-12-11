@@ -11,7 +11,7 @@ validity proof, not a hiding one (§4).
 
 ## 1. The call
 
-A call is exactly the five things a JLVM result is a function of (`jlvm.md`):
+A call is exactly the six things a JLVM result is a function of (`jlvm.md`), the two versions in one item:
 
 - the program;
 - the input data;
