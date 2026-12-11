@@ -111,9 +111,10 @@ evolution (`conformance.md` §6).
 
 Every top-level section of every file. Counts are rows. Besides the 17 JSON files, `jlvm_parse_refusals_v2.tsv` lists
 the 74 `jlvm_v3.json` cases whose program text the parser refuses, each with its error kind (73 `Malformed`, one
-`Limit`); see `jlvm_v3.json` below. The files whose rows changed with the typed wire reasons are version 2 (`_v2`,
-their schemas' `"version": 2`); the four whose bytes did not change keep version 1, and `bloom_v1.json`, added since,
-is version 1. `vectors-v2.md` says what version 2 changes, file by file.
+`Limit`); see `jlvm_v3.json` below. A file's version is the number in its name and its schema's `"version"`, and
+each file counts its own: the files whose rows changed with the typed wire reasons became version 2, and those whose
+bytes changed on `main` since then version 3 (`sigma_dilf4s_v2.json`, at its second); `bloom_v1.json`, added since, is
+version 1. `vectors-v2.md` and `vectors-v3.md` say what each version changes, file by file.
 
 ### `bloom_v1.json` (`bloom.md`, `conformance.md` §6)
 
@@ -368,8 +369,10 @@ produce the value (`vectors-v2.md`, "The bit-length rows"): `IntegerLiteral` at 
 `decodings`), `UnknownEnumInteger` at -1, 4 and -4 (`trie_v3.json` `malformed`), `IntegerRange` at -2^64
 (`merkle_v3.json` `malformed`), and Poseidon Merkle `Depth` at -2^100, Poseidon `NonCanonical` at 2^254, `Position` at
 -4 and `NonTerminatingDecimal` at a numerator of 4 (`jlvm_v3.json`), beside the rows already there; every harness
-counts them exactly. The fields no vector input reaches (`schema-reason`'s `IntegerRange`, Merkle `HeadSize`,
-versioned-trie `ValueRange`, `OccupiedPosition`, `Wide`) stay pinned by each SDK's own tests. TypeScript's `IntValue` and `RationalValue` cache the magnitude's
+counts them exactly. Version 3 adds rows for two fields version 2 left to each SDK's tests (`vectors-v3.md`, "The
+bit-length rows"): Merkle `HeadSize` (`refusals_v3.json`) and `schema-reason`'s `IntegerRange`
+(`canonical_encoding_v3.json` `typedMaps`). The fields no vector input reaches (versioned-trie `ValueRange`,
+`OccupiedPosition`, `Wide`) stay pinned by each SDK's own tests. TypeScript's `IntValue` and `RationalValue` cache the magnitude's
 bit length as they are built (`magnitudeBits`, `numeratorMagnitudeBits`), so `pmt_verify`, `cat` and `join` name a
 refused integer without measuring it again. Rust's `GasLimit::requested` names a gas limit past 2^53 - 1 by the caller's
 own `u64` before a `Gas` saturates it at 2^63 - 1 (2^63 is 64 bits, not 63); the Rust vector harness, the SP1 harness

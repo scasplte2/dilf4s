@@ -717,8 +717,8 @@ Merkle `HeadSize` (`negative`, `bits`); Poseidon `NonCanonical` (`negative`, `bi
 range); versioned-trie `ValueRange` (`negative`, `bits`) and `EncodedRange` (`bits`, an unsigned version); and JLVM
 `NonTerminatingDecimal` (`negative`, `numeratorBits`, and `denominatorBits`, a positive denominator) and `GasRange`
 (`bits`; a negative limit is `NegativeGas`). Each schema field refers here. Vector rows pin the rule at -1, 0, 1, `2^k`
-and `-2^k` for each of these fields wherever an input can produce the value; `docs/guides/vectors-v2.md` lists the rows,
-and the fields no vector input reaches, which each SDK's own tests pin.
+and `-2^k` for each of these fields wherever an input can produce the value; `docs/guides/vectors-v2.md` and
+`docs/guides/vectors-v3.md` list the rows, and the fields no vector input reaches, which each SDK's own tests pin.
 
 **The preview.** The preview of a text has two normative fields:
 
