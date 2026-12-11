@@ -102,13 +102,35 @@ object GasVectorCases extends IOApp {
     List(row.copy(name = s"${row.name}: $at", gasLimit = Some(c)), row.copy(name = s"${row.name}: $short", gasLimit = Some(c - 1)))
   }
 
+  /**
+   * A run that succeeds pays its result's charge last, after the machine's; a run its own refusal ends pays none, so its
+   * last charge is the machine's, which lands exactly on the limit at its cost (the machine's `total <= limit`) and runs
+   * out one short. Each pair below ends at a charge of another kind: an operation's size charge; a var lookup's; and, in
+   * the last of five callbacks, a spread's size charge, taken within the gas left, after its element charge. A
+   * callback's own charge is never last before a refusal: its body pays before it can refuse.
+   */
+  private def refusedAtTheMachine(jlvm: Jlvm): List[Row] =
+    List(
+      Row(
+        s"${GasCase.Boundary.prefix}nested +, refused after the inner +'s size charge",
+        """{"+":[1,{"+":[2,{"var":"x"}]}]}""",
+        """{"x":"a"}"""
+      ),
+      Row(s"${GasCase.Boundary.prefix}var lookup of an unbound host name, refused after its charge", """{"var":"$h"}""", "null"),
+      Row(
+        s"${GasCase.Boundary.prefix}map callback, the fifth refused after its spread's element and size charges",
+        """{"map":[[[1],[2],[3],[4],[5,"a"]],{"+":{"var":""}}]}""",
+        "null"
+      )
+    ).flatMap(pair(jlvm, _, "at its cost, refused", "one short, OutOfGas"))
+
   private def boundaries(jlvm: Jlvm): List[Row] =
     List(
       Row(s"${GasCase.Boundary.prefix}nested +", """{"+":[1,{"+":[2,3]}]}""", "{}"),
       Row(s"${GasCase.Boundary.prefix}var lookup", """{"var":"x"}""", """{"x":42}"""),
       Row(s"${GasCase.Boundary.prefix}map callback", """{"map":[[1,2,3,4,5],{"+":[{"var":""},1]}]}""", "{}"),
       Row(s"${GasCase.Boundary.prefix}a 100-character text, its result charged last", "\"" + "a" * 100 + "\"", "null")
-    ).flatMap(pair(jlvm, _, "at its cost", "one short"))
+    ).flatMap(pair(jlvm, _, "at its cost", "one short")) ++ refusedAtTheMachine(jlvm)
 
   private val prefix = "dilf4s input charges: "
 
@@ -165,6 +187,7 @@ object GasVectorCases extends IOApp {
       asData("a rational's 24-byte numerator counts 3 limbs", decimal(two.pow(191) + 1, 1)),
       asData("a rational's 25-byte numerator counts 4 limbs", decimal(two.pow(199) + 1, 1)),
       asData("a rational of two 9-byte bignum parts counts 2 limbs each", decimal(two.pow(64) + 1, 65)),
+      asData("a rational's negative bignum numerator counts its 9-byte payload's 2 limbs: -(2^64 + 1)/2", decimal(-(two.pow(64) + 1), 1)),
       row("a rational in data's text pays no rational charge", "true", "0.5")
     ) ++
       pair(
@@ -189,6 +212,11 @@ object GasVectorCases extends IOApp {
       row("a negative exponent is charged by its magnitude: 7e-9999", "7e-9999", "null"),
       row("a literal too wide for a value is refused after its exponent's charge: 9e9999", "9e9999", "null"),
       row("a scale past the bound is refused before any exponent charge: 1e10001", "1e10001", "null"),
+      row(
+        "an exponent past the scale bound, of a value within it, is charged at the cap of 10,001 units: 0.(5999 zeros)1e12000",
+        """{"var":"x"}""",
+        "{\"x\":0." + "0" * 5999 + "1e12000}"
+      ),
       row("data's exponents are charged", """{"var":"x"}""", """{"x":1e3}""")
     ) ++
       pair(

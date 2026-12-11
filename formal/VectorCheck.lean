@@ -204,6 +204,7 @@ def givenAsCborCases : List String := [
   "dilf4s input charges: a rational's 24-byte numerator counts 3 limbs",
   "dilf4s input charges: a rational's 25-byte numerator counts 4 limbs",
   "dilf4s input charges: a rational of two 9-byte bignum parts counts 2 limbs each",
+  "dilf4s input charges: a rational's negative bignum numerator counts its 9-byte payload's 2 limbs: -(2^64 + 1)/2",
   "dilf4s input charges: a rational's charge is taken before its lowest terms are checked: at its charge, RationalNotReduced",
   "dilf4s input charges: a rational's charge is taken before its lowest terms are checked: one short, OutOfGas",
   "dilf4s input charges: a rational's shape is checked before its charge: RationalDenominator at the byte charges",
@@ -258,9 +259,9 @@ def checkJlvm (path : String) : IO Bool := do
       | _, _ => failures := failures.push s!"{name}: unreadable case, outcome, gas or warnings"
   IO.println s!"jlvm_v3.json: {cases.length} cases, {cborNames.size} given as canonical CBOR, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
-  let counts := [("corpus", cases.length, 3555), ("given as canonical CBOR", cborNames.size, 21),
-    ("in scope", inScopeCount, 907), ("excluded by the operation/binding filter", cases.length - cborNames.size - inScopeCount, 2627),
-    ("values", inScopeCount - errors, 484), ("errors", errors, 423), ("OutOfGas", outOfGas, 15)]
+  let counts := [("corpus", cases.length, 3563), ("given as canonical CBOR", cborNames.size, 22),
+    ("in scope", inScopeCount, 914), ("excluded by the operation/binding filter", cases.length - cborNames.size - inScopeCount, 2627),
+    ("values", inScopeCount - errors, 485), ("errors", errors, 429), ("OutOfGas", outOfGas, 18)]
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"
   let cborExact := cborNames.toList == givenAsCborCases

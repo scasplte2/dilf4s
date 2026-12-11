@@ -43,7 +43,7 @@ Counts are rows, version 2 → version 3.
 | File | Version 3 | What changed |
 |---|---|---|
 | `canonical_encoding_v3.json` | renamed | `cborRejections` 62 → 80: every indefinite length, wherever it stands, and each fault of a tag's wrapped head (#264, in place on `main`, under the version 2 name). `limits` 19 → 28: the content hash within a limit (`"contentHash"`, a new `canonical-limit-encoding`). A limit past the codec ceiling (2^31 − 9 encoded bytes, 2^29 − 24 rendered; `conformance.md` §4) is applied as the ceiling. A value past it is built from shared parts (`steps`), so it fits in the file (#241). A new section, `typedMaps` (0 → 14), comes from #274. 11 rows pin the order in which a typed encoder takes a text-keyed map's values: the encoded keys' order (GAP-60). 3 rows pin a map refused by its count as it opens (GAP-70). |
-| `jlvm_v3.json` | renamed | `cases` 3490 → 3498: `trie_verify` and `trie_range_verify` over `fixed-2-twins`, a trie whose keys share a prefix, proved by position (#251, GAP-43). `decodings` 18 → 37. 4 rows render a program exactly at the surface depth bound (#251, GAP-44). 15 rows refuse a canonical program with a literal that has no surface form (`Render`, `HexTextSurface`) and pin which check comes first (#259). Then gas schedule 2 (`"schedule": 2`, "Gas schedule 2" below): `cases` 3498 → 3555, 65 rows added and 8 replaced. A case may give its program or data as canonical CBOR (`programCbor`, `dataCbor`; 21 rows). |
+| `jlvm_v3.json` | renamed | `cases` 3490 → 3498: `trie_verify` and `trie_range_verify` over `fixed-2-twins`, a trie whose keys share a prefix, proved by position (#251, GAP-43). `decodings` 18 → 37. 4 rows render a program exactly at the surface depth bound (#251, GAP-44). 15 rows refuse a canonical program with a literal that has no surface form (`Render`, `HexTextSurface`) and pin which check comes first (#259). Then gas schedule 2 (`"schedule": 2`, "Gas schedule 2" below): `cases` 3498 → 3563, 73 rows added and 8 replaced. A case may give its program or data as canonical CBOR (`programCbor`, `dataCbor`; 22 rows). |
 | `merkle_v3.json` | renamed | A new section, `commitmentLimits` (0 → 8): the value commitment within a limit and past the ceiling (#241). |
 | `refusals_v3.json` | renamed | `cases` 81 → 123. #239 added 33 rows (GAP-5): `merkle-verify` at 4 head sizes, three outside the tree-index range (below); `merkle-consistency-verify` (12) and `trie-range-verify` (17), with their refusal order. #275 added 9 rows: a state key in a delta or snapshot chunk is refused by its size (1 to 256 bytes) before its pattern. An accepted Boolean check now records its verdict as `holds` (#239), so 4 version 2 rows gained `"holds": false`. `size` is an `int` now, and `oldSize`, `from` and `until` are new fields. |
 | `signing_v3.json` | renamed | Two new sections (#237): `ecrecover` (38 `recoveries` and 34 `publicKeys`) and `eip2333` (4 `cases`, 2 `masterRefusals` and 3 `childRefusals`). No version 2 row changed. |
@@ -99,9 +99,15 @@ Rows whose meaning the input charges would have changed keep it:
   charges. `dilf4s gas limit: a program that is not JSON is Malformed, even at 2^53` is `dilf4s gas limit: 2^53 is
   Limit before the program is read: an encoding cut short`: the limit is checked before any input is read.
 
-The other 55 added rows are new:
-- **`dilf4s input charges`** (47): text charged per UTF-8 byte (compact and padded, 2-, 3- and 4-byte characters),
-  programs and data given as canonical CBOR, each rational's units by its parts' widths, exponents by their magnitude,
-  each charge's place among its reader's refusals, a refusal past the limit as `OutOfGas` before any byte is read, and
-  the order of an evaluation (`jlvm.md` §7).
+The other 63 added rows are new:
+- **`dilf4s gas boundary`** (6): three runs that end in their own refusal, each at its cost and one short. A run that
+  succeeds pays its result's charge last, so the 8 measured rows above end at the result's charge, the 4 one short
+  out of gas there. These pay none, so their last charge is the machine's and lands exactly on the limit: the inner
+  `+`'s size charge of a nested `+`, a var lookup of an unbound host name, and the size charge of a spread in the
+  fifth of five `map` callbacks, taken within the gas left after its element charge.
+- **`dilf4s input charges`** (49): text charged per UTF-8 byte (compact and padded, 2-, 3- and 4-byte characters),
+  programs and data given as canonical CBOR, each rational's units by its parts' widths (a negative bignum part's by
+  its payload's), exponents by their magnitude (capped at 10,001 units for a value within the scale bound), each
+  charge's place among its reader's refusals, a refusal past the limit as `OutOfGas` before any byte is read, and the
+  order of an evaluation (`jlvm.md` §7).
 - **`dilf4s refusal order`** (8): the examples of `jlvm.md` §3, "Which refusal comes first", each its own row.

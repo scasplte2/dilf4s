@@ -8,7 +8,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable
 import xyz.kd5ujc.core.canonical.CanonicalJson.RenderError
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalJson, CanonicalValue, DecodeFailure, DecodeReason, NotJson, Preview, WireProjection}
+import xyz.kd5ujc.core.canonical._
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.core.hash.Sha256
 import xyz.kd5ujc.jlvm.JlvmError._
@@ -428,7 +428,7 @@ object JlvmVectorsSuite extends IOSuite {
                 }
               )
             expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3555, in.cases.size))
+        }.and(expect.same(3563, in.cases.size))
       }
   }
 
@@ -709,7 +709,10 @@ object JlvmVectorsSuite extends IOSuite {
           "dilf4s gas boundary: nested +: at its cost",
           "dilf4s gas boundary: var lookup: at its cost",
           "dilf4s gas boundary: map callback: at its cost",
-          "dilf4s gas boundary: a 100-character text, its result charged last: at its cost"
+          "dilf4s gas boundary: a 100-character text, its result charged last: at its cost",
+          "dilf4s gas boundary: nested +, refused after the inner +'s size charge: at its cost, refused",
+          "dilf4s gas boundary: var lookup of an unbound host name, refused after its charge: at its cost, refused",
+          "dilf4s gas boundary: map callback, the fifth refused after its spread's element and size charges: at its cost, refused"
         )
         val read = GasSchedule.V2.varAccess.value + GasSchedule.V2.perPathSegment.value
         def named(name: String): Option[(JlvmVectors.Input, Outcome)] =
@@ -717,7 +720,7 @@ object JlvmVectorsSuite extends IOSuite {
         // each metakit row's limit is metakit's offset by the row's input charges, so it runs out where metakit's did
         def inputs(i: JlvmVectors.Input): Long = InputChargesOf.text(i.program, i.data).value
         gas
-          .foldLeft(expect.same(17, gas.size)) { (acc, i) =>
+          .foldLeft(expect.same(23, gas.size)) { (acc, i) =>
             val limit = i.gasLimit.getOrElse(GasLimit.Default.amount.value)
             val o = JlvmVectors.run(jlvm, i)
             val starved = o.result match {
@@ -736,13 +739,57 @@ object JlvmVectorsSuite extends IOSuite {
                   .and(expect.same(Outcome(Gas(limit), Left(JlvmError.OutOfGas(inputs(i) + read, limit))), o))
             }
           )
-          // one gas short of the cost runs out exactly at the last charge, the result's: one byte, 27 gas
+          // a run that succeeds pays its result's charge last, after the machine's: one short, it runs out there, at one
+          // byte, 27 gas
           .and(
             expect.same(
               Option(Outcome(Gas(4778), Left(JlvmError.OutOfGas(4779, 4778)))),
               named("dilf4s gas boundary: nested +: one short").map(_._2)
             )
           )
+      }
+  }
+
+  test("a run its own refusal ends pays no result charge: its last charge is the machine's, exactly at the limit") {
+    case (jlvm, in) =>
+      IO {
+        val s = GasSchedule.V2
+        val notANumber = JlvmError.Type(Op.Add, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
+        val a = CanonicalValue.text("a").fixture
+        // each pair's refusal; the charge that ends its run; and what that charge asks of a limit it leaves no gas
+        // under: the whole charge, or, for a spread's size charge, taken within the gas left, its first argument's part
+        val pairs = List(
+          ("nested +, refused after the inner +'s size charge", notANumber, s.sized(Op.Add, Vector(CanonicalValue.CInt(2), a)), None),
+          (
+            "var lookup of an unbound host name, refused after its charge",
+            JlvmError.Malformed(MalformedReason.UnboundBinding(Preview.of("h"))),
+            s.varAccess + s.perPathSegment,
+            None
+          ),
+          (
+            "map callback, the fifth refused after its spread's element and size charges",
+            notANumber,
+            s.sized(Op.Add, Vector(CanonicalValue.CInt(5), a)),
+            Some(s.sized(Op.Add, Vector(CanonicalValue.CInt(5))))
+          )
+        )
+        pairs.foldLeft(success) {
+          case (acc, (name, refusal, last, within)) =>
+            val prefix = s"${GasCase.Boundary.prefix}$name"
+            in.cases.find(_.name == s"$prefix: at its cost, refused").fold(failure(s"$prefix: at its cost is missing")) { at =>
+              val cost = at.gasLimit.getOrElse(0L)
+              val before = cost - last.value
+              def ran(limit: Long): Outcome = JlvmVectors.run(jlvm, at.copy(gasLimit = Some(limit)))
+              val short = in.cases.find(_.name == s"$prefix: one short, OutOfGas")
+              acc
+                .and(expect.same(Outcome(Gas(cost), Left(refusal)), ran(cost)))
+                .and(expect.same(Some(Some(cost - 1)), short.map(_.gasLimit)))
+                .and(expect.same(Outcome(Gas(cost - 1), Left(JlvmError.OutOfGas(cost, cost - 1))), ran(cost - 1)))
+                // the last charge is `last`: with `last` less the run runs out there, and one less at the charge before
+                .and(expect.same(Left(JlvmError.OutOfGas(before + within.getOrElse(last).value, before)), ran(before).result))
+                .and(expect.same(Left(JlvmError.OutOfGas(before, before - 1)), ran(before - 1).result))
+            }
+        }
       }
   }
 
