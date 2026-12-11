@@ -128,7 +128,8 @@ export const MAX_SEGMENT_LENGTH = models.limits.STATE_KEY_MAX_SEGMENT_LENGTH;
 export const MAX_SEGMENTS = models.limits.STATE_KEY_MAX_SEGMENTS;
 export const MAX_KEY_LENGTH = models.limits.STATE_KEY_MAX_LENGTH;
 
-const SEGMENT = /^[a-z0-9][a-z0-9._-]*$/;
+/** Whether `x`, which holds no `/`, is a segment: the state-key pattern reads it, once, as `[a-z0-9][a-z0-9._-]*`. */
+const isSegment = (x: string): boolean => codec.matches("[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*", x);
 
 const KEY = mint();
 const NAMESPACE = mint();
@@ -211,9 +212,9 @@ function parseKey(s: string): Result<StateKey, StateKeyError> {
   const segments = s.split("/");
   if (segments.length > MAX_SEGMENTS) return err({ kind: "TooManySegments", key: Preview.of(s), limit: MAX_SEGMENTS });
   // the grammar is ASCII, so a segment that passes it has as many characters as bytes
-  const at = segments.findIndex((x) => !SEGMENT.test(x) || x.length > MAX_SEGMENT_LENGTH);
+  const at = segments.findIndex((x) => !isSegment(x) || x.length > MAX_SEGMENT_LENGTH);
   if (at < 0) return ok(createKey(s));
-  return SEGMENT.test(segments[at] ?? "")
+  return isSegment(segments[at] ?? "")
     ? err({ kind: "SegmentTooLong", key: Preview.of(s), segment: at, limit: MAX_SEGMENT_LENGTH })
     : err({ kind: "InvalidSegment", key: Preview.of(s), segment: at });
 }

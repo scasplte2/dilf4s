@@ -742,8 +742,12 @@ function stateKey(s: string): boolean {
   return true;
 }
 
-/** Whether the whole of `text` matches `pattern`: one pass over it, never a regular expression. */
+/**
+ * Whether the whole of `text` matches `pattern`: one pass over it, never a regular expression. A JavaScript caller's
+ * text that is not a string, or a pattern the profile has not, matches nothing, and neither is read.
+ */
 export function matches(pattern: TextPattern, text: string): boolean {
+  if (!isString(text) || !PATTERNS.includes(pattern)) return false;
   switch (pattern) {
     case "([0-9a-f]{2})*":
       return lowerHex(text, 0);

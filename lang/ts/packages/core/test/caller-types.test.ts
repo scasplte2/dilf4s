@@ -572,6 +572,38 @@ describe("the remaining exports check what they are given", () => {
     expect(utf8Length("é")).toEqual({ ok: true, value: 2 });
   });
 
+  it("codec.matches is false for a text that is not a string, or a pattern the profile has not, and reads neither", () => {
+    const read: string[] = [];
+    // a string's shape, as each validator could read it: two units of `a`, `0x` ahead of them, and its own rendering
+    const stringLike = {
+      length: 2,
+      charCodeAt: () => {
+        read.push("charCodeAt");
+        return 0x61;
+      },
+      startsWith: () => {
+        read.push("startsWith");
+        return true;
+      },
+      toString: () => {
+        read.push("toString");
+        return "aa";
+      },
+    };
+    const patterns = [
+      ["([0-9a-f]{2})*", "ab"],
+      ["0x([0-9a-f]{2})*", "0xab"],
+      ["0|[1-9][0-9]*", "10"],
+      ["[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*", "a/b"],
+    ] as const satisfies readonly (readonly [codec.TextPattern, string])[];
+    for (const [pattern, matched] of patterns) {
+      for (const x of [{}, 42, true, null, undefined, stringLike]) expect(codec.matches(pattern, bad(x)), `${pattern} ${label(x)}`).toBe(false);
+      expect(codec.matches(pattern, matched), `${pattern} ${matched}`).toBe(true);
+    }
+    for (const pattern of ["[a-z]+", "", null, stringLike]) expect(codec.matches(bad(pattern), "a"), label(pattern)).toBe(false);
+    expect(read).toEqual([]);
+  });
+
   it("describeFailure gives a fixed text for what is not a decode failure, reading its path by index", () => {
     const r = { kind: "OverWeight", limit: 1n } as const;
     const failures = [
