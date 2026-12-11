@@ -746,7 +746,7 @@ object CanonicalVectors {
         case other => unexpected(other, "renderRejections")
       }
     }),
-    "limits" -> arr(limitCases.flatMap { case (name, encoding, v, limits) => limits.map(limitCase(name, encoding, v, _)) }),
+    "limits"    -> arr(limitCases.flatMap { case (name, encoding, v, limits) => limits.map(limitCase(name, encoding, v, _)) }),
     "typedMaps" -> arr(typedMapCases.map { case (name, entries, budget) => typedMapCase(name, entries, budget) }),
     "cborRejections" -> arr(cborRejections.map { b =>
       Cbor.decode(b).fold(e => obj(("cbor" -> str(b.toHex)) :: refusal(e)*), v => unexpected(v, s"cborRejections ${b.toHex}"))

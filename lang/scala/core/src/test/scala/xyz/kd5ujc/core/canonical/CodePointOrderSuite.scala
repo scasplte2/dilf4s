@@ -166,7 +166,9 @@ object CodePointOrderSuite extends SimpleIOSuite with Checkers {
 
   test("a caller's keys, unpaired surrogates too, are taken in the order of their WTF-8 bytes, the shorter first") {
     val wtf8Order: Ordering[String] =
-      Ordering.by[String, Int](wtf8(_).size).orElse(Ordering.by[String, Vector[Int]](wtf8)(using Ordering.Implicits.seqOrdering[Vector, Int]))
+      Ordering
+        .by[String, Int](wtf8(_).size)
+        .orElse(Ordering.by[String, Vector[Int]](wtf8)(using Ordering.Implicits.seqOrdering[Vector, Int]))
     forall(callerKeys) { ks =>
       val entries = ks.distinct.zipWithIndex.toVector
       expect.same(entries.sortBy(_._1)(using wtf8Order), EncodedOrder.of(entries.iterator).toVector)

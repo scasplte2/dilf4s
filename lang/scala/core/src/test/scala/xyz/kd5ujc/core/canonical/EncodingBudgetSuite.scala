@@ -209,7 +209,7 @@ object EncodingBudgetSuite extends SimpleIOSuite {
     // "aa" comes before "z" in a map's own order, but "z"'s encoding is shorter, so it is written, and read, first
     val zeros = Codec.textMap(Codec.intIn(0, 0))
     val zero = Some(IntegerBound.of(0))
-    def range(bits: Int) = SchemaReason.IntegerRange(false, bits, zero, zero)
+    def range(bits:  Int) = SchemaReason.IntegerRange(false, bits, zero, zero)
     def entries(kvs: (String, Int)*) = CanonicalEntries.from(kvs).fixture
     val both = entries("aa" -> 1, "z" -> 5)
     val first = entries("aa" -> 1, "z" -> 0)
@@ -243,7 +243,7 @@ object EncodingBudgetSuite extends SimpleIOSuite {
     // "\ud800" is three bytes long as charged, so it comes after "ab" and before "abcd"; U+D800 before U+E000
     val zeros = Codec.textMap(Codec.intIn(0, 0))
     val zero = Some(IntegerBound.of(0))
-    def range(bits: Int) = SchemaReason.IntegerRange(false, bits, zero, zero)
+    def range(bits:  Int) = SchemaReason.IntegerRange(false, bits, zero, zero)
     def entries(kvs: (String, Int)*) = CanonicalEntries.from(kvs).fixture
     expect
       .same(mismatch(range(3)), zeros.encodeWithin(entries("abcd" -> 1, "\ud800" -> 5, "ab" -> 0), Default))
