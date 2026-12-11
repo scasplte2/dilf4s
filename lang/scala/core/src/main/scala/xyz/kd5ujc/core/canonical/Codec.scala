@@ -467,10 +467,10 @@ object Codec {
 
   /**
    * A map with arbitrary text keys and values of one type (CDDL `{ * text => T }`). Its keys are the caller's, so it is
-   * ordered, never hashed. Its values are encoded in the map's own order, each taken as the one before it is built, so
-   * none past the first refusal is taken (`canonical-encoding.md` fixes no order: `parity.md` GAP-60); they are decoded
-   * in the canonical order of the encoded keys (the shorter UTF-8 first, then code-point order), the order the encoding
-   * writes them in, as Rust and Go read them, so the first refusal is the first in that order.
+   * ordered, never hashed. Its values are encoded, and decoded, in the canonical order of the encoded keys (the shorter
+   * UTF-8 first, then code-point order: `canonical-encoding.md` section 2), the order the encoding writes them in and
+   * every SDK takes them in, whatever the map's own order: each is taken from [[EncodedOrder]] as the one before it is
+   * built, so the first refusal is the first in that order and none past it is taken.
    */
   def textMap[A](value: Codec[A]): Codec[CanonicalEntries[A]] =
     leveled(
@@ -478,7 +478,7 @@ object Codec {
       // a null, charged apart
       (m, level) =>
         inside(level)(inner =>
-          charge(1L) >> eachOf(LazyList.from(m.iterator)) {
+          charge(1L) >> eachOf(EncodedOrder.of(m.iterator)) {
             case (k, v) =>
               step(value.deferred(v, inner)).flatTap {
                 case CNull => dropKey(k)

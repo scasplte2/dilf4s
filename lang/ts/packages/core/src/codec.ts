@@ -48,7 +48,7 @@ import { parse as parseJson } from "./json.js";
 import { decodedPreview, isPreview, MAX_DECODED_PREVIEW_LENGTH, Preview, previewRefusal } from "./preview.js";
 import { search } from "./keyset.js";
 import { err, ok, type Err, type Result } from "./result.js";
-import { encodeUtf8, utf8LengthOf } from "./utf8.js";
+import { compareCodePoints, encodeUtf8, utf8LengthOf } from "./utf8.js";
 import { arrayOfValues, BoolValue, BytesValue, canonicalKeyOrder, entriesView, IntValue, isValue, mapOfValues, MAX_DEPTH, type MapValue, MAX_WEIGHT, TextValue, type Entry, type Value } from "./value.js";
 
 export type { Value } from "./value.js";
@@ -969,8 +969,9 @@ export function vector<T>(element: Codec<T>, min: number, max: number | null): C
 }
 
 /**
- * A map with arbitrary text keys and values of one type (CDDL `{ * text => T }`), decoded in canonical key order. An
- * explicit wider `T` is unchecked and acts as a cast (see {@link Codec}): let inference pick it.
+ * A map with arbitrary text keys and values of one type (CDDL `{ * text => T }`), encoded and decoded in canonical key
+ * order (`canonical-encoding.md` section 2): a caller's map is read whole, then its values taken in that order, whatever
+ * order it gives them in. An explicit wider `T` is unchecked and acts as a cast (see {@link Codec}): let inference pick it.
  */
 export function textMap<T>(value: Codec<T>): Codec<ReadonlyMap<string, T>> {
   return codecOf({ kind: "textMap", value });
@@ -1345,25 +1346,6 @@ function follow<V, D>(
 }
 
 /**
- * Closes the iterators of the maps still open, from the frame at `i` outwards, as leaving `for...of` loops
- * early does: an outer one is closed even when an inner one's `return` throws. One frame a level, and a depth is a
- * safe integer from 0, so the recursion is at most {@link MAX_DEPTH} deep.
- *
- * Unlike `for...of`, the error that surfaces is the last one thrown: a `return` that throws replaces any error already
- * propagating (a caller's, or an inner `return`'s), where `for...of` keeps the first and drops the rest. Keeping the
- * first would need a catch clause, which this SDK does not use.
- */
-function close(stack: readonly Encoding[], i: number = stack.length - 1): void {
-  const frame = stack[i];
-  if (frame === undefined) return;
-  try {
-    if (frame.kind === "textMap") closeIterator(frame.entries);
-  } finally {
-    close(stack, i - 1);
-  }
-}
-
-/**
  * `c.encode(value, depth)` for a codec this module did not make, its method read once; one that is not an object with
  * that method (a schema argument past the types, a revoked Proxy) is refused, never called.
  */
@@ -1445,12 +1427,13 @@ type EncodeStep =
 /**
  * A container being encoded: its parts, the depth of its parts, and what they encoded to. A vector's items are read by
  * index (`at`, the next one; its length read once, when it is opened), as `ArrayValue.of` reads them; a map's entries
- * from its own iterator, one at a time, after the one before is encoded (its key and value as each entry is read), as
- * a `for...of` reads them; a record's fields by index (`at`, the one being encoded).
+ * from its own iterator, every one read when it is opened, as a `for...of` reads them, then taken by index (`at`, the
+ * next one) in the canonical order of their encoded keys ({@link readEntries}); a record's fields by index (`at`, the
+ * one being encoded).
  */
 type Encoding =
   | { readonly kind: "vector"; readonly items: readonly unknown[]; readonly length: number; at: number; readonly element: Codec<unknown>; readonly depth: number; readonly out: Value[] }
-  | { readonly kind: "textMap"; readonly entries: Reader<unknown>; key: string; readonly value: Codec<unknown>; readonly depth: number; readonly out: (readonly [string, Value])[] }
+  | { readonly kind: "textMap"; readonly entries: readonly MapEntry[]; at: number; key: string; readonly value: Codec<unknown>; readonly depth: number; readonly out: (readonly [string, Value])[] }
   | {
       readonly kind: "record";
       readonly fields: readonly RecordField[];
@@ -1462,28 +1445,26 @@ type Encoding =
       readonly out: (readonly [string, Value])[];
     };
 
-/** The encoder: one loop, an explicit stack of the containers open, and nothing recursive. */
+/**
+ * The encoder: one loop, an explicit stack of the containers open, and nothing recursive. No iterator is open while a
+ * part is encoded: a map's is read to its end when the map is opened ({@link readEntries}), so a refusal, or caller code
+ * (a getter, a hand-made codec) throwing, leaves none to close.
+ */
 function encodeWith(root: Codec<unknown>, value: unknown, depth: number, tally: Tally): Result<Value, CanonicalError | TooLarge> {
   const stack: Encoding[] = [];
-  // the iterators still open when the walk ends, by a refusal or by caller code (a getter, an iterator, a hand-made
-  // codec) throwing, are closed: a finished container's frame is already off the stack
-  try {
-    for (let step = openEncoding(root, value, depth, stack, tally); ; ) {
-      if (step.done === undefined) {
-        step = openEncoding(step.codec, step.value, step.depth, stack, tally);
-        continue;
-      }
-      const top = stack.at(-1);
-      if (!step.done.ok) return step.done;
-      // a hand-made codec is caller code, and may give what is not a value: refused here, where its place is known, so
-      // every part a container is built from is a value, and the containers are built without checking them again
-      if (!isValue(step.done.value)) return encodeMisuse("encodedNotAValue");
-      // a leaf leaves a null to its container: the root has none, so a null there is charged here
-      if (top === undefined) return step.done.value.kind === "null" ? (charge(tally, 1n) ?? step.done) : step.done;
-      step = nextEncoding(top, step.done.value, stack, tally);
+  for (let step = openEncoding(root, value, depth, stack, tally); ; ) {
+    if (step.done === undefined) {
+      step = openEncoding(step.codec, step.value, step.depth, stack, tally);
+      continue;
     }
-  } finally {
-    close(stack);
+    const top = stack.at(-1);
+    if (!step.done.ok) return step.done;
+    // a hand-made codec is caller code, and may give what is not a value: refused here, where its place is known, so
+    // every part a container is built from is a value, and the containers are built without checking them again
+    if (!isValue(step.done.value)) return encodeMisuse("encodedNotAValue");
+    // a leaf leaves a null to its container: the root has none, so a null there is charged here
+    if (top === undefined) return step.done.value.kind === "null" ? (charge(tally, 1n) ?? step.done) : step.done;
+    step = nextEncoding(top, step.done.value, stack, tally);
   }
 }
 
@@ -1555,9 +1536,16 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       // the map's own node, before its iterator is opened; each key is charged once its value is encoded
       const own = charge(tally, 1n);
       if (own !== undefined) return { done: own };
-      const entries = open<unknown>(value);
-      if (entries === undefined) return { done: notA("iterable") };
-      return opened({ kind: "textMap", entries, key: "", value: s.value, depth: depth + 1, out: [] }, stack, tally);
+      const reader = open<unknown>(value);
+      if (reader === undefined) return { done: notA("iterable") };
+      // every entry, before any value is taken: the values are taken in the encoded keys' order, which only every key
+      // decides (canonical-encoding.md section 2). Each entry weighs at least 2, a kept one against the budget (its
+      // value and key) and a dropped one against the allowance (its key and null), so one entry past what both have
+      // left at 2 an entry is refused as it is read: no iterable, however long, is read further
+      const most = (tally.budget - tally.kept) / 2n + allowanceLeft(tally) / 2n;
+      const entries = readEntries(reader, Number(most), tally.budget);
+      if (!entries.ok) return { done: entries };
+      return opened({ kind: "textMap", entries: entries.value, at: 0, key: "", value: s.value, depth: depth + 1, out: [] }, stack, tally);
     }
     case "record": {
       if (depth >= MAX_DEPTH) return { done: depthExceeded() };
@@ -1598,12 +1586,8 @@ function nextEncoding(top: Encoding, v: Value, stack: Encoding[], tally: Tally):
   return nextPart(top, stack);
 }
 
-/** The next element of an open vector, read by index, or the next entry of an open map, read from its iterator. */
+/** The next element of an open vector, read by index, or the next entry of an open map, in its entries' order. */
 function nextPart(top: Encoding & { readonly kind: "vector" | "textMap" }, stack: Encoding[]): EncodeStep {
-  // off the stack while its own next() runs and its result is read (done, then value), as for...of does not close an
-  // iterator for those; back on it for anything after, a map entry's reading included, which for...of does close it
-  // for. Any truthy `done` ends it. A result that is no object, which for...of throws a TypeError for without closing
-  // that iterator, is refused (the iterators around it are closed, as that TypeError would close them)
   if (top.kind === "vector") {
     if (top.at >= top.length) {
       stack.pop();
@@ -1613,22 +1597,70 @@ function nextPart(top: Encoding & { readonly kind: "vector" | "textMap" }, stack
     const value: unknown = readGuarded(top.items, top.at++);
     return value === REVOKED ? { done: notA("array") } : { codec: top.element, value, depth: top.depth };
   }
-  stack.pop();
-  const entry = readStep(top.entries.next());
-  if (entry === undefined) return { done: notA("iteratorResult") };
-  if (entry.done) return { done: mapOfValues(top.out) };
-  const pair: unknown = entry.value;
-  stack.push(top);
-  // read by index, never destructured: an entry that is not an array, which destructuring throws a TypeError for, is
-  // refused (and its iterator closed, as that TypeError would close it)
-  if (!isReadableArray(pair)) return { done: notA("mapEntry") };
-  // guarded: the key's read (a Proxy's trap) may have revoked the entry
-  const key: unknown = readGuarded(pair, 0);
-  const x: unknown = readGuarded(pair, 1);
-  if (!isString(key)) return { done: notA("text") };
-  if (x === REVOKED) return { done: notA("mapEntry") };
-  top.key = key;
-  return { codec: top.value, value: x, depth: top.depth };
+  const entry = top.entries[top.at++];
+  if (entry === undefined) {
+    stack.pop();
+    return { done: mapOfValues(top.out) };
+  }
+  top.key = entry.key;
+  return { codec: top.value, value: entry.value, depth: top.depth };
+}
+
+/** A map's entry as read, its key's length as encoded measured once: its UTF-8 length, an unpaired surrogate three bytes. */
+interface MapEntry {
+  readonly key: string;
+  readonly value: unknown;
+  readonly length: number;
+}
+
+/** The canonical order of encoded keys: the shorter UTF-8 first, then code-point order, an unpaired surrogate its own code point. */
+const encodedKeyOrder = (a: MapEntry, b: MapEntry): number => a.length - b.length || compareCodePoints(a.key, b.key);
+
+/**
+ * Every entry of a map's iterator, read as `for...of` reads them, in the canonical order of their encoded keys
+ * (`canonical-encoding.md` section 2): each result's `done` (any truthy one ends it), then its `value`, an entry read
+ * by index, never destructured, its key then its value. Then each key is measured once and the entries sorted, a
+ * stable sort, so a key given twice (by an iterable that is no `Map`) keeps the order it was read in, and its
+ * `DuplicateKey` stays the map's own, once its values are encoded. An entry that is not an array, which destructuring
+ * throws a `TypeError` for, or a key that is not text, is refused and the iterator closed, as that `TypeError` would
+ * close it; a result that is no object, which `for...of` throws a `TypeError` for without closing the iterator, is
+ * refused and the iterator left open. An entry past the `most` the map could encode is refused, `TooLarge` with the
+ * `budget` as applied, before it is read, and the iterator closed, as leaving `for...of` early closes it. Caller code
+ * that throws as an entry is read propagates, the iterator closed first; one that throws from `next()` or a result's
+ * getters propagates with it open, as `for...of` leaves it.
+ *
+ * Unlike `for...of`, a `return` that throws as the iterator is closed for a caller's error replaces that error, where
+ * `for...of` keeps the first and drops the rest. Keeping the first would need a catch clause, which this SDK does not
+ * use.
+ */
+function readEntries(reader: Reader<unknown>, most: number, budget: bigint): Result<readonly MapEntry[], CanonicalError | TooLarge> {
+  const read: MapEntry[] = [];
+  // set while an entry is read, the one time for...of closes the iterator for a throw, and as the map is left early
+  let reading = false;
+  try {
+    for (;;) {
+      const r = readStep(reader.next());
+      if (r === undefined) return notA("iteratorResult");
+      if (r.done) break;
+      if (read.length >= most) {
+        reading = true;
+        return err(tooLarge(appliedLimit(budget)));
+      }
+      const pair: unknown = r.value;
+      reading = true;
+      if (!isReadableArray(pair)) return notA("mapEntry");
+      // guarded: the key's read (a Proxy's trap) may have revoked the entry
+      const key: unknown = readGuarded(pair, 0);
+      const value: unknown = readGuarded(pair, 1);
+      if (!isString(key)) return notA("text");
+      if (value === REVOKED) return notA("mapEntry");
+      reading = false;
+      read.push({ key, value, length: utf8LengthOf(key) });
+    }
+  } finally {
+    if (reading) closeIterator(reader);
+  }
+  return ok(read.sort(encodedKeyOrder));
 }
 
 /** The next field of an open record with a value (an absent optional field is left out), or the record's map. */

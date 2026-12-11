@@ -12,9 +12,9 @@ use alloc::collections::BTreeMap;
 use dilf4s_core::cbor::{self, MAX_ENCODED_BYTES, TooLarge};
 use dilf4s_core::codec::{
     Any, BigIntIn, Bytes, Codec, DEFAULT_ENCODING_WEIGHT, LiteralText, Matching, Model, SizedBytes, SizedMatching,
-    SizedText, Text, TextMapOf, TextPattern, ToCborError, VecOf,
+    SizedText, Text, TextMapOf, TextPattern, ToCborError, U64In, VecOf,
 };
-use dilf4s_core::error::SchemaReason;
+use dilf4s_core::error::{IntegerBound, SchemaReason};
 use dilf4s_core::generated::limits::MAX_PROOF_WEIGHT;
 use dilf4s_core::generated::merkle::MerkleInclusion;
 use dilf4s_core::value::{MAX_INTEGER_BITS, MAX_WEIGHT};
@@ -126,6 +126,43 @@ fn a_maps_dropped_nulls_are_charged_to_an_allowance_of_the_budget_or_the_default
     // the key's length, its node and the null's: 2^24 + 2, past an allowance of 2^24
     assert_eq!(map.encode_within(&long, 1), Err(too_large(DEFAULT_ENCODING_WEIGHT)), "the default allowance");
     assert_eq!(map.encode_within(&long, 1 << 25), Ok(Value::map(Vec::new()).unwrap()), "a larger budget's");
+}
+
+#[test]
+fn a_maps_values_are_encoded_in_the_encoded_keys_order() {
+    // "aa" comes before "z" in a BTreeMap's code-point order, but "z"'s encoding is shorter, so it is written first and
+    // its value taken first
+    let zeros = TextMapOf(U64In { lo: 0, hi: 0 });
+    let range = |bits| {
+        mismatch(SchemaReason::IntegerRange {
+            negative: false,
+            bits,
+            lower: Some(IntegerBound::Exact { value: BigInt::from(0u8) }),
+            upper: Some(IntegerBound::Exact { value: BigInt::from(0u8) }),
+        })
+    };
+    let map = |entries: &[(&str, u64)]| entries.iter().map(|&(k, v)| (String::from(k), v)).collect::<BTreeMap<_, _>>();
+    let both = map(&[("aa", 1), ("z", 5)]);
+    assert_eq!(zeros.encode(&both), Err(range(3)), "two values refused: the shorter key's, 5");
+    // the map's own node (1), "z"'s value (1) and key (2) pass a budget of 3 before "aa"'s value is taken
+    let first = map(&[("aa", 1), ("z", 0)]);
+    assert_eq!(zeros.encode_within(&first, 1), Err(too_large(1)), "at the shorter key's value");
+    assert_eq!(zeros.encode_within(&first, 3), Err(too_large(3)), "at the shorter key");
+    assert_eq!(zeros.encode_within(&first, 4), Err(range(1)), "then the longer key's value");
+    // a refused value at the shorter key before the longer key passes the budget
+    assert_eq!(zeros.encode_within(&map(&[("aa", 0), ("z", 5)]), 3), Err(range(3)));
+    // keys of one UTF-8 length in code-point order; a UTF-8 length, not a UTF-16 one; and code-point order, not UTF-16
+    // order, where a supplementary code point meets one in U+E000..U+FFFF
+    assert_eq!(zeros.encode(&map(&[("b", 1), ("a", 5)])), Err(range(3)), "\"a\" before \"b\"");
+    assert_eq!(zeros.encode(&map(&[("\u{1F600}", 5), ("abc", 1)])), Err(range(1)), "3 bytes before 4");
+    assert_eq!(zeros.encode(&map(&[("\u{10000}", 5), ("\u{E000}a", 1)])), Err(range(1)), "U+E000 before U+10000");
+    // every value within it: the encoding, its keys in that order, and its weight at the budget
+    let fits = map(&[("aa", 0), ("z", 0)]);
+    assert_eq!(
+        zeros.encode_within(&fits, 8).map(|v| cbor::encode(&v).unwrap()),
+        Ok(vec![0xa2, 0x61, 0x7a, 0, 0x62, 0x61, 0x61, 0])
+    );
+    assert_eq!(zeros.encode_within(&fits, 7), Err(too_large(7)), "the longer key past the budget");
 }
 
 #[test]

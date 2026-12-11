@@ -205,25 +205,51 @@ object EncodingBudgetSuite extends SimpleIOSuite {
       .and(expect.same(tooLarge(0), map.encodeWithin(one, 0)))
   }
 
-  pureTest("a map's values are encoded one at a time in its own order, and decoded in the encoded keys' order") {
+  pureTest("a map's values are encoded, and decoded, one at a time in the encoded keys' order, not the map's own") {
     // "aa" comes before "z" in a map's own order, but "z"'s encoding is shorter, so it is written, and read, first
     val zeros = Codec.textMap(Codec.intIn(0, 0))
     val zero = Some(IntegerBound.of(0))
     def range(bits: Int) = SchemaReason.IntegerRange(false, bits, zero, zero)
-    val both = CanonicalEntries.from(List("aa" -> 1, "z" -> 5)).fixture
-    val first = CanonicalEntries.from(List("aa" -> 0, "z" -> 5)).fixture
+    def entries(kvs: (String, Int)*) = CanonicalEntries.from(kvs).fixture
+    val both = entries("aa" -> 1, "z" -> 5)
+    val first = entries("aa" -> 1, "z" -> 0)
     val form = CanonicalValue.map(List("aa" -> CInt(1L), "z" -> CInt(5L))).fixture
+    val fits = entries("aa" -> 0, "z" -> 0)
     expect
-      .same(mismatch(range(1)), zeros.encodeWithin(both, Default))
-      // "aa"'s key passes a budget of 2 before "z"'s value is taken
-      .and(expect.same(tooLarge(2), zeros.encodeWithin(first, 2)))
-      .and(expect.same(mismatch(range(3)), zeros.encodeWithin(first, Default)))
+      .same(mismatch(range(3)), zeros.encodeWithin(both, Default))
+      // the map's own node (1), then "z"'s value (1) and key (2), before "aa"'s value is taken
+      .and(expect.same(tooLarge(1), zeros.encodeWithin(first, 1)))
+      .and(expect.same(tooLarge(3), zeros.encodeWithin(first, 3)))
+      .and(expect.same(mismatch(range(1)), zeros.encodeWithin(first, 4)))
+      // a refused value at the shorter key, before the longer key passes the budget
+      .and(expect.same(mismatch(range(3)), zeros.encodeWithin(entries("aa" -> 0, "z" -> 5), 3)))
+      // one UTF-8 length in code-point order; the UTF-8 length, not the UTF-16 one; and code-point order, not the map's
+      // UTF-16 order, where a supplementary code point meets one in U+E000..U+FFFF
+      .and(expect.same(mismatch(range(3)), zeros.encodeWithin(entries("b" -> 1, "a" -> 5), Default)))
+      .and(expect.same(mismatch(range(1)), zeros.encodeWithin(entries("😀" -> 5, "abc" -> 1), Default)))
+      .and(expect.same(mismatch(range(1)), zeros.encodeWithin(entries("𐀀" -> 5, "a" -> 1), Default)))
+      // every value within it: its weight at the budget, and one under it the longer key's charge passes it
+      .and(expect.same(Right(8L), zeros.encodeWithin(fits, 8).map(_.weight)))
+      .and(expect.same(tooLarge(7), zeros.encodeWithin(fits, 7)))
       .and(
         expect.same(
           Left(DecodeFailure(List(PathSegment.Key(Preview.of("z"))), DecodeReason.IntegerRange(false, 3, zero, zero))),
           zeros.decoder.decode(form)
         )
       )
+  }
+
+  pureTest("a map's key with an unpaired surrogate takes its place as its own code point, and is refused at the close") {
+    // "\ud800" is three bytes long as charged, so it comes after "ab" and before "abcd"; U+D800 before U+E000
+    val zeros = Codec.textMap(Codec.intIn(0, 0))
+    val zero = Some(IntegerBound.of(0))
+    def range(bits: Int) = SchemaReason.IntegerRange(false, bits, zero, zero)
+    def entries(kvs: (String, Int)*) = CanonicalEntries.from(kvs).fixture
+    expect
+      .same(mismatch(range(3)), zeros.encodeWithin(entries("abcd" -> 1, "\ud800" -> 5, "ab" -> 0), Default))
+      .and(expect.same(mismatch(range(3)), zeros.encodeWithin(entries("" -> 1, "\ud800" -> 5), Default)))
+      .and(expect.same(mismatch(range(3)), zeros.encodeWithin(entries("𐀀" -> 1, "\ud800a" -> 5), Default)))
+      .and(expect.same(Left(CanonicalError.UnpairedSurrogate), zeros.encodeWithin(entries("\ud800" -> 0, "a" -> 0), Default)))
   }
 
   pureTest("a record's dropped null field is charged apart, and its own node and kept keys against the budget") {

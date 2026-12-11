@@ -1499,7 +1499,8 @@ func (c VecOf[T]) Decode(v Value) ([]T, error) {
 }
 
 // TextMapCodec is a map with arbitrary text keys and values of one type (CDDL { * text => T }), held as a TextMap, each
-// value read and written by Value. Its misuse is Value's, so an empty map never hides it.
+// value read and written by Value in the canonical order of the encoded keys, the TextMap's own (canonical-encoding.md
+// section 2). Its misuse is Value's, so an empty map never hides it.
 type TextMapCodec[T any] struct {
 	Value Codec[T]
 }

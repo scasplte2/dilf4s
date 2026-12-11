@@ -352,10 +352,41 @@ Further rules:
   each element as it is built, a null by its array (a null at the root, which has no container, by the root); a text
   by its length before its content is checked (its UTF-8,
   size and pattern), once; a byte string after its size bound, before it is copied; a map's own node as it opens, and
-  each key once its value is built; a record's own node and the keys it keeps once its fields are built. The null
+  each key once its value is built, the values in the order below; a record's own node and the keys it keeps once its
+  fields are built. The null
   members a map or record drops are charged with their keys
   apart, against an allowance of the budget or the default, whichever is larger, and refused past it as `TooLarge`
   with the allowance as its limit.
+- **A typed encoder's text-keyed map** (CDDL `{ * text => T }`) takes its values one at a time in the canonical order
+  of their encoded keys, the order the encoding writes them in and every decoder reads them in: the shorter UTF-8
+  first, then code-point order. It does so whatever order the caller's map keeps or gives them in (Rust's `BTreeMap`
+  keeps code-point order, Scala's map UTF-16 order, and a TypeScript `Map` its insertion order). After the map's own
+  node is charged, each value is built and then its key charged, or the value dropped as a null with its key, before
+  the next value is taken. The refusal is the first in that order. Of two values outside their schema, the one under
+  the shorter key is refused, and of two keys of one UTF-8 length, the first in code-point order. When one value is
+  outside its schema and the budget is passed at another value or key, whichever comes first is the refusal. No value
+  after the refusal is built.
+
+  Each key's UTF-8 length is measured before the first value, and the order costs no weight. Where a map does not
+  keep this order, taking it costs at most O(n log n) comparisons of n keys before the first value, never more. A
+  UTF-16 string (Scala, Java, TypeScript) can hold an unpaired surrogate, and its key is ordered as if the surrogate
+  were its own code point of three bytes (WTF-8). The map is still `UnpairedSurrogate` (§1) once its values are
+  built, at its close, so a value that comes before the close in this order is refused first. A Go string can hold
+  ill-formed UTF-8, ordered by its bytes, and its key is `InvalidUtf8` once its value is built and the key charged,
+  in this order. A TypeScript map is
+  read whole, as `for...of` reads it, before its first value is built. So an entry that is not a pair of a text key
+  and a value is refused before any value is (`TypeMismatch`), and the iterator is closed as `for...of` closes it. A
+  key given twice is `DuplicateKey` at the close. At the close, the first repeated key or unpaired surrogate in this
+  order is the refusal. Each entry weighs at least 2: a kept one against the budget (its value and its key), a dropped
+  one against the allowance (its key and its null). So TypeScript reads no entry past ⌊b/2⌋ + ⌊a/2⌋, for the budget
+  b and the allowance a the map has left once its own node is charged. It refuses that entry as `TooLarge`, with the
+  budget as its limit, before reading it, and closes the iterator: an iterable that never ends is refused, not read
+  forever. The other SDKs hold their maps whole and take any count in this order (`parity.md` GAP-70).
+
+  `canonical_encoding_v2.json`'s `typedMaps` pin the order: each SDK's text map of integers in 0..0, the caller's
+  entries given in either order, with two refused values, a refused value and the budget passed at another value or
+  key, either way round, one UTF-8 length, UTF-8 length against UTF-16 length, and code-point order against UTF-16
+  order.
 
 ## 3. JSON mapping
 

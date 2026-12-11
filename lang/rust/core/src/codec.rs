@@ -1069,15 +1069,21 @@ impl<C: Codec> Codec for TextMapOf<C> {
         self.0.misuse()
     }
     /// Its own node, then each value, then its key: kept with it (charged by its length before it is copied), or
-    /// dropped with a null (charged apart, [`Encoding`]).
+    /// dropped with a null (charged apart, [`Encoding`]). The values are taken in the canonical order of the encoded
+    /// keys (the shorter UTF-8 first, then code-point order: `canonical-encoding.md` section 2), the order the encoding
+    /// writes them in, so the first refusal is the first in that order and none after it is encoded.
     fn encode_at(&self, value: &BTreeMap<String, C::Target>, at: Encoding<'_>) -> Result<Value, ToCborError> {
         if let Some(m) = self.misuse() {
             return Err(misused(m));
         }
         let inner = at.nested()?;
         inner.charge(1)?;
+        // the map holds its keys in code-point order, so a stable sort by their UTF-8 lengths alone puts them in the
+        // encoded keys' order: O(n log n) comparisons of lengths, no key read, before the first value
+        let mut ordered: Vec<(&String, &C::Target)> = value.iter().collect();
+        ordered.sort_by_key(|(k, _)| k.len());
         let mut entries = Vec::with_capacity(value.len().min(RESERVED_VALUES));
-        for (k, v) in value {
+        for (k, v) in ordered {
             let e = self.0.encode_at(v, inner)?;
             if e == Value::Null {
                 inner.drop_weight(add_weight(sized_weight(k.len()), 1))?;

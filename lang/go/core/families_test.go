@@ -845,3 +845,53 @@ func TestSizeBoundsPastTheCeilingOrOutOfOrderAreTheCodecsMisuse(t *testing.T) {
 		t.Errorf("the ceiling is a lower bound: %#v, want %#v", err, want)
 	}
 }
+
+// A text map's values are taken in the canonical order of the encoded keys (canonical-encoding.md section 2): the
+// order a TextMap holds its entries in, whatever order they were given in, so the first refusal is the first in it.
+func TestATextMapsValuesAreTakenInTheEncodedKeysOrder(t *testing.T) {
+	zeros := core.TextMapCodec[uint64]{Value: core.Uint64In{Lo: 0, Hi: 0}}
+	zero := core.Some[core.IntegerBound](core.IntegerBoundExact{Value: core.IntOf(0)})
+	outside := func(bits uint64) error {
+		return core.CanonicalErrorTypeMismatch{Reason: core.SchemaReasonIntegerRange{Bits: bits, Lower: zero, Upper: zero}}
+	}
+	entries := func(kvs ...any) []core.TextEntry[uint64] {
+		out := make([]core.TextEntry[uint64], 0, len(kvs)/2)
+		for i := 0; i+1 < len(kvs); i += 2 {
+			out = append(out, core.TextEntry[uint64]{Key: kvs[i].(string), Value: uint64(kvs[i+1].(int))})
+		}
+		return out
+	}
+	cases := []struct {
+		what    string
+		entries []core.TextEntry[uint64]
+		budget  uint64
+		want    error
+	}{
+		{"two values refused: the shorter key's", entries("aa", 1, "z", 5), core.DefaultEncodingWeight, outside(3)},
+		{"given the other way", entries("z", 5, "aa", 1), core.DefaultEncodingWeight, outside(3)},
+		{"the budget at the shorter key's value", entries("aa", 1, "z", 0), 1, core.TooLarge{Limit: 1}},
+		{"the budget at the shorter key", entries("aa", 1, "z", 0), 3, core.TooLarge{Limit: 3}},
+		{"then the longer key's value", entries("aa", 1, "z", 0), 4, outside(1)},
+		{"a refused value at the shorter key before the budget", entries("aa", 0, "z", 5), 3, outside(3)},
+		{"one UTF-8 length in code-point order", entries("b", 1, "a", 5), core.DefaultEncodingWeight, outside(3)},
+		{"the UTF-8 length, not the UTF-16 one", entries("\U0001F600", 5, "abc", 1), core.DefaultEncodingWeight, outside(1)},
+		{"code-point order, not UTF-16 order", entries("\U00010000", 5, "a", 1), core.DefaultEncodingWeight, outside(1)},
+		{"the longer key past the budget", entries("aa", 0, "z", 0), 7, core.TooLarge{Limit: 7}},
+	}
+	for _, c := range cases {
+		m, err := core.NewTextMap(c.entries...)
+		if err != nil {
+			t.Fatalf("%s: %v", c.what, err)
+		}
+		if _, err := zeros.Encode(m, core.EncodingWithin(c.budget)); !reflect.DeepEqual(err, c.want) {
+			t.Errorf("%s: %#v, want %#v", c.what, err, c.want)
+		}
+	}
+	fits, err := core.NewTextMap(entries("aa", 0, "z", 0)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := core.ToCBORWithin(fits, zeros, 8); err != nil || fmt.Sprintf("%x", b) != "a2617a0062616100" {
+		t.Errorf("within its weight: %x, %v", b, err)
+	}
+}

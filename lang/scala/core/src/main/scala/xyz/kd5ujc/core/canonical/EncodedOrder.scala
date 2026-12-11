@@ -4,14 +4,17 @@ import scala.annotation.tailrec
 
 /**
  * Entries taken one at a time in the canonical order of their encoded keys (the shorter UTF-8 first, then code-point
- * order), the order a reader of an encoded map meets them in, from a leftist heap: each key measured once, the heap
- * built in a linear number of comparisons (merged pairwise, a round at a time), and each entry taken in a logarithmic
- * number, so the first `k` of `n` entries cost `O(n + k log n)` comparisons and no entry past the last taken is put in
- * order. A merge descends the two heaps' right spines, each at most `log2(n + 1)` long, so it takes no more stack.
+ * order), the order a reader of an encoded map meets them in and a typed encoder takes a caller's map's values in, from
+ * a leftist heap: each key measured once, the heap built in a linear number of comparisons (merged pairwise, a round at
+ * a time), and each entry taken in a logarithmic number, so the first `k` of `n` entries cost `O(n + k log n)`
+ * comparisons and no entry past the last taken is put in order. A merge descends the two heaps' right spines, each at
+ * most `log2(n + 1)` long, so it takes no more stack. A caller's key may hold an unpaired surrogate, which no encoded
+ * key can: it ranks as its own code point, three bytes long (`canonical-encoding.md` section 2), the order of the keys'
+ * WTF-8 bytes, as TypeScript's `compareCodePoints` orders them.
  */
 private[canonical] object EncodedOrder {
 
-  /** An entry, its key's UTF-8 length measured once. */
+  /** An entry, its key's length measured once: its UTF-8 length, an unpaired surrogate three bytes. */
   final private case class Keyed[+A](length: Long, key: String, value: A)
 
   private sealed trait Heap[+A]
@@ -23,7 +26,24 @@ private[canonical] object EncodedOrder {
 
   /** `a` before `b` in the encoded keys' order (no two keys of one map are equal). */
   private def before(a: Keyed[Any], b: Keyed[Any]): Boolean =
-    a.length < b.length || (a.length == b.length && CodePointOrder.compare(a.key, b.key) < 0)
+    a.length < b.length || (a.length == b.length && compare(a.key, b.key) < 0)
+
+  /**
+   * Code-point order, an unpaired surrogate its own code point: [[CodePointOrder]] on text. Where the keys first differ,
+   * after a high surrogate both hold, the code points that high surrogate starts are compared (a pair, or the surrogate
+   * alone), and when both stand alone, the code points after it.
+   */
+  private[canonical] def compare(a: String, b: String): Int = {
+    @tailrec
+    def common(i: Int): Int = if (i < a.length && i < b.length && a.charAt(i) == b.charAt(i)) common(i + 1) else i
+    val l = common(0)
+    if (l == a.length || l == b.length) Integer.compare(a.length, b.length)
+    else {
+      val from = if (l > 0 && Character.isHighSurrogate(a.charAt(l - 1))) l - 1 else l
+      val (x, y) = (a.codePointAt(from), b.codePointAt(from))
+      if (x != y) Integer.compare(x, y) else Integer.compare(a.codePointAt(l), b.codePointAt(l))
+    }
+  }
 
   private def rank(h: Heap[Any]): Int =
     h match {
@@ -50,7 +70,7 @@ private[canonical] object EncodedOrder {
 
   /** `entries` in the encoded keys' order, each put in order only when it is reached. */
   def of[A](entries: Iterator[(String, A)]): LazyList[(String, A)] =
-    LazyList.unfold(built(entries.map { case (k, v) => node[A](Keyed(Utf16.utf8Length(k), k, v), Leaf, Leaf) }.toVector)) {
+    LazyList.unfold(built(entries.map { case (k, v) => node[A](Keyed(Utf16.chargedLength(k), k, v), Leaf, Leaf) }.toVector)) {
       case Leaf               => None
       case Node(_, top, l, r) => Some((top.key -> top.value, merge(l, r)))
     }
