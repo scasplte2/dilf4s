@@ -107,8 +107,8 @@ enum SizeUnit {
 }
 
 /**
- * A gas schedule. Schedules are versioned data: a result is a function of the program, the input, the language
- * version and the schedule version, so every evaluation names its schedule (docs/specs/jlvm.md).
+ * A gas schedule. Schedules are versioned data: a result is a function of the program, the input, the gas limit, the
+ * language version and the schedule version, so every evaluation names its schedule (docs/specs/jlvm.md).
  */
 final case class GasSchedule(
   version:        Int,

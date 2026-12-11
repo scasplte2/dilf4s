@@ -3,8 +3,8 @@
 //!
 //! The normative specification is `docs/specs/jlvm.md`; the conformance vectors `shared/vectors/jlvm_v2.json` are part
 //! of it, and the Scala implementation (`lang/scala/jlvm/`) is the reference. A result is a function of the program, the input
-//! data, the host bindings, the language version and the gas schedule; an evaluation reports the gas it used whether it
-//! succeeds or fails.
+//! data, the host bindings, the gas limit, the language version and the gas schedule; an evaluation reports the gas it
+//! used whether it succeeds or fails.
 //!
 //! - [`parse`] reads a program's JSON surface into a [`Program`], bounded in size and depth, with exactly one canonical
 //!   form, and [`render`] writes that surface back exactly; [`from_canonical`] and [`decode`] read the canonical form

@@ -55,9 +55,9 @@ object Config {
 }
 
 /**
- * The JLVM. Evaluation is a pure function of the program, the data, the host bindings, the language version and the gas
- * schedule; it reports the gas used whether it succeeds or fails. Obtain one with [[Jlvm.load]], which loads the
- * cryptographic backends once.
+ * The JLVM. Evaluation is a pure function of the program, the data, the host bindings, the gas limit, the language
+ * version and the gas schedule; it reports the gas used whether it succeeds or fails. Obtain one with [[Jlvm.load]],
+ * which loads the cryptographic backends once.
  */
 final class Jlvm private (crypto: CryptoOps) {
 

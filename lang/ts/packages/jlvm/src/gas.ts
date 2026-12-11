@@ -240,7 +240,7 @@ const V1: Readonly<Record<JlvmOp, OpCost>> = {
   trie_range_verify: c(20000, 17, "Weight"),
 };
 
-/** A gas schedule: versioned data. A result is a function of the program, the input, the language version and the schedule version. */
+/** A gas schedule: versioned data. A result is a function of the program, the input, the gas limit, the language version and the schedule version. */
 export interface GasSchedule {
   /** The schedule version. */
   readonly version: number;
