@@ -128,7 +128,7 @@ mod tests {
     use super::IoCharges;
     use crate::{Config, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Outcome, parse};
 
-    const WITH_IO: GasSchedule = GasSchedule { io: Some(IoCharges::V2), ..GasSchedule::V1 };
+    const WITH_IO: GasSchedule = GasSchedule { io: Some(IoCharges::V2), ..GasSchedule::V2 };
 
     /// 60 texts, then `[acc, acc]` `doublings` times: shared, so cheap to build, and its encoding doubles each time.
     fn doubled(doublings: u32) -> Value {
@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn a_result_within_the_gas_left_pays_per_byte_of_its_encoding() {
         let data = doubled(2);
-        let (v1, v2) = (run(r#"{"var":""}"#, &data, GasSchedule::V1), run(r#"{"var":""}"#, &data, WITH_IO));
+        let (v1, v2) = (run(r#"{"var":""}"#, &data, GasSchedule::V2), run(r#"{"var":""}"#, &data, WITH_IO));
         let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).unwrap().len()).unwrap_or(u64::MAX);
         assert_eq!(v1.result, Ok(data.clone()));
         assert_eq!(v2.result, Ok(data));
@@ -159,7 +159,7 @@ mod tests {
     #[test]
     fn a_shared_result_the_gas_left_cannot_pay_for_is_out_of_gas_one_byte_past_it() {
         let data = doubled(12);
-        let (v1, v2) = (run(r#"{"var":""}"#, &data, GasSchedule::V1), run(r#"{"var":""}"#, &data, WITH_IO));
+        let (v1, v2) = (run(r#"{"var":""}"#, &data, GasSchedule::V2), run(r#"{"var":""}"#, &data, WITH_IO));
         let limit = GasLimit::DEFAULT.0.value();
         let payable = (limit - v1.gas_used.value()) / 27;
         assert_eq!(v1.result, Ok(data.clone()));
@@ -174,7 +174,7 @@ mod tests {
     #[test]
     fn a_result_the_gas_left_pays_for_exactly_passes_and_one_gas_less_is_out_of_gas() {
         let data = doubled(2);
-        let used = run(r#"{"var":""}"#, &data, GasSchedule::V1).gas_used.value();
+        let used = run(r#"{"var":""}"#, &data, GasSchedule::V2).gas_used.value();
         let bytes = u64::try_from(dilf4s_core::cbor::encode(&data).unwrap().len()).unwrap_or(u64::MAX);
         assert!(data.weight() < bytes, "the weight fits under the budget, so the length is measured");
         let exact = run_within(r#"{"var":""}"#, &data, WITH_IO, used + 27 * bytes);
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn a_failure_pays_no_result_charge() {
         let (v1, v2) =
-            (run(r#"{"/":[1,0]}"#, &Value::Null, GasSchedule::V1), run(r#"{"/":[1,0]}"#, &Value::Null, WITH_IO));
+            (run(r#"{"/":[1,0]}"#, &Value::Null, GasSchedule::V2), run(r#"{"/":[1,0]}"#, &Value::Null, WITH_IO));
         assert!(v1.result.is_err());
         assert_eq!(v1.result, v2.result);
         assert_eq!(v1.gas_used, v2.gas_used);

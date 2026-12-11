@@ -742,7 +742,7 @@ A versioned trie (`versioned-trie.md`) is verified with these same trie ops. Its
 
 ## 7. Gas
 
-**Schedules.** A schedule is versioned data (`Gas.scala`, `GasSchedule.V1`). It holds:
+**Schedules.** A schedule is versioned data (`Gas.scala`, `GasSchedule.V2`). It holds:
 - for every operation, a base charge, a per-unit charge and a size unit;
 - optionally, a rate of their own for particular argument positions, and further rates charged on every argument;
 - the scalar charges `literal`, `element`, `varAccess`, `perPathSegment`, `callbackRun` and `rendering`.
@@ -1047,7 +1047,7 @@ provisional until schedule v2 activates. The dedup rates cover only arrays withi
 same follow-up measured about 1,770 an element for `unique`, which is why the bound refuses such arrays instead of
 pricing them.
 
-<!-- gas-table: generated from GasSchedule.V1 by GasTableGen; do not edit -->
+<!-- gas-table: generated from GasSchedule.V2 by GasTableGen; do not edit -->
 
 Schedule v1. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPathSegment` 4, `callbackRun` 18, `rendering` 2.
 

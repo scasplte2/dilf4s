@@ -27,7 +27,7 @@ object MeteringSuite extends IOSuite {
   type Res = Jlvm
   def sharedResource: Resource[IO, Jlvm] = Resource.eval(Jlvm.load[IO])
 
-  private val S = GasSchedule.V1
+  private val S = GasSchedule.V2
 
   private def get[A](e:     Either[?, A]): A = e.fixture
   private def t(s:          String): CanonicalValue = get(CanonicalValue.text(s))

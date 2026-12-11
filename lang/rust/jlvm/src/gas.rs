@@ -236,10 +236,10 @@ pub struct GasSchedule {
 }
 
 impl GasSchedule {
-    /// Version 1 (`GasSchedule.V1`).
-    pub const V1: Self = Self {
+    /// Version 1 (`GasSchedule.V2`).
+    pub const V2: Self = Self {
         version: 1,
-        costs: v1,
+        costs: v2,
         literal: Gas::new(10),
         element: Gas::new(11),
         var_access: Gas::new(70),
@@ -250,7 +250,7 @@ impl GasSchedule {
     };
 
     /// The latest schedule.
-    pub const LATEST: Self = Self::V1;
+    pub const LATEST: Self = Self::V2;
 
     /// What `op` costs.
     pub fn cost(&self, op: Op) -> OpCost {
@@ -360,11 +360,11 @@ impl<'v> Sizing<'v> {
     }
 }
 
-/// Schedule version 1, operation by operation (`Gas.scala` `GasSchedule.V1`). An exhaustive match: every operation
+/// Schedule version 1, operation by operation (`Gas.scala` `GasSchedule.V2`). An exhaustive match: every operation
 /// has a cost, so the reference's fallback (`OpCost(1, 0, None)` for an operation missing from the table) is never
 /// used.
 #[allow(clippy::match_same_arms, reason = "one row per operation, as in the reference table")]
-const fn v1(op: Op) -> OpCost {
+const fn v2(op: Op) -> OpCost {
     use SizeUnit::{Arguments, Elements, Limbs2, None, RationalLimbs2, RationalWeight, Weight};
     let c = OpCost::new;
     match op {

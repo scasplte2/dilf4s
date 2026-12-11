@@ -99,7 +99,7 @@ object Programs {
     GasLimit.refusal(c.limit).fold(bindings(env, wrap))(_ => Result.ok(Vector.empty[(String, CanonicalValue)]))
 
   /** `schedule` 1, the only one published (`GasSchedule.Latest`). The limit as given, so one outside 0 to `MaxGasLimit` is `Limit`. */
-  private def config(gasLimit: Long): Config = Config(limit = GasLimit.of(gasLimit), schedule = GasSchedule.V1)
+  private def config(gasLimit: Long): Config = Config(limit = GasLimit.of(gasLimit), schedule = GasSchedule.V2)
 
   /**
    * Compiles and evaluates, the limit checked before the bindings are read once ([[admitted]]): the reader's refusal for

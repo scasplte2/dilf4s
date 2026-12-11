@@ -697,7 +697,7 @@ object JlvmVectorsSuite extends IOSuite {
           "dilf4s gas boundary: var lookup at its cost 74",
           "dilf4s gas boundary: map callback at its cost 1375"
         )
-        val read = GasSchedule.V1.varAccess.value + GasSchedule.V1.perPathSegment.value
+        val read = GasSchedule.V2.varAccess.value + GasSchedule.V2.perPathSegment.value
         def named(name: String): Option[Outcome] = in.cases.find(_.name == name).map(JlvmVectors.run(jlvm, _))
         gas
           .foldLeft(expect.same(15, gas.size)) { (acc, i) =>

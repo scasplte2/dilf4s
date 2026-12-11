@@ -250,7 +250,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
         .and(
           expect(
             math.abs(separate.gasUsed.value - single.gasUsed.value) <=
-              GasSchedule.V1.cost(Op.Bn254Pairing).perUnit.value + GasSchedule.V1.literal.value + 2 * GasSchedule.V1.element.value,
+              GasSchedule.V2.cost(Op.Bn254Pairing).perUnit.value + GasSchedule.V2.literal.value + 2 * GasSchedule.V2.element.value,
             s"${separate.gasUsed} vs ${single.gasUsed}"
           )
         )

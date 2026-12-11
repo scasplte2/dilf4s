@@ -27,7 +27,7 @@ object GasCalibration extends IOApp {
 
   val Rate: Double = 150.0
 
-  private val schedule = GasSchedule.V1
+  private val schedule = GasSchedule.V2
   private val unlimited = Config(limit = GasLimit.Max)
 
   private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)

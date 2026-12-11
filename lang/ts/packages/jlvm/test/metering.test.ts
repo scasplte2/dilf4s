@@ -16,7 +16,7 @@ import {
   messageOf,
   parse,
   parseValue,
-  SCHEDULE_V1,
+  SCHEDULE_V2,
   siteOf,
   toWire,
   type JlvmError,
@@ -24,7 +24,7 @@ import {
 } from "../src/index.js";
 import { expectOk } from "./vectors.js";
 
-const S = SCHEDULE_V1;
+const S = SCHEDULE_V2;
 
 const t = (s: string): V => expectOk(Value.text(s), "text");
 const int = (n: number | bigint): V => expectOk(Value.int(BigInt(n)), "an integer");

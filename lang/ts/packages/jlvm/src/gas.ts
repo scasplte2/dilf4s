@@ -133,10 +133,10 @@ const searching = (cost: OpCost, perLevel: number, perBlock: number): OpCost => 
 const mergingMaps = (cost: OpCost, perLevel: number, perBlock: number): OpCost => ({ ...cost, merging: { perLevel, perBlock } });
 
 /**
- * Schedule version 1, operation by operation (`Gas.scala` `GasSchedule.V1`, jlvm.md section 7's table). Keyed by
+ * Schedule version 1, operation by operation (`Gas.scala` `GasSchedule.V2`, jlvm.md section 7's table). Keyed by
  * every generated operation, so an operation without a cost does not compile.
  */
-const V1: Readonly<Record<JlvmOp, OpCost>> = {
+const V2: Readonly<Record<JlvmOp, OpCost>> = {
   if: c(20, 0, "None"),
   and: c(15, 0, "None"),
   or: c(15, 0, "None"),
@@ -276,12 +276,12 @@ function frozen<T extends object>(o: T): T {
 }
 
 /**
- * Version 1 (`GasSchedule.V1`): frozen throughout, its costs, rates, searches and merges included. `evaluate` takes
+ * Version 1 (`GasSchedule.V2`): frozen throughout, its costs, rates, searches and merges included. `evaluate` takes
  * only a published schedule, by identity, so a schedule a caller builds, or copies, is refused.
  */
-export const SCHEDULE_V1: GasSchedule = frozen({
+export const SCHEDULE_V2: GasSchedule = frozen({
   version: 1,
-  costs: V1,
+  costs: V2,
   literal: 10,
   element: 11,
   varAccess: 70,
@@ -291,7 +291,7 @@ export const SCHEDULE_V1: GasSchedule = frozen({
 });
 
 /** The latest schedule. */
-export const LATEST_SCHEDULE: GasSchedule = SCHEDULE_V1;
+export const LATEST_SCHEDULE: GasSchedule = SCHEDULE_V2;
 
 /** The rate of argument `position`. */
 function rate(cost: OpCost, position: number): Rate {

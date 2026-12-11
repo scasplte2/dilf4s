@@ -47,7 +47,7 @@ describe("the package's exports", () => {
   it("are frozen throughout: lists, tables, the schedule, the classes and their prototypes", () => {
     const exported: unknown[] = Object.values(jlvm);
     const objects = exported.flatMap((e): object[] => ((typeof e === "object" && e !== null) || typeof e === "function" ? reachable(e) : []));
-    // pmt_verify's depth rate (its byArgument pair and rate) is reachable from SCHEDULE_V1 and LATEST_SCHEDULE alike;
+    // pmt_verify's depth rate (its byArgument pair and rate) is reachable from SCHEDULE_V2 and LATEST_SCHEDULE alike;
     // programCharge and dataCharge, schedule v2's two input-byte charges, are one function each; committedError, a
     // function declaration, is two (it and its prototype), as are statement, checkStatement, decodeStatement and
     // publicValues
@@ -65,7 +65,7 @@ describe("the package's exports", () => {
 
   it("cannot be changed by push, index assignment, length = 0 or defineProperty, strict or sloppy", () => {
     const before = behaviour();
-    const lists: unknown[][] = [jlvm.ALL_OPS, jlvm.FORM_OPS, jlvm.CRYPTO_OPS, jlvm.SCHEDULE_V1.costs["+"].extra].map((l) => l as unknown[]);
+    const lists: unknown[][] = [jlvm.ALL_OPS, jlvm.FORM_OPS, jlvm.CRYPTO_OPS, jlvm.SCHEDULE_V2.costs["+"].extra].map((l) => l as unknown[]);
     for (const l of lists) {
       expect(() => l.push("evil")).toThrow(TypeError);
       expect(() => {

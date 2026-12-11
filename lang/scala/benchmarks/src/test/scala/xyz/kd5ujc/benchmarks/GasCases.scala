@@ -82,7 +82,7 @@ object GasCases {
   /** The second reference, for the cross-check: `sha256` of 1024 bytes, hashing rather than curve arithmetic. */
   val ReferenceName: String = "reference: sha256, 1024 bytes"
 
-  private val schedule = GasSchedule.V1
+  private val schedule = GasSchedule.V2
   private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
   private def t(s:                                 String): CanonicalValue = get(CanonicalValue.text(s))
   private def a(vs:                                Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))

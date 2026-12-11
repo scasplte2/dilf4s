@@ -6,7 +6,7 @@ import { ArrayValue, MapValue, models, Value, type Value as V } from "@kd5ujc/di
 import { treeStats, unsharedNodes } from "@kd5ujc/dilf4s-core/internal";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, DEFAULT_GAS_LIMIT, evaluate, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V1, type JlvmError } from "../src/index.js";
+import { Bindings, DEFAULT_GAS_LIMIT, evaluate, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V2, type JlvmError } from "../src/index.js";
 import { run } from "../src/machine.js";
 import { compile } from "../src/node.js";
 import { built, expected, expectOk, loadVectors, readBindings, refused as refusalOf } from "./vectors.js";
@@ -18,7 +18,7 @@ const int = (n: number): V => expectOk(Value.int(BigInt(n)), "an integer");
 /** The machine's steps and gas for a program on data. */
 function counted(program: string, data: V, gasLimit = DEFAULT_GAS_LIMIT, env?: MapValue): { readonly steps: number; readonly gas: number; readonly ok: boolean } {
   const root = expectOk(compile(expectOk(parse(program), program.slice(0, 60))), "compiles");
-  const r = run(SCHEDULE_V1, root, data, env, gasLimit);
+  const r = run(SCHEDULE_V2, root, data, env, gasLimit);
   return { steps: r.steps, gas: r.used, ok: r.result.ok };
 }
 
@@ -62,7 +62,7 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
       }
       const root = compile(p.value);
       if (!root.ok) { refusal(c, root.error); continue; }
-      const r = run(SCHEDULE_V1, root.value, d.value, bound, Number(exact));
+      const r = run(SCHEDULE_V2, root.value, d.value, bound, Number(exact));
       expect(r.used, `${c.name}: the vector's gas`).toBe(Number(c.gasUsed));
       expect(r.steps, `${c.name}: ${r.steps.toString()} steps for ${r.used.toString()} gas`).toBeLessThanOrEqual(STEPS_PER_GAS * r.used + 2);
       worst = Math.max(worst, r.steps / Math.max(r.used, 1));

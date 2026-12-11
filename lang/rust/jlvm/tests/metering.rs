@@ -19,7 +19,7 @@ use dilf4s_jlvm::{
     parse_value,
 };
 
-const S: GasSchedule = GasSchedule::V1;
+const S: GasSchedule = GasSchedule::V2;
 
 fn t(s: &str) -> Value {
     Value::text(s)

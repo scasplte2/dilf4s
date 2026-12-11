@@ -425,7 +425,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
 
   // ---- gas
 
-  private val S = GasSchedule.V1
+  private val S = GasSchedule.V2
   private def add = S.cost(Op.Add)
 
   /** `+`'s size charge on these arguments: per unit of weight, and per operand. */

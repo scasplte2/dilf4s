@@ -5,7 +5,7 @@
 import { cbor, models, Preview, Value, type HostType, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, compile, decode, evaluate, fromCanonical, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V1, type JlvmError, type Program } from "../src/index.js";
+import { Bindings, compile, decode, evaluate, fromCanonical, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V2, type JlvmError, type Program } from "../src/index.js";
 import { Spans, parseProgram } from "../src/surface.js";
 import { expectErr, expectOk, hex, wireView } from "./vectors.js";
 
@@ -42,7 +42,7 @@ describe("arguments of the wrong type are TypeMismatch", () => {
     for (const gasLimit of [1.5, -1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, "5", null, Object(5n)]) {
       expect(expectErr(evaluate(p, data, { gasLimit: gasLimit as never }), `gas limit ${String(gasLimit)}`)).toStrictEqual(argument("wholeNumber", 2));
     }
-    expect(expectErr(evaluate(p, data, { schedule: { ...SCHEDULE_V1 } }), "a copied schedule")).toStrictEqual(argument("gasSchedule", 2));
+    expect(expectErr(evaluate(p, data, { schedule: { ...SCHEDULE_V2 } }), "a copied schedule")).toStrictEqual(argument("gasSchedule", 2));
     expect(expectErr(evaluate(p, data, null as never), "null options")).toStrictEqual(argument("options", 2));
     // a revoked Proxy as the options, or options a getter revokes while they are read, are refused, never thrown on
     const revoked = Proxy.revocable({}, {});

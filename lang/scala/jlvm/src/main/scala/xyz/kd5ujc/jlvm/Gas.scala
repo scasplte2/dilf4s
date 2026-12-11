@@ -265,7 +265,7 @@ object GasSchedule {
    * JVM's and Rust's), measured with `benchmarks` GasRatios (docs/specs/jlvm.md §7). A per-unit rate of 1 is the floor
    * for work that grows with its input, even where the measured rate is lower.
    */
-  val V1: GasSchedule = GasSchedule(
+  val V2: GasSchedule = GasSchedule(
     version = 1,
     ops = scala.collection.immutable.Map(
       If       -> c(20),
@@ -400,7 +400,7 @@ object GasSchedule {
     rendering = Gas(2)
   )
 
-  val Latest: GasSchedule = V1
+  val Latest: GasSchedule = V2
 }
 
 /**

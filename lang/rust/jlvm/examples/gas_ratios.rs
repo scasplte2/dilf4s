@@ -674,7 +674,7 @@ fn run(args: &[String]) -> Result<(), UsageError> {
     let b = Bench {
         jlvm: Jlvm::new(Native::new().map_err(UsageError::Native)?),
         env: BTreeMap::new(),
-        config: Config { limit: GasLimit::MAX, schedule: GasSchedule::V1 },
+        config: Config { limit: GasLimit::MAX, schedule: GasSchedule::V2 },
         sinks: Cell::new(0),
     };
     let cases: Vec<Case> = text
@@ -710,7 +710,7 @@ mod tests {
         Bench {
             jlvm: Jlvm::new(native),
             env: BTreeMap::new(),
-            config: Config { limit: GasLimit::MAX, schedule: GasSchedule::V1 },
+            config: Config { limit: GasLimit::MAX, schedule: GasSchedule::V2 },
             sinks: Cell::new(0),
         }
     }
