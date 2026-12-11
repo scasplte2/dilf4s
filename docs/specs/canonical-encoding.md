@@ -184,7 +184,7 @@ throw an error of its own, hang, do unbounded work, read caller data twice where
 wrong verdict or value. A revoked Proxy is data of the wrong shape (the engine refuses it at the first check, before
 any caller code runs), so it is refused as a `TypeMismatch`, as above.
 
-**Immutable models.** The TypeScript models generated from `shared/schemas` (`lang/scala/core/src/generated`) and every codec
+**Immutable models.** The TypeScript models generated from `shared/schemas` (`lang/ts/packages/core/src/generated`) and every codec
 core's combinators build (`codec.ts`: `leaf`, `record`, `required`, `optional`, `alternative`, `union`, `vector`,
 `textMap`, `defer`, `intEnum`, the literals and the rest) are immutable at run time, as their `readonly` types say. Each
 combinator copies the arrays and objects it is given (field lists, alternatives, key names, texts, enumeration cases),

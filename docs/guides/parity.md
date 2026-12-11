@@ -1,13 +1,30 @@
 # Protocol implementation parity: coverage and remaining gaps
 
 This capability inventory began with the Scala, Rust and TypeScript implementations on `unify/base` at
-`958dc34e`. Every citation, row count and gap was re-checked against `unify/base` at `3ab5deff` on 2026-12-01. Each row is one capability the specs define (an operation, an encoding,
-a refusal family or a limit), or one section of a vector file in `shared/vectors`. Each cell gives the public entry
-point, the test that runs it against the shared vectors, and any known difference. Gaps are marked **GAP-n** and
-ranked in [section 8](#8-gaps-ranked-by-risk). `porting.md` says how a new language reaches every row.
+`958dc34e`. Every row count and gap was re-checked against `unify/base` at `3ab5deff` on 2026-12-01, and every line
+citation against `guest/v2` at `af105b89` on 2026-12-10, then carried to `229f6a64` with the rows #254 and #258
+changed re-checked by hand, and to `355c5ff4` and `e4c0de45`, where #270 and #271 merged `main` in.
+Each row is one capability the specs define (an operation, an encoding, a refusal family or a limit), or one section
+of a vector file in `shared/vectors`. Each cell gives the public entry point, the test that runs it against the shared
+vectors, and any known difference. Gaps are marked **GAP-n** and ranked in [section 8](#8-gaps-ranked-by-risk).
+`porting.md` says how a new language reaches every row.
 
-Line numbers drift. When you change an area, re-check its cells. Java binds Scala and Python binds Rust;
-Go independently implements the canonical core. The inventory below is not a claim of full Go protocol coverage.
+Java binds Scala and Python binds Rust; Go independently implements the canonical core. The inventory below is not a
+claim of full Go protocol coverage.
+
+Line numbers drift. When you change an area, re-check its cells, and before you push run
+`tools/docs/citations.py follow $(git merge-base HEAD origin/<target>) --fix`, the base being the commit your change
+merges onto. It rewrites each citation whose lines your change only moved, fails on each it knows your change made
+wrong, and warns of each it cannot judge, such as one whose cited line you edited in place. Re-point what it fails on,
+and check what it warns of. A citation that keeps its numbers while the lines it named move reads as moved; to mean
+what is now at those numbers, write its path another way (`rs/` in full, say), which makes it a new citation, checked
+as written.
+
+CI runs `check`, then `follow` from a pull request's target, then `races`, which fails a citation the pull request
+wrote whose code the target moved since the branch was based, and one that a merge inside the branch made wrong; a
+branch merely behind its target is not failed for the target's changes. A squash or rebase landing is checked only by
+its pull request's run, against the target as it was then: `main`'s protection does not require a branch to be up to
+date before it lands (`strict: false`), and requiring that would close the gap.
 
 ## How to read the cells
 
@@ -16,7 +33,7 @@ Go independently implements the canonical core. The inventory below is not a cla
 - **schema only**: the file decodes into the generated vector types and re-encodes losslessly, but nothing runs.
   That holds for all 17 JSON files in all three languages
   (`lang/scala/core/src/test/scala/xyz/kd5ujc/models/VectorSchemasSuite.scala:78`, `rs/core/tests/vector_schemas.rs:69`,
-  `ts/core/test/vector-schemas.test.ts:43`). It is not a behaviour gate, and no cell below counts it as one.
+  `ts/core/test/vector-schemas.test.ts:46`). It is not a behaviour gate, and no cell below counts it as one.
 - **not gated**: implemented, but no shared vector checks it.
 - **missing**: no implementation in that language.
 - **n/a**: the spec puts the capability elsewhere, for the stated reason (for example, only the reference has a store).

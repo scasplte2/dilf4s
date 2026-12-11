@@ -360,8 +360,8 @@ lazy val javaApi = project.in(file("java-api"))
     libraryDependencies ++= Seq(Libraries.jupiterInterface % Test, Libraries.junitJupiterApi % Test),
     testFrameworks += new TestFramework("com.github.sbt.junit.jupiter.api.JupiterFramework"),
     // each suite in a fresh JVM (so its first calls run cold, unwarmed by the others) at the JVM's default 1 MB thread
-    // stack, the stack lang/java/README.md's guarantee names: lang/scala/.jvmopts gives sbt 32 MB stacks, which hide recursion as deep
-    // as its input (the reference's PBKDF2 and JLVM parser; see lang/java/README.md, "Thread stacks")
+    // stack: lang/scala/.jvmopts gives sbt 32 MB stacks, which would hide recursion as deep as its input
+    // (lang/java/README.md, "Thread stacks")
     Test / fork := true,
     Test / javaOptions ++= Seq(
       "-Xss1m",
