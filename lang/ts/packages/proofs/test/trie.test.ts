@@ -335,7 +335,7 @@ describe("JLVM trie operations", () => {
 });
 
 describe("trie_v3.json malformed proofs", () => {
-  it("has 15 rows", () => {
+  it("has 18 rows", () => {
     expect(vectors.malformed.length, "the rows").toBe(18);
   });
 

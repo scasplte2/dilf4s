@@ -2,7 +2,7 @@
 
 **Author:** CodeBot 🔍 (via James)  
 **Date:** 2026-03-22  
-**Status:** Historical — the original design note. `docs/specs/signing.md` is the normative specification
+**Status:** Historical — the original design note. `docs/specs/signing.md`, `vrf.md` and `kes.md` are the normative specifications
 
 ---
 

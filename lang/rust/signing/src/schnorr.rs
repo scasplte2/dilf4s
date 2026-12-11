@@ -1,6 +1,6 @@
 //! BIP-340 Schnorr and dilf4s tagged Schnorr over secp256k1 (`signing.md` section 1.4).
 //!
-//! They share key encodings and are distinct types; a tagged signature of `m` is a BIP-340 one of its tagged digest:
+//! Two distinct types sharing key encodings; they differ only in the message they sign (`signing.md` section 1.4):
 //!
 //! - [`bip340`] signs exactly 32 bytes (`&[u8; 32]`), byte-compatible with Bitcoin, Nostr and wallets;
 //! - [`tagged`] signs `taggedHash_SHA256("dilf4s/sig/bip340/v1", message)` of a message of any length.
