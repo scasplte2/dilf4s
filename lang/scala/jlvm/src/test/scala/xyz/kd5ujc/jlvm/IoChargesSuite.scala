@@ -72,13 +72,31 @@ object IoChargesSuite extends SimpleIOSuite {
       .and(expect.eql(Gas.Max.value, IoCharges.V2.data(Long.MaxValue).value))
   }
 
-  pureTest("a rational pays per unit of its squared limbs, gcd limbs included, from its parts' lengths") {
-    // a maximal rational: two 33,219-bit parts, 4,153 bytes each, 519 limbs each
-    expect
-      .eql(3L * 1046L * 1046L, IoCharges.V2.rational(4153L, 4153L).value)
-      .and(expect.eql(3L * 64L, IoCharges.V2.rational(1L, 7L).value))
-      .and(expect.eql(3L * 81L, IoCharges.V2.rational(8L, 0L).value))
-      .and(expect.eql(3L * 64L, IoCharges.V2.rational(-1L, -8L).value))
+  pureTest("a rational pays per unit of its squared limbs: gcd limbs, none for a head's part, a bignum's rounded up") {
+    // (numerator bytes, denominator bytes, limbs): a part of at most 8 bytes, in its head, counts 0 limbs; a bignum's
+    // payload of 8k + 1 to 8k + 8 bytes k + 1 (at least 9 bytes, 2 limbs); a maximal rational's two 33,219-bit parts,
+    // 4,153 bytes each, 520 each. Rust's and TypeScript's tests pin the same edges
+    val edges = List(
+      (0L, 0L, 8L),
+      (1L, 0L, 8L),
+      (2L, 0L, 8L),
+      (4L, 0L, 8L),
+      (8L, 0L, 8L),
+      (8L, 8L, 8L),
+      (9L, 0L, 10L),
+      (16L, 0L, 10L),
+      (17L, 0L, 11L),
+      (0L, 9L, 10L),
+      (8L, 9L, 10L),
+      (9L, 16L, 12L),
+      (16L, 17L, 13L),
+      (4152L, 4152L, 1046L),
+      (4153L, 4153L, 1048L),
+      (4160L, 4160L, 1048L),
+      (-1L, -8L, 8L)
+    )
+    edges.map { case (n, d, limbs) => expect.same((n, d, 5L * limbs * limbs), (n, d, IoCharges.V2.rational(n, d).value)) }
+      .reduce(_ and _)
       .and(expect.eql(Gas.Max.value, IoCharges.V2.rational(Long.MaxValue, Long.MaxValue).value))
   }
 

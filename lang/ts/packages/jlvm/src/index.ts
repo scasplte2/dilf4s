@@ -3,8 +3,8 @@
  * (language version 1, gas schedule version 1). The normative specification is `docs/specs/jlvm.md`; the conformance
  * vectors `shared/vectors/jlvm_v2.json` are part of it, and the Scala implementation (`lang/scala/jlvm/`) is the reference.
  *
- * A result is a function of the program, the input data, the host bindings, the language version and the gas
- * schedule; an evaluation reports the gas it used whether it succeeds or fails.
+ * A result is a function of the program, the input data, the host bindings, the gas limit, the language version and
+ * the gas schedule; an evaluation reports the gas it used whether it succeeds or fails.
  * - {@link parse} reads a program's JSON surface into a {@link Program}, bounded in size and depth, with exactly one
  *   canonical form; {@link fromCanonical} and {@link decode} read that form back. {@link compile} checks its special
  *   forms.

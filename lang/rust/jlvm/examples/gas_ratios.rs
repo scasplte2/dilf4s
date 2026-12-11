@@ -1017,7 +1017,7 @@ mod tests {
                 (f.next().unwrap_or_default(), f.next().unwrap_or_default(), f.next().unwrap_or_default().to_owned())
             })
             .collect();
-        assert_eq!(rows.len(), 23);
+        assert_eq!(rows.len(), 24);
         for (out, charge, line) in rows {
             let want = expected(out, charge, line.split('\t').next().unwrap_or_default());
             assert!(want.is_some(), "unreadable outcome {out} {charge}");
