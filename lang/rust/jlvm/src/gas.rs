@@ -212,8 +212,8 @@ impl OpCost {
     }
 }
 
-/// A gas schedule: versioned data. A result is a function of the program, the input, the language version and the
-/// schedule version, so every evaluation names its schedule.
+/// A gas schedule: versioned data. A result is a function of the program, the input, the gas limit, the language
+/// version and the schedule version, so every evaluation names its schedule.
 #[derive(Clone, Copy, Debug)]
 pub struct GasSchedule {
     /// The schedule version.
