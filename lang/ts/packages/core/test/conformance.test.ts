@@ -5,6 +5,7 @@ import {
   ArrayValue,
   cbor,
   type CanonicalError,
+  codec,
   contentHash,
   digest,
   digestFromHex,
@@ -47,6 +48,8 @@ describe("canonical_encoding_v2.json", () => {
     expect(vectors.cborRejections, "CBOR refusals").toHaveLength(80);
     expect(vectors.renderRejections, "render refusals").toHaveLength(3);
     expect(vectors.limits, "limit rows").toHaveLength(28);
+    expect(vectors.typedMaps, "typed map rows").toHaveLength(11);
+    expect(vectors.typedMaps.filter((c) => c.outcome === "accepted"), "typed map rows accepted").toHaveLength(1);
   });
 
   it.each(accepted.map((c) => [c.json.slice(0, 60), c] as const))("JSON %s encodes, hashes and renders as the reference does", (_, c) => {
@@ -119,6 +122,20 @@ describe("canonical_encoding_v2.json", () => {
         expect(r.ok ? r.value : undefined).toBe(c.output);
         break;
       }
+    }
+  });
+
+  // a typed encoder's text-keyed map of integers in 0..0 (canonical-encoding.md section 2): a Map holds its entries in
+  // the order it is given them, so each row runs in its own order and reversed, and both give the row's outcome, the
+  // first refusal in the canonical order of the encoded keys, whole, or its encoding exactly
+  const zeros = codec.textMap(codec.intRange(0n, 0n));
+  it.each(vectors.typedMaps.map((c) => [c.name, c] as const))("%s: the reference's outcome, in either order given", (_, c) => {
+    const given: readonly (readonly [string, bigint])[] = c.entries.map((e) => [e.key, e.value]);
+    for (const entries of [given, [...given].reverse()]) {
+      const e = codec.encodeWithin(zeros, new Map(entries), c.budget);
+      const outcome = e.ok ? "accepted" : e.error.kind === "TooLarge" ? { encodeError: e.error } : { error: e.error };
+      expect(outcome, JSON.stringify(entries.map(([k]) => k))).toEqual(c.outcome);
+      expect(e.ok ? hexOf(expectOk(cbor.encode(e.value), "encodes")) : undefined).toBe(c.output);
     }
   });
 

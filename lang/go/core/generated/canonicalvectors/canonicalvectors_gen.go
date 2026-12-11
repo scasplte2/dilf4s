@@ -1289,6 +1289,283 @@ func (CanonicalTaggedHashCodec) Decode(v core.Value) (CanonicalTaggedHash, error
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *CanonicalTaggedHashCodec) IsNil() bool { return c == nil }
 
+// CanonicalTypedMapCase is `canonical-typed-map-case` (shared/schemas/canonical-vectors.cddl).
+//
+// A typed encoder's text-keyed map (section 2) of integers in 0..0, CDDL `{ * text => 0..0 }` (each SDK's text map of
+// its integer range codec, bounds 0 and 0), encoded within the weight budget "budget". "entries" is the caller's map
+// in the order a caller gives it, to an SDK whose map takes its caller's order; one whose map keeps an order of its
+// own holds them in that. Whatever either order, the values are taken in the canonical order of the encoded keys, so
+// the outcome is the first refusal in it: a value outside 0..0 (the typed encoder's whole CanonicalError, a
+// TypeMismatch whose IntegerRange bit length names the value), or the budget passed at a value or at a key (TooLarge,
+// the budget, as an encode error). "output" is the encoding's hex, exactly when it is accepted.
+type CanonicalTypedMapCase struct {
+	// Name is the `name` entry.
+	Name string
+
+	// Entries is the `entries` entry.
+	Entries []CanonicalTypedMapEntry
+
+	// Budget is the `budget` entry.
+	Budget uint64
+
+	// Outcome is the `outcome` entry.
+	Outcome CanonicalTypedMapOutcome
+
+	// Output is the `output` entry.
+	Output core.Optional[Hex]
+}
+
+// EncodeCanonicalTypedMapCase is the canonical value of x, encoded at at.
+func EncodeCanonicalTypedMapCase(x CanonicalTypedMapCase, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeText(x.Name, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := core.VecOf[CanonicalTypedMapEntry]{Lo: 0, Hi: core.None[int](), Elem: CanonicalTypedMapEntryCodec{}}.Encode(x.Entries, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f2, err := core.EncodeUint(x.Budget, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f3, err := EncodeCanonicalTypedMapOutcome(x.Outcome, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f4, err := core.EncodeOptional(x.Output, inner, HexCodec{})
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("entries", f1), core.Req("budget", f2), core.Req("outcome", f3), core.Opt("output", f4))
+}
+
+// DecodeCanonicalTypedMapCase is the CanonicalTypedMapCase of v.
+func DecodeCanonicalTypedMapCase(v core.Value) (CanonicalTypedMapCase, error) {
+	f, err := core.RecordFields(v, "name", "entries", "budget", "outcome", "output")
+	if err != nil {
+		return CanonicalTypedMapCase{}, err
+	}
+	f0, err := core.Required(f, "name", core.TextCodec{})
+	if err != nil {
+		return CanonicalTypedMapCase{}, err
+	}
+	f1, err := core.Required(f, "entries", core.VecOf[CanonicalTypedMapEntry]{Lo: 0, Hi: core.None[int](), Elem: CanonicalTypedMapEntryCodec{}})
+	if err != nil {
+		return CanonicalTypedMapCase{}, err
+	}
+	f2, err := core.Required(f, "budget", core.UintCodec{})
+	if err != nil {
+		return CanonicalTypedMapCase{}, err
+	}
+	f3, err := core.Required(f, "outcome", CanonicalTypedMapOutcomeCodec{})
+	if err != nil {
+		return CanonicalTypedMapCase{}, err
+	}
+	f4, err := core.OptionalField(f, "output", HexCodec{})
+	if err != nil {
+		return CanonicalTypedMapCase{}, err
+	}
+	return CanonicalTypedMapCase{Name: f0, Entries: f1, Budget: f2, Outcome: f3, Output: f4}, nil
+}
+
+// CanonicalTypedMapCaseCodec is CanonicalTypedMapCase's codec (EncodeCanonicalTypedMapCase, DecodeCanonicalTypedMapCase), as composites and entry points take it.
+type CanonicalTypedMapCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalTypedMapCase.
+func (CanonicalTypedMapCaseCodec) Encode(x CanonicalTypedMapCase, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalTypedMapCase(x, at)
+}
+
+// Decode is DecodeCanonicalTypedMapCase.
+func (CanonicalTypedMapCaseCodec) Decode(v core.Value) (CanonicalTypedMapCase, error) {
+	return DecodeCanonicalTypedMapCase(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalTypedMapCaseCodec) IsNil() bool { return c == nil }
+
+// CanonicalTypedMapEntry is `canonical-typed-map-entry` (shared/schemas/canonical-vectors.cddl).
+type CanonicalTypedMapEntry struct {
+	// Key is the `key` entry.
+	Key string
+
+	// Value is the `value` entry.
+	Value uint64
+}
+
+// EncodeCanonicalTypedMapEntry is the canonical value of x, encoded at at.
+func EncodeCanonicalTypedMapEntry(x CanonicalTypedMapEntry, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeText(x.Key, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := core.EncodeUint(x.Value, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("key", f0), core.Req("value", f1))
+}
+
+// DecodeCanonicalTypedMapEntry is the CanonicalTypedMapEntry of v.
+func DecodeCanonicalTypedMapEntry(v core.Value) (CanonicalTypedMapEntry, error) {
+	f, err := core.RecordFields(v, "key", "value")
+	if err != nil {
+		return CanonicalTypedMapEntry{}, err
+	}
+	f0, err := core.Required(f, "key", core.TextCodec{})
+	if err != nil {
+		return CanonicalTypedMapEntry{}, err
+	}
+	f1, err := core.Required(f, "value", core.UintCodec{})
+	if err != nil {
+		return CanonicalTypedMapEntry{}, err
+	}
+	return CanonicalTypedMapEntry{Key: f0, Value: f1}, nil
+}
+
+// CanonicalTypedMapEntryCodec is CanonicalTypedMapEntry's codec (EncodeCanonicalTypedMapEntry, DecodeCanonicalTypedMapEntry), as composites and entry points take it.
+type CanonicalTypedMapEntryCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalTypedMapEntry.
+func (CanonicalTypedMapEntryCodec) Encode(x CanonicalTypedMapEntry, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalTypedMapEntry(x, at)
+}
+
+// Decode is DecodeCanonicalTypedMapEntry.
+func (CanonicalTypedMapEntryCodec) Decode(v core.Value) (CanonicalTypedMapEntry, error) {
+	return DecodeCanonicalTypedMapEntry(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalTypedMapEntryCodec) IsNil() bool { return c == nil }
+
+// CanonicalTypedMapOutcome is `canonical-typed-map-outcome` (shared/schemas/canonical-vectors.cddl): a choice of CanonicalTypedMapRefusal, CanonicalLimitEncodeRefusal and CanonicalTypedMapOutcomeAccepted, each held by value (a pointer to one is no alternative).
+//
+// "accepted", or the typed encoder's whole refusal: a CanonicalError, or TooLarge.
+type CanonicalTypedMapOutcome interface {
+	isCanonicalTypedMapOutcome()
+}
+
+// CanonicalTypedMapOutcomeAccepted is the text "accepted", an alternative of CanonicalTypedMapOutcome.
+type CanonicalTypedMapOutcomeAccepted struct{}
+
+func (CanonicalTypedMapRefusal) isCanonicalTypedMapOutcome() {}
+
+func (CanonicalLimitEncodeRefusal) isCanonicalTypedMapOutcome() {}
+
+func (CanonicalTypedMapOutcomeAccepted) isCanonicalTypedMapOutcome() {}
+
+// EncodeCanonicalTypedMapOutcome is the canonical value of x, encoded at at: a nil x, or one of a type that is not an alternative, is
+// a TypeMismatch.
+func EncodeCanonicalTypedMapOutcome(x CanonicalTypedMapOutcome, at core.Encoding) (core.Value, error) {
+	switch alt := x.(type) {
+	case CanonicalTypedMapRefusal:
+		return EncodeCanonicalTypedMapRefusal(alt, at)
+	case CanonicalLimitEncodeRefusal:
+		return EncodeCanonicalLimitEncodeRefusal(alt, at)
+	case CanonicalTypedMapOutcomeAccepted:
+		return core.EncodeLiteralText("accepted", at)
+	}
+	return core.Value{}, core.NoAlternative("CanonicalTypedMapOutcome")
+}
+
+// DecodeCanonicalTypedMapOutcome is the alternative of CanonicalTypedMapOutcome that v is: a record by its keys, a text by itself.
+func DecodeCanonicalTypedMapOutcome(v core.Value) (CanonicalTypedMapOutcome, error) {
+	i, err := core.SelectAlternative(v, []core.Keys{{Required: []string{"error"}, Allowed: []string{"error"}}, {Required: []string{"encodeError"}, Allowed: []string{"encodeError"}}}, []string{"accepted"})
+	if err != nil {
+		return nil, err
+	}
+	switch i {
+	case 0:
+		rec, err := DecodeCanonicalTypedMapRefusal(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	case 1:
+		rec, err := DecodeCanonicalLimitEncodeRefusal(v)
+		if err != nil {
+			return nil, err
+		}
+		return rec, nil
+	default:
+		return CanonicalTypedMapOutcomeAccepted{}, nil
+	}
+}
+
+// CanonicalTypedMapOutcomeCodec is CanonicalTypedMapOutcome's codec (EncodeCanonicalTypedMapOutcome, DecodeCanonicalTypedMapOutcome), as composites and entry points take it.
+type CanonicalTypedMapOutcomeCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalTypedMapOutcome.
+func (CanonicalTypedMapOutcomeCodec) Encode(x CanonicalTypedMapOutcome, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalTypedMapOutcome(x, at)
+}
+
+// Decode is DecodeCanonicalTypedMapOutcome.
+func (CanonicalTypedMapOutcomeCodec) Decode(v core.Value) (CanonicalTypedMapOutcome, error) {
+	return DecodeCanonicalTypedMapOutcome(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalTypedMapOutcomeCodec) IsNil() bool { return c == nil }
+
+// CanonicalTypedMapRefusal is `canonical-typed-map-refusal` (shared/schemas/canonical-vectors.cddl).
+type CanonicalTypedMapRefusal struct {
+	// Error is the `error` entry.
+	Error core.CanonicalError
+}
+
+// EncodeCanonicalTypedMapRefusal is the canonical value of x, encoded at at.
+func EncodeCanonicalTypedMapRefusal(x CanonicalTypedMapRefusal, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeCanonicalError(x.Error, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("error", f0))
+}
+
+// DecodeCanonicalTypedMapRefusal is the CanonicalTypedMapRefusal of v.
+func DecodeCanonicalTypedMapRefusal(v core.Value) (CanonicalTypedMapRefusal, error) {
+	f, err := core.RecordFields(v, "error")
+	if err != nil {
+		return CanonicalTypedMapRefusal{}, err
+	}
+	f0, err := core.Required(f, "error", core.CanonicalErrorCodec{})
+	if err != nil {
+		return CanonicalTypedMapRefusal{}, err
+	}
+	return CanonicalTypedMapRefusal{Error: f0}, nil
+}
+
+// CanonicalTypedMapRefusalCodec is CanonicalTypedMapRefusal's codec (EncodeCanonicalTypedMapRefusal, DecodeCanonicalTypedMapRefusal), as composites and entry points take it.
+type CanonicalTypedMapRefusalCodec struct{ core.NoMisuse }
+
+// Encode is EncodeCanonicalTypedMapRefusal.
+func (CanonicalTypedMapRefusalCodec) Encode(x CanonicalTypedMapRefusal, at core.Encoding) (core.Value, error) {
+	return EncodeCanonicalTypedMapRefusal(x, at)
+}
+
+// Decode is DecodeCanonicalTypedMapRefusal.
+func (CanonicalTypedMapRefusalCodec) Decode(v core.Value) (CanonicalTypedMapRefusal, error) {
+	return DecodeCanonicalTypedMapRefusal(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *CanonicalTypedMapRefusalCodec) IsNil() bool { return c == nil }
+
 // CanonicalVectors is `canonical-vectors` (shared/schemas/canonical-vectors.cddl).
 type CanonicalVectors struct {
 	// ContentHashTag is the `contentHashTag` entry.
@@ -1308,6 +1585,9 @@ type CanonicalVectors struct {
 
 	// Limits is the `limits` entry.
 	Limits []CanonicalLimitCase
+
+	// TypedMaps is the `typedMaps` entry.
+	TypedMaps []CanonicalTypedMapCase
 
 	// CborRejections is the `cborRejections` entry.
 	CborRejections []CanonicalCborRejection
@@ -1369,40 +1649,44 @@ func EncodeCanonicalVectors(x CanonicalVectors, at core.Encoding) (core.Value, e
 	if err != nil {
 		return core.Value{}, err
 	}
-	f8, err := core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: core.None[int](), Elem: CanonicalCborRejectionCodec{}}.Encode(x.CborRejections, inner)
+	f8, err := core.VecOf[CanonicalTypedMapCase]{Lo: 0, Hi: core.None[int](), Elem: CanonicalTypedMapCaseCodec{}}.Encode(x.TypedMaps, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: core.None[int](), Elem: CanonicalTaggedHashCodec{}}.Encode(x.TaggedHash, inner)
+	f9, err := core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: core.None[int](), Elem: CanonicalCborRejectionCodec{}}.Encode(x.CborRejections, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f10, err := core.VecOf[CanonicalDigest]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestCodec{}}.Encode(x.Digests, inner)
+	f10, err := core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: core.None[int](), Elem: CanonicalTaggedHashCodec{}}.Encode(x.TaggedHash, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f11, err := core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDomainTagCodec{}}.Encode(x.DomainTags, inner)
+	f11, err := core.VecOf[CanonicalDigest]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestCodec{}}.Encode(x.Digests, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f12, err := core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: core.None[int](), Elem: CanonicalAlgorithmCodec{}}.Encode(x.Algorithms, inner)
+	f12, err := core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDomainTagCodec{}}.Encode(x.DomainTags, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f13, err := core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestHexCodec{}}.Encode(x.DigestHex, inner)
+	f13, err := core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: core.None[int](), Elem: CanonicalAlgorithmCodec{}}.Encode(x.Algorithms, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f14, err := core.VecOf[CanonicalExpansion]{Lo: 0, Hi: core.None[int](), Elem: CanonicalExpansionCodec{}}.Encode(x.Expansions, inner)
+	f14, err := core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestHexCodec{}}.Encode(x.DigestHex, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("spec", f0), core.Req("version", f1), core.Req("contentHashTag", f2), core.Req("contentHashAlgorithm", f3), core.Req("json", f4), core.Req("model", f5), core.Req("renderRejections", f6), core.Req("limits", f7), core.Req("cborRejections", f8), core.Req("taggedHash", f9), core.Req("digests", f10), core.Req("domainTags", f11), core.Req("algorithms", f12), core.Req("digestHex", f13), core.Req("expansions", f14))
+	f15, err := core.VecOf[CanonicalExpansion]{Lo: 0, Hi: core.None[int](), Elem: CanonicalExpansionCodec{}}.Encode(x.Expansions, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("spec", f0), core.Req("version", f1), core.Req("contentHashTag", f2), core.Req("contentHashAlgorithm", f3), core.Req("json", f4), core.Req("model", f5), core.Req("renderRejections", f6), core.Req("limits", f7), core.Req("typedMaps", f8), core.Req("cborRejections", f9), core.Req("taggedHash", f10), core.Req("digests", f11), core.Req("domainTags", f12), core.Req("algorithms", f13), core.Req("digestHex", f14), core.Req("expansions", f15))
 }
 
 // DecodeCanonicalVectors is the CanonicalVectors of v.
 func DecodeCanonicalVectors(v core.Value) (CanonicalVectors, error) {
-	f, err := core.RecordFields(v, "spec", "version", "contentHashTag", "contentHashAlgorithm", "json", "model", "renderRejections", "limits", "cborRejections", "taggedHash", "digests", "domainTags", "algorithms", "digestHex", "expansions")
+	f, err := core.RecordFields(v, "spec", "version", "contentHashTag", "contentHashAlgorithm", "json", "model", "renderRejections", "limits", "typedMaps", "cborRejections", "taggedHash", "digests", "domainTags", "algorithms", "digestHex", "expansions")
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
@@ -1436,35 +1720,39 @@ func DecodeCanonicalVectors(v core.Value) (CanonicalVectors, error) {
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f8, err := core.Required(f, "cborRejections", core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: core.None[int](), Elem: CanonicalCborRejectionCodec{}})
+	f8, err := core.Required(f, "typedMaps", core.VecOf[CanonicalTypedMapCase]{Lo: 0, Hi: core.None[int](), Elem: CanonicalTypedMapCaseCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f9, err := core.Required(f, "taggedHash", core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: core.None[int](), Elem: CanonicalTaggedHashCodec{}})
+	f9, err := core.Required(f, "cborRejections", core.VecOf[CanonicalCborRejection]{Lo: 0, Hi: core.None[int](), Elem: CanonicalCborRejectionCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f10, err := core.Required(f, "digests", core.VecOf[CanonicalDigest]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestCodec{}})
+	f10, err := core.Required(f, "taggedHash", core.VecOf[CanonicalTaggedHash]{Lo: 0, Hi: core.None[int](), Elem: CanonicalTaggedHashCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f11, err := core.Required(f, "domainTags", core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDomainTagCodec{}})
+	f11, err := core.Required(f, "digests", core.VecOf[CanonicalDigest]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f12, err := core.Required(f, "algorithms", core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: core.None[int](), Elem: CanonicalAlgorithmCodec{}})
+	f12, err := core.Required(f, "domainTags", core.VecOf[CanonicalDomainTag]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDomainTagCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f13, err := core.Required(f, "digestHex", core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestHexCodec{}})
+	f13, err := core.Required(f, "algorithms", core.VecOf[CanonicalAlgorithm]{Lo: 0, Hi: core.None[int](), Elem: CanonicalAlgorithmCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	f14, err := core.Required(f, "expansions", core.VecOf[CanonicalExpansion]{Lo: 0, Hi: core.None[int](), Elem: CanonicalExpansionCodec{}})
+	f14, err := core.Required(f, "digestHex", core.VecOf[CanonicalDigestHex]{Lo: 0, Hi: core.None[int](), Elem: CanonicalDigestHexCodec{}})
 	if err != nil {
 		return CanonicalVectors{}, err
 	}
-	return CanonicalVectors{ContentHashTag: f2, ContentHashAlgorithm: f3, Json: f4, Model: f5, RenderRejections: f6, Limits: f7, CborRejections: f8, TaggedHash: f9, Digests: f10, DomainTags: f11, Algorithms: f12, DigestHex: f13, Expansions: f14}, nil
+	f15, err := core.Required(f, "expansions", core.VecOf[CanonicalExpansion]{Lo: 0, Hi: core.None[int](), Elem: CanonicalExpansionCodec{}})
+	if err != nil {
+		return CanonicalVectors{}, err
+	}
+	return CanonicalVectors{ContentHashTag: f2, ContentHashAlgorithm: f3, Json: f4, Model: f5, RenderRejections: f6, Limits: f7, TypedMaps: f8, CborRejections: f9, TaggedHash: f10, Digests: f11, DomainTags: f12, Algorithms: f13, DigestHex: f14, Expansions: f15}, nil
 }
 
 // CanonicalVectorsCodec is CanonicalVectors's codec (EncodeCanonicalVectors, DecodeCanonicalVectors), as composites and entry points take it.

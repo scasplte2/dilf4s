@@ -280,6 +280,65 @@ export const CanonicalTaggedHash: c.Codec<CanonicalTaggedHash> = c.record<Canoni
   digest: c.required("digest", c.defer(() => Hex)),
 });
 
+/**
+ * `canonical-typed-map-case` (`shared/schemas/canonical-vectors.cddl`).
+ *
+ * A typed encoder's text-keyed map (section 2) of integers in 0..0, CDDL `{ * text => 0..0 }` (each SDK's text map of
+ * its integer range codec, bounds 0 and 0), encoded within the weight budget "budget". "entries" is the caller's map
+ * in the order a caller gives it, to an SDK whose map takes its caller's order; one whose map keeps an order of its
+ * own holds them in that. Whatever either order, the values are taken in the canonical order of the encoded keys, so
+ * the outcome is the first refusal in it: a value outside 0..0 (the typed encoder's whole CanonicalError, a
+ * TypeMismatch whose IntegerRange bit length names the value), or the budget passed at a value or at a key (TooLarge,
+ * the budget, as an encode error). "output" is the encoding's hex, exactly when it is accepted.
+ */
+export interface CanonicalTypedMapCase {
+  readonly name: string;
+  readonly entries: readonly CanonicalTypedMapEntry[];
+  readonly budget: bigint;
+  readonly outcome: CanonicalTypedMapOutcome;
+  readonly output?: Hex;
+}
+
+export const CanonicalTypedMapCase: c.Codec<CanonicalTypedMapCase> = c.record<CanonicalTypedMapCase>({
+  name: c.required("name", c.text),
+  entries: c.required("entries", c.vector(c.defer(() => CanonicalTypedMapEntry), 0, null)),
+  budget: c.required("budget", c.uint),
+  outcome: c.required("outcome", c.defer(() => CanonicalTypedMapOutcome)),
+  output: c.optional("output", c.defer(() => Hex)),
+});
+
+/** `canonical-typed-map-entry` (`shared/schemas/canonical-vectors.cddl`). */
+export interface CanonicalTypedMapEntry {
+  readonly key: string;
+  readonly value: bigint;
+}
+
+export const CanonicalTypedMapEntry: c.Codec<CanonicalTypedMapEntry> = c.record<CanonicalTypedMapEntry>({
+  key: c.required("key", c.text),
+  value: c.required("value", c.uint),
+});
+
+/**
+ * `canonical-typed-map-outcome` (`shared/schemas/canonical-vectors.cddl`).
+ *
+ * "accepted", or the typed encoder's whole refusal: a CanonicalError, or TooLarge.
+ */
+export type CanonicalTypedMapOutcome = CanonicalTypedMapRefusal | CanonicalLimitEncodeRefusal | "accepted";
+
+export const CanonicalTypedMapOutcome: c.Codec<CanonicalTypedMapOutcome> = c.union<CanonicalTypedMapOutcome>("CanonicalTypedMapOutcome", [
+  c.alternative(c.defer(() => CanonicalTypedMapRefusal), [["error"], ["error"]], [["error"], ["error"]]),
+  c.alternative(c.defer(() => CanonicalLimitEncodeRefusal), [["encodeError"], ["encodeError"]], [["encodeError"], ["encodeError"]]),
+], ["accepted"]);
+
+/** `canonical-typed-map-refusal` (`shared/schemas/canonical-vectors.cddl`). */
+export interface CanonicalTypedMapRefusal {
+  readonly error: codecErrors.CanonicalError;
+}
+
+export const CanonicalTypedMapRefusal: c.Codec<CanonicalTypedMapRefusal> = c.record<CanonicalTypedMapRefusal>({
+  error: c.required("error", c.defer(() => codecErrors.CanonicalError)),
+});
+
 /** `canonical-vectors` (`shared/schemas/canonical-vectors.cddl`). */
 export interface CanonicalVectors {
   readonly spec: "docs/specs/canonical-encoding.md";
@@ -290,6 +349,7 @@ export interface CanonicalVectors {
   readonly model: readonly CanonicalModelCase[];
   readonly renderRejections: readonly CanonicalRenderRejection[];
   readonly limits: readonly CanonicalLimitCase[];
+  readonly typedMaps: readonly CanonicalTypedMapCase[];
   readonly cborRejections: readonly CanonicalCborRejection[];
   readonly taggedHash: readonly CanonicalTaggedHash[];
   readonly digests: readonly CanonicalDigest[];
@@ -308,6 +368,7 @@ export const CanonicalVectors: c.Codec<CanonicalVectors> = c.record<CanonicalVec
   model: c.required("model", c.vector(c.defer(() => CanonicalModelCase), 0, null)),
   renderRejections: c.required("renderRejections", c.vector(c.defer(() => CanonicalRenderRejection), 0, null)),
   limits: c.required("limits", c.vector(c.defer(() => CanonicalLimitCase), 0, null)),
+  typedMaps: c.required("typedMaps", c.vector(c.defer(() => CanonicalTypedMapCase), 0, null)),
   cborRejections: c.required("cborRejections", c.vector(c.defer(() => CanonicalCborRejection), 0, null)),
   taggedHash: c.required("taggedHash", c.vector(c.defer(() => CanonicalTaggedHash), 0, null)),
   digests: c.required("digests", c.vector(c.defer(() => CanonicalDigest), 0, null)),

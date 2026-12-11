@@ -14,6 +14,8 @@ import xyz.kd5ujc.models.canonical_vectors.{
   CanonicalLimitEncoding,
   CanonicalLimitOutcome,
   CanonicalLimitRenderRefusal,
+  CanonicalTypedMapOutcome,
+  CanonicalTypedMapRefusal,
   CanonicalVectors
 }
 import xyz.kd5ujc.models.codec_errors.PathSegment
@@ -158,8 +160,24 @@ object CanonicalWireSuite extends SimpleIOSuite {
           .same(r.name -> expected, r.name -> outcome)
           .and(expect.same(r.name -> unbudgeted.map(_ => expected), r.name -> unbudgeted))
       }
-      (json ++ cbor ++ render ++ limits).foldLeft(
-        expect.same((67, 80, 3, 28), (json.size, cbor.size, render.size, limits.size))
+      // a typed encoder's text-keyed map of integers in 0..0 (canonical-encoding.md section 2): the entries, in a map
+      // that keeps them in UTF-16 order whatever order the row gives them in, give the row's outcome, the first refusal
+      // in the canonical order of the encoded keys, whole, or its encoding exactly
+      val zeros = Codec.textMap(Codec.longIn(0L, 0L))
+      val typedMaps = v.typedMaps.map { r =>
+        val entries = CanonicalEntries.from(r.entries.map(e => e.key -> e.value.toLong)).fixture
+        val result = zeros.encodeWithin(entries, r.budget.toLong)
+        val outcome: CanonicalTypedMapOutcome = result match {
+          case Left(e: CanonicalError) => CanonicalTypedMapRefusal(project[CanonicalError, wire.CanonicalError](e))
+          case Left(e: Cbor.TooLarge)  => CanonicalLimitEncodeRefusal(project(e))
+          case Right(_)                => CanonicalTypedMapOutcome.Accepted
+        }
+        val output = result.toOption.map(Cbor.encode(_).fixture.toHex)
+        expect.same(r.name -> (r.outcome -> r.output), r.name -> (outcome -> output))
+      }
+      val accepted = v.typedMaps.count(_.outcome == CanonicalTypedMapOutcome.Accepted)
+      (json ++ cbor ++ render ++ limits ++ typedMaps).foldLeft(
+        expect.same((67, 80, 3, 28, 11, 1), (json.size, cbor.size, render.size, limits.size, typedMaps.size, accepted))
       )(_ and _)
     }
   }

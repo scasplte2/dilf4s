@@ -266,6 +266,55 @@ func TestCanonicalLimitCases(t *testing.T) {
 	}
 }
 
+// Each typed map row (canonical-encoding.md section 2): its entries, as a TextMap (which holds them in the canonical
+// order of the encoded keys, whatever order the row gives them in), encoded by a text map of integers in 0..0 within
+// the row's budget, give the row's outcome, the first refusal in that order, whole, or its encoding exactly.
+func TestCanonicalTypedMapCases(t *testing.T) {
+	rows := canonical(t).TypedMaps
+	zeros := core.TextMapCodec[uint64]{Value: core.Uint64In{Lo: 0, Hi: 0}}
+	accepted := 0
+	for _, c := range rows {
+		entries := make([]core.TextEntry[uint64], 0, len(c.Entries))
+		for _, e := range c.Entries {
+			entries = append(entries, core.TextEntry[uint64]{Key: e.Key, Value: e.Value})
+		}
+		m, err := core.NewTextMap(entries...)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		v, err := zeros.Encode(m, core.EncodingWithin(c.Budget))
+		var got canonicalvectors.CanonicalTypedMapOutcome
+		var output string
+		var tooLarge core.TooLarge
+		var refusal core.CanonicalError
+		switch {
+		case err == nil:
+			b, eerr := core.Encode(v)
+			if eerr != nil {
+				t.Fatalf("%s: %v", c.Name, eerr)
+			}
+			got, output = canonicalvectors.CanonicalTypedMapOutcomeAccepted{}, hexOf(b)
+			accepted++
+		case errors.As(err, &tooLarge):
+			got = canonicalvectors.CanonicalLimitEncodeRefusal{EncodeError: tooLarge.EncodeError()}
+		case errors.As(err, &refusal):
+			got = canonicalvectors.CanonicalTypedMapRefusal{Error: refusal}
+		default:
+			t.Fatalf("%s: %#v", c.Name, err)
+		}
+		if !same(got, c.Outcome, canonicalvectors.EncodeCanonicalTypedMapOutcome) {
+			t.Errorf("%s: %#v, want %#v", c.Name, got, c.Outcome)
+		}
+		want, wanted := c.Output.Get()
+		if wanted != (err == nil) || (err == nil && output != want) {
+			t.Errorf("%s: output %q, want %q", c.Name, output, want)
+		}
+	}
+	if len(rows) != 11 || accepted != 1 {
+		t.Errorf("typedMaps cases: got %d, %d accepted; want 11, 1 accepted", len(rows), accepted)
+	}
+}
+
 // Each commitment limit row (merkle.md section 2): ValueCommitmentWithin gives its outcome and commitment, its tag and
 // a byte string's raw bytes or any other value's encoding counted; where the limit is past the ceiling, so does
 // ValueCommitment.

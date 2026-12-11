@@ -335,8 +335,10 @@ argument against argument, shape against meaning, and meaning against meaning.
 **Codec order.** Canonical CBOR and canonical JSON are refused in the orders `canonical-encoding.md` §2 and §3 state:
 one pass in reading order, the first fault met is the refusal, a container that would pass the depth limit is refused
 at its head or bracket (an empty one too), and the one deferred check is a JSON member name's unpaired surrogate, at
-its object's close. A state key is refused in the order `versioned-trie.md` §2 gives. `canonical_encoding_v2.json` and
-`versioned_trie_v2.json` pin each kind and each pair of faults an order could otherwise answer differently. A nested
+its object's close. A typed encoder takes a text-keyed map's values in the canonical order of their encoded keys, and
+the first refusal in that order is the refusal (`canonical-encoding.md` §2). A state key is refused in the order
+`versioned-trie.md` §2 gives. `canonical_encoding_v2.json` and `versioned_trie_v2.json` pin each kind and each pair
+of faults an order could otherwise answer differently. A nested
 refusal in `refusals_v2.json` (`Key.SegmentTooLong`, `Trie.Encoding`) holds the inner error whole, under its `error`,
 exactly as that family's own rows record it.
 
@@ -358,7 +360,7 @@ key (`{"merkle": merkle-error}`). Every refusal kind a spec defines must have a 
 | KES | `KesError` | `kes_v2.json`: `refusals` (parameters, generation, loading, evolution, verification), each refusal whole |
 | sigma | `SigmaError` | `sigma_refusals_v2.json`: `cases`, and the reference's outcome on every case of `sigma_v1.json` and `sigma_dilf4s_v1.json` (whose own verdicts are Ergo's), each refusal whole |
 | zk | `ZkError`, `Groth16Error` | `zk_v2.json`, each refusal whole |
-| canonical codecs | `CanonicalError`, `EncodeError`, `RenderError` | `canonical_encoding_v2.json`: `json` and `cborRejections` (the whole `canonical-error`), `renderRejections` (the whole `render-error`), and `limits` (the byte budgets of encoding and rendering: the whole `encode-error` or `render-error`, `TooLarge` with its `limit`, or what JSON refuses first); `TypeMismatch`, a typed encoder's refusal, by the `schema` outcome of `versioned_trie_v2.json`'s `stateKeys` (the whole error, its `PatternMismatch` reason) |
+| canonical codecs | `CanonicalError`, `EncodeError`, `RenderError` | `canonical_encoding_v2.json`: `json` and `cborRejections` (the whole `canonical-error`), `renderRejections` (the whole `render-error`), and `limits` (the byte budgets of encoding and rendering: the whole `encode-error` or `render-error`, `TooLarge` with its `limit`, or what JSON refuses first); `TypeMismatch`, a typed encoder's refusal, by the `schema` outcome of `versioned_trie_v2.json`'s `stateKeys` (the whole error, its `PatternMismatch` reason) and by `typedMaps` (a typed text-keyed map's first refusal in the encoded keys' order: the whole `canonical-error`, its `IntegerRange` reason, or the whole `encode-error`) |
 | state keys | `StateKeyError` | `versioned_trie_v2.json`: `stateKeys`, `stateKeyBytes` and `namespaces`; the `error` of `refusals_v2.json`'s `Key` rows; each refusal whole |
 | JLVM | `JlvmError` (`jlvm-errors.cddl`) | `jlvm_v2.json`: each failing case's `outcome` and each refused `decodings` row, the error whole under `error`; the cases whose program does not parse, by `jlvm_parse_refusals_v2.tsv` (the parse refusal is the case's outcome) |
 | hashing | `HashError` | `canonical_encoding_v2.json`: `domainTags`, `algorithms` (names), `digestHex` (digest lengths and hex, `InvalidHex` with its normative `offset`) and `expansions` (`expand_message_xmd`, `InvalidExpansion` with its normative `refusal`) |

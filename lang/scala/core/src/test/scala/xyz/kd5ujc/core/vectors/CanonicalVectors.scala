@@ -10,11 +10,13 @@ import xyz.kd5ujc.core.canonical.CanonicalWire.given
 import xyz.kd5ujc.core.canonical.{
   BuiltValues,
   Canonical,
+  CanonicalEntries,
   CanonicalError,
   CanonicalGens,
   CanonicalJson,
   CanonicalValue,
   Cbor,
+  Codec,
   WireProjection
 }
 import xyz.kd5ujc.core.hash._
@@ -374,6 +376,49 @@ object CanonicalVectors {
     )
   }
 
+  /**
+   * A typed encoder's text-keyed map of integers in 0..0 (canonical-encoding.md section 2): its name, its entries in
+   * the order a caller gives them, and its weight budget. The values are taken in the canonical order of the encoded
+   * keys, whatever order the caller's map gives or keeps them in: of two refused values, the shorter key's, given in
+   * either order; within one UTF-8 length, code-point order; a key's UTF-8 length, not its UTF-16 one; code-point
+   * order, not UTF-16 order (a supplementary code point and one in U+E000..U+FFFF); a value refused and the budget
+   * passed at another, at a value or at a key, either way round; and a map within its weight, and one under it.
+   */
+  val typedMapCases: List[(String, List[(String, Long)], Long)] = {
+    val default = Codec.DefaultEncodingWeight
+    List(
+      ("two values refused: the shorter key's, though code-point order puts it last", List("aa" -> 1L, "z" -> 5L), default),
+      ("two values refused, the shorter key given first: the shorter key's", List("z" -> 5L, "aa" -> 1L), default),
+      ("two values refused under keys of one UTF-8 length: the first in code-point order", List("b" -> 1L, "a" -> 5L), default),
+      ("a key's UTF-8 length, not its UTF-16 length: 3 bytes before 4", List("😀" -> 5L, "abc" -> 1L), default),
+      ("code-point order, not UTF-16 order: U+E000 before U+10000", List("𐀀" -> 5L, "a" -> 1L), default),
+      ("the budget passed at the shorter key's value, before the longer key's refused value", List("aa" -> 1L, "z" -> 0L), 1L),
+      ("the budget passed at the shorter key, before the longer key's refused value", List("aa" -> 1L, "z" -> 0L), 3L),
+      ("the longer key's refused value, once the shorter key fits", List("aa" -> 1L, "z" -> 0L), 4L),
+      ("the shorter key's refused value, before the budget passed at the longer key", List("aa" -> 0L, "z" -> 5L), 3L),
+      ("every value within it, at its weight: accepted, the keys in the encoded order", List("aa" -> 0L, "z" -> 0L), 8L),
+      ("every value within it, one under its weight: the longer key passes the budget", List("aa" -> 0L, "z" -> 0L), 7L)
+    )
+  }
+
+  /** A typed map row's outcome: its encoding, or the typed encoder's whole refusal, a CanonicalError or TooLarge. */
+  private def typedMapCase(name: String, entries: List[(String, Long)], budget: Long): VectorJson = {
+    val result = Codec.textMap(Codec.longIn(0L, 0L)).encodeWithin(CanonicalEntries.from(entries).fixture, budget)
+    val outcome = result match {
+      case Left(e: CanonicalError) => obj("error" -> typed(e))
+      case Left(e: Cbor.TooLarge)  => obj("encodeError" -> typed(e))
+      case Right(_)                => str("accepted")
+    }
+    obj(
+      (List(
+        "name"    -> str(name),
+        "entries" -> arr(entries.map { case (k, v) => obj("key" -> str(k), "value" -> num(v)) }),
+        "budget"  -> num(budget),
+        "outcome" -> outcome
+      ) ++ result.toOption.map(v => "output" -> str(Cbor.encode(v).fixture.toHex)).toList)*
+    )
+  }
+
   private def text(s:      String): CanonicalValue = CanonicalValue.text(s).fixture
   private def parsed(json: String): CanonicalValue = CanonicalJson.parse(json).fixture
   private def array(vs:    CanonicalValue*): CanonicalValue = CanonicalValue.array(vs.toVector).fixture
@@ -711,6 +756,7 @@ object CanonicalVectors {
       }
     }),
     "limits" -> arr(limitCases.flatMap { case (name, encoding, v, limits) => limits.map(limitCase(name, encoding, v, _)) }),
+    "typedMaps" -> arr(typedMapCases.map { case (name, entries, budget) => typedMapCase(name, entries, budget) }),
     "cborRejections" -> arr(cborRejections.map { b =>
       Cbor.decode(b).fold(e => obj(("cbor" -> str(b.toHex)) :: refusal(e)*), v => unexpected(v, s"cborRejections ${b.toHex}"))
     }),

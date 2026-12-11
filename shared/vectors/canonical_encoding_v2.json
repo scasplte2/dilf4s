@@ -1414,6 +1414,308 @@
       }
     }
   ],
+  "typedMaps" : [
+    {
+      "name" : "two values refused: the shorter key's, though code-point order puts it last",
+      "entries" : [
+        {
+          "key" : "aa",
+          "value" : 1
+        },
+        {
+          "key" : "z",
+          "value" : 5
+        }
+      ],
+      "budget" : 16777216,
+      "outcome" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "bits" : 3,
+            "kind" : "IntegerRange",
+            "lower" : {
+              "kind" : "Exact",
+              "value" : 0
+            },
+            "negative" : false,
+            "upper" : {
+              "kind" : "Exact",
+              "value" : 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name" : "two values refused, the shorter key given first: the shorter key's",
+      "entries" : [
+        {
+          "key" : "z",
+          "value" : 5
+        },
+        {
+          "key" : "aa",
+          "value" : 1
+        }
+      ],
+      "budget" : 16777216,
+      "outcome" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "bits" : 3,
+            "kind" : "IntegerRange",
+            "lower" : {
+              "kind" : "Exact",
+              "value" : 0
+            },
+            "negative" : false,
+            "upper" : {
+              "kind" : "Exact",
+              "value" : 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name" : "two values refused under keys of one UTF-8 length: the first in code-point order",
+      "entries" : [
+        {
+          "key" : "b",
+          "value" : 1
+        },
+        {
+          "key" : "a",
+          "value" : 5
+        }
+      ],
+      "budget" : 16777216,
+      "outcome" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "bits" : 3,
+            "kind" : "IntegerRange",
+            "lower" : {
+              "kind" : "Exact",
+              "value" : 0
+            },
+            "negative" : false,
+            "upper" : {
+              "kind" : "Exact",
+              "value" : 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name" : "a key's UTF-8 length, not its UTF-16 length: 3 bytes before 4",
+      "entries" : [
+        {
+          "key" : "😀",
+          "value" : 5
+        },
+        {
+          "key" : "abc",
+          "value" : 1
+        }
+      ],
+      "budget" : 16777216,
+      "outcome" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "bits" : 1,
+            "kind" : "IntegerRange",
+            "lower" : {
+              "kind" : "Exact",
+              "value" : 0
+            },
+            "negative" : false,
+            "upper" : {
+              "kind" : "Exact",
+              "value" : 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name" : "code-point order, not UTF-16 order: U+E000 before U+10000",
+      "entries" : [
+        {
+          "key" : "𐀀",
+          "value" : 5
+        },
+        {
+          "key" : "a",
+          "value" : 1
+        }
+      ],
+      "budget" : 16777216,
+      "outcome" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "bits" : 1,
+            "kind" : "IntegerRange",
+            "lower" : {
+              "kind" : "Exact",
+              "value" : 0
+            },
+            "negative" : false,
+            "upper" : {
+              "kind" : "Exact",
+              "value" : 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name" : "the budget passed at the shorter key's value, before the longer key's refused value",
+      "entries" : [
+        {
+          "key" : "aa",
+          "value" : 1
+        },
+        {
+          "key" : "z",
+          "value" : 0
+        }
+      ],
+      "budget" : 1,
+      "outcome" : {
+        "encodeError" : {
+          "kind" : "TooLarge",
+          "limit" : 1
+        }
+      }
+    },
+    {
+      "name" : "the budget passed at the shorter key, before the longer key's refused value",
+      "entries" : [
+        {
+          "key" : "aa",
+          "value" : 1
+        },
+        {
+          "key" : "z",
+          "value" : 0
+        }
+      ],
+      "budget" : 3,
+      "outcome" : {
+        "encodeError" : {
+          "kind" : "TooLarge",
+          "limit" : 3
+        }
+      }
+    },
+    {
+      "name" : "the longer key's refused value, once the shorter key fits",
+      "entries" : [
+        {
+          "key" : "aa",
+          "value" : 1
+        },
+        {
+          "key" : "z",
+          "value" : 0
+        }
+      ],
+      "budget" : 4,
+      "outcome" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "bits" : 1,
+            "kind" : "IntegerRange",
+            "lower" : {
+              "kind" : "Exact",
+              "value" : 0
+            },
+            "negative" : false,
+            "upper" : {
+              "kind" : "Exact",
+              "value" : 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name" : "the shorter key's refused value, before the budget passed at the longer key",
+      "entries" : [
+        {
+          "key" : "aa",
+          "value" : 0
+        },
+        {
+          "key" : "z",
+          "value" : 5
+        }
+      ],
+      "budget" : 3,
+      "outcome" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "bits" : 3,
+            "kind" : "IntegerRange",
+            "lower" : {
+              "kind" : "Exact",
+              "value" : 0
+            },
+            "negative" : false,
+            "upper" : {
+              "kind" : "Exact",
+              "value" : 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name" : "every value within it, at its weight: accepted, the keys in the encoded order",
+      "entries" : [
+        {
+          "key" : "aa",
+          "value" : 0
+        },
+        {
+          "key" : "z",
+          "value" : 0
+        }
+      ],
+      "budget" : 8,
+      "outcome" : "accepted",
+      "output" : "a2617a0062616100"
+    },
+    {
+      "name" : "every value within it, one under its weight: the longer key passes the budget",
+      "entries" : [
+        {
+          "key" : "aa",
+          "value" : 0
+        },
+        {
+          "key" : "z",
+          "value" : 0
+        }
+      ],
+      "budget" : 7,
+      "outcome" : {
+        "encodeError" : {
+          "kind" : "TooLarge",
+          "limit" : 7
+        }
+      }
+    }
+  ],
   "cborRejections" : [
     {
       "cbor" : "1817",

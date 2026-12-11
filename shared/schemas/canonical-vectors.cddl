@@ -11,6 +11,7 @@ canonical-vectors = {
   "model": [* canonical-model-case],
   "renderRejections": [* canonical-render-rejection],
   "limits": [* canonical-limit-case],
+  "typedMaps": [* canonical-typed-map-case],
   "cborRejections": [* canonical-cbor-rejection],
   "taggedHash": [* canonical-tagged-hash],
   "digests": [* canonical-digest],
@@ -64,6 +65,28 @@ canonical-limit-outcome = canonical-limit-encode-refusal / canonical-limit-rende
 canonical-limit-encode-refusal = { "encodeError": codec.encode-error }
 
 canonical-limit-render-refusal = { "renderError": codec.render-error }
+
+; A typed encoder's text-keyed map (section 2) of integers in 0..0, CDDL `{ * text => 0..0 }` (each SDK's text map of
+; its integer range codec, bounds 0 and 0), encoded within the weight budget "budget". "entries" is the caller's map
+; in the order a caller gives it, to an SDK whose map takes its caller's order; one whose map keeps an order of its
+; own holds them in that. Whatever either order, the values are taken in the canonical order of the encoded keys, so
+; the outcome is the first refusal in it: a value outside 0..0 (the typed encoder's whole CanonicalError, a
+; TypeMismatch whose IntegerRange bit length names the value), or the budget passed at a value or at a key (TooLarge,
+; the budget, as an encode error). "output" is the encoding's hex, exactly when it is accepted.
+canonical-typed-map-case = {
+  "name": text,
+  "entries": [* canonical-typed-map-entry],
+  "budget": uint,
+  "outcome": canonical-typed-map-outcome,
+  ? "output": hex,
+}
+
+canonical-typed-map-entry = { "key": text, "value": uint }
+
+; "accepted", or the typed encoder's whole refusal: a CanonicalError, or TooLarge.
+canonical-typed-map-outcome = canonical-typed-map-refusal / canonical-limit-encode-refusal / "accepted"
+
+canonical-typed-map-refusal = { "error": codec.canonical-error }
 
 ; A refusal: the whole error (conformance.md section 2).
 canonical-cbor-rejection = { "cbor": hex, "error": codec.canonical-error }
