@@ -793,6 +793,40 @@ object JlvmVectorsSuite extends IOSuite {
       }
   }
 
+  test("each driver gives every gas row its committed outcome, gas and warnings, under the row's limit and the published schedule") {
+    case (jlvm, in) =>
+      import xyz.kd5ujc.models.{jlvm_vectors => model}
+      IO.blocking(new String(Files.readAllBytes(JlvmVectors.path), UTF_8)).map { text =>
+        val committed = CanonicalJson.parse(text).flatMap(model.JlvmVectors.codec.decoder.decode(_)).fixtureAt(JlvmVectors.path.toString)
+        val rows = committed.cases.filter(c => GasCase.of(c.name).isDefined).map(c => c.name -> c).toMap
+        val gas = in.cases.filter(i => GasCase.of(i.name).isDefined)
+        // an evaluation's outcome as a row records it, read back through the row's generated codec
+        def recorded(o: Outcome): model.JlvmOutcome =
+          CanonicalCirce.fromCirce(JlvmVectors.outcome(o)).flatMap(model.JlvmOutcome.codec.decoder.decode(_)).fixtureAt("an outcome")
+        gas.foldLeft(
+          expect
+            .same(23, gas.size)
+            .and(expect.same(gas.map(_.name).toSet, rows.keySet))
+            .and(expect.same(committed.schedule: Int, Config().schedule.version))
+        ) { (acc, i) =>
+          rows.get(i.name).fold(acc.and(failure(s"${i.name}: no committed row"))) { row =>
+            Config.Driver.values.toList.foldLeft(
+              acc
+                .and(expect.same(i.name -> row.gasLimit, i.name -> i.gasLimit.map(BigInt(_))))
+                .and(expect(row.gasLimit.isDefined, s"${i.name}: its own limit"))
+            ) { (a, d) =>
+              val o = JlvmVectors.run(jlvm, i, d)
+              a.and(expect.same((i.name, d, row.outcome), (i.name, d, recorded(o))))
+                .and(expect.same((i.name, d, row.gasUsed), (i.name, d, BigInt(o.gasUsed.value))))
+                .and(
+                  expect.same((i.name, d, row.warnings), (i.name, d, o.warnings.map(WireProjection[Warning, views.JlvmWarning].wire)))
+                )
+            }
+          }
+        }
+      }
+  }
+
   test("every byte string in every vector outcome is one flat chunk (docs/specs/jlvm.md §5.5)") {
     case (jlvm, in) =>
       IO {
