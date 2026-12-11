@@ -86,34 +86,18 @@ object EncodingBudgetSuite extends SimpleIOSuite {
     expect
       .same(tooLarge(5), pair.encodeWithin(true, 5))
       .and(expect.same(mismatch(SchemaReason.IntegerRange(false, 1, zero, zero)), pair.encodeWithin(true, Default)))
-      // an encoding is opaque: built from the codecs' steps, never from a state a caller writes, reads or replaces
+      // the tally is the run's own: built from the codecs' steps, never from a state a caller writes, reads or replaces
       .and(
         expect(typeChecks("Codec.leveled[Boolean]((b, level) => Codec.bool.encodeAt(b, level), CanonicalDecoder.bool)"), "a codec's step")
       )
       .and(
         expect(
-          !typeChecks(
-            "Codec.leveled[Boolean]((_, _) => cats.data.StateT.pure[Codec.Step, Codec.Tally, CanonicalValue](CanonicalValue.CBool(true)), CanonicalDecoder.bool)"
-          ),
-          "a value no step charged"
+          !typeChecks("Codec.encoded(Codec.Node.Whole(CanonicalValue.CBool(true)), Nil, 0L, 0L, 99L)"),
+          "a tally a caller sets"
         )
       )
-      .and(
-        expect(
-          !typeChecks("(Codec.bool.encodeAt(true, Codec.Level.Root): cats.data.StateT[Codec.Step, Codec.Tally, CanonicalValue])"),
-          "a step's state read"
-        )
-      )
-      .and(
-        expect(
-          !typeChecks(
-            "(Codec.field(\"a\", Codec.bool, true, Codec.Level.Root): cats.data.StateT[Codec.Step, Codec.Tally, Option[(String, CanonicalValue)]])"
-          ),
-          "an entry's state read"
-        )
-      )
-      .and(expect(!typeChecks("new Codec.Tally(0L, 0L, 99L)"), "a tally built"))
-      .and(expect(!typeChecks("Codec.Tally.fromProduct((0L, 0L, 99L))"), "a tally rebuilt as a product"))
+      .and(expect(!typeChecks("Codec.Frame.InRecord(\"a\", Nil, Nil, 0L, 0L)"), "a record's charges a caller sets"))
+      .and(expect(!typeChecks("Codec.Node.Fields(Nil, Nil, 1L, 0L)"), "a record's charges replaced"))
   }
 
   pureTest("a record's key is charged as a text is: an unpaired surrogate three bytes, kept or dropped") {
@@ -340,5 +324,29 @@ object EncodingBudgetSuite extends SimpleIOSuite {
       .same(tooLarge(Default), JlvmExpr.codec.encode(many))
       .and(expect.same(Right(15 * (megabyte.weight + 5) + 1 + 4 + 1), JlvmExpr.codec.encode(fits).map(_.weight)))
       .and(expect.same(Right(Right(fits)), JlvmExpr.codec.encode(fits).map(JlvmExpr.codec.decoder.decode)))
+  }
+
+  pureTest("a byte string is charged by its size before it is copied flat: one 64 KiB chunk doubled to 4 GiB is refused") {
+    // 16 appends of a rope to itself: 2^32 bytes, which copied flat would not fit one array
+    val chunk = ByteVector.fill(1L << 16)(1)
+    val rope = (1 to 16).foldLeft(chunk)((b, _) => b ++ b)
+    val two = chunk ++ chunk
+    expect
+      .same(1L << 32, rope.size)
+      .and(expect.same(tooLarge(1000), Codec.bytes.encodeWithin(rope, 1000)))
+      .and(expect.same(tooLarge(Default), Codec.bytes.encode(rope)))
+      .and(expect.same(tooLarge(Ceiling), Codec.bytes.encodeWithin(rope, Long.MaxValue)))
+      .and(expect.same(tooLarge(Default), Codec.vector(Codec.bytes, 0, None).encode(Vector.fill(3)(rope))))
+      .and(expect.same(tooLarge(1000), Codec.sizedBytes(0, None).encodeWithin(rope, 1000)))
+      // its size bound first, then its charge
+      .and(
+        expect.same(
+          mismatch(SchemaReason.ByteLength(1L << 32, 0, Some(1 << 17))),
+          Codec.sizedBytes(0, Some(1L << 17)).encodeWithin(rope, 1000)
+        )
+      )
+      // within the budget, copied flat once charged
+      .and(expect.same(tooLarge(1L << 17), Codec.bytes.encodeWithin(two, 1L << 17)))
+      .and(expect.same(Right(CBytes(two)), Codec.bytes.encodeWithin(two, (1L << 17) + 1)))
   }
 }
