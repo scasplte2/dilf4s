@@ -613,8 +613,8 @@ fn strip_fives(n: BigUint, cap: usize) -> (BigUint, usize) {
 /// `|a|` and `|b|`, wider first, after Euclidean steps while the wider is more than a limb wider than the other: the
 /// operands left for num-bigint's binary gcd, `(g, 0)` if a step leaves no remainder. The binary gcd is quadratic in the
 /// wider operand's length even against a narrow one, while a step costs a division by the narrower and drops the wider
-/// by more than a limb, as Java's `BigInteger.gcd` does. Between two operands within a limb of each other's width the
-/// binary gcd's own worst case is unchanged: a pair of consecutive Jacobsthal numbers, from which each iteration
+/// by more than a limb, as Java's `BigInteger.gcd` does. Between two operands within a limb of each other's width a
+/// worst case of the binary gcd's own is unchanged: a pair of consecutive Jacobsthal numbers, from which each iteration
 /// removes one bit.
 fn balanced(a: &BigInt, b: &BigInt) -> (BigUint, BigUint) {
     let (a, b) = (a.magnitude(), b.magnitude());
