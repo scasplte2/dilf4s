@@ -79,6 +79,47 @@ public class JlvmGasLimitTest {
     );
   }
 
+  /** jlvm.md section 7's rates: per byte of a program's text, and of the data's. */
+  private static final long PROGRAM_BYTE = 208L;
+  private static final long DATA_BYTE = 49L;
+
+  private static Jlvm.Outcome ran(String program, String data, long limit) {
+    return ok(Jlvm.evaluate(backends(), ok(Jlvm.Input.text(program), "program"), ok(Jlvm.Input.text(data), "data"), Map.of(), limit), "evaluate");
+  }
+
+  @Test
+  void aLoneSurrogateInATextIsChargedAsWtf8CountsItBeforeTheTextIsRead() {
+    // each text's WTF-8 length, by hand: `["` 2, the surrogate 3, `"]` 2 is 7; `"` 1, 3, `x"` 2 is 6;
+    // `{"cat":["a","` 13, 3, `"]}` 3 is 19; `null` and `true` 4
+    final JlvmError program = new JlvmError.Malformed(new JlvmError.MalformedReason.Canonical(new CanonicalError.UnpairedSurrogate()));
+    final JlvmError data = new JlvmError.Malformed(new JlvmError.MalformedReason.Data(new CanonicalError.UnpairedSurrogate()));
+    final long lone = PROGRAM_BYTE * 6 + DATA_BYTE * 4;
+    final Jlvm.Outcome low = ran("\"\udc00x\"", "null", lone);
+    assertEquals(Optional.of(program), low.result().failure(), "a low surrogate, refused as the program is read");
+    assertEquals(lone, low.gasUsed(), "a low surrogate's charge");
+    final record Row(String program, String data, long at, JlvmError refusal) {}
+    for (final Row r : List.of(
+      new Row("[\"\ud800\"]", "null", PROGRAM_BYTE * 7 + DATA_BYTE * 4, program),
+      new Row("{\"cat\":[\"a\",\"\ud800\"]}", "null", PROGRAM_BYTE * 19 + DATA_BYTE * 4, program),
+      new Row("true", "[\"\ud800\"]", PROGRAM_BYTE * 4 + DATA_BYTE * 7, data)
+    )) {
+      final Jlvm.Outcome at = ran(r.program(), r.data(), r.at());
+      assertEquals(Optional.of(r.refusal()), at.result().failure(), r.program() + " on " + r.data() + ": refused as it is read");
+      assertEquals(r.at(), at.gasUsed(), r.program() + " on " + r.data() + ": the byte charges");
+      final Jlvm.Outcome short1 = ran(r.program(), r.data(), r.at() - 1);
+      assertEquals(Optional.of(new JlvmError.OutOfGas(r.at(), r.at() - 1)), short1.result().failure(), r.program() + " on " + r.data() + ": one short");
+      assertEquals(r.at() - 1, short1.gasUsed(), r.program() + " on " + r.data() + ": out of gas uses the whole limit");
+    }
+    final Jlvm.Input surrogate = ok(Jlvm.Input.text("[\"\ud800\"]"), "text");
+    final long compiled = PROGRAM_BYTE * 7;
+    assertEquals(Optional.of(new Jlvm.Refused(program, compiled)), Jlvm.compile(surrogate, compiled).failure(), "compiled at its charge");
+    assertEquals(
+      Optional.of(new Jlvm.Refused(new JlvmError.OutOfGas(compiled, compiled - 1), compiled - 1)),
+      Jlvm.compile(surrogate, compiled - 1).failure(),
+      "compiled one short"
+    );
+  }
+
   @Test
   void aLimitOutsideTheRangeIsLimit() {
     for (final long limit : new long[] {-1L, Long.MIN_VALUE, Jlvm.MAX_GAS_LIMIT + 1, Long.MAX_VALUE}) {

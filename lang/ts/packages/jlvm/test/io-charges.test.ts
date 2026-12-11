@@ -7,7 +7,7 @@ import { cbor, Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_GAS_LIMIT, GAS_CAP, SCHEDULE_V2, type GasSchedule } from "../src/gas.js";
-import { dataCharge, exponentCharge, IO_CHARGES_V2, parse, programCharge, rationalCharge, resultCharge, type IoCharges } from "../src/index.js";
+import { compile as compileInput, dataCharge, evaluate, exponentCharge, Input, IO_CHARGES_V2, parse, programCharge, rationalCharge, resultCharge, type IoCharges, type JlvmError, type Outcome } from "../src/index.js";
 import { run, type Ran } from "../src/machine.js";
 import { compile } from "../src/node.js";
 import { expectOk, readRepoFile } from "./vectors.js";
@@ -152,5 +152,36 @@ describe("a schedule with input and result charges", () => {
     expect(v1.result.ok).toBe(false);
     expect(v2.result).toEqual(v1.result);
     expect(v2.used).toBe(v1.used);
+  });
+});
+
+describe("a lone surrogate in a program's or the data's text", () => {
+  // each text's WTF-8 length, by hand: `["` 2, the surrogate 3, `"]` 2 is 7; `"` 1, 3, `x"` 2 is 6;
+  // `{"cat":["a","` 13, 3, `"]}` 3 is 19; `null` and `true` 4
+  const charged = (programBytes: number, dataBytes: number): number => IO_CHARGES_V2.programByte * programBytes + IO_CHARGES_V2.dataByte * dataBytes;
+  const ran = (program: string, data: string, gasLimit: number): Outcome =>
+    expectOk(evaluate(expectOk(Input.text(program), "program"), expectOk(Input.text(data), "data"), { gasLimit }), `${program} on ${data}`);
+  const refused = (e: JlvmError, gasUsed: number): Outcome => ({ gasUsed, result: { ok: false, error: e }, warnings: [] });
+  const program: JlvmError = { kind: "Malformed", reason: { kind: "Canonical", cause: { kind: "UnpairedSurrogate" } } };
+  const data: JlvmError = { kind: "Malformed", reason: { kind: "Data", cause: { kind: "UnpairedSurrogate" } } };
+
+  it("is charged as WTF-8 counts it, 3 bytes, before the text is read, and runs out one gas short", () => {
+    expect(ran('"\udc00x"', "null", charged(6, 4)), "a low surrogate").toStrictEqual(refused(program, charged(6, 4)));
+    const rows: readonly (readonly [string, string, number, JlvmError])[] = [
+      ['["\ud800"]', "null", charged(7, 4), program],
+      ['{"cat":["a","\ud800"]}', "null", charged(19, 4), program],
+      ["true", '["\ud800"]', charged(4, 7), data],
+    ];
+    for (const [p, d, at, e] of rows) {
+      expect(ran(p, d, at), `${p} on ${d}: at its charge`).toStrictEqual(refused(e, at));
+      expect(ran(p, d, at - 1), `${p} on ${d}: one short`).toStrictEqual(refused({ kind: "OutOfGas", required: at, available: at - 1 }, at - 1));
+    }
+  });
+
+  it("is charged the same when a program is read as given before it is compiled", () => {
+    const given = expectOk(Input.text('["\ud800"]'), "program");
+    const at = charged(7, 0);
+    expect(compileInput(given, { gasLimit: at })).toStrictEqual({ ok: false, error: { kind: "Refused", error: program, gasUsed: at } });
+    expect(compileInput(given, { gasLimit: at - 1 })).toStrictEqual({ ok: false, error: { kind: "Refused", error: { kind: "OutOfGas", required: at, available: at - 1 }, gasUsed: at - 1 } });
   });
 });

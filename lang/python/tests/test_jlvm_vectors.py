@@ -436,6 +436,40 @@ def test_compile_reads_text_and_encodings_within_its_limit() -> None:
     assert jlvm.compile(untyped(1.5)) == type_mismatch(argument("programSource", 0)), "neither a program nor its source"
 
 
+def test_a_lone_surrogate_in_a_text_is_charged_as_wtf8_counts_it() -> None:
+    """jlvm.md section 7, "Input bytes": a `str` holding a lone surrogate is charged 3 bytes for it, as WTF-8 counts
+    it, before the text is read; the read then refuses it, keeping the charges; one gas short runs out at the data's
+    byte charge, and `compile` reads a program as given the same way."""
+
+    # each text's WTF-8 length, by hand: `["` 2, the surrogate 3, `"]` 2 is 7; `"` 1, 3, `x"` 2 is 6;
+    # `{"cat":["a","` 13, 3, `"]}` 3 is 19; `null` and `true` 4
+    def charged(program_bytes: int, data_bytes: int) -> int:
+        return PROGRAM_BYTE * program_bytes + DATA_BYTE * data_bytes
+
+    surrogate = canonical.UnpairedSurrogate()
+    program = jlvm_errors.Malformed(reason=jlvm_malformed_reason.Canonical(cause=surrogate))
+    data = jlvm_errors.Malformed(reason=jlvm_malformed_reason.Data(cause=surrogate))
+
+    def refused(error: JlvmError, gas_used: int) -> Outcome:
+        return Outcome(gas_used, Err(error), ())
+
+    low = charged(6, 4)
+    assert evaluate('"\udc00x"', "null", None, low) == Ok(refused(program, low)), "a low surrogate"
+    rows: list[tuple[str, str, int, JlvmError]] = [
+        ('["\ud800"]', "null", charged(7, 4), program),
+        ('{"cat":["a","\ud800"]}', "null", charged(19, 4), program),
+        ("true", '["\ud800"]', charged(4, 7), data),
+    ]
+    for p, d, at, e in rows:
+        assert evaluate(p, d, None, at) == Ok(refused(e, at)), f"{p!r} on {d!r}: at its charge"
+        short = refused(jlvm_errors.OutOfGas(available=at - 1), at - 1)
+        assert evaluate(p, d, None, at - 1) == Ok(short), f"{p!r} on {d!r}: one short"
+    compiled = charged(7, 0)
+    assert jlvm.compile('["\ud800"]', compiled) == Err(Refused(program, compiled)), "compiled at its charge"
+    starved = jlvm_errors.OutOfGas(available=compiled - 1)
+    assert jlvm.compile('["\ud800"]', compiled - 1) == Err(Refused(starved, compiled - 1)), "compiled one short"
+
+
 def test_compiled_programs_evaluate_alike() -> None:
     p = ok(parse('{"+": [1, {"var": "x"}]}'), "parse")
     c = ok(jlvm.compile(p), "compile")

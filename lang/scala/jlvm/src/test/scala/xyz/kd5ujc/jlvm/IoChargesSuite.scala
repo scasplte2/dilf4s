@@ -123,7 +123,7 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
 
   import cats.effect.Resource
 
-  import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
+  import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor}
   import xyz.kd5ujc.test.fixture
 
   type Res = Jlvm
@@ -189,6 +189,43 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
         )
         .and(expect.same(Left(JlvmError.OutOfGas(v1.gasUsed.value + 27L * (payable + 1L), Limit)), v2.result))
         .and(expect.eql(Limit, v2.gasUsed.value))
+    }
+  }
+
+  test("a lone surrogate in a program's or the data's text is charged as WTF-8 counts it, 3 bytes, before the text is read") { jlvm =>
+    IO {
+      val io = IoCharges.V2
+      // each text's WTF-8 length, by hand: `["` 2, the surrogate 3, `"]` 2 is 7; `"` 1, 3, `x"` 2 is 6;
+      // `{"cat":["a","` 13, 3, `"]}` 3 is 19; `null` and `true` 4
+      def charged(programBytes: Long, dataBytes: Long): Long = io.program(programBytes).value + io.data(dataBytes).value
+      def ran(program: String, data: String, limit: Long): Outcome =
+        jlvm.evaluate(Input.Text(program), Input.Text(data), Map.empty, Config(limit = GasLimit(Gas(limit))))
+      val program = JlvmError.Malformed(JlvmError.MalformedReason.Canonical(CanonicalError.UnpairedSurrogate))
+      val data = JlvmError.Malformed(JlvmError.MalformedReason.Data(CanonicalError.UnpairedSurrogate))
+      // each at its charge, refused as it is read, and one gas short, out of gas at the data's byte charge
+      val atAndShort = List(
+        ("[\"\ud800\"]", "null", charged(7, 4), program),
+        ("{\"cat\":[\"a\",\"\ud800\"]}", "null", charged(19, 4), program),
+        ("true", "[\"\ud800\"]", charged(4, 7), data)
+      )
+      val compiled = charged(7, 0)
+      atAndShort
+        .foldLeft(expect.same(Outcome(Gas(charged(6, 4)), Left(program)), ran("\"\udc00x\"", "null", charged(6, 4)))) {
+          case (acc, (p, d, at, refusal)) =>
+            acc
+              .and(expect.same(Outcome(Gas(at), Left(refusal)), ran(p, d, at)))
+              .and(expect.same(Outcome(Gas(at - 1), Left(JlvmError.OutOfGas(at, at - 1))), ran(p, d, at - 1)))
+        }
+        .and(
+          expect
+            .same(Left(Refused(program, Gas(compiled))), Compiled.read(Input.Text("[\"\ud800\"]"), GasLimit(Gas(compiled))).map(_ => ()))
+        )
+        .and(
+          expect.same(
+            Left(Refused(JlvmError.OutOfGas(compiled, compiled - 1), Gas(compiled - 1))),
+            Compiled.read(Input.Text("[\"\ud800\"]"), GasLimit(Gas(compiled - 1))).map(_ => ())
+          )
+        )
     }
   }
 
