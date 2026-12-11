@@ -39,7 +39,7 @@ fn the_specs_input_and_result_charges_are_these() {
 #[test]
 fn a_program_and_the_data_pay_per_byte_each_at_its_own_rate() {
     assert_eq!(IoCharges::V2.program(0), Gas::ZERO);
-    assert_eq!(IoCharges::V2.program(4096), Gas::new(208 * 4096));
+    assert_eq!(IoCharges::V2.program(4096), Gas::new(200 * 4096));
     assert_eq!(IoCharges::V2.program(u64::MAX), Gas::MAX);
     assert_eq!(IoCharges::V2.data(0), Gas::ZERO);
     assert_eq!(IoCharges::V2.data(4096), Gas::new(49 * 4096));

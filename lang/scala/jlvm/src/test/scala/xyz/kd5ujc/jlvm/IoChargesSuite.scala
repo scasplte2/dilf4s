@@ -65,7 +65,7 @@ object IoChargesSuite extends SimpleIOSuite {
   pureTest("a program pays programByte per byte, and the data dataByte per byte") {
     expect
       .eql(0L, IoCharges.V2.program(0L).value)
-      .and(expect.eql(208L * 4096L, IoCharges.V2.program(4096L).value))
+      .and(expect.eql(200L * 4096L, IoCharges.V2.program(4096L).value))
       .and(expect.eql(Gas.Max.value, IoCharges.V2.program(Long.MaxValue).value))
       .and(expect.eql(0L, IoCharges.V2.data(0L).value))
       .and(expect.eql(49L * 4096L, IoCharges.V2.data(4096L).value))

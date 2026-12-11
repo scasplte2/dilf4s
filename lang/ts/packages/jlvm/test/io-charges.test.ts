@@ -45,7 +45,7 @@ describe("schedule v2's input and result charges", () => {
   it("charge a program and the data per byte, each at its own rate", () => {
     expect(programCharge(IO_CHARGES_V2, 0)).toBe(0);
     expect(programCharge(IO_CHARGES_V2, -1)).toBe(0);
-    expect(programCharge(IO_CHARGES_V2, 4096)).toBe(208 * 4096);
+    expect(programCharge(IO_CHARGES_V2, 4096)).toBe(200 * 4096);
     expect(programCharge(IO_CHARGES_V2, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
     expect(dataCharge(IO_CHARGES_V2, 0)).toBe(0);
     expect(dataCharge(IO_CHARGES_V2, -1)).toBe(0);

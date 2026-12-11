@@ -25,10 +25,11 @@ pub struct IoCharges {
 
 impl IoCharges {
     /// Schedule v2's (`IoCharges.V2`): the highest JVM process's gas per unit in the hosted-runner campaign of
-    /// 2026-12-02, `result_byte` in those of 2026-12-05 and `input_rational_limbs2` in those of 2026-12-10, rounded up
-    /// (the JVM is the higher backend for each).
+    /// 2026-12-02, `result_byte` in those of 2026-12-05, `input_rational_limbs2` in those of 2026-12-10 and
+    /// `program_byte` (its highest converged process) in those of 2026-12-11, rounded up (the JVM is the higher backend
+    /// for each).
     pub const V2: Self = Self {
-        program_byte: Gas::new(208),
+        program_byte: Gas::new(200),
         data_byte: Gas::new(49),
         input_rational_limbs2: Gas::new(5),
         literal_exponent: Gas::new(6),

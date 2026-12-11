@@ -973,21 +973,22 @@ evaluation, as a node does that reads the program with each call. They count tow
 charge; over the limit they are `OutOfGas`, and nothing past the charge is read.
 
 The rates are provisional until schedule v2 activates. They come from the hosted-runner calibration campaign of
-2026-12-02, `resultByte` from two of 2026-12-05 and `inputRationalLimbs2` from three of 2026-12-10: each case is the
-node's own work on an input or result of that kind (a program parsed or decoded and compiled, data parsed or decoded, a
-result measured and encoded), timed against the anchor as Calibration describes, and each rate is the highest process's
-gas per unit at the higher backend, rounded up. The JVM is the higher backend for every rate: Rust is about 1.7 to 1.8
-times lower for exponents, 1.8 to 3.8 times lower for rationals of bignum parts (more for wider parts) and 1.8 to 10
-times for parts held in their heads (least for their slowest gcd), and about 3 to 9 times lower per byte. `programByte`
-is 100,000 integer literals parsed and compiled, 207.5 a byte (a map expression decoded, 192.6); `dataByte` a map of
-46,656 short keys parsed, 48.8 a byte (decoded data at most 46.3); `inputRationalLimbs2` rationals of consecutive
-Jacobsthal numbers decoded (a worst case of the binary gcd, which the JVM and Rust run on parts this close in length),
-each at the widest parts of its charge, 4.26 a unit at 72-byte parts (Xeon 6975P-C; run 48648228233, 16 JVM jobs of
-three processes). Without that job the highest is 4.23, and each CPU model's highest lies between 4.05 and 4.26; parts
-of 64 to 112 bytes all measure 4.20 to 4.26, wider and narrower ones less. Run 48634846174, which timed parts one byte
-narrower besides the 32- and 512-byte ones, gives 4.07 counted the same way, and run 48667793456, which adds the slowest
-gcd of parts in their heads, 4.21 (80-byte parts, Xeon 6973P-C); `literalExponent` 64 `7e-9999` literals in a program,
-5.62 a unit (`7e-9` measures 12.9 a unit, but that is a fixed cost of about 116 gas a literal, which its 4 bytes pay at
+2026-12-02, `resultByte` from two of 2026-12-05, `inputRationalLimbs2` from three of 2026-12-10 and `programByte` from
+two of 2026-12-11: each case is the node's own work on an input or result of that kind (a program parsed or decoded and
+compiled, data parsed or decoded, a result measured and encoded), timed against the anchor as Calibration describes, and
+each rate is the highest process's gas per unit at the higher backend (`programByte` the highest converged process's, as
+below), rounded up. The JVM is the higher backend for every rate: Rust is about 1.7 to 1.8 times lower for exponents,
+1.8 to 3.8 times lower for rationals of bignum parts (more for wider parts) and 1.8 to 10 times for parts held in their
+heads (least for their slowest gcd), and about 3 to 9 times lower per byte. `programByte` is 100,000 integer literals
+parsed and compiled, 199.8 a byte (EPYC 9V45; a map expression parsed, 169.1); `dataByte` a map of 46,656 short keys
+parsed, 48.8 a byte (decoded data at most 46.3); `inputRationalLimbs2` rationals of consecutive Jacobsthal numbers
+decoded (a worst case of the binary gcd, which the JVM and Rust run on parts this close in length), each at the widest
+parts of its charge, 4.26 a unit at 72-byte parts (Xeon 6975P-C; run 48648228233, 16 JVM jobs of three processes).
+Without that job the highest is 4.23, and each CPU model's highest lies between 4.05 and 4.26; parts of 64 to 112 bytes
+all measure 4.20 to 4.26, wider and narrower ones less. Run 48634846174, which timed parts one byte narrower besides the
+32- and 512-byte ones, gives 4.07 counted the same way, and run 48667793456, which adds the slowest gcd of parts in
+their heads, 4.21 (80-byte parts, Xeon 6973P-C); `literalExponent` 64 `7e-9999` literals in a program, 5.62 a unit
+(`7e-9` measures 12.9 a unit, but that is a fixed cost of about 116 gas a literal, which its 4 bytes pay at
 `programByte`); `resultByte` 1024 chains of 250 nested arrays, built a level at a time, encoded, 26.2 a byte (Xeon
 6975P-C). That figure is the highest of 360 JVM processes on seven CPU models (runs 47580313205 and 47583292770, 120
 jobs of three processes), with no model above it. The slowest shape is a deep value whose nodes lie in memory a level at
@@ -995,9 +996,21 @@ a time, walked depth first as the encoding's order requires (likely poor cache l
 counters to confirm it): the Xeon models measure about 10 to 26 a byte on it and the EPYC models at most 13.9, and every
 other result shape at most 8.2. Schedule v1 is unchanged: its evaluations charge none of these.
 
+`programByte`'s 199.8 is the highest converged of the case's 192 JVM processes in runs 48731311574 and 48756513555 (64
+jobs of three processes on seven CPU models). One process measured more, 202.2 (EPYC 9V74), without converging: of its
+61 rounds, 34 were accepted, at 174.3, and 3 of the 26 rejected by their probes alone agreed within 5% at 202.2, above
+them: a minority mode, which `ratios.py` prices and leaves unconverged. Six more jobs on that model measured at most
+183.5, their highest converged process 176.7, under 95% of 202.2: the figure was not reproduced, so the rate is the
+highest converged process's. Priced from every process, it would be 203. Before Scala's typed encoders ran as one loop,
+the case cost about twice as much: on that tree it measures at most 379.2 a byte (runs 48731309402 and 48756509543 of
+the same day, 48 JVM jobs), and on each of the six CPU models both trees drew, its highest converged process is 1.84 to
+2.59 times the new tree's and the median of its job medians 2.07 to 2.78 times. Job medians vary more on the new tree,
+122 to 200 (a factor of 1.63) against 290 to 373 (1.28), so the highest converged process falls 1.90 times and the
+median of all job medians 2.19 times.
+
 <!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
 
-Schedule v2, inputs and results (provisional): `programByte` 208, `dataByte` 49, `inputRationalLimbs2` 5, `literalExponent` 6, `resultByte` 27.
+Schedule v2, inputs and results (provisional): `programByte` 200, `dataByte` 49, `inputRationalLimbs2` 5, `literalExponent` 6, `resultByte` 27.
 
 <!-- io-charges: end -->
 

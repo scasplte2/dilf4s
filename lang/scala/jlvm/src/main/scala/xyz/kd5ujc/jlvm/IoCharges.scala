@@ -72,11 +72,14 @@ object IoCharges {
 
   /**
    * Schedule v2's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02,
-   * `resultByte` in those of 2026-12-05 and `inputRationalLimbs2` in those of 2026-12-10 (GasRatios against the
-   * anchor, jlvm.md §7 "Calibration"), rounded up: the JVM is the higher backend for each, Rust about 1.7 to 1.8 times
-   * lower for exponents, 1.8 to 3.8 for rationals of bignum parts (more for wider ones) and 1.8 to 10 for parts in
-   * their heads, and about 3 to 9 times lower per byte.
-   *   - `programByte`: 100,000 integer literals parsed and compiled, 207.5 a byte (EPYC 9V74; job median 189);
+   * `resultByte` in those of 2026-12-05, `inputRationalLimbs2` in those of 2026-12-10 and `programByte` (its highest
+   * converged process) in those of 2026-12-11 (GasRatios against the anchor, jlvm.md §7 "Calibration"), rounded up: the
+   * JVM is the higher backend for each, Rust about 1.7 to 1.8 times lower for exponents, 1.8 to 3.8 for rationals of
+   * bignum parts (more for wider ones) and 1.8 to 10 for parts in their heads, and about 3 to 9 times lower per byte.
+   *   - `programByte`: 100,000 integer literals parsed and compiled, 199.8 a byte, the highest converged of the case's
+   *     192 JVM processes (EPYC 9V45; runs 48731311574 and 48756513555; one unconverged process above it, 202.2, a
+   *     minority mode its model's further jobs did not reproduce); 379.2 at most on the tree before Scala's typed
+   *     encoders ran as one loop (runs 48731309402 and 48756509543);
    *   - `dataByte`: a map of 46,656 short keys parsed as data, 48.8 a byte (decoded data at most 46.3);
    *   - `inputRationalLimbs2`: rationals of consecutive Jacobsthal numbers at the widest parts of their charge
    *     decoded, 4.26 a unit at 72-byte parts (Xeon 6975P-C, run 48648228233), 4.23 without that job, each CPU model's
@@ -89,7 +92,7 @@ object IoCharges {
    *     EPYC at most 13.9, every other result shape at most 8.2.
    */
   val V2: IoCharges = IoCharges(
-    programByte = Gas(208),
+    programByte = Gas(200),
     dataByte = Gas(49),
     inputRationalLimbs2 = Gas(5),
     literalExponent = Gas(6),

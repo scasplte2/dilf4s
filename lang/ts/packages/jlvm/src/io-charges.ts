@@ -2,7 +2,7 @@
  * Schedule v2's charges for what an evaluation reads and what it returns (`IoCharges.scala`, jlvm.md section 7,
  * "Inputs and results"). Each is taken before the work it pays for, from a size known before that work. Provisional
  * until schedule v2 activates: priced from the hosted-runner calibration campaign of 2026-12-02, `resultByte` from
- * those of 2026-12-05 and `inputRationalLimbs2` from those of 2026-12-10.
+ * those of 2026-12-05, `inputRationalLimbs2` from those of 2026-12-10 and `programByte` from those of 2026-12-11.
  */
 import { cbor, type Value } from "@kd5ujc/dilf4s-core";
 
@@ -22,8 +22,8 @@ export interface IoCharges {
   readonly resultByte: number;
 }
 
-/** Schedule v2's (`IoCharges.V2`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, `resultByte` in those of 2026-12-05 and `inputRationalLimbs2` in those of 2026-12-10, rounded up (the JVM is the higher backend for each). */
-export const IO_CHARGES_V2: IoCharges = Object.freeze({ programByte: 208, dataByte: 49, inputRationalLimbs2: 5, literalExponent: 6, resultByte: 27 });
+/** Schedule v2's (`IoCharges.V2`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, `resultByte` in those of 2026-12-05, `inputRationalLimbs2` in those of 2026-12-10 and `programByte` (its highest converged process) in those of 2026-12-11, rounded up (the JVM is the higher backend for each). */
+export const IO_CHARGES_V2: IoCharges = Object.freeze({ programByte: 200, dataByte: 49, inputRationalLimbs2: 5, literalExponent: 6, resultByte: 27 });
 
 /** A program of `bytes` bytes, as text or canonical form. */
 export const programCharge = (io: IoCharges, bytes: number): number => times(io.programByte, Math.max(0, bytes));
