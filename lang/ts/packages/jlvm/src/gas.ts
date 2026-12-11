@@ -132,7 +132,7 @@ const searching = (cost: OpCost, perLevel: number, perBlock: number): OpCost => 
 const mergingMaps = (cost: OpCost, perLevel: number, perBlock: number): OpCost => ({ ...cost, merging: { perLevel, perBlock } });
 
 /**
- * Schedule version 1, operation by operation (`Gas.scala` `GasSchedule.V2`, jlvm.md section 7's table). Keyed by
+ * Schedule version 2, operation by operation (`Gas.scala` `GasSchedule.V2`, jlvm.md section 7's table). Keyed by
  * every generated operation, so an operation without a cost does not compile.
  */
 const V2: Readonly<Record<JlvmOp, OpCost>> = {

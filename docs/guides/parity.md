@@ -628,7 +628,7 @@ host call the Rust library, so the guest, the host and the SDK share one impleme
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
 | §1 Parse the surface (aliases included) | `lang/scala/jlvm/m/Parser.scala:59` | `rs/jlvm/src/surface.rs:154` | `ts/jlvm/src/index.ts:98` |
-| §1 Render a program's surface exactly | `lang/scala/jlvm/m/Parser.scala:266` | `rs/jlvm/src/render.rs:30`; round trip over every vector program that parses, the refused ones exactly `jlvm_parse_refusals_v2.tsv`'s, at `rs/jlvm/tests/render.rs:34`; a computed path's literal is refused before its default's, as the reference orders them (`:124`) | `ts/jlvm/src/index.ts:115`; round trip over every vector program that parses, the refused ones exactly `jlvm_parse_refusals_v2.tsv`'s, at `ts/jlvm/test/render.test.ts:15` |
+| §1 Render a program's surface exactly | `lang/scala/jlvm/m/Parser.scala:266` | `rs/jlvm/src/render.rs:30`; round trip over every vector program that parses, the refused ones exactly `jlvm_parse_refusals_v3.tsv`'s, at `rs/jlvm/tests/render.rs:34`; a computed path's literal is refused before its default's, as the reference orders them (`:124`) | `ts/jlvm/src/index.ts:115`; round trip over every vector program that parses, the refused ones exactly `jlvm_parse_refusals_v3.tsv`'s, at `ts/jlvm/test/render.test.ts:15` |
 | §1 Canonical form, CBOR and identity | `lang/scala/jlvm/m/Parser.scala:516`, `:555`, `:562` | `rs/jlvm/src/ast.rs:182`, `:187`, `:193` | `Program`, `id()` at `ts/jlvm/src/ast.ts:405`, `:442` |
 | §1 Reading a canonical form, in its order | `lang/scala/jlvm/m/Parser.scala:546`, `:558` | `rs/jlvm/src/canonical.rs:34`, `:44` | `ts/jlvm/src/index.ts:120`, `:125` |
 | §1 Compilation (`Malformed`, the inputs' charges kept) | `lang/scala/jlvm/m/Jlvm.scala:31` (`Compiled`) | `rs/jlvm/src/lib.rs:120` | `ts/jlvm/src/index.ts:226` |
@@ -801,7 +801,7 @@ The encoding and rendering ceilings are `limits.cddl`'s `canonical-max-encoded-b
 ## 5. Schemas and their vector files
 
 `shared/schemas/README.md` requires every JSON vector file to have a schema, which `VectorSchemasSuite` checks
-(`jlvm_parse_refusals_v2.tsv` is compared exactly instead; section 2). The
+(`jlvm_parse_refusals_v3.tsv` is compared exactly instead; section 2). The
 reverse direction, every wire schema having vectors, is not required anywhere. This is where each schema's values are
 pinned:
 

@@ -360,7 +360,7 @@ impl<'v> Sizing<'v> {
     }
 }
 
-/// Schedule version 1, operation by operation (`Gas.scala` `GasSchedule.V2`). An exhaustive match: every operation
+/// Schedule version 2, operation by operation (`Gas.scala` `GasSchedule.V2`). An exhaustive match: every operation
 /// has a cost, so the reference's fallback (`OpCost(1, 0, None)` for an operation missing from the table) is never
 /// used.
 #[allow(clippy::match_same_arms, reason = "one row per operation, as in the reference table")]
