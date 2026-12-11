@@ -330,7 +330,14 @@ lazy val jlvm = project.in(file("jlvm"))
       Libraries.circeParser % Test
     )
   )
-  .dependsOn(core % "compile->compile;test->test", crypto, accumulators, circeInterop % Test, sharedTest % Test)
+  // crypto's tests: the fixed-seed Sigma prover, so the contract vector generator's proofs regenerate identically
+  .dependsOn(
+    core   % "compile->compile;test->test",
+    crypto % "compile->compile;test->test",
+    accumulators,
+    circeInterop % Test,
+    sharedTest   % Test
+  )
 
 // ─── Java API: records, sealed families and Result over core, crypto, accumulators and jlvm (lang/java/README.md) ───
 // Its public API is Java (src/main/java). The conversions from the reference's types are Scala (src/main/scala,

@@ -1207,7 +1207,7 @@ def statement_of(call: Json) -> Json:
             result = {"error": e.kind, "op": getattr(e, "op", None)}
     return {
         "language": 1,
-        "schedule": 1,
+        "schedule": 2,
         "program": ok(program.id(), "id").hex(),
         "input": commitment_digest("dilf4s/zk/jlvm/input/v1", data),
         "bindings": ok(tagged_hash("SHA-256", "dilf4s/zk/jlvm/bindings/v1", parts), "bindings").hex(),

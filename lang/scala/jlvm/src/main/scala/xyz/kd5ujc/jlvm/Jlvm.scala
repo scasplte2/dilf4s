@@ -143,7 +143,13 @@ final class Jlvm private (crypto: CryptoOps) {
   def evaluate(program: Input, data: Input, env: Iterable[(String, CanonicalValue)], config: Config): Outcome =
     evaluate(program, data, env, config, Kernels.Default)
 
-  private[jlvm] def evaluate(program: Input, data: Input, env: Iterable[(String, CanonicalValue)], config: Config, kernels: Kernels): Outcome =
+  private[jlvm] def evaluate(
+    program: Input,
+    data:    Input,
+    env:     Iterable[(String, CanonicalValue)],
+    config:  Config,
+    kernels: Kernels
+  ): Outcome =
     evaluated(Reading.GivenProgram.Source(program), Reading.GivenData.Source(data), env, config, kernels)
 
   /**
@@ -167,11 +173,11 @@ final class Jlvm private (crypto: CryptoOps) {
   ): Outcome = {
     val meter = new Reading.Meter(config.schedule.io.getOrElse(IoCharges.Free), config.limit.amount)
     val outcome = for {
-      entries                 <- admitted(env, config).leftMap(Refused(_, Gas.Zero))
-      (charged, measured, _)  <- Reading.programBytes(meter, Reading.Taken.Nothing, program)
-      withData                <- Reading.dataBytes(meter, charged, data)
-      (read, afterProgram)    <- Reading.program(meter, withData, measured, kernels)
-      (value, afterData)      <- Reading.data(meter, afterProgram, data)
+      entries                <- admitted(env, config).leftMap(Refused(_, Gas.Zero))
+      (charged, measured, _) <- Reading.programBytes(meter, Reading.Taken.Nothing, program)
+      withData               <- Reading.dataBytes(meter, charged, data)
+      (read, afterProgram)   <- Reading.program(meter, withData, measured, kernels)
+      (value, afterData)     <- Reading.data(meter, afterProgram, data)
       root <- read match {
         case Reading.ProgramRead.Read(p)  => Node.compile(p, kernels).leftMap(Refused(_, afterData.used))
         case Reading.ProgramRead.Ready(c) => Right(c.root)

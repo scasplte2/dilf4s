@@ -102,7 +102,7 @@ There is no stack caveat: nothing in the reference recurses once per nesting lev
 deep an input is does not decide whether a call fits the thread's stack.
 
 - **The JLVM's program readers.** `Jlvm.parse` reads program text on an explicit stack
-  (`lang/scala/jlvm/src/main/scala/xyz/kd5ujc/jlvm/Parser.scala:78-125`), and `Jlvm.decode` and `Jlvm.fromCanonical`
+  (`lang/scala/jlvm/src/main/scala/xyz/kd5ujc/jlvm/Parser.scala:81-128`), and `Jlvm.decode` and `Jlvm.fromCanonical`
   build the program bottom-up on one (`Parser.fromWire`).
 - **The domain-tag grammar** (`lang/scala/core/src/main/scala/xyz/kd5ujc/core/hash/TaggedHash.scala:21-39`) is one pass
   over the tag's `/`-separated parts, not a regex, whatever the number of segments.

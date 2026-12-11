@@ -36,7 +36,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
     env:    Map[String, CanonicalValue] = Map.empty,
     driver: Config.Driver = Config.Driver.StackMachine,
     limit:  Long = GasLimit.Default.amount.value
-  )(using jlvm: Jlvm): Outcome = jlvm.evaluate(program(json), value(data), env, Config(limit = GasLimit(Gas(limit)), schedule = OpsOnly, driver = driver))
+  )(using jlvm: Jlvm): Outcome =
+    jlvm.evaluate(program(json), value(data), env, Config(limit = GasLimit(Gas(limit)), schedule = OpsOnly, driver = driver))
 
   private def result(json: String, data: String = "{}", env: Map[String, CanonicalValue] = Map.empty)(using Jlvm) =
     eval(json, data, env).result
@@ -600,7 +601,9 @@ object EvaluatorSuite extends IOSuite with Checkers {
     val p = program("""{"reduce": [{"var": "xs"}, {"+": [{"var": "$accumulator"}, {"var": "$current"}]}, 0]}""")
     val data = CanonicalValue.map(List("xs" -> xs)).fixture
     val outcomes =
-      Config.Driver.values.toList.map(d => summon[Jlvm].evaluate(p, data, Map.empty, Config(limit = GasLimit(Gas(10000000L)), schedule = OpsOnly, driver = d)))
+      Config.Driver.values.toList.map(d =>
+        summon[Jlvm].evaluate(p, data, Map.empty, Config(limit = GasLimit(Gas(10000000L)), schedule = OpsOnly, driver = d))
+      )
     expect
       .same(List.fill(Config.Driver.values.size)(Right(CInt(20000L * 19999L / 2))), outcomes.map(_.result))
       .and(expect.same(1, outcomes.distinct.size))
@@ -658,7 +661,9 @@ object EvaluatorSuite extends IOSuite with Checkers {
       .and(expect(isLimit(Parser.parse(bracketed(200))), "200: the text itself is too deep"))
       // a length is measured only as far as the gas left pays for: `required` names one byte past it, 208 at 1 gas
       .and(expect.same(Outcome(Gas(1L), Left(JlvmError.OutOfGas(IoCharges.V2.programByte.value, 1L))), deep(1L)))
-      .and(expect.same(Outcome(Gas(lengths.value - 1L), Left(JlvmError.OutOfGas(lengths.value, lengths.value - 1L))), deep(lengths.value - 1L)))
+      .and(
+        expect.same(Outcome(Gas(lengths.value - 1L), Left(JlvmError.OutOfGas(lengths.value, lengths.value - 1L))), deep(lengths.value - 1L))
+      )
       .and(expect(isLimit(deep(lengths.value).result), s"Limit once the lengths are paid for: ${deep(lengths.value).result}"))
       .and(expect.same(Parser.parse(bracketed(128)).swap.toOption.map(e => Outcome(lengths, Left(e))), Some(deep(lengths.value))))
   }
@@ -728,7 +733,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
     forall(Gen.zip(programs, limits)) {
       case (e, limit) =>
         accepted(e) { p =>
-          val run = (d: Config.Driver) => summon[Jlvm].evaluate(p, data, Map.empty, Config(limit = GasLimit(Gas(limit)), schedule = OpsOnly, driver = d))
+          val run = (d: Config.Driver) =>
+            summon[Jlvm].evaluate(p, data, Map.empty, Config(limit = GasLimit(Gas(limit)), schedule = OpsOnly, driver = d))
           val reference = run(Config.Driver.Recursive)
           expect.same(reference, run(Config.Driver.StackMachine)).and(expect.same(reference, run(Config.Driver.Direct)))
         }

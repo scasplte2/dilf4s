@@ -2,8 +2,7 @@ package xyz.kd5ujc.jlvm
 
 import cats.syntax.all._
 
-import xyz.kd5ujc.core.canonical.{Allowance, CanonicalJson, CanonicalValue, InputCharge, Metered}
-import xyz.kd5ujc.core.canonical.{Cbor => CanonicalCbor}
+import xyz.kd5ujc.core.canonical.{Allowance, CanonicalJson, CanonicalValue, Cbor => CanonicalCbor, InputCharge, Metered}
 import xyz.kd5ujc.jlvm.JlvmError.MalformedReason
 
 import scodec.bits.ByteVector
@@ -110,7 +109,9 @@ private[jlvm] object Reading {
           .canonical(p)
           .leftMap(Refused(_, t.used))
           .flatMap(form =>
-            meter.bytes(t, rate, Metered.encodedLengthWithin(form, meter.payable(t, rate))).map { case (u, n) => (u, Measured.Value(p, form), n) }
+            meter.bytes(t, rate, Metered.encodedLengthWithin(form, meter.payable(t, rate))).map {
+              case (u, n) => (u, Measured.Value(p, form), n)
+            }
           )
       case GivenProgram.Ready(c) => meter.bytes(t, rate, Right(c.basis.bytes)).map { case (u, n) => (u, Measured.Ready(c), n) }
     }
@@ -129,8 +130,11 @@ private[jlvm] object Reading {
   }
 
   /** A metered read's end, as an evaluation's: a refusal keeps the gas taken before it; a charge refused, the limit. */
-  private def settled[V](meter: Meter, m: Metered[JlvmError.OutOfGas, Taken, V], refusal: xyz.kd5ujc.core.canonical.CanonicalError => JlvmError)
-    : Either[Refused, (V, Taken)] =
+  private def settled[V](
+    meter:   Meter,
+    m:       Metered[JlvmError.OutOfGas, Taken, V],
+    refusal: xyz.kd5ujc.core.canonical.CanonicalError => JlvmError
+  ): Either[Refused, (V, Taken)] =
     m match {
       case Metered.Read(v, t)    => Right((v, t))
       case Metered.Refused(e, t) => Left(Refused(refusal(e), t.used))
@@ -163,9 +167,10 @@ private[jlvm] object Reading {
     input match {
       case GivenData.Source(Input.Text(s)) =>
         settled(meter, CanonicalJson.parseMetered(s, meter, t), refused).map { case (v, u) => (JsonSurface.fromCanonicalJson(v), u) }
-      case GivenData.Source(Input.Cbor(b)) => settled(meter, CanonicalCbor.decodeMetered(b, CanonicalCbor.DefaultMaxDepth, meter, t), refused)
+      case GivenData.Source(Input.Cbor(b)) =>
+        settled(meter, CanonicalCbor.decodeMetered(b, CanonicalCbor.DefaultMaxDepth, meter, t), refused)
       case GivenData.Value(v) if meter.io.inputRationalLimbs2 == Gas.Zero => Right((v, t))
-      case GivenData.Value(v)                                            => Metered.rationals(v, meter, t).bimap(meter.exhausted, (v, _))
+      case GivenData.Value(v)                                             => Metered.rationals(v, meter, t).bimap(meter.exhausted, (v, _))
     }
   }
 }

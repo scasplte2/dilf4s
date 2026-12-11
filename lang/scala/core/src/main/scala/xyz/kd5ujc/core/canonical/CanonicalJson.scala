@@ -99,7 +99,7 @@ object CanonicalJson {
           case Some(_) =>
             scalar(s, p, maxScale, spent) match {
               case Right(Lexed.Ready(v, next)) => run(s, maxScale, keys, allowance, Deliver(v, next, stack, depth), spent, left)
-              case Right(Lexed.Number(n)) =>
+              case Right(Lexed.Number(n))      =>
                 // the exponent's charge after the number's text checks and before it is converted (docs/specs/jlvm.md §7)
                 val charged = if (n.magnitude == 0L) Right(left) else allowance.take(left, InputCharge.Exponent(n.magnitude))
                 charged match {
@@ -125,7 +125,8 @@ object CanonicalJson {
             case Right((key, next)) =>
               val colon = skipWs(s, next)
               if (!charAt(s, colon).contains(':')) Metered.Refused(syntax(colon, JsonSyntaxReason.ExpectedColon), left)
-              else run(s, maxScale, keys, allowance, ExpectValue(colon + 1, InObject(acc, seen.added(key), key) :: stack, depth), spent, left)
+              else
+                run(s, maxScale, keys, allowance, ExpectValue(colon + 1, InObject(acc, seen.added(key), key) :: stack, depth), spent, left)
           }
 
       case Deliver(v, p0, Nil, _) =>

@@ -38,7 +38,8 @@ object InputChargesOf {
  * dilf4s's boundaries, each case at its cost and one less, the result's charge included; and the input charges
  * (jlvm.md §7, "Inputs and results"): per byte of text (UTF-8) or of an encoding, each rational an encoding holds and
  * each exponent a text holds, each taken where §7 places it among the readers' refusals, and an evaluation's order.
- * Regenerate with `tools/sbt "jlvm/Test/runMain xyz.kd5ujc.jlvm.GasVectorCases"`, then `JlvmVectorGen`.
+ * The file regenerates identically (`GeneratedInputsSuite` checks it): `tools/sbt "jlvm/Test/runMain
+ * xyz.kd5ujc.jlvm.GasVectorCases"`, then `JlvmVectorGen`.
  */
 object GasVectorCases extends IOApp {
 
@@ -128,7 +129,7 @@ object GasVectorCases extends IOApp {
 
   private def inputCharges(jlvm: Jlvm): List[Row] = {
     def row(name: String, program: String, data: String): Row = Row(prefix + name, program, data)
-    def at(r: Row, limit: Long): Row = r.copy(gasLimit = Some(limit))
+    def at(r:     Row, limit:      Long): Row = r.copy(gasLimit = Some(limit))
     val sum = """{"+":[1,2]}"""
     val cut = programEncoded(sum).dropRight(1)
     val twoFourths = ByteVector(0xd8, 0x1e, 0x82, 0x02, 0x04)
@@ -190,8 +191,18 @@ object GasVectorCases extends IOApp {
       row("a scale past the bound is refused before any exponent charge: 1e10001", "1e10001", "null"),
       row("data's exponents are charged", """{"var":"x"}""", """{"x":1e3}""")
     ) ++
-      pair(jlvm, row("an exponent's charge in data is taken before the number is converted", "true", "9e9999"), "at its charge, IntegerTooWide", "one short, OutOfGas") ++
-      pair(jlvm, row("an exponent in data, then a syntax fault", "true", "[1e100,]"), "at the exponent's charge, the fault", "one short, OutOfGas")
+      pair(
+        jlvm,
+        row("an exponent's charge in data is taken before the number is converted", "true", "9e9999"),
+        "at its charge, IntegerTooWide",
+        "one short, OutOfGas"
+      ) ++
+      pair(
+        jlvm,
+        row("an exponent in data, then a syntax fault", "true", "[1e100,]"),
+        "at the exponent's charge, the fault",
+        "one short, OutOfGas"
+      )
     val limits = List(
       at(row("a limit of 0 runs out at the program's bytes", sum, "null"), 0L),
       at(row("a limit of 0 runs out before an encoding cut short is read", sum, "null").copy(programCbor = Some(cut)), 0L)
@@ -202,11 +213,22 @@ object GasVectorCases extends IOApp {
         "at the byte charges, Malformed",
         "one short, OutOfGas"
       ) ++
-      List(row("a program's text that is not JSON, at the byte charges, is Malformed", """{"+":[1,2]""", "null")).map(r => at(r, cost(jlvm, r))) ++
-      pair(jlvm, row("data's text that is not JSON is charged its bytes before it is read", "true", "{"), "at the byte charges, Malformed", "one short, OutOfGas")
+      List(row("a program's text that is not JSON, at the byte charges, is Malformed", """{"+":[1,2]""", "null")).map(r =>
+        at(r, cost(jlvm, r))
+      ) ++
+      pair(
+        jlvm,
+        row("data's text that is not JSON is charged its bytes before it is read", "true", "{"),
+        "at the byte charges, Malformed",
+        "one short, OutOfGas"
+      )
     val order = List(
       row("the program is read before the data: both not JSON, the program's refusal", """{"+":[1,2]""", "{"),
-      row("the data is read before the program compiles: data not JSON, a program that binds a name twice", """{"let":[[["x",1],["x",2]],1]}""", "{"),
+      row(
+        "the data is read before the program compiles: data not JSON, a program that binds a name twice",
+        """{"let":[[["x",1],["x",2]],1]}""",
+        "{"
+      ),
       row("a program that does not compile uses its input charges", """{"let":[[["x",1],["x",2]],1]}""", "null")
     )
     bytes ++ forms ++ rationals ++ exponents ++ limits ++ order
@@ -219,7 +241,11 @@ object GasVectorCases extends IOApp {
   private def checked(jlvm: Jlvm, rows: List[Row]): List[Row] =
     rows.map { r =>
       val outcome = JlvmVectors.run(jlvm, r.input)
-      Parser.parse(r.program).left.toOption.foreach(e => if (outcome.result != Left(e) || r.programCbor.isDefined) unexpected(outcome, r.name))
+      Parser
+        .parse(r.program)
+        .left
+        .toOption
+        .foreach(e => if (outcome.result != Left(e) || r.programCbor.isDefined) unexpected(outcome, r.name))
       r.programCbor.filter(b => Parser.decode(b).isRight).foreach(b => if (b != programEncoded(r.program)) unexpected(b, r.name))
       r.dataCbor.filter(b => Cbor.decode(b).isRight).foreach(b => if (b != encoded(r.data)) unexpected(b, r.name))
       r
@@ -229,8 +255,8 @@ object GasVectorCases extends IOApp {
     Json
       .obj(
         "source" -> ("metakit dev de2a856 (Apache-2.0): the out-of-gas cases of src/test/resources/conformance/gas_test_vectors.json " +
-          "at their own gas limits, offset by each case's input charges and rewritten into the strict surface; dilf4s's own " +
-          "boundaries (a case's cost, and one less); and the input charges (GasVectorCases)").asJson,
+        "at their own gas limits, offset by each case's input charges and rewritten into the strict surface; dilf4s's own " +
+        "boundaries (a case's cost, and one less); and the input charges (GasVectorCases)").asJson,
         "cases" -> rows.map { r =>
           Json.fromFields(
             List("name" -> r.name.asJson, "program" -> r.program.asJson, "data" -> r.data.asJson) ++
@@ -242,10 +268,13 @@ object GasVectorCases extends IOApp {
       )
       .spaces2 + "\n"
 
+  /** The file's exact bytes, as this generator writes them. */
+  def rendered(jlvm: Jlvm): String = render(checked(jlvm, metakitRows ++ boundaries(jlvm) ++ inputCharges(jlvm)))
+
   def run(args: List[String]): IO[ExitCode] =
     Jlvm
       .reference[IO]
-      .map(jlvm => checked(jlvm, metakitRows ++ boundaries(jlvm) ++ inputCharges(jlvm)))
-      .flatMap(rows => IO.blocking(Files.write(path, render(rows).getBytes(UTF_8))))
+      .map(rendered)
+      .flatMap(text => IO.blocking(Files.write(path, text.getBytes(UTF_8))))
       .as(ExitCode.Success)
 }

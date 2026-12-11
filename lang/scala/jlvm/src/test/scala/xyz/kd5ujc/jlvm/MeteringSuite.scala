@@ -263,7 +263,8 @@ object MeteringSuite extends IOSuite {
       case v                                  => Values.sortKey(v)
     })
     val big = arr(Vector(bigText))
-    def run(p: String, data: CanonicalValue) = jlvm.evaluate(get(Compiled(program(p), kernels)), data, Map.empty, Config(schedule = S), kernels).result
+    def run(p: String, data: CanonicalValue) =
+      jlvm.evaluate(get(Compiled(program(p), kernels)), data, Map.empty, Config(schedule = S), kernels).result
     def limit(o: Either[JlvmError, CanonicalValue]) = o match {
       case Left(JlvmError.Limit(_)) => success
       case other                    => failure(s"expected a Limit, got $other")
@@ -291,7 +292,9 @@ object MeteringSuite extends IOSuite {
     val nothing = arr(Vector(CNull))
     val bound = arr(Vector.fill(Values.MaxDedupElements)(CNull))
     def run(p: String, data: CanonicalValue, kernels: Kernels) =
-      jlvm.evaluate(get(Compiled(program(p), kernels)), data, Map.empty, Config(limit = GasLimit(Gas(1L << 40)), schedule = S), kernels).result
+      jlvm
+        .evaluate(get(Compiled(program(p), kernels)), data, Map.empty, Config(limit = GasLimit(Gas(1L << 40)), schedule = S), kernels)
+        .result
     def refused(op: Op) = Left(JlvmError.Limit(JlvmError.LimitReason.DedupElements(op, Values.MaxDedupElements)))
     val unique = """{"unique": {"var": "a"}}"""
     val intersect = """{"intersect": [{"var": "a"}, {"var": "b"}]}"""

@@ -544,8 +544,8 @@ object Cbor {
     step match {
       case Read(pos, stack, depth) =>
         readItem(in, pos, numbers) match {
-          case Left(e)               => Metered.Refused(e, left)
-          case Right(Scalar(v, end)) => run(in, maxDepth, keys, numbers, allowance, Deliver(v, pos, end, stack, depth), left)
+          case Left(e)                        => Metered.Refused(e, left)
+          case Right(Scalar(v, end))          => run(in, maxDepth, keys, numbers, allowance, Deliver(v, pos, end, stack, depth), left)
           case Right(Fraction(n, d, at, end)) =>
             // the charge before the gcd, and the gcd's refusal after it (docs/specs/jlvm.md §7)
             allowance.take(left, InputCharge.Rational(n.width, d.width)) match {
@@ -581,7 +581,15 @@ object Cbor {
         if (lastKey.exists(compareBytes(_, keyBytes) >= 0))
           Metered.Refused(NonCanonical(start, NonCanonicalReason.KeyOrder), left)
         else
-          run(in, maxDepth, keys, numbers, allowance, Read(end, MapFrame(remaining, acc, lastKey, Some((key, keyBytes))) :: rest, depth), left)
+          run(
+            in,
+            maxDepth,
+            keys,
+            numbers,
+            allowance,
+            Read(end, MapFrame(remaining, acc, lastKey, Some((key, keyBytes))) :: rest, depth),
+            left
+          )
 
       case Deliver(_, start, _, MapFrame(_, _, _, None) :: _, _) =>
         Metered.Refused(Unsupported(start, UnsupportedItem.NonTextKey), left)

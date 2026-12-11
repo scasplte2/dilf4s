@@ -394,7 +394,7 @@ object DiffFuzzSuite extends IOSuite {
         (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 74,
         (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 5,
         (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 7,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 151,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 152,
         (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 6,
         (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 8,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,

@@ -51,7 +51,7 @@ object Shrink {
       case FuzzCase.Source.Surface(t) => t.length.toLong
       case FuzzCase.Source.Form(b)    => b.size
     }) + c.data.length + c.dataCbor.fold(0L)(_.size) + c.env.map { case (k, v) => k.length + v.length }.sum +
-      c.gasLimit.fold(0)(_ => 1)
+    c.gasLimit.fold(0)(_ => 1)
 
   /** The candidates, the program's first. `asTree` is whether the program's re-printed tree keeps the mismatch. */
   def candidates(c: FuzzCase, asTree: Boolean): LazyList[FuzzCase] = {

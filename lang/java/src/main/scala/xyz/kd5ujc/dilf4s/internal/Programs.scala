@@ -58,7 +58,10 @@ object Programs {
    */
   def read(program: Input, gasLimit: Long): Result[Compiled, xyz.kd5ujc.dilf4s.Jlvm.Refused] =
     xyz.kd5ujc.dilf4s.internal.Values.result(
-      Compiled.read(program, GasLimit.of(gasLimit), GasSchedule.V2).left.map(r => new xyz.kd5ujc.dilf4s.Jlvm.Refused(Errors.jlvmError(r.error), r.gasUsed.value))
+      Compiled
+        .read(program, GasLimit.of(gasLimit), GasSchedule.V2)
+        .left
+        .map(r => new xyz.kd5ujc.dilf4s.Jlvm.Refused(Errors.jlvmError(r.error), r.gasUsed.value))
     )
 
   def same(a: Program, b: Program): Boolean = a == b

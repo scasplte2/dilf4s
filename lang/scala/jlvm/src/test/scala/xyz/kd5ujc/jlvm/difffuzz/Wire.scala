@@ -158,7 +158,7 @@ object FuzzCase {
    */
   def fromRow(c: HCursor): Either[WireError, FuzzCase] =
     for {
-      name <- c.get[String]("name").leftMap(WireError.Json(_))
+      name        <- c.get[String]("name").leftMap(WireError.Json(_))
       programCbor <- c.get[Option[String]]("programCbor").leftMap(WireError.Json(_)).flatMap(_.traverse(WireError.bytes))
       source <- (c.get[Option[String]]("program"), c.get[Option[String]]("form")).tupled.leftMap(WireError.Json(_)).flatMap {
         case (Some(p), None) => Right(programCbor.fold[Source](Source.Surface(p))(Source.Form(_)))
@@ -167,9 +167,9 @@ object FuzzCase {
       }
       data     <- c.get[String]("data").leftMap(WireError.Json(_))
       dataCbor <- c.get[Option[String]]("dataCbor").leftMap(WireError.Json(_)).flatMap(_.traverse(WireError.bytes))
-      env   <- c.get[Option[Map[String, String]]]("env").leftMap(WireError.Json(_))
-      built <- c.get[Option[Map[String, Json]]]("built").leftMap(WireError.Json(_))
-      gas   <- c.get[Option[Long]]("gasLimit").leftMap(WireError.Json(_))
+      env      <- c.get[Option[Map[String, String]]]("env").leftMap(WireError.Json(_))
+      built    <- c.get[Option[Map[String, Json]]]("built").leftMap(WireError.Json(_))
+      gas      <- c.get[Option[Long]]("gasLimit").leftMap(WireError.Json(_))
     } yield
       FuzzCase(
         name,

@@ -92,9 +92,9 @@ object Evaluate {
     (units, r.outcome) match {
       case (TextUnits.Utf16, _) => r
       case (TextUnits.Utf8, Record.Outcome.Error(views.JlvmError.Malformed(reason))) =>
-        read(reason)
-          .flatMap { case (cause, as) => positioned(cause).map { case (offset, at) => (offset, at.andThen(as)) } }
-          .flatMap { case (offset, at) => refusedText(c).map(text => at(utf8Offset(text, offset))) }
+        read(reason).flatMap { case (cause, as) => positioned(cause).map { case (offset, at) => (offset, at.andThen(as)) } }.flatMap {
+          case (offset, at) => refusedText(c).map(text => at(utf8Offset(text, offset)))
+        }
           .fold(r)(e => r.copy(outcome = Record.Outcome.Error(views.JlvmError.Malformed(e))))
       case (TextUnits.Utf8, _) => r
     }
@@ -111,10 +111,9 @@ object Evaluate {
       case Canonical(cause) => Some(cause -> (Canonical(_)))
       case Data(cause)      => Some(cause -> (Data(_)))
       case _: Render | _: Decode | NotJson | HexTextSurface | MissingSubexpression | ObjectShape | VarPathShape | VarArguments |
-          UnquotedDefault | _: VarPath | _: UnspellablePath | NullDefault | _: SpreadUnsupported | _: SpreadArgumentList |
-          _: SpreadKind | _: BindingShadow | _: ObjectKey | _: FormArguments | _: BindingName | BindingShape | BindingsShape |
-          DuplicateBinding | _: UnboundBinding | _: UnsupportedOperation | _: IndexFault | _: ArrayCall | _: RemovedOperation |
-          _: UnknownOperation =>
+          UnquotedDefault | _: VarPath | _: UnspellablePath | NullDefault | _: SpreadUnsupported | _: SpreadArgumentList | _: SpreadKind |
+          _: BindingShadow | _: ObjectKey | _: FormArguments | _: BindingName | BindingShape | BindingsShape | DuplicateBinding |
+          _: UnboundBinding | _: UnsupportedOperation | _: IndexFault | _: ArrayCall | _: RemovedOperation | _: UnknownOperation =>
         None
     }
   }

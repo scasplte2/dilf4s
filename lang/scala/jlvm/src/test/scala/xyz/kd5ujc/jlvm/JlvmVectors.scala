@@ -105,20 +105,18 @@ object JlvmVectors {
    * (text, or `programCbor` and `dataCbor`), which reads and charges them (jlvm.md §7).
    */
   def run(jlvm: Jlvm, i: Input, driver: Config.Driver = Config.Driver.Direct): Outcome =
-    bindingOrder(i.env)
-      .traverse { case (k, v) => JsonSurface.parse(v).map(k -> _) }
-      .map { env =>
-        // a recipe that does not build is a broken vector file, not an outcome
-        val built = i.built.getOrElse(Map.empty).toList.map {
-          case (k, b) =>
-            k -> CanonicalCirce
-              .fromCirce(b)
-              .leftMap(BuiltValues.ReadError.Canonical(_))
-              .flatMap(BuiltValues.built)
-              .fixtureAt(s"${i.name}: $k")
-        }
-        env ++ built
+    bindingOrder(i.env).traverse { case (k, v) => JsonSurface.parse(v).map(k -> _) }.map { env =>
+      // a recipe that does not build is a broken vector file, not an outcome
+      val built = i.built.getOrElse(Map.empty).toList.map {
+        case (k, b) =>
+          k -> CanonicalCirce
+            .fromCirce(b)
+            .leftMap(BuiltValues.ReadError.Canonical(_))
+            .flatMap(BuiltValues.built)
+            .fixtureAt(s"${i.name}: $k")
       }
+      env ++ built
+    }
       .fold(
         e => Outcome(Gas.Zero, Left(e)),
         env => jlvm.evaluate(i.programInput, i.dataInput, env.toMap, Config(limit = limitOf(i), driver = driver))
@@ -714,7 +712,8 @@ object JlvmVectorsSuite extends IOSuite {
           "dilf4s gas boundary: a 100-character text, its result charged last: at its cost"
         )
         val read = GasSchedule.V2.varAccess.value + GasSchedule.V2.perPathSegment.value
-        def named(name: String): Option[(JlvmVectors.Input, Outcome)] = in.cases.find(_.name == name).map(i => (i, JlvmVectors.run(jlvm, i)))
+        def named(name: String): Option[(JlvmVectors.Input, Outcome)] =
+          in.cases.find(_.name == name).map(i => (i, JlvmVectors.run(jlvm, i)))
         // each metakit row's limit is metakit's offset by the row's input charges, so it runs out where metakit's did
         def inputs(i: JlvmVectors.Input): Long = InputChargesOf.text(i.program, i.data).value
         gas
@@ -732,7 +731,9 @@ object JlvmVectorsSuite extends IOSuite {
             named("metakit gas oog: var lookup at 2 (metakit gave null for 0 gas)").fold(failure("the var lookup row is missing")) {
               case (i, o) =>
                 val limit = inputs(i) + 2L
-                expect.same(Some(limit), i.gasLimit).and(expect.same(Outcome(Gas(limit), Left(JlvmError.OutOfGas(inputs(i) + read, limit))), o))
+                expect
+                  .same(Some(limit), i.gasLimit)
+                  .and(expect.same(Outcome(Gas(limit), Left(JlvmError.OutOfGas(inputs(i) + read, limit))), o))
             }
           )
           // one gas short of the cost runs out exactly at the last charge, the result's: one byte, 27 gas

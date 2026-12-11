@@ -24,8 +24,11 @@ fields are written in both.
 
 Rows were removed from one file: schedule 2 replaced 8 rows of `jlvm_v3.json` (below). Existing rows changed in six
 files:
-- `jlvm_v3.json`: the gas of every case but 8 (those refused with no gas used, and one that uses the whole default
-  limit), and the limits of 15 (below), under schedule 2.
+- `jlvm_v3.json`: under schedule 2, the gas of every case but 8 (those refused with no gas used, and one that uses
+  the whole default limit), the limits of 15 and the outcomes of 12 (below). The data of 12 contract rows holds a new
+  `proof`, with the same outcomes: `ContractVectorCases` drew each Sigma proof with fresh randomness, and now makes it
+  under a fixed seed named for it, so `jlvm_contract_cases.json` regenerates identically. `GeneratedInputsSuite`
+  checks that each of `JlvmVectorGen`'s three input files is exactly its generator's output.
 - `refusals_v3.json`: an accepted Boolean check records its verdict (4 rows).
 - `versioned_trie_v3.json`: a state key's size is bounded before its pattern (3 rows).
 - `sigma_dilf4s_v2.json` (all 120 rows) and `sigma_refusals_v3.json` (20 rows): proofs made again under the framed
@@ -47,7 +50,7 @@ Counts are rows, version 2 → version 3.
 | `trie_v3.json` | renamed | `fixtures` 7 → 8: `fixed-2-twins` (#251). |
 | `versioned_trie_v3.json` | renamed | `snapshot` gains `budgets` (0 → 11), a snapshot read within item and byte budgets (#239, GAP-25). `stateKeys` 33 → 34 (#275): the schema bounds a state key to 1 to 256 bytes before its pattern. Three keys' `schema` outcome is now `TextLength`: the empty key (was `PatternMismatch`), a 257-byte key the pattern accepts (was accepted), and 129 `é`, 258 bytes (was `PatternMismatch`). A new 257-byte key of one-letter segments, whose last is `A`, breaks the pattern only at its end and is refused by its size. Each key's own `outcome` is unchanged. |
 | `jlvm_parse_refusals_v3.tsv` | renamed | 74 → 77 rows: 4 new cases whose program text the parser refuses (3 `dilf4s input charges` rows and `9e9999`, refused after its exponent's charge), and 1 case removed, replaced by a `Limit` row (below). |
-| `zk_jlvm_v3.json` | renamed | The same 8 calls. Under schedule 2 every statement's `schedule` is 2 and its `gasUsed` holds the inputs' charges, for the program and the data as the canonical CBOR the guest reads (`zk-jlvm.md` §1), so every statement and its public values changed. Every guest-path change since version 2, and this sweep, rebuilt the guest. This sweep changed generated vector models in `dilf4s-core` (`lang/rust/core/src/generated`), which the guest compiles, and that alone moves its ELF. So `elfSha256` and `programVKey` are new, and the multisig call's proof was made again under the new key. |
+| `zk_jlvm_v3.json` | renamed | The same 8 calls. Under schedule 2 every statement's `schedule` is 2 and its `gasUsed` holds the inputs' charges, for the program and the data as the canonical CBOR the guest reads (`zk-jlvm.md` §1), so every statement and its public values changed. `contract erc721: mint with too little gas` runs at its offset limit, 455573 (was 500), and `contract threshold_treasury: 2 of 3 sign` holds its `jlvm_v3.json` row's new proof, so its `input` digest changed too. Every guest-path change since version 2, and this sweep, rebuilt the guest. This sweep changed generated vector models in `dilf4s-core` (`lang/rust/core/src/generated`), which the guest compiles, and that alone moves its ELF; schedule 2 changed the evaluator the guest runs again. So `elfSha256` and `programVKey` are new, and the multisig call's proof was made again under the new key. |
 | `sigma_dilf4s_v2.json` | renamed from `sigma_dilf4s_v1.json` | Changed on `main` by #245, not on guest/v2. Every `proof` was made again under the framed prover key (`sigma.md` §7), with the same 120 rows and outcomes. Ergo's verifier accepts the 20 valid ones, and its verdict on every row is unchanged. Its schema is now its own (above). |
 | `sigma_refusals_v3.json` | renamed | Changed on `main` by #245: the 20 `cases` that hold a proof were made again under the framed key, with the same 21 rows and outcomes. |
 | `kes_v2.json`, `vrf_v2.json`, `zk_v2.json`, `diagnostics_v1.json`, `poseidon_v1.json`, `sigma_v1.json` | unchanged | The bytes match #236's. |
@@ -82,7 +85,11 @@ merkle_verify, 508400 padded digests, at the default limit: out of gas`, which u
 Rows whose meaning the input charges would have changed keep it:
 - **Limits offset by the inputs' charges.** The 9 `metakit gas oog` rows, `contract erc721: mint with too little gas`
   and `contract uniswap_v2`'s two rows at and one below its cost run out where they did: each limit is the row's old
-  one plus its inputs' charges (the generators compute them).
+  one plus its inputs' charges (the generators compute them). The 10 of them that run out of gas record the new limit
+  as `available`. `contract erc721: mint with too little gas` now gives its program and data as canonical CBOR, as
+  `zk_jlvm_v3.json`'s call of that name is read, so its limit and gas are the same in both files.
+- **Data that does not read.** The 2 `#2` rows of `metakit ParityWave2Suite: string coercion` (at `|scale|` 10000 and
+  10001), whose data is not JSON, are `Malformed` `Data` (was `Canonical`), after their inputs' byte charges.
 - **Limits the work needs.** `dilf4s JSON exponent budget: a program past it is refused` runs at 2^27, so it reaches
   the budget before it runs out of gas paying for the exponents. `set` and `unset` of the 1000-entry map with a
   300-unit common prefix run at 2^27: their data and result charges are past the default limit.

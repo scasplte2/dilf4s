@@ -35,7 +35,7 @@ import ProofFixtures._
  * the order in which `sigma_verify` refuses an oversized proposition, reads that search callback frames with long
  * keys, how program text is read (repeated names, numbers as paths and literals, null fields, depth), and each outcome
  * an operation gives at a program's root that no other row gives. Every signature here is deterministic, so the file
- * regenerates identically:
+ * regenerates identically (`GeneratedInputsSuite` checks it):
  * `tools/sbt "jlvm/Test/runMain xyz.kd5ujc.jlvm.OpCoverageCases"`, then `JlvmVectorGen`.
  */
 object OpCoverageCases extends IOApp {
@@ -814,8 +814,7 @@ object OpCoverageCases extends IOApp {
       computed("a computed path that is neither text nor an array is Type", true.asJson),
       computed("a computed integer segment past 64 bits is Domain", Json.arr(Json.fromBigInt(BigInt(1) << 64))),
       computed("a computed segment that is neither text nor an integer is Type", Json.arr(true.asJson)),
-      Case("dilf4s op: the innermost operation that refuses is the op", """{"+": [1, {"abs": "x"}]}""", CNull),
-      {
+      Case("dilf4s op: the innermost operation that refuses is the op", """{"+": [1, {"abs": "x"}]}""", CNull), {
         val (program, data) = ("""{"+": {"var": "xs"}}""", m("xs" -> a((1 to 8).map(i => int(i))*)))
         Case(
           "dilf4s spread: out of gas while its elements are sized, 210 gas into its run",
@@ -1056,7 +1055,8 @@ object OpCoverageCases extends IOApp {
       )
       .spaces2 + "\n"
 
-  def run(args: List[String]): IO[ExitCode] =
+  /** The file's exact bytes, as this generator writes them. */
+  def rendered: IO[String] =
     (Secp256k1.load[IO], vector("merkle_v3.json"), vector("trie_v3.json"), vector("sigma_v1.json"))
       .mapN((secp, mk, tr, sg) =>
         sweep ++ bytesAndHashing ++ casing ++ signatures(secp) ++ merkle(mk) ++ poseidonMerkle ++ proofWeight(mk) ++ tries(
@@ -1065,6 +1065,8 @@ object OpCoverageCases extends IOApp {
         frameLookups ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++ unboundedWork ++
         verdicts(sg) ++ rootVerifiers(sg) ++ dedupBound ++ refusalOrder
       )
-      .flatMap(cases => IO.blocking(Files.write(path, render(cases).getBytes(UTF_8))))
-      .as(ExitCode.Success)
+      .map(render)
+
+  def run(args: List[String]): IO[ExitCode] =
+    rendered.flatMap(text => IO.blocking(Files.write(path, text.getBytes(UTF_8)))).as(ExitCode.Success)
 }
