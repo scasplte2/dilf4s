@@ -18,7 +18,8 @@ mod common;
 use std::collections::BTreeSet;
 
 use common::{read_vectors, vectors_dir};
-use dilf4s_core::codec::{Model, ToCborError};
+use dilf4s_core::cbor::TooLarge;
+use dilf4s_core::codec::{DEFAULT_ENCODING_WEIGHT, Model, ToCborError};
 use dilf4s_core::error::PathSegment;
 use dilf4s_core::generated::{
     bloom_vectors, canonical_vectors, crypto, diagnostic_vectors, jlvm, jlvm_vectors, kes_vectors, merkle,
@@ -27,7 +28,9 @@ use dilf4s_core::generated::{
 };
 use dilf4s_core::{DecodeFailure, Preview, Value, json};
 
-/// Why a vector file does not round-trip through its model: the model's own refusal, kept whole.
+/// Why a vector file does not round-trip through its model: the model's own refusal, kept whole. Each is reached from a
+/// file: one off its schema (`a_schema_violation_names_the_failing_path`), and one past the encoder's weight budget,
+/// which the decoder does not apply (`a_file_past_the_encoding_budget_fails_on_the_encoder`).
 #[derive(Debug, PartialEq)]
 enum RoundTripFailure {
     /// The model's decoder refuses the file.
@@ -104,6 +107,23 @@ fn a_schema_violation_names_the_failing_path() {
         round_trip::<merkle_vectors::MerkleVectors>(&value),
         Err(RoundTripFailure::Decode(failure)),
         "the round trip keeps the decoder's refusal whole"
+    );
+}
+
+/// `from_value` decodes a value of any weight, and the encoder builds within [`DEFAULT_ENCODING_WEIGHT`] (2^24): a file
+/// heavier than that, here by one leaf of 2^24 hex digits, decodes and is refused as it is encoded, the refusal whole.
+#[test]
+fn a_file_past_the_encoding_budget_fails_on_the_encoder() {
+    let Value::Map(file) = json::parse(&read_vectors("merkle_v3.json")).expect("JSON") else { panic!("a map") };
+    let heavy = Value::array(vec![Value::text("00".repeat(1 << 23))]).expect("an array");
+    let entries = file.into_entries().into_iter().map(|(k, v)| if k == "leaves" { (k, heavy.clone()) } else { (k, v) });
+    let value = Value::map(entries).expect("a map");
+    assert!(value.weight() > DEFAULT_ENCODING_WEIGHT, "the file weighs {}", value.weight());
+    let limit = usize::try_from(DEFAULT_ENCODING_WEIGHT).unwrap();
+    assert_eq!(
+        round_trip::<merkle_vectors::MerkleVectors>(&value),
+        Err(RoundTripFailure::Encode(ToCborError::TooLarge(TooLarge { limit }))),
+        "the round trip keeps the encoder's refusal whole"
     );
 }
 

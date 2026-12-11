@@ -57,6 +57,12 @@ struct Tally {
 }
 
 /// Why a sigma vector case does not give what its kind and Ergo's verdict call for, with what was compared.
+///
+/// `Proposition`, `WrongLength` and `Verdict` are reached from a case (the self-tests below `dilf4s_proofs`).
+/// `Constructors`, `Verify`, `DlogBytes` and `ValidLength` are not reached from any vector-shaped input while the SDK
+/// agrees with itself: the constructors and `from_value` read the same proposition, the three verification entry points
+/// share one verifier, and a proof of another length is refused as `ProofLength` before any verdict. They stay to name
+/// such a disagreement if one appears.
 #[derive(Debug, PartialEq)]
 enum CaseFailure {
     /// The canonical form does not decode: the decoder's whole refusal.
@@ -196,6 +202,36 @@ fn a_case_against_its_verdict_fails_with_both_verdicts() {
     c.ergo = false;
     let failure = CaseFailure::Verdict { ours: Ok(true), ergo: false };
     assert_eq!(check(&c, &mut Tally::default()), Err(Failed { name: c.name.clone(), kind: SigmaKind::Valid, failure }));
+}
+
+/// A case whose proposition does not decode fails with the decoder's whole refusal: a `dlog` key with the uncompressed
+/// prefix 04.
+#[test]
+fn a_case_whose_proposition_does_not_decode_keeps_the_refusal() {
+    let dlog = |c: &SigmaCase| c.kind == SigmaKind::Valid && c.proposition.r#type == SigmaType::Dlog;
+    let mut c = SigmaFile::Dilf4s.cases().into_iter().find(dlog).unwrap();
+    let pk = c.proposition.pk.as_mut().unwrap();
+    pk.replace_range(2..4, "04");
+    let refusal =
+        SigmaError::InvalidPoint { role: SigmaPointRole::Pk, reason: GroupDecodeReason::InvalidPrefix { actual: 4 } };
+    let failure = CaseFailure::Proposition(refusal);
+    assert_eq!(check(&c, &mut Tally::default()), Err(Failed { name: c.name.clone(), kind: SigmaKind::Valid, failure }));
+}
+
+/// A wrong-length case whose refusal is off the other way fails with both lengths and the proposition's: a truncated
+/// proof read as one with a trailing byte.
+#[test]
+fn a_length_refusal_off_the_other_way_fails_with_its_lengths() {
+    let mut c = SigmaFile::Dilf4s.cases().into_iter().find(|c| c.kind == SigmaKind::Truncated).unwrap();
+    let short = hex0x(&c.proof).len();
+    c.kind = SigmaKind::TrailingByte;
+    let failure = CaseFailure::WrongLength {
+        expected: u64::try_from(short + 1).unwrap(),
+        actual: u64::try_from(short).unwrap(),
+        proposition: short + 1,
+    };
+    let failed = Failed { name: c.name.clone(), kind: SigmaKind::TrailingByte, failure };
+    assert_eq!(check(&c, &mut Tally::default()), Err(failed));
 }
 
 #[test]

@@ -341,7 +341,8 @@ fn signing_key_decoding() {
     assert_eq!(n, 48, "signing-key rows");
 }
 
-/// The harness's own misses are typed: a scheme parsed from a row's name, one with no signer of its own, a mismatch.
+/// The harness's own misses are typed: a scheme parsed from a row's name, one this SDK lacks, one with no signer of its
+/// own, and a key that differs from its row.
 #[test]
 fn the_harness_names_its_misses_by_type() {
     assert_eq!(KeyScheme::from_name("Ed25519-BIP32"), Some(KeyScheme::Ed25519Bip32));
@@ -351,6 +352,18 @@ fn the_harness_names_its_misses_by_type() {
     assert_eq!(signing_key_decodes(strict, &[0; 32]), Err(Miss::NoSigner { scheme: SchemeId::Ed25519Strict }));
     let differs = Miss::Differs { compared: Compared::Seed, expected: "00".to_owned(), actual: "01".to_owned() };
     assert_eq!(same(Compared::Seed, "00", "01"), Err(differs));
+
+    let v: SigningVectors = load("signing_v3.json");
+    let aux: [u8; 32] = bytes(&v.randomness).try_into().unwrap();
+    let (scheme, key) = (&v.signing[0].scheme, &v.signing[0].keys[0]);
+    assert_eq!(check_key(scheme, key, &aux), Ok(()), "{scheme}");
+    assert_eq!(check_key("Ed448", key, &aux), Err(Miss::UnknownScheme { name: String::from("Ed448") }));
+    let strict = SchemeId::Ed25519Strict;
+    assert_eq!(check_key(strict.name(), key, &aux), Err(Miss::NoSigner { scheme: strict }));
+    let other = dilf4s_core::generated::signing_vectors::SigningKey { signing_key: String::from("00"), ..key.clone() };
+    let differs =
+        Miss::Differs { compared: Compared::SigningKey, expected: "00".to_owned(), actual: key.signing_key.clone() };
+    assert_eq!(check_key(scheme, &other, &aux), Err(differs));
 }
 
 /// What a `keyRefusals` row's call gives: `Ok` when it is accepted, else the error.
