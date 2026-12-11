@@ -335,13 +335,13 @@ argument against argument, shape against meaning, and meaning against meaning.
 **Codec order.** Canonical CBOR and canonical JSON are refused in the orders `canonical-encoding.md` §2 and §3 state:
 one pass in reading order, the first fault met is the refusal, a container that would pass the depth limit is refused at
 its head or bracket (an empty one too), and the one deferred check is a JSON member name's unpaired surrogate, at its
-object's close. A typed encoder refuses a text-keyed map of more entries than the budget and allowance it has left hold,
-at 2 an entry, by that count as it opens, before any key is read; then it takes the map's values in the canonical order
-of their encoded keys, and the first refusal in that order is the refusal (`canonical-encoding.md` §2). A state key is
-refused in the order `versioned-trie.md` §2 gives. `canonical_encoding_v2.json` and `versioned_trie_v2.json` pin each
-kind and each pair of faults an order could otherwise answer differently. A nested refusal in `refusals_v2.json`
-(`Key.SegmentTooLong`, `Trie.Encoding`) holds the inner error whole, under its `error`, exactly as that family's own
-rows record it.
+object's close. A typed encoder refuses a text-keyed map of more entries than its budget and allowance left hold, at 2
+an entry, by that count as it opens, before any key is measured, ordered or read past that count; then it takes the
+map's values in the canonical order of their encoded keys, and the first refusal in that order is the refusal
+(`canonical-encoding.md` §2). A state key is refused in the order `versioned-trie.md` §2 gives.
+`canonical_encoding_v2.json` and `versioned_trie_v2.json` pin each kind and each pair of faults an order could otherwise
+answer differently. A nested refusal in `refusals_v2.json` (`Key.SegmentTooLong`, `Trie.Encoding`) holds the inner error
+whole, under its `error`, exactly as that family's own rows record it.
 
 What a verifier refuses, no producer emits. A trie proof heavier than `MaxProofWeight` is `TooLarge` where it would be
 emitted: `Trie.prove` and `TrieProofs.encode` in Scala, `Trie::prove` and `TrieProof::to_value` in Rust and
