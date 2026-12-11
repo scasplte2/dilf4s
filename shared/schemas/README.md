@@ -65,7 +65,7 @@ number in the file's name (`jlvm_v2.json`, `"version": 2`); `docs/guides/vectors
     implements these as named validators rather than carrying a regular-expression engine, so a new pattern means a new
     validator in every SDK core (`Profile.Patterns`). A validator reads its text once, in constant stack, whatever its
     length: a backtracking engine may recurse per repetition of a group (Java's overflowed a 1 MiB stack on a state key
-    of about 1,200 one-character segments, 2,400 characters, or 3,500 once the JIT had compiled its matcher; JDK 21). A
+    of about 1,200 one-character segments, 2,400 characters, or a few thousand once JIT-compiled; JDK 21). A
     **sized pattern**, `(text .size (lo..hi)) .regexp "…"`, bounds the text's length too (UTF-8 bytes), checked before
     the pattern: a pattern bounds an alphabet, not a length, so a text that must stay bounded when decoded says so
     (`state-key`, `version-key-hex`, `digest-hex`);
