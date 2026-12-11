@@ -31,15 +31,15 @@ import {
 } from "../src/index.js";
 import { expectOk, loadVectors, hexOf } from "./vectors.js";
 
-const vectors = loadVectors("canonical_encoding_v2.json", models.canonicalVectors.CanonicalVectors);
-const stateKeys = loadVectors("versioned_trie_v2.json", models.versionedTrieVectors.VersionedTrieVectors);
+const vectors = loadVectors("canonical_encoding_v3.json", models.canonicalVectors.CanonicalVectors);
+const stateKeys = loadVectors("versioned_trie_v3.json", models.versionedTrieVectors.VersionedTrieVectors);
 
-const merkle = loadVectors("merkle_v2.json", models.merkleVectors.MerkleVectors);
+const merkle = loadVectors("merkle_v3.json", models.merkleVectors.MerkleVectors);
 const tag = expectOk(DomainTag.of(vectors.contentHashTag), "the content hash tag is a domain tag");
 const contentAlgorithm = known(vectors.contentHashAlgorithm);
 const bytes = (hex: string): Uint8Array => expectOk(fromHex(hex), "hex");
 
-describe("canonical_encoding_v2.json", () => {
+describe("canonical_encoding_v3.json", () => {
   const accepted = vectors.json.flatMap((c) => ("cbor" in c ? [c] : []));
   const rejected = vectors.json.flatMap((c) => ("error" in c ? [c] : []));
 
@@ -243,7 +243,7 @@ function known(name: string): HashAlgorithm {
   return expectOk(parseHashAlgorithm(name), "a known algorithm");
 }
 
-describe("versioned_trie_v2.json state keys", () => {
+describe("versioned_trie_v3.json state keys", () => {
   const { StateKey } = models.versionedTrie;
   test("exactly 34 state-key rows, 23 of them refused by the schema, 4 of those by their size", () => {
     expect(stateKeys.stateKeys).toHaveLength(34);
@@ -262,7 +262,7 @@ describe("versioned_trie_v2.json state keys", () => {
   });
 });
 
-describe("merkle_v2.json commitment limits", () => {
+describe("merkle_v3.json commitment limits", () => {
   test("exactly 8 rows", () => {
     expect(merkle.commitmentLimits).toHaveLength(8);
   });
@@ -277,7 +277,7 @@ describe("merkle_v2.json commitment limits", () => {
   });
 });
 
-describe("merkle_v2.json value commitments", () => {
+describe("merkle_v3.json value commitments", () => {
   const leafTag = expectOk(DomainTag.of("dilf4s/merkle/leaf/v1"), "leaf tag");
   it.each(merkle.valueCommitments.map((c) => [c.cbor, c] as const))("value %s commits as the reference does", (_, c) => {
     const value = expectOk(cbor.decode(bytes(c.cbor)), "decodes");

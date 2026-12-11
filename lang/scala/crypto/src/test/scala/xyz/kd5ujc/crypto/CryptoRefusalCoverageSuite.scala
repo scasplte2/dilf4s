@@ -48,10 +48,10 @@ object CryptoRefusalCoverageSuite extends SimpleIOSuite {
       CanonicalJson.parse(text).flatMap(codec.decoder.decode(_)).leftMap(ReadFailure(_)).liftTo[IO]
     }
 
-  private val signingRows = read("signing_v2.json", signing.SigningVectors.codec)
+  private val signingRows = read("signing_v3.json", signing.SigningVectors.codec)
   private val vrfRows = read("vrf_v2.json", vv.VrfVectors.codec)
   private val kesRows = read("kes_v2.json", kv.KesVectors.codec)
-  private val sigmaRows = read("sigma_refusals_v2.json", sv.SigmaRefusalVectors.codec)
+  private val sigmaRows = read("sigma_refusals_v3.json", sv.SigmaRefusalVectors.codec)
   private val zkRows = read("zk_v2.json", zv.ZkVectors.codec)
 
   def uncovered[K](all: List[K], pinned: Set[K], exempt: Set[K]): List[K] = all.filterNot(k => pinned(k) || exempt(k))

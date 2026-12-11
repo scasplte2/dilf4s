@@ -41,21 +41,21 @@ func readVectors(t testing.TB, file string) string {
 func schemas() map[string]string {
 	return map[string]string{
 		"bloom_v1.json":              "bloom-vectors:bloom-vectors",
-		"canonical_encoding_v2.json": "canonical-vectors:canonical-vectors",
+		"canonical_encoding_v3.json": "canonical-vectors:canonical-vectors",
 		"diagnostics_v1.json":        "diagnostic-vectors:diagnostic-vectors",
-		"jlvm_v2.json":               "jlvm-vectors:jlvm-vectors",
+		"jlvm_v3.json":               "jlvm-vectors:jlvm-vectors",
 		"kes_v2.json":                "kes-vectors:kes-vectors",
-		"merkle_v2.json":             "merkle-vectors:merkle-vectors",
+		"merkle_v3.json":             "merkle-vectors:merkle-vectors",
 		"poseidon_v1.json":           "poseidon-vectors:poseidon-vectors",
-		"refusals_v2.json":           "refusal-vectors:refusal-vectors",
-		"sigma_dilf4s_v1.json":       "sigma-vectors:sigma-vectors",
-		"sigma_refusals_v2.json":     "sigma-refusal-vectors:sigma-refusal-vectors",
+		"refusals_v3.json":           "refusal-vectors:refusal-vectors",
+		"sigma_dilf4s_v2.json":       "sigma-dilf4s-vectors:sigma-dilf4s-vectors",
+		"sigma_refusals_v3.json":     "sigma-refusal-vectors:sigma-refusal-vectors",
 		"sigma_v1.json":              "sigma-vectors:sigma-vectors",
-		"signing_v2.json":            "signing-vectors:signing-vectors",
-		"trie_v2.json":               "trie-vectors:trie-vectors",
-		"versioned_trie_v2.json":     "versioned-trie-vectors:versioned-trie-vectors",
+		"signing_v3.json":            "signing-vectors:signing-vectors",
+		"trie_v3.json":               "trie-vectors:trie-vectors",
+		"versioned_trie_v3.json":     "versioned-trie-vectors:versioned-trie-vectors",
 		"vrf_v2.json":                "vrf-vectors:vrf-vectors",
-		"zk_jlvm_v2.json":            "zk-jlvm-vectors:zk-jlvm-vectors",
+		"zk_jlvm_v3.json":            "zk-jlvm-vectors:zk-jlvm-vectors",
 		"zk_v2.json":                 "zk-vectors:zk-vectors",
 	}
 }
@@ -124,8 +124,8 @@ func TestEveryVectorFileRoundTripsThroughItsType(t *testing.T) {
 }
 
 func TestASchemaViolationNamesTheFailingPath(t *testing.T) {
-	bad := regexp.MustCompile(`"leaves"\s*:\s*\[\s*"`).ReplaceAllLiteralString(readVectors(t, "merkle_v2.json"), `"leaves": ["zz`)
-	if bad == readVectors(t, "merkle_v2.json") {
+	bad := regexp.MustCompile(`"leaves"\s*:\s*\[\s*"`).ReplaceAllLiteralString(readVectors(t, "merkle_v3.json"), `"leaves": ["zz`)
+	if bad == readVectors(t, "merkle_v3.json") {
 		t.Fatal("the vector file changed shape: no leaves to break")
 	}
 	value, err := core.ParseJSON(bad)
@@ -397,11 +397,11 @@ func jlvmRecipe(t *testing.T, b jlvmvectors.BuiltValue) recipe {
 	return r
 }
 
-// The core rows of refusals_v2.json and jlvm_v2.json: every built value (conformance.md section 6) builds with core's
+// The core rows of refusals_v3.json and jlvm_v3.json: every built value (conformance.md section 6) builds with core's
 // one builder, with sharing, within the depth limit, its weight read from its cache, never by expanding it. The
 // verifier checks that refuse them are the proofs' and the JLVM's.
 func TestEveryBuiltValueBuilds(t *testing.T) {
-	value, err := core.ParseJSON(readVectors(t, "refusals_v2.json"))
+	value, err := core.ParseJSON(readVectors(t, "refusals_v3.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +431,7 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 			refused++
 		}
 	}
-	value, err = core.ParseJSON(readVectors(t, "jlvm_v2.json"))
+	value, err = core.ParseJSON(readVectors(t, "jlvm_v3.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,9 +453,9 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 		what      string
 		got, want int
 	}{
-		{"refusals_v2.json values", refused, 194},
-		{"jlvm_v2.json bindings", bindings, 27},
-		{"jlvm_v2.json decodings", decodings, 37},
+		{"refusals_v3.json values", refused, 194},
+		{"jlvm_v3.json bindings", bindings, 27},
+		{"jlvm_v3.json decodings", decodings, 37},
 	} {
 		if n.got != n.want {
 			t.Errorf("%d %s built, not %d", n.got, n.what, n.want)

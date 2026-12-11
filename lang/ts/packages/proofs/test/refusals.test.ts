@@ -1,5 +1,5 @@
 /**
- * `shared/vectors/refusals_v2.json` (docs/specs/conformance.md): every case run as section 6 of the spec defines its
+ * `shared/vectors/refusals_v3.json` (docs/specs/conformance.md): every case run as section 6 of the spec defines its
  * check, and its outcome compared with the vector's: "accepted", or the refusal whole and typed, every field of it
  * normative (the reference's, `RefusalVectors.scala`, projected to the wire families).
  */
@@ -14,7 +14,7 @@ type Case = models.refusalVectors.RefusalCase;
 type Check = models.refusalVectors.RefusalCheck;
 type Outcome = models.refusalVectors.RefusalOutcome;
 
-const vectors = loadVectors("refusals_v2.json", models.refusalVectors.RefusalVectors);
+const vectors = loadVectors("refusals_v3.json", models.refusalVectors.RefusalVectors);
 const vt = expectOk(versioned.VersionedTrie.of("SHA-256", expectOk(versioned.VersionKey.unsignedLong(8), "version key")), "profile");
 
 /** `template` with every text `"$"` replaced by `v`; templates are a few levels deep. */
@@ -306,7 +306,7 @@ function rootRefusal(check: Check, actual: number): Refusal | undefined {
   }
 }
 
-describe("refusals_v2.json", { timeout: 120_000 }, () => {
+describe("refusals_v3.json", { timeout: 120_000 }, () => {
   it("has 123 cases over every check: 25 accepted, and 37, 28, 29 and 4 refusals of each family", () => {
     expect(vectors.cases.length, "the corpus's cases").toBe(123);
     expect(new Set(vectors.cases.map((c) => c.check)), "the checks").toEqual(new Set(Object.keys(FAMILY)));
@@ -350,9 +350,9 @@ describe("refusals_v2.json", { timeout: 120_000 }, () => {
 /**
  * The gate of conformance.md section 6, total over each family's generated kinds: a `Record` keyed by the kind union,
  * so a kind added to the schema does not compile until it is listed, as pinned by a row or exempt (a kind no input
- * reaches through an SDK's verifier). The rows are refusals_v2.json's (each of its check's family), with the refusal a
- * versioned trie's `Trie` or `Key` wraps; the `malformed` rows of merkle_v2.json and trie_v2.json; and
- * versioned_trie_v2.json's version errors and state key outcomes. Every kind is read from a row's whole error.
+ * reaches through an SDK's verifier). The rows are refusals_v3.json's (each of its check's family), with the refusal a
+ * versioned trie's `Trie` or `Key` wraps; the `malformed` rows of merkle_v3.json and trie_v3.json; and
+ * versioned_trie_v3.json's version errors and state key outcomes. Every kind is read from a row's whole error.
  */
 describe("every kind of the proof families has a row, or is exempt", () => {
   type Pin = "row" | "exempt";
@@ -395,7 +395,7 @@ describe("every kind of the proof families has a row, or is exempt", () => {
     Position: "row",
     Depth: "exempt",
     OccupiedPosition: "exempt",
-    // only verifying reaches it, which no refusals_v2.json row does: jlvm_v2.json's pmt_verify rows pin it
+    // only verifying reaches it, which no refusals_v3.json row does: jlvm_v3.json's pmt_verify rows pin it
     DepthMismatch: "exempt",
     Encoding: "row",
   };
@@ -408,9 +408,9 @@ describe("every kind of the proof families has a row, or is exempt", () => {
     SegmentTooLong: "row",
     NamespaceFull: "row",
   };
-  const vtv = loadVectors("versioned_trie_v2.json", models.versionedTrieVectors.VersionedTrieVectors);
-  const merkleRows = loadVectors("merkle_v2.json", models.merkleVectors.MerkleVectors).malformed.map((r) => r.error.kind);
-  const trieRows = loadVectors("trie_v2.json", models.trieVectors.TrieVectors).malformed.map((r) => r.error.kind);
+  const vtv = loadVectors("versioned_trie_v3.json", models.versionedTrieVectors.VersionedTrieVectors);
+  const merkleRows = loadVectors("merkle_v3.json", models.merkleVectors.MerkleVectors).malformed.map((r) => r.error.kind);
+  const trieRows = loadVectors("trie_v3.json", models.trieVectors.TrieVectors).malformed.map((r) => r.error.kind);
   const versionRows = vtv.versionErrors.map((r) => r.outcome.kind);
   const stateKeyRows = [...vtv.stateKeys, ...vtv.stateKeyBytes, ...vtv.namespaces].flatMap((r) => (r.outcome === "accepted" ? [] : [r.outcome.error.kind]));
 

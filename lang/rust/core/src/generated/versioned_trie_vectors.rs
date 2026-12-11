@@ -44,7 +44,7 @@ impl c::Model for VersionedTrieVectors {
         let inner = at.nested()?;
         inner.record([
             c::field("spec", &c::LiteralText("docs/specs/versioned-trie.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(2), &(), inner)?,
+            c::field("version", &c::LiteralInt(3), &(), inner)?,
             c::field("hash", &c::LiteralText("SHA-256"), &(), inner)?,
             c::field("width", &c::UINT, &self.width, inner)?,
             c::field("emptyStateRoot", &HEX, &self.empty_state_root, inner)?,
@@ -64,7 +64,7 @@ impl c::Model for VersionedTrieVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "hash", "width", "emptyStateRoot", "head", "commits", "root", "proofs", "snapshot", "stateKeys", "stateKeyBytes", "namespaces", "versionKeys", "versionErrors"])?;
         fields.required("spec", &c::LiteralText("docs/specs/versioned-trie.md"))?;
-        fields.required("version", &c::LiteralInt(2))?;
+        fields.required("version", &c::LiteralInt(3))?;
         fields.required("hash", &c::LiteralText("SHA-256"))?;
         let f3 = fields.required("width", &c::UINT)?;
         let f4 = fields.required("emptyStateRoot", &HEX)?;

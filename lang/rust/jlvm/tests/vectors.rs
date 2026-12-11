@@ -1,4 +1,4 @@
-//! The conformance vectors `shared/vectors/jlvm_v2.json`, run as the reference's `JlvmVectors.run` runs them: parse the
+//! The conformance vectors `shared/vectors/jlvm_v3.json`, run as the reference's `JlvmVectors.run` runs them: parse the
 //! program, the data and the host bindings (the first failure is the outcome, with no gas), add the bindings built
 //! with shared parts (`built`, which no JSON text could carry), then evaluate with the
 //! case's gas limit (the file's when absent), the latest schedule and the native cryptographic backend. Every case must
@@ -32,10 +32,10 @@ use dilf4s_jlvm::{
 };
 
 fn load() -> JlvmVectors {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v2.json");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v3.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v2.json is not canonical JSON: {e}"));
-    JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v2.json does not fit its schema: {e}"))
+    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v3.json is not canonical JSON: {e}"));
+    JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v3.json does not fit its schema: {e}"))
 }
 
 /// A `built-value` binding, built with sharing.
@@ -230,7 +230,7 @@ fn every_jlvm_error_kind_has_a_row() {
     assert_eq!(cases.len(), 2333, "case error rows");
     assert_eq!(decodings.len(), 32, "decoding error rows");
     for k in JlvmErrorKind::ALL {
-        assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v2.json row has error {k:?}");
+        assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v3.json row has error {k:?}");
     }
     for (name, e) in cases.iter().chain(&decodings) {
         assert_eq!(has_site(e.kind()), e.site().is_some(), "{name}: {:?} with op {:?}", e.kind(), e.site());

@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/canonical-encoding.md",
-  "version" : 2,
+  "version" : 3,
   "contentHashTag" : "dilf4s/vectors/canonical/v1",
   "contentHashAlgorithm" : "SHA-256",
   "json" : [

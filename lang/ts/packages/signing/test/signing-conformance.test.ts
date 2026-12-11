@@ -32,7 +32,7 @@ import {
 } from "../src/index.js";
 import { expectOk, h, loadVectors, hexOf } from "./vectors.js";
 
-const vectors = loadVectors("signing_v2.json", models.signingVectors.SigningVectors);
+const vectors = loadVectors("signing_v3.json", models.signingVectors.SigningVectors);
 const randomness = h(vectors.randomness);
 
 /** A scheme seen through bytes: derive from a seed, sign a message, verify encodings. */
@@ -150,7 +150,7 @@ const adapter = (scheme: string): Adapter => {
   return a;
 };
 
-describe("signing_v2.json", { timeout: 60_000 }, () => {
+describe("signing_v3.json", { timeout: 60_000 }, () => {
   test("covers every scheme of signing.md section 1", () => {
     expect(vectors.signing.map((s) => s.scheme)).toEqual([
       "Ed25519",

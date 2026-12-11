@@ -1,9 +1,9 @@
-; Schema of shared/vectors/signing_v2.json (conformance vectors for docs/specs/signing.md).
+; Schema of shared/vectors/signing_v3.json (conformance vectors for docs/specs/signing.md).
 ;# import crypto-errors as errors
 
 signing-vectors = {
   "spec": "docs/specs/signing.md",
-  "version": 2,
+  "version": 3,
   "randomness": hex,
   "signing": [* signing-scheme],
   "bip39": [* bip39-vector],

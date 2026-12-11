@@ -11,7 +11,7 @@ export const Hex: c.Codec<Hex> = c.matching("([0-9a-f]{2})*");
 /** `versioned-trie-vectors` (`shared/schemas/versioned-trie-vectors.cddl`). */
 export interface VersionedTrieVectors {
   readonly spec: "docs/specs/versioned-trie.md";
-  readonly version: 2n;
+  readonly version: 3n;
   readonly hash: "SHA-256";
   readonly width: bigint;
   readonly emptyStateRoot: Hex;
@@ -29,7 +29,7 @@ export interface VersionedTrieVectors {
 
 export const VersionedTrieVectors: c.Codec<VersionedTrieVectors> = c.record<VersionedTrieVectors>({
   spec: c.required("spec", c.literalText("docs/specs/versioned-trie.md")),
-  version: c.required("version", c.literalInt(2n)),
+  version: c.required("version", c.literalInt(3n)),
   hash: c.required("hash", c.literalText("SHA-256")),
   width: c.required("width", c.uint),
   emptyStateRoot: c.required("emptyStateRoot", c.defer(() => Hex)),

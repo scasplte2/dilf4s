@@ -311,7 +311,7 @@ def samples() -> dict[str, object]:
     vt = ok(proofs.VersionedTrie.of(ok(proofs.VersionKey.unsigned_long(), "key")), "vt")
     kes = ok(signing.Kes.sum("BLAKE2b-256", 2), "kes")
     program = ok(jlvm.parse('{"+": [1, {"var": "x"}]}'), "program")
-    versioned = load("versioned_trie_v2.json")
+    versioned = load("versioned_trie_v3.json")
     current = next(p for p in versioned["proofs"] if p["kind"] == "state")
     state_proof = ok(cbor_decode(bytes.fromhex(current["cbor"])), "proof")
     return {

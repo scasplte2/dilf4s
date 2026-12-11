@@ -27,8 +27,9 @@ use dilf4s_core::generated::poseidon_vectors::PoseidonVectors;
 use dilf4s_core::generated::proofs_errors::{
     MerkleErrorKind, PoseidonErrorKind, PoseidonMerkleErrorKind, TrieErrorKind,
 };
+use dilf4s_core::generated::sigma_dilf4s_vectors::SigmaDilf4sVectors;
 use dilf4s_core::generated::sigma_refusal_vectors::{SigmaOutcome, SigmaRefusalVectors};
-use dilf4s_core::generated::sigma_vectors::{SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
+use dilf4s_core::generated::sigma_vectors::{SigmaCase, SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
 use dilf4s_core::generated::signing_vectors::{EcrecoverRecovered, SigningScheme, SigningVectors, VerificationResult};
 use dilf4s_core::generated::vrf_vectors::{VrfResult, VrfVectors};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmError};
@@ -91,13 +92,13 @@ pub enum VectorError {
     Hash(HashError),
     /// A KES row's construction with another construction's parameters.
     KesParameters(KesConstruction),
-    /// A sigma vector file and its outcomes in `sigma_refusals_v2.json` have different numbers of cases.
+    /// A sigma vector file and its outcomes in `sigma_refusals_v3.json` have different numbers of cases.
     SigmaOutcomes {
         /// The file.
         file: SigmaFile,
         /// Its cases.
         cases: usize,
-        /// The outcomes `sigma_refusals_v2.json` gives it.
+        /// The outcomes `sigma_refusals_v3.json` gives it.
         outcomes: usize,
     },
     /// A Poseidon Merkle proof of the file that is no proof.
@@ -106,11 +107,11 @@ pub enum VectorError {
     Encode(cbor::TooLarge),
     /// A committed secp256k1 key that has no address.
     Address(CryptoError),
-    /// No `jlvm_v2.json` row has this error kind (the coverage gate, conformance.md section 6).
+    /// No `jlvm_v3.json` row has this error kind (the coverage gate, conformance.md section 6).
     UncoveredKind(JlvmErrorKind),
-    /// No `jlvm_v2.json` row has an error whose `op` is `var`.
+    /// No `jlvm_v3.json` row has an error whose `op` is `var`.
     UncoveredVar,
-    /// A picked `jlvm_v2.json` row past the file's end.
+    /// A picked `jlvm_v3.json` row past the file's end.
     NoRow(usize),
     /// A refusal or view a row expects that its family's codec does not encode, so it cannot be compared with what
     /// crosses the guest's boundary.
@@ -148,9 +149,9 @@ impl fmt::Display for VectorError {
             Self::PoseidonProof(e) => write!(f, "a Poseidon Merkle proof of poseidon_v1.json: {e}"),
             Self::Encode(e) => write!(f, "a vector's value: {e}"),
             Self::Address(e) => write!(f, "a committed secp256k1 key has no address: {e}"),
-            Self::UncoveredKind(k) => write!(f, "jlvm_v2.json: no row has error {k}"),
-            Self::UncoveredVar => f.write_str("jlvm_v2.json: no row has op var"),
-            Self::NoRow(i) => write!(f, "jlvm_v2.json: no row {i}"),
+            Self::UncoveredKind(k) => write!(f, "jlvm_v3.json: no row has error {k}"),
+            Self::UncoveredVar => f.write_str("jlvm_v3.json: no row has op var"),
+            Self::NoRow(i) => write!(f, "jlvm_v3.json: no row {i}"),
             Self::Unencodable(e) => write!(f, "a row's expected outcome: {e}"),
             Self::Program(e) => write!(f, "a value row's program: {e}"),
             Self::ProgramForm(e) => write!(f, "a program's canonical form: {e}"),
@@ -301,10 +302,10 @@ pub fn suite(name: &str) -> Result<SuiteId, VectorError> {
     SuiteId::from_name(name).ok_or_else(|| VectorError::Suite(Preview::of(name)))
 }
 
-/// The `verification` rows and committed signatures of `signing_v2.json` whose scheme `keep` picks, with the BLS
+/// The `verification` rows and committed signatures of `signing_v3.json` whose scheme `keep` picks, with the BLS
 /// proofs of possession when it picks BLS.
 pub fn signatures(keep: impl Fn(SchemeId) -> bool) -> Result<Vec<Named>, VectorError> {
-    let v: SigningVectors = load("signing_v2.json")?;
+    let v: SigningVectors = load("signing_v3.json")?;
     let mut out = Vec::new();
     for (i, c) in v.verification.iter().enumerate() {
         let id = scheme(&c.scheme)?;
@@ -360,7 +361,7 @@ fn committed_signatures(id: SchemeId, scheme: &SigningScheme) -> Result<Vec<Name
 
 /// Recovery of each committed secp256k1 ECDSA signature, both parities, and every recovery of the `ecrecover` section.
 pub fn ecrecover() -> Result<Vec<Named>, VectorError> {
-    let v: SigningVectors = load("signing_v2.json")?;
+    let v: SigningVectors = load("signing_v3.json")?;
     let mut out = Vec::new();
     for signing in &v.signing {
         if scheme(&signing.scheme)? != SchemeId::Secp256k1Ecdsa {
@@ -421,7 +422,7 @@ fn proposition_value(p: &SigmaProposition) -> Result<Value, VectorError> {
     Value::map(entries).map_err(VectorError::Proposition)
 }
 
-/// What a sigma outcome of `sigma_refusals_v2.json` says a case gives: a verdict, or the whole error.
+/// What a sigma outcome of `sigma_refusals_v3.json` says a case gives: a verdict, or the whole error.
 fn sigma_expect(o: &SigmaOutcome) -> Result<Expect, VectorError> {
     Ok(match o {
         SigmaOutcome::Accepted => Expect::Output(Output::Bool(true)),
@@ -435,7 +436,7 @@ fn sigma_expect(o: &SigmaOutcome) -> Result<Expect, VectorError> {
 pub enum SigmaFile {
     /// `sigma_v1.json`.
     Ergo,
-    /// `sigma_dilf4s_v1.json`.
+    /// `sigma_dilf4s_v2.json`.
     Dilf4s,
 }
 
@@ -444,24 +445,33 @@ impl SigmaFile {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Ergo => "sigma_v1.json",
-            Self::Dilf4s => "sigma_dilf4s_v1.json",
+            Self::Dilf4s => "sigma_dilf4s_v2.json",
+        }
+    }
+
+    /// The file's cases, each file read through its own schema: `sigma-vectors.cddl` and `sigma-dilf4s-vectors.cddl`,
+    /// which share the case and differ in their version alone.
+    fn cases(self) -> Result<Vec<SigmaCase>, VectorError> {
+        match self {
+            Self::Ergo => load::<SigmaVectors>(self.name()).map(|v| v.cases),
+            Self::Dilf4s => load::<SigmaDilf4sVectors>(self.name()).map(|v| v.cases),
         }
     }
 }
 
-/// Every case of a sigma vector file, with the reference's outcome on it, whole, from `sigma_refusals_v2.json` (the
+/// Every case of a sigma vector file, with the reference's outcome on it, whole, from `sigma_refusals_v3.json` (the
 /// file itself carries Ergo's verdict).
 pub fn sigma(file: SigmaFile) -> Result<Vec<Named>, VectorError> {
-    let v: SigmaVectors = load(file.name())?;
-    let r: SigmaRefusalVectors = load("sigma_refusals_v2.json")?;
+    let cases = file.cases()?;
+    let r: SigmaRefusalVectors = load("sigma_refusals_v3.json")?;
     let outcomes = match file {
         SigmaFile::Ergo => &r.ergo_cases,
         SigmaFile::Dilf4s => &r.dilf4s_cases,
     };
-    if outcomes.len() != v.cases.len() {
-        return Err(VectorError::SigmaOutcomes { file, cases: v.cases.len(), outcomes: outcomes.len() });
+    if outcomes.len() != cases.len() {
+        return Err(VectorError::SigmaOutcomes { file, cases: cases.len(), outcomes: outcomes.len() });
     }
-    v.cases
+    cases
         .iter()
         .zip(outcomes)
         .map(|(c, outcome)| {
@@ -556,10 +566,10 @@ pub fn kes_outside_guest() -> Result<Vec<(KesCheck, String)>, VectorError> {
     Ok(v.refusals.iter().filter(|c| !in_guest(c)).map(|c| (c.check, c.name.clone())).collect())
 }
 
-/// Every call of `sigma_refusals_v2.json`: the proposition's canonical CBOR, its proof and message, with the whole
+/// Every call of `sigma_refusals_v3.json`: the proposition's canonical CBOR, its proof and message, with the whole
 /// outcome.
 pub fn sigma_refusals() -> Result<Vec<Named>, VectorError> {
-    let v: SigmaRefusalVectors = load("sigma_refusals_v2.json")?;
+    let v: SigmaRefusalVectors = load("sigma_refusals_v3.json")?;
     v.cases
         .iter()
         .map(|c| {
@@ -767,7 +777,7 @@ fn root_op(program: &str) -> Result<Option<JlvmOp>, VectorError> {
     })
 }
 
-/// What a `jlvm_v2.json` row shows of one operation, read exactly: from the typed site of the row's error, or from the
+/// What a `jlvm_v3.json` row shows of one operation, read exactly: from the typed site of the row's error, or from the
 /// operation at the root of its program and the value it returned. A row shows nothing of an operation called deeper
 /// down, which may not have run (a branch not taken), nor of one whose name is only text in the row. Ordered by the
 /// schema's order of its kinds and causes ([`Shows::rank`]).
@@ -864,7 +874,7 @@ fn sweep(c: &JlvmCase) -> bool {
     c.sweep.is_some()
 }
 
-/// A `jlvm_v2.json` row the guest runs.
+/// A `jlvm_v3.json` row the guest runs.
 #[derive(Debug, Clone)]
 pub struct JlvmRow {
     /// What it shows, of which operation ([`shows`]).
@@ -873,7 +883,7 @@ pub struct JlvmRow {
     pub named: Named,
 }
 
-/// The `jlvm_v2.json` rows the SP1 guest runs ([`jlvm`]), and what they show of each operation.
+/// The `jlvm_v3.json` rows the SP1 guest runs ([`jlvm`]), and what they show of each operation.
 #[derive(Debug, Clone)]
 pub struct JlvmSample {
     /// The rows, in file order.
@@ -914,7 +924,7 @@ struct Rows {
 /// - every row carrying warnings, including order, previews, deduplication and the cap;
 /// - the first row of each error kind, of the `var` site and of each cause ([`first_errors`]).
 pub fn jlvm(real: impl Fn(JlvmOp) -> usize) -> Result<JlvmSample, VectorError> {
-    let v: JlvmVectors = load("jlvm_v2.json")?;
+    let v: JlvmVectors = load("jlvm_v3.json")?;
     let shown = v.cases.iter().map(shows).collect::<Result<Vec<_>, VectorError>>()?;
     let mut groups: BTreeMap<&(JlvmOp, Shows), Rows> = BTreeMap::new();
     for (i, (c, s)) in v.cases.iter().zip(&shown).enumerate() {
@@ -1001,10 +1011,10 @@ fn hex_point(p: Option<&String>) -> Result<Vec<u8>, VectorError> {
 /// its points, split into generator leaves (dlog) and the rest (each DH tuple gives two).
 pub fn leaves() -> Result<(Vec<Leaf>, Vec<Leaf>), VectorError> {
     const CHALLENGE: usize = 24;
-    let files = [load::<SigmaVectors>(SigmaFile::Ergo.name())?, load::<SigmaVectors>(SigmaFile::Dilf4s.name())?];
+    let files = [SigmaFile::Ergo.cases()?, SigmaFile::Dilf4s.cases()?];
     let mut generator = Vec::new();
     let mut other = Vec::new();
-    for c in files.iter().flat_map(|v| &v.cases).filter(|c| c.kind == SigmaKind::Valid && c.ergo) {
+    for c in files.iter().flatten().filter(|c| c.kind == SigmaKind::Valid && c.ergo) {
         let proof = bytes(&c.proof)?;
         let (challenge, response) = (proof.get(..CHALLENGE), proof.get(CHALLENGE..));
         let (Some(challenge), Some(response)) = (challenge, response) else { continue };

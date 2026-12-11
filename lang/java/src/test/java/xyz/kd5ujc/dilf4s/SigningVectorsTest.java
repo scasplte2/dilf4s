@@ -37,7 +37,7 @@ public class SigningVectorsTest {
 
   @BeforeAll
   static void load() throws IOException {
-    signing = file("signing_v2.json");
+    signing = file("signing_v3.json");
   }
 
   private interface Verify {
@@ -330,8 +330,8 @@ public class SigningVectorsTest {
       case BIP340 -> new Scheme(x -> Secp256k1.schnorrFromSeed(b, x), (k, m) -> Secp256k1.bip340Sign(b, k, m, randomness));
       case TAGGED_SCHNORR -> new Scheme(x -> Secp256k1.schnorrFromSeed(b, x), (k, m) -> Secp256k1.taggedSign(b, k, m, randomness));
       case BLS_POP -> new Scheme(x -> Bls.fromSeed(b, x), (k, m) -> Bls.sign(b, k, m));
-      // the strict and libsodium rules only verify: signing_v2.json signs nothing under them
-      case ED25519_STRICT, ED25519_LIBSODIUM -> throw new MisplacedLabel("signing_v2.json's signing rows", scheme);
+      // the strict and libsodium rules only verify: signing_v3.json signs nothing under them
+      case ED25519_STRICT, ED25519_LIBSODIUM -> throw new MisplacedLabel("signing_v3.json's signing rows", scheme);
     };
     final List<Value.Map> rows = rows(signing, "signing");
     assertEquals(7, rows.size());
@@ -604,7 +604,7 @@ public class SigningVectorsTest {
 
   @Test
   void sigma() throws IOException {
-    final Value.Map refusals = file("sigma_refusals_v2.json");
+    final Value.Map refusals = file("sigma_refusals_v3.json");
     final List<Value.Map> rows = rows(refusals, "cases");
     assertEquals(21, rows.size());
     assertAll(rows.stream().map(r -> () -> {

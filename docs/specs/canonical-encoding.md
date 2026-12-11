@@ -1,6 +1,6 @@
 # dilf4s canonical encoding and tagged hashing (v1)
 
-Status: normative. Every dilf4s implementation (Scala reference, TS, Rust, Go, Java, Python) MUST produce identical bytes for identical values. The conformance vectors in `shared/vectors/canonical_encoding_v2.json` are part of this specification.
+Status: normative. Every dilf4s implementation (Scala reference, TS, Rust, Go, Java, Python) MUST produce identical bytes for identical values. The conformance vectors in `shared/vectors/canonical_encoding_v3.json` are part of this specification.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
 ## 1. Data model
@@ -141,7 +141,7 @@ through core's one boundary (`ownCopy` and its forms, in `lang/ts/packages/core/
 through one fixed-length view (never its own `length`, so a subclass is not believed) against its bound: a fixed
 field's width, a key's bound, or none for a message or data to hash. Past the bound nothing is copied, and the boundary
 refuses nothing: the length flows on to the check that refused such bytes before (a digest's size, a key's mode, a
-leaf's weight), at the stage the specs and `refusals_v2.json` pin, so an oversized argument is refused exactly where a
+leaf's weight), at the stage the specs and `refusals_v3.json` pin, so an oversized argument is refused exactly where a
 shorter wrong-sized one is. It flows as an `Oversized` value, a type of its own that the compiler keeps apart from
 bytes: nothing hashes, compares, encodes or returns one, and only a size check narrows a measured value to bytes. The
 boundary refuses only what is not bytes, as a `TypeMismatch`. Within the bound, every input
@@ -316,7 +316,7 @@ Further rules:
   3. in a map, each key once it is read whole: text (`Unsupported`), after the previous key in encoded order
      (`NonCanonical`); then each value once it is read whole: not null (`NonCanonical`).
 
-  After the top-level item, any byte left is `TrailingBytes`. `canonical_encoding_v2.json`'s `cborRejections` pin
+  After the top-level item, any byte left is `TrailingBytes`. `canonical_encoding_v3.json`'s `cborRejections` pin
   each kind and each pair of faults that an order could otherwise answer differently.
 - **Encoding within a limit.** `encodeWithin(v, maxBytes)` is the encoding when it is at most `maxBytes` bytes long,
   and otherwise refuses with `TooLarge` and the limit as applied (`conformance.md` §3, §4): a negative limit is 0, and
@@ -327,7 +327,7 @@ Further rules:
   `limits.canonical-max-encoded-bytes`; the JVM's largest array, `Int.MaxValue - 8`), in every SDK: `encode` is
   `encodeWithin` at it, and so is every form without a caller's limit (the content hash, §4; a value commitment,
   `merkle.md` §2; a statement's digests, `zk-jlvm.md`), which refuses past it as `TooLarge` with the ceiling as its
-  limit, never a digest. `canonical_encoding_v2.json`'s `limits` pin an encoding at its length and one byte under it,
+  limit, never a digest. `canonical_encoding_v3.json`'s `limits` pin an encoding at its length and one byte under it,
   refused from the weight and refused as measured; a limit past the ceiling (2^40), applied as it; and a value past it,
   built with shared parts (2^31 nulls), refused at the ceiling from its weight, as `encode` refuses it.
 - **A typed encoder's weight budget.** A model's typed encoder (the generated codecs and the codecs they are built from)
@@ -388,7 +388,7 @@ Further rules:
   closes it, so every map whose entries are pairs of text keys and values gets every SDK's refusal. A key given twice is
   `DuplicateKey` at the close. At the close, the first repeated key or unpaired surrogate in this order is the refusal.
 
-  `canonical_encoding_v2.json`'s `typedMaps` pin the order and the count. Their `entries` are each SDK's text map of
+  `canonical_encoding_v3.json`'s `typedMaps` pin the order and the count. Their `entries` are each SDK's text map of
   integers in 0..0, the caller's entries given in either order, with two refused values, a refused value and the budget
   passed at another value or key, either way round, one UTF-8 length, UTF-8 length against UTF-16 length, and code-point
   order against UTF-16 order. Their `maps` are each SDK's text map of text maps of `any` whose values are null, where an
@@ -449,7 +449,7 @@ one exception, a member name's surrogates (the last item):
    read: `{"a":{"\udc00":1},"a":2}` is `UnpairedSurrogate`.
 
 So `{"\ud800":1,"\ud800":2}` is `DuplicateKey`, `{"\udc00":01}` `InvalidNumber`, `{"\udc00":1` `JsonSyntax`, and
-`{"\udc00":` then 300 nested arrays `DepthExceeded`. `canonical_encoding_v2.json` pins each of them, and each pair of
+`{"\udc00":` then 300 nested arrays `DepthExceeded`. `canonical_encoding_v3.json` pins each of them, and each pair of
 faults that an order could otherwise answer differently.
 
 Converting back to JSON (for display only) works as follows:
@@ -475,7 +475,7 @@ Converting back to JSON (for display only) works as follows:
 - **The rendering ceiling.** No rendering is longer than 2^29 - 24 UTF-8 bytes (`MaxRenderBytes`,
   `limits.canonical-max-render-bytes`), in every SDK: V8's longest string is 2^29 - 24 UTF-16 units, and a rendering
   has no more units than UTF-8 bytes. A `render` without a caller's limit is `renderWithin` at it.
-  `canonical_encoding_v2.json`'s `limits` pin a rendering at its length and one byte under it, an escaped text, both
+  `canonical_encoding_v3.json`'s `limits` pin a rendering at its length and one byte under it, an escaped text, both
   orders of the first fault, a limit past the ceiling applied as it, and a value past it refused at the ceiling.
 
 ## 4. Tagged hashing
@@ -493,7 +493,7 @@ contentHash_H(tag, value) = taggedHash_H(tag, encode(value))
 - `encode(value)` is streamed into the hash as it is written, never built whole, and it is bounded as a built
   encoding is: a content hash past the encoding ceiling is `TooLarge` (§2), before the hash absorbs a byte. Within a
   caller's limit (`contentWithin`), the limit is applied as an encoding's is (§2), and a refused value is never hashed,
-  not even in part. `canonical_encoding_v2.json`'s `limits` (encoding `contentHash`) pin it one byte under an
+  not even in part. `canonical_encoding_v3.json`'s `limits` (encoding `contentHash`) pin it one byte under an
   encoding's length, at it and one over, a limit past the ceiling and a value past it.
 
 Every structure and message type has its own tag, so a digest produced in one context can never be valid in another. The tag ends with a version, so a format change takes a new tag rather than silently changing bytes.

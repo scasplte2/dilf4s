@@ -24,7 +24,7 @@ private[crypto] enum EcrecoverOutcome {
 }
 
 /**
- * The `ecrecover` section of signing_v2.json (jlvm.md section 6): recoveries from the secp256k1-ECDSA signatures of
+ * The `ecrecover` section of signing_v3.json (jlvm.md section 6): recoveries from the secp256k1-ECDSA signatures of
  * [[CryptoVectors.seeds]], go-ethereum's precompile example, the signatures that recover no key, and each malformed
  * length and recovery ID; then public keys' addresses and each key fault. Every row's outcome is the reference's, and
  * each is checked against the outcome the row is written for: an address computed here with BouncyCastle's curve

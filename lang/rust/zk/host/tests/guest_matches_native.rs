@@ -108,16 +108,16 @@ fn scheme(ids: &'static [SchemeId]) -> impl Fn(SchemeId) -> bool {
     move |s| ids.contains(&s)
 }
 
-/// `signing_v2.json`, decoded into its generated type.
+/// `signing_v3.json`, decoded into its generated type.
 fn signing_vectors() -> SigningVectors {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared/vectors/signing_v2.json");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared/vectors/signing_v3.json");
     let text = std::fs::read_to_string(path).unwrap();
     SigningVectors::from_value(&json::parse(&text).unwrap()).unwrap()
 }
 
 /// A row's scheme; a name no scheme has fails the test.
 fn scheme_of(name: &str) -> SchemeId {
-    vectors::scheme(name).unwrap_or_else(|e| panic!("signing_v2.json: {e}"))
+    vectors::scheme(name).unwrap_or_else(|e| panic!("signing_v3.json: {e}"))
 }
 
 /// Whether the scheme verifies Ed25519 signatures, under any of the three rules.
@@ -194,7 +194,7 @@ async fn ecrecover() {
     let cases = vectors::ecrecover().unwrap();
     let parities = cases.iter().filter(|n| matches!(n.expect, Expect::SignerParity { .. })).count();
     assert_eq!(parities, 18, "ecrecover: both parities of each of the 9 committed secp256k1 signatures");
-    assert_eq!(cases.len() - parities, 38, "ecrecover: every recovery row of signing_v2.json");
+    assert_eq!(cases.len() - parities, 38, "ecrecover: every recovery row of signing_v3.json");
     check("ecrecover", cases, &[SyscallCode::SECP256K1_ADD, SyscallCode::KECCAK_PERMUTE]).await;
 }
 
@@ -543,7 +543,7 @@ async fn jlvm() {
 }
 
 /// Every operation of the closed list runs in the guest: with a value, with a negative verdict where it gives one, and
-/// with a refusal where it refuses (`gives`); with every outcome `jlvm_v2.json` has of it; and an operation said never
+/// with a refusal where it refuses (`gives`); with every outcome `jlvm_v3.json` has of it; and an operation said never
 /// to refuse has no refusal in the file.
 #[test]
 fn every_operation_runs_in_the_guest() {
@@ -566,10 +566,10 @@ fn every_operation_runs_in_the_guest() {
             failures.push(format!("{name}: no row run in the guest refuses"));
         }
         if !refuses && file.keys().any(refusal) {
-            failures.push(format!("{name}: said never to refuse, yet jlvm_v2.json has a refusal at its site"));
+            failures.push(format!("{name}: said never to refuse, yet jlvm_v3.json has a refusal at its site"));
         }
         for shown in file.keys().filter(|s| !run.contains_key(*s)) {
-            failures.push(format!("{name}: jlvm_v2.json shows {shown:?}, which no row run in the guest does"));
+            failures.push(format!("{name}: jlvm_v3.json shows {shown:?}, which no row run in the guest does"));
         }
         let per =
             |m: &BTreeMap<Shows, usize>| m.iter().map(|(s, n)| format!("{s:?} {n}")).collect::<Vec<_>>().join(", ");
@@ -578,7 +578,7 @@ fn every_operation_runs_in_the_guest() {
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
 }
 
-/// The rows the guest runs of `jlvm_v2.json`, exactly (`README.md`, "The JLVM rows"): a row the picks gain or
+/// The rows the guest runs of `jlvm_v3.json`, exactly (`README.md`, "The JLVM rows"): a row the picks gain or
 /// lose shows here, and the README's count moves with this one.
 #[test]
 fn the_jlvm_sample_is_exact() {
@@ -706,7 +706,7 @@ fn warning_expectations_reject_changed_contents_with_the_same_count() {
     }
 }
 
-/// A row as `jlvm_v2.json` has it, of the given program and data texts.
+/// A row as `jlvm_v3.json` has it, of the given program and data texts.
 fn row(program: &str, data: &str, outcome: JlvmOutcome) -> JlvmCase {
     JlvmCase {
         name: String::from("a row"),

@@ -1,6 +1,6 @@
 ;# import zk-jlvm as zk
-; Schema of shared/vectors/zk_jlvm_v2.json (conformance vectors for docs/specs/zk-jlvm.md). Each call is a row of
-; jlvm_v2.json, by name, with its program and data as JSON surface text, its host bindings (each JSON surface text)
+; Schema of shared/vectors/zk_jlvm_v3.json (conformance vectors for docs/specs/zk-jlvm.md). Each call is a row of
+; jlvm_v3.json, by name, with its program and data as JSON surface text, its host bindings (each JSON surface text)
 ; and its gas limit; its statement (zk-jlvm.cddl, with digests as hex); and the public values the SP1 guest commits
 ; for it, the statement's canonical CBOR. "programVKey" is the guest's SP1 verifying-key hash (bytes32), "elfSha256"
 ; the SHA-256 of the guest ELF it was computed from. A call with "proofBytes" carries a real SP1 Groth16 proof
@@ -8,7 +8,7 @@
 
 zk-jlvm-vectors = {
   "spec": "docs/specs/zk-jlvm.md",
-  "version": 2,
+  "version": 3,
   "sp1": text,
   "circuit": text,
   "programVKey": hex,

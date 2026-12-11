@@ -1,4 +1,4 @@
-//! `shared/vectors/versioned_trie_v2.json`: the head KAT, every proof kind, deltas replayed through a replica, the
+//! `shared/vectors/versioned_trie_v3.json`: the head KAT, every proof kind, deltas replayed through a replica, the
 //! snapshot restored chunk by chunk, state keys; and refusals.
 
 #![allow(
@@ -106,7 +106,7 @@ fn key(s: &str) -> StateKey {
 }
 
 fn setup() -> (VersionedTrieVectors, Vt) {
-    let v: VersionedTrieVectors = load("versioned_trie_v2.json");
+    let v: VersionedTrieVectors = load("versioned_trie_v3.json");
     let vt = Vt::new(U64Key::new(u8::try_from(v.width).unwrap()).unwrap()).unwrap();
     (v, vt)
 }

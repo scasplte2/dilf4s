@@ -2,10 +2,10 @@ import Jlvm
 
 /-
 Runs the Lean model against the pinned vectors:
-- shared/vectors/canonical_encoding_v2.json: every `json` row (strict parsing, then canonical CBOR, or the kind of
+- shared/vectors/canonical_encoding_v3.json: every `json` row (strict parsing, then canonical CBOR, or the kind of
   the refusal the row holds whole), every `cborRejections` row through the decoder (the refusal's kind), and each
   accepted encoding decoded back;
-- shared/vectors/jlvm_v2.json: every case in scope (below), comparing the outcome (the value's canonical CBOR, or the
+- shared/vectors/jlvm_v3.json: every case in scope (below), comparing the outcome (the value's canonical CBOR, or the
   error's kind and `op`), the gas used and the warning kinds and preview contents in order.
 
 A case is in scope when it has no `built` binding and its program text names only operations of the slice: every
@@ -231,7 +231,7 @@ def checkJlvm (path : String) : IO Bool := do
         if got == expected then passed := passed + 1
         else failures := failures.push s!"{name}: got {showRun got}, want {showRun expected}"
       | _, _ => failures := failures.push s!"{name}: unreadable case, outcome, gas or warnings"
-  IO.println s!"jlvm_v2.json: {cases.length} cases, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
+  IO.println s!"jlvm_v3.json: {cases.length} cases, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
   let counts := [("corpus", cases.length, 3498), ("in scope", inScopeCount, 876),
     ("excluded", cases.length - inScopeCount, 2622), ("values", inScopeCount - errors, 468),
@@ -358,7 +358,7 @@ def checkEncoding (path : String) : IO Bool := do
         | .ok _ => failures := failures.push s!"cbor {h.take 40}: accepted, want {repr want}"
       | none => failures := failures.push s!"cbor {h.take 40}: not hex"
     | _, _ => failures := failures.push s!"cbor row {repr (str? (field r "cbor"))}: an unreadable row"
-  IO.println s!"canonical_encoding_v2.json: {ok} checks pass, {failures.size} fail"
+  IO.println s!"canonical_encoding_v3.json: {ok} checks pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
   if ok != 289 then IO.println s!"  FAIL check count: got {ok}, want 289"
   pure (failures.isEmpty && ok == 289)
@@ -380,7 +380,7 @@ def checkUnpaidChain : IO Bool := do
 
 def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
-  let enc ← checkEncoding s!"{dir}/canonical_encoding_v2.json"
-  let jlvm ← checkJlvm s!"{dir}/jlvm_v2.json"
+  let enc ← checkEncoding s!"{dir}/canonical_encoding_v3.json"
+  let jlvm ← checkJlvm s!"{dir}/jlvm_v3.json"
   let chain ← checkUnpaidChain
   pure (if enc && jlvm && chain then 0 else 1)

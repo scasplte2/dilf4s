@@ -1,4 +1,4 @@
-"""`shared/vectors/jlvm_v2.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
+"""`shared/vectors/jlvm_v3.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
 
 Each case: parse the program, the data and the host bindings (the first failure is the outcome, with no gas), add the
 bindings built with shared parts, then evaluate with the case's gas limit (the file's when absent). Every case must give
@@ -49,7 +49,7 @@ from tests.support import VECTORS as VECTOR_DIR
 from tests.support import Json, Mismatch, argument, built, err, failures, load, ok, untyped, wire
 from tests.support import mismatch as type_mismatch
 
-VECTORS: Final = load("jlvm_v2.json")
+VECTORS: Final = load("jlvm_v3.json")
 
 
 def failed(error: JlvmError | TypeMismatch) -> Outcome:
@@ -133,7 +133,7 @@ def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
-    assert VECTORS["version"] == 2, "vector version"
+    assert VECTORS["version"] == 3, "vector version"
     assert VECTORS["language"] == jlvm.VERSION, "language version"
     assert VECTORS["schedule"] == jlvm.GAS_SCHEDULE, "gas schedule"
 

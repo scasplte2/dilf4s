@@ -1,12 +1,12 @@
 ;# import codec-errors as codec
 ;# import proofs-errors as errors
-; Schema of shared/vectors/versioned_trie_v2.json (conformance vectors for docs/specs/versioned-trie.md).
+; Schema of shared/vectors/versioned_trie_v3.json (conformance vectors for docs/specs/versioned-trie.md).
 ; "cbor" fields are hex of canonical CBOR: proofs and deltas in the shape of shared/schemas/versioned-trie.cddl,
 ; values as canonical values. Every proof is against the final commit's root.
 
 versioned-trie-vectors = {
   "spec": "docs/specs/versioned-trie.md",
-  "version": 2,
+  "version": 3,
   "hash": "SHA-256",
   "width": uint,
   "emptyStateRoot": hex,

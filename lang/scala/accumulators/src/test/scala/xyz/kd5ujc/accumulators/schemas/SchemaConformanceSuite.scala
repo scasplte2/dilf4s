@@ -48,8 +48,8 @@ object SchemaConformanceSuite extends SimpleIOSuite {
       again <- codec.encode(a)
     } yield xyz.kd5ujc.core.canonical.CanonicalGens.encoded(again)
 
-  pureTest("every Merkle proof in merkle_v2.json round-trips byte-identically and stays valid for the domain decoder") {
-    val trees = json("shared", "vectors", "merkle_v2.json").hcursor.downField("trees").as[List[Json]].toOption.get
+  pureTest("every Merkle proof in merkle_v3.json round-trips byte-identically and stays valid for the domain decoder") {
+    val trees = json("shared", "vectors", "merkle_v3.json").hcursor.downField("trees").as[List[Json]].toOption.get
     def proofs(kind: String) = trees.flatMap(_.hcursor.downField(kind).as[List[String]].toOption.get).map(ByteVector.fromValidHex(_))
     val (inc, con) = (proofs("inclusion"), proofs("consistency"))
     expect
@@ -69,8 +69,8 @@ object SchemaConformanceSuite extends SimpleIOSuite {
       )
   }
 
-  pureTest("every trie proof in trie_v2.json round-trips byte-identically and stays valid for the domain decoder") {
-    val fixtures = json("shared", "vectors", "trie_v2.json").hcursor.downField("fixtures").as[List[Json]].toOption.get
+  pureTest("every trie proof in trie_v3.json round-trips byte-identically and stays valid for the domain decoder") {
+    val fixtures = json("shared", "vectors", "trie_v3.json").hcursor.downField("fixtures").as[List[Json]].toOption.get
     val proofs = fixtures.map(f => ByteVector.fromValidHex(f.hcursor.downField("proof").get[String]("cbor").toOption.get))
     expect(proofs.nonEmpty, "trie fixtures present")
       .and(proofs.foldMap(b => expect.same(Right(b), roundTrip(TrieProof.codec, b))))

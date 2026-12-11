@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/jlvm.md",
-  "version" : 2,
+  "version" : 3,
   "language" : 1,
   "schedule" : 1,
   "gasLimit" : 16777216,

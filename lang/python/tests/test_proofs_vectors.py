@@ -1,4 +1,4 @@
-"""`merkle_v2.json`, `trie_v2.json`, `poseidon_v1.json`, `zk_v2.json` and `zk_jlvm_v2.json` through the Python API."""
+"""`merkle_v3.json`, `trie_v3.json`, `poseidon_v1.json`, `zk_v2.json` and `zk_jlvm_v3.json` through the Python API."""
 
 import os
 import subprocess
@@ -104,7 +104,7 @@ from tests.support import (
     wire,
 )
 
-MERKLE: Final = load("merkle_v2.json")
+MERKLE: Final = load("merkle_v3.json")
 TAGGED: Final = ok(MerkleHashing.tagged("SHA-256"), "tagged")
 RFC: Final = ok(MerkleHashing.rfc6962(), "rfc6962")
 
@@ -187,7 +187,7 @@ def test_merkle_trees_under_both_profiles() -> None:
 
 
 def test_merkle_producers_give_every_vector_proof() -> None:
-    """For every tree of `merkle_v2.json` under both profiles, the proofs the producers give from the tree's leaf hashes
+    """For every tree of `merkle_v3.json` under both profiles, the proofs the producers give from the tree's leaf hashes
     are the rows' exactly, by their canonical CBOR, and the verifiers accept them: an inclusion proof per leaf and a
     consistency proof per old size, 0 to the tree's, 162 in all."""
     leaves = [bytes.fromhex(x) for x in MERKLE["leaves"]]
@@ -478,11 +478,11 @@ MERKLE_MALFORMED: Final = (
     "negative-old",
     "extra-field",
 )
-"""The `malformed` rows of `merkle_v2.json`, by name, in order."""
+"""The `malformed` rows of `merkle_v3.json`, by name, in order."""
 
 
 class MerkleProofKind(Enum):
-    """The proof a `malformed` row of `merkle_v2.json` decodes, read from its label once: an unknown label fails."""
+    """The proof a `malformed` row of `merkle_v3.json` decodes, read from its label once: an unknown label fails."""
 
     INCLUSION = "inclusion"
     CONSISTENCY = "consistency"
@@ -542,7 +542,7 @@ def test_merkle_paths_break_rfc_9162_by_their_reasons() -> None:
 
 # ------------------------------------------------------------------------------------------------ tries
 
-TRIE: Final = load("trie_v2.json")
+TRIE: Final = load("trie_v3.json")
 # the fixtures whose proofs hold a stub that a range row reaches
 STUBBED_FIXTURES: Final = ["fixed-2-range", "variable-3-range", "fixed-2-twins"]
 T: Final = ok(TrieHashing.of("SHA-256"), "trie hashing")
@@ -859,7 +859,7 @@ TRIE_MALFORMED: Final = (
     "variable-leaf-too-long",
     "variable-branch-value-unaligned",
 )
-"""The `malformed` rows of `trie_v2.json`, by name, in order."""
+"""The `malformed` rows of `trie_v3.json`, by name, in order."""
 
 
 def test_trie_malformed_rows() -> None:
@@ -1180,9 +1180,9 @@ def test_a_groth16_key_with_an_identity_point_is_refused() -> None:
     )
 
 
-# ------------------------------------------------------------------------------------------------ zk_jlvm_v2.json
+# ------------------------------------------------------------------------------------------------ zk_jlvm_v3.json
 
-ZK_JLVM: Final = load("zk_jlvm_v2.json")
+ZK_JLVM: Final = load("zk_jlvm_v3.json")
 
 
 def commitment_digest(tag: str, v: Value) -> str:
@@ -1218,7 +1218,7 @@ def statement_of(call: Json) -> Json:
 
 
 def test_each_statement_is_its_call_and_the_public_values_its_encoding() -> None:
-    assert len(ZK_JLVM["calls"]) == 8, "zk_jlvm_v2.json call coverage"
+    assert len(ZK_JLVM["calls"]) == 8, "zk_jlvm_v3.json call coverage"
     for c in ZK_JLVM["calls"]:
         expected = dict(c["statement"])
         if "error" in expected["outcome"]:

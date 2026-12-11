@@ -65,7 +65,7 @@ func same[E any](got any, want E, enc func(E, core.Encoding) (core.Value, error)
 }
 
 func canonical(t testing.TB) canonicalvectors.CanonicalVectors {
-	return load(t, "canonical_encoding_v2.json", canonicalvectors.CanonicalVectorsCodec{})
+	return load(t, "canonical_encoding_v3.json", canonicalvectors.CanonicalVectorsCodec{})
 }
 
 func knownAlgorithm(t testing.TB, name string) core.HashAlgorithm {
@@ -364,7 +364,7 @@ func TestCanonicalTypedMapCases(t *testing.T) {
 // a byte string's raw bytes or any other value's encoding counted; where the limit is past the ceiling, so does
 // ValueCommitment.
 func TestCommitmentLimits(t *testing.T) {
-	rows := load(t, "merkle_v2.json", merklevectors.MerkleVectorsCodec{}).CommitmentLimits
+	rows := load(t, "merkle_v3.json", merklevectors.MerkleVectorsCodec{}).CommitmentLimits
 	if len(rows) != 8 {
 		t.Fatalf("commitmentLimits cases: got %d, want 8", len(rows))
 	}
@@ -426,7 +426,7 @@ func TestCanonicalRenderAndCBORRejections(t *testing.T) {
 // generated kinds.
 func TestEveryCanonicalErrorKindHasARow(t *testing.T) {
 	vectors := canonical(t)
-	stateKeys := load(t, "versioned_trie_v2.json", versionedtrievectors.VersionedTrieVectorsCodec{})
+	stateKeys := load(t, "versioned_trie_v3.json", versionedtrievectors.VersionedTrieVectorsCodec{})
 	if missing := uncoveredCanonical(vectors, stateKeys); len(missing) > 0 {
 		t.Errorf("no row for %v", missing)
 	}
@@ -608,10 +608,10 @@ func TestEveryHashErrorKindHasARow(t *testing.T) {
 	}
 }
 
-// versioned_trie_v2.json's state keys: the schema pattern decides, and the encoder agrees, refusing with the row's
+// versioned_trie_v3.json's state keys: the schema pattern decides, and the encoder agrees, refusing with the row's
 // whole CanonicalError (a TypeMismatch).
 func TestStateKeysMatchTheSchema(t *testing.T) {
-	vectors := load(t, "versioned_trie_v2.json", versionedtrievectors.VersionedTrieVectorsCodec{})
+	vectors := load(t, "versioned_trie_v3.json", versionedtrievectors.VersionedTrieVectorsCodec{})
 	refused, bySize := 0, 0
 	for _, c := range vectors.StateKeys {
 		text, err := core.Text(c.Key)
@@ -658,9 +658,9 @@ func TestStateKeysMatchTheSchema(t *testing.T) {
 	}
 }
 
-// merkle_v2.json's value commitments, built and streamed alike.
+// merkle_v3.json's value commitments, built and streamed alike.
 func TestValueCommitments(t *testing.T) {
-	vectors := load(t, "merkle_v2.json", merklevectors.MerkleVectorsCodec{})
+	vectors := load(t, "merkle_v3.json", merklevectors.MerkleVectorsCodec{})
 	leafTag, _ := core.NewDomainTag("dilf4s/merkle/leaf/v1")
 	leaf, _ := core.NewTaggedHash(core.SHA256, leafTag)
 	for _, c := range vectors.ValueCommitments {

@@ -145,7 +145,7 @@ export const jlvmError = (e: JlvmError | TypeMismatch): JlvmError => (e.kind ===
 const failed = (e: JlvmError | TypeMismatch): Outcome => ({ gasUsed: 0, result: { ok: false, error: jlvmError(e) }, warnings: [] });
 
 /**
- * A `jlvm_v2.json` case run as the reference's `JlvmVectors.run` runs it: the first parse failure (program, then data,
+ * A `jlvm_v3.json` case run as the reference's `JlvmVectors.run` runs it: the first parse failure (program, then data,
  * then the bindings in code-point order of their names, `jlvm-vectors.cddl` `env`) is the outcome, with no gas; else
  * the bindings built with shared parts are added and the program is evaluated with the case's gas limit, or
  * `defaultLimit` when it has none.

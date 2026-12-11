@@ -39,7 +39,7 @@ final class TrieErrorTest {
 
   @Test
   void checkRefusesATrustedRootOfAnotherWidthFirst() throws IOException {
-    final Value.Map fixture = named(rows(file("trie_v2.json"), "fixtures"), "fixed-2");
+    final Value.Map fixture = named(rows(file("trie_v3.json"), "fixtures"), "fixed-2");
     final Trie.KeyMode mode = ok(Trie.fixed(2), "fixed");
     final String root = str(fixture, "root");
     final Value proof = cbor(str(map(get(fixture, "proof")), "cbor"));
@@ -185,7 +185,7 @@ final class TrieErrorTest {
 
   @Test
   void aListingHoldsEachKeyAsItsEntryReturnedIt() throws IOException {
-    final Value.Map c = named(rows(file("refusals_v2.json"), "cases"), "trie range verify: [0x01, unbounded) lists both keys");
+    final Value.Map c = named(rows(file("refusals_v3.json"), "cases"), "trie range verify: [0x01, unbounded) lists both keys");
     final Trie.KeyMode mode = ok(Trie.fixed(1), "fixed");
     final Value proof = built(get(c, "input"));
     final byte[] root = hexAt(c, "root");
@@ -231,7 +231,7 @@ final class TrieErrorTest {
 
   @Test
   void aListingAnswersTheRootAndQueryItWasGiven() throws IOException {
-    final List<Value.Map> cases = rows(file("refusals_v2.json"), "cases");
+    final List<Value.Map> cases = rows(file("refusals_v3.json"), "cases");
     final Value.Map c = named(cases, "trie range verify: [0x01, 0x02) lists key 0x01");
     final Trie.KeyMode mode = ok(Trie.fixed(1), "fixed");
     final Value proof = built(get(c, "input"));
@@ -319,7 +319,7 @@ final class TrieErrorTest {
 
   @Test
   void aClaimIsReadOnceAndTakenAsItWasRead() throws IOException {
-    final Value.Map c = named(rows(file("refusals_v2.json"), "cases"), "trie range verify: [0x01, unbounded) lists both keys");
+    final Value.Map c = named(rows(file("refusals_v3.json"), "cases"), "trie range verify: [0x01, unbounded) lists both keys");
     final Trie.KeyMode mode = ok(Trie.fixed(1), "fixed");
     final Value proof = built(get(c, "input"));
     final byte[] root = hexAt(c, "root");
@@ -365,7 +365,7 @@ final class TrieErrorTest {
 
   @Test
   void checkRefusesARootOfAnotherWidthBeforeTheProof() throws IOException {
-    final List<Value.Map> malformed = rows(file("trie_v2.json"), "malformed");
+    final List<Value.Map> malformed = rows(file("trie_v3.json"), "malformed");
     final Value.Map undecodable = named(malformed, "trailing-record");
     final Value.Map unstructured = named(malformed, "fixed-leaf-too-short");
     final byte[] wide = new byte[33];

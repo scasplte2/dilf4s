@@ -681,7 +681,7 @@ func EncodeMerkleVectors(x MerkleVectors, at core.Encoding) (core.Value, error) 
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(2, inner)
+	f1, err := core.EncodeLiteralInt(3, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -725,7 +725,7 @@ func DecodeMerkleVectors(v core.Value) (MerkleVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/merkle.md"}); err != nil {
 		return MerkleVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 3}); err != nil {
 		return MerkleVectors{}, err
 	}
 	if _, err := core.Required(f, "hash", core.LiteralText{Lit: "SHA-256"}); err != nil {

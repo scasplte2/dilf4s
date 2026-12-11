@@ -12,7 +12,7 @@ import io.circe.syntax._
 import scodec.bits.{ByteVector, hex}
 
 /**
- * The `eip2333` section of signing_v2.json (signing.md section 1.6): EIP-2333's published test cases, each checked
+ * The `eip2333` section of signing_v3.json (signing.md section 1.6): EIP-2333's published test cases, each checked
  * against the EIP's own decimal keys, and the derivations the spec refuses.
  */
 object Eip2333Vectors {

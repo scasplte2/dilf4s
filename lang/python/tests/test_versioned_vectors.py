@@ -1,4 +1,4 @@
-"""`versioned_trie_v2.json` and `refusals_v2.json` through the Python API."""
+"""`versioned_trie_v3.json` and `refusals_v3.json` through the Python API."""
 
 import threading
 import tracemalloc
@@ -65,7 +65,7 @@ from tests.support import (
     wire,
 )
 
-VECTORS: Final = load("versioned_trie_v2.json")
+VECTORS: Final = load("versioned_trie_v3.json")
 VT: Final = ok(VersionedTrie.of(ok(VersionKey.unsigned_long(VECTORS["width"]), "key"), "SHA-256"), "profile")
 ROOT: Final = bytes.fromhex(VECTORS["root"])
 
@@ -472,7 +472,7 @@ def test_requested_versions_are_checked_before_the_proof_is_bound() -> None:
 
 
 class VersionCheck(Enum):
-    """A check of `versioned_trie_v2.json`'s `versionErrors`, read from its label once: an unknown label fails."""
+    """A check of `versioned_trie_v3.json`'s `versionErrors`, read from its label once: an unknown label fails."""
 
     REPLICA = "replica"
     HISTORICAL = "historical"
@@ -596,9 +596,9 @@ def test_every_proof_answers_its_claims() -> None:
         assert VT.verify_head(VT.empty_state_root, proof) == Err(unbound), f"{p['name']}: the binding fails"
 
 
-# ------------------------------------------------------------------------------------------------ refusals_v2.json
+# ------------------------------------------------------------------------------------------------ refusals_v3.json
 
-REFUSALS: Final = load("refusals_v2.json")
+REFUSALS: Final = load("refusals_v3.json")
 TAGGED: Final = ok(MerkleHashing.tagged(), "tagged")
 T: Final = ok(TrieHashing.of(), "trie")
 # proofs that decode, so a check of them refuses a caller's digest of the wrong width before anything else: the SDK
@@ -612,7 +612,7 @@ def mode_of(m: Json) -> KeyMode:
 
 
 class Check(Enum):
-    """A check of `refusals_v2.json` (`refusal-check` of refusal-vectors.cddl), read from its label once: an unknown
+    """A check of `refusals_v3.json` (`refusal-check` of refusal-vectors.cddl), read from its label once: an unknown
     label fails the read."""
 
     VT_VALUE = "vt-value"
@@ -841,13 +841,13 @@ def test_every_refusal_case_gives_its_whole_outcome() -> None:
 
 def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:
     """The gate of conformance.md section 6, read from the rows' whole errors: every kind has a row in
-    `refusals_v2.json` (a versioned trie's wrapped Trie refusal among the trie's), the malformed sections of
-    `merkle_v2.json` and `trie_v2.json`, or `versioned_trie_v2.json`'s version errors, or is exempt; no exempt kind
+    `refusals_v3.json` (a versioned trie's wrapped Trie refusal among the trie's), the malformed sections of
+    `merkle_v3.json` and `trie_v3.json`, or `versioned_trie_v3.json`'s version errors, or is exempt; no exempt kind
     has one."""
     rows = [recorded(c["outcome"]) for c in REFUSALS["cases"]]
     version_errors = [wire(vt_errors.VersionedTrieError, r["outcome"]) for r in VECTORS["versionErrors"]]
-    merkle_malformed = [wire(merkle_errors.MerkleError, r["error"]) for r in load("merkle_v2.json")["malformed"]]
-    trie_malformed = [wire(trie_errors.TrieError, r["error"]) for r in load("trie_v2.json")["malformed"]]
+    merkle_malformed = [wire(merkle_errors.MerkleError, r["error"]) for r in load("merkle_v3.json")["malformed"]]
+    trie_malformed = [wire(trie_errors.TrieError, r["error"]) for r in load("trie_v3.json")["malformed"]]
     vt_rows = [e for e in rows + version_errors if isinstance(e, vt_errors.VersionedTrieError)]
     vts = {kind_of(e) for e in vt_rows}
     merkles = {kind_of(e) for e in rows + merkle_malformed if isinstance(e, merkle_errors.MerkleError)}
@@ -860,7 +860,7 @@ def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:
     assert set(get_args(merkle_errors.MerkleErrorKind)) == merkles, "every Merkle kind has a row"
     for k in get_args(trie_errors.TrieErrorKind):
         assert (k in tries) != (k in {"MissingNode", "InvalidNode"}), f"trie {k}: a row exactly when not exempt"
-    # DepthMismatch is a verifier's, which poseidon-proof (a decoding) never reaches: jlvm_v2.json's pmt_verify rows pin it
+    # DepthMismatch is a verifier's, which poseidon-proof (a decoding) never reaches: jlvm_v3.json's pmt_verify rows pin it
     exempt_poseidon = {"Depth", "OccupiedPosition", "DepthMismatch"}
     for k in get_args(pmt_errors.PoseidonMerkleErrorKind):
         assert (k in poseidons) != (k in exempt_poseidon), f"Poseidon {k}: a row exactly when not exempt"

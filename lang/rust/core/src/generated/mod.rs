@@ -24,6 +24,7 @@ pub mod poseidon;
 pub mod poseidon_vectors;
 pub mod proofs_errors;
 pub mod refusal_vectors;
+pub mod sigma_dilf4s_vectors;
 pub mod sigma_refusal_vectors;
 pub mod sigma_vectors;
 pub mod signing_vectors;

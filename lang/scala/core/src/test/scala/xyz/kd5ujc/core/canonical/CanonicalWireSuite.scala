@@ -18,7 +18,7 @@ import weaver.SimpleIOSuite
 
 /**
  * The reference's native codec errors as their wire views (conformance.md section 6): each projection case by case, a
- * decode failure's path bounded as the wire holds it, and every refusal row of `canonical_encoding_v2.json` read back
+ * decode failure's path bounded as the wire holds it, and every refusal row of `canonical_encoding_v3.json` read back
  * through the generated codec as exactly the reference's own refusal, projected.
  */
 object CanonicalWireSuite extends SimpleIOSuite {
@@ -102,7 +102,7 @@ object CanonicalWireSuite extends SimpleIOSuite {
   }
 
   private val vectors: IO[CanonicalVectors] =
-    IO.blocking(new String(Files.readAllBytes(Paths.get("shared", "vectors", "canonical_encoding_v2.json")), UTF_8))
+    IO.blocking(new String(Files.readAllBytes(Paths.get("shared", "vectors", "canonical_encoding_v3.json")), UTF_8))
       .flatMap(text => CanonicalJson.parse(text).flatMap(CanonicalVectors.codec.decoder.decode(_)).leftMap(ReadFailure(_)).liftTo[IO])
 
   test("every refusal row reads back as the reference's own refusal, whole") {

@@ -125,7 +125,7 @@ impl c::Model for SigmaRefusalVectors {
         let inner = at.nested()?;
         inner.record([
             c::field("spec", &c::LiteralText("docs/specs/sigma.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(2), &(), inner)?,
+            c::field("version", &c::LiteralInt(3), &(), inner)?,
             c::field("cases", &c::VecOf { element: c::ModelOf::<SigmaRefusal>::NEW, min: 0, max: None }, &self.cases, inner)?,
             c::field("ergoCases", &c::VecOf { element: c::ModelOf::<SigmaOutcome>::NEW, min: 0, max: None }, &self.ergo_cases, inner)?,
             c::field("dilf4sCases", &c::VecOf { element: c::ModelOf::<SigmaOutcome>::NEW, min: 0, max: None }, &self.dilf4s_cases, inner)?,
@@ -135,7 +135,7 @@ impl c::Model for SigmaRefusalVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "cases", "ergoCases", "dilf4sCases"])?;
         fields.required("spec", &c::LiteralText("docs/specs/sigma.md"))?;
-        fields.required("version", &c::LiteralInt(2))?;
+        fields.required("version", &c::LiteralInt(3))?;
         let f2 = fields.required("cases", &c::VecOf { element: c::ModelOf::<SigmaRefusal>::NEW, min: 0, max: None })?;
         let f3 = fields.required("ergoCases", &c::VecOf { element: c::ModelOf::<SigmaOutcome>::NEW, min: 0, max: None })?;
         let f4 = fields.required("dilf4sCases", &c::VecOf { element: c::ModelOf::<SigmaOutcome>::NEW, min: 0, max: None })?;

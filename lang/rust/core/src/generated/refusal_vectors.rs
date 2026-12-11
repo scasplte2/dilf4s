@@ -495,7 +495,7 @@ impl c::Model for RefusalMode {
 /// field of it normative (conformance.md section 2). A check's family is fixed: "vt-" checks refuse as the versioned
 /// trie, "merkle-" checks as the Merkle tree, "trie-" checks as the trie, and "poseidon-proof" as the Poseidon tree. A
 /// refusal that wraps another (a versioned trie's Trie and Key) holds the inner one whole (conformance.md section 5).
-/// versioned_trie_v2.json's "versionErrors" pin the keys a VersionNotIncreasing or UnknownVersion refusal names at more
+/// versioned_trie_v3.json's "versionErrors" pin the keys a VersionNotIncreasing or UnknownVersion refusal names at more
 /// widths.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RefusalOutcome {
@@ -600,7 +600,7 @@ impl c::Model for RefusalVectors {
         let inner = at.nested()?;
         inner.record([
             c::field("spec", &c::LiteralText("docs/specs/conformance.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(2), &(), inner)?,
+            c::field("version", &c::LiteralInt(3), &(), inner)?,
             c::field("hash", &c::LiteralText("SHA-256"), &(), inner)?,
             c::field("cases", &c::VecOf { element: c::ModelOf::<RefusalCase>::NEW, min: 0, max: None }, &self.cases, inner)?,
         ])
@@ -609,7 +609,7 @@ impl c::Model for RefusalVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "hash", "cases"])?;
         fields.required("spec", &c::LiteralText("docs/specs/conformance.md"))?;
-        fields.required("version", &c::LiteralInt(2))?;
+        fields.required("version", &c::LiteralInt(3))?;
         fields.required("hash", &c::LiteralText("SHA-256"))?;
         let f3 = fields.required("cases", &c::VecOf { element: c::ModelOf::<RefusalCase>::NEW, min: 0, max: None })?;
         Ok(Self { cases: f3 })

@@ -939,7 +939,7 @@ func (c *RefusalModeCodec) IsNil() bool { return c == nil }
 // field of it normative (conformance.md section 2). A check's family is fixed: "vt-" checks refuse as the versioned
 // trie, "merkle-" checks as the Merkle tree, "trie-" checks as the trie, and "poseidon-proof" as the Poseidon tree. A
 // refusal that wraps another (a versioned trie's Trie and Key) holds the inner one whole (conformance.md section 5).
-// versioned_trie_v2.json's "versionErrors" pin the keys a VersionNotIncreasing or UnknownVersion refusal names at more
+// versioned_trie_v3.json's "versionErrors" pin the keys a VersionNotIncreasing or UnknownVersion refusal names at more
 // widths.
 type RefusalOutcome interface {
 	isRefusalOutcome()
@@ -1153,7 +1153,7 @@ func EncodeRefusalVectors(x RefusalVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(2, inner)
+	f1, err := core.EncodeLiteralInt(3, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1177,7 +1177,7 @@ func DecodeRefusalVectors(v core.Value) (RefusalVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/conformance.md"}); err != nil {
 		return RefusalVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 3}); err != nil {
 		return RefusalVectors{}, err
 	}
 	if _, err := core.Required(f, "hash", core.LiteralText{Lit: "SHA-256"}); err != nil {

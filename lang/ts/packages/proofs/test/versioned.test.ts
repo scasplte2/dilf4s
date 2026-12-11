@@ -6,7 +6,7 @@ import { trie, versioned } from "../src/index.js";
 import { VERSIONED } from "../src/versioned-internal.js";
 import { argMismatch, bytes, bytesValue, expectErr, expectOk, int, loadVectors, required, valueOf, hexOf, snapshotBudget } from "./vectors.js";
 
-const vectors = loadVectors("versioned_trie_v2.json", models.versionedTrieVectors.VersionedTrieVectors);
+const vectors = loadVectors("versioned_trie_v3.json", models.versionedTrieVectors.VersionedTrieVectors);
 const versionKey = expectOk(versioned.VersionKey.unsignedLong(Number(vectors.width)), "version key");
 const vt = expectOk(versioned.VersionedTrie.of("SHA-256", versionKey), "profile");
 const root = bytes(vectors.root);
@@ -38,7 +38,7 @@ function keyOutcome(r: { readonly ok: true } | { readonly ok: false; readonly er
 /** A section's rows and how many of them are refused. */
 const tally = (rows: readonly { readonly outcome: unknown }[]): { readonly rows: number; readonly refused: number } => ({ rows: rows.length, refused: rows.filter((c) => c.outcome !== "accepted").length });
 
-describe("versioned_trie_v2.json", () => {
+describe("versioned_trie_v3.json", () => {
   it("the empty state root", () => {
     expect(hexOf(vt.hashing.empty)).toBe(vectors.emptyStateRoot);
   });
@@ -511,7 +511,7 @@ describe("snapshots and replicas", () => {
   });
 });
 
-describe("versioned_trie_v2.json version keys", () => {
+describe("versioned_trie_v3.json version keys", () => {
   it("has 9 rows, 3 refused", () => {
     expect(tally(vectors.versionKeys), "versionKeys").toEqual({ rows: 9, refused: 3 });
   });
@@ -581,7 +581,7 @@ const VERSION_ERRORS: Readonly<Record<string, versioned.VersionedTrieError>> = O
   ]),
 ]);
 
-describe("versioned_trie_v2.json versionErrors: a refusal names versions by their full keys", () => {
+describe("versioned_trie_v3.json versionErrors: a refusal names versions by their full keys", () => {
   const rows = vectors.versionErrors;
 
   it("covers the default width, a wide one and the widest", () => {

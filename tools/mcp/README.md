@@ -86,10 +86,10 @@ A host embedding the server calls `createServer({ gasCap })` and connects it to 
 
 ## What it guarantees
 
-- **The nodes' outcomes.** The TS JLVM gives the value, error, gas and warnings of `shared/vectors/jlvm_v2.json` on
+- **The nodes' outcomes.** The TS JLVM gives the value, error, gas and warnings of `shared/vectors/jlvm_v3.json` on
   every case, as the Scala and Rust nodes do. This package's tests run a deterministic sample of the vectors (every
   seventh case a text can carry) through `jlvm_evaluate` from an MCP client, and every call of
-  `shared/vectors/zk_jlvm_v2.json`, whose statements and public values it reproduces. The 27 cases whose bindings are
+  `shared/vectors/zk_jlvm_v3.json`, whose statements and public values it reproduces. The 27 cases whose bindings are
   built with shared parts are heavier than any text the server accepts.
 - **Bounded.** Each text (a program, data, a binding) measures at most 1 MiB, the bindings 1 MiB together (names
   included) and at most 256 of them, all refused by their measure before anything is parsed. A text's measure is its

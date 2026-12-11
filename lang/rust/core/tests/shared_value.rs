@@ -54,7 +54,7 @@ fn vector_values() -> Vec<(String, Value)> {
             out.push((name.clone(), json::parse(&read_vectors(&name)).unwrap_or_else(|e| panic!("{name}: {e}"))));
         }
     }
-    let v: CanonicalVectors = load("canonical_encoding_v2.json");
+    let v: CanonicalVectors = load("canonical_encoding_v3.json");
     for case in &v.json {
         if let CanonicalJsonCase::CanonicalJsonAccepted(c) = case {
             out.push((c.json.clone(), cbor::decode(&bytes(&c.cbor)).unwrap()));

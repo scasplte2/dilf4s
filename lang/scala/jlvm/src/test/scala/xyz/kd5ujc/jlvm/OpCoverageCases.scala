@@ -165,7 +165,7 @@ object OpCoverageCases extends IOApp {
   }
 
   /**
-   * ZIP-215's non-canonical encodings (`y` at or above `p`, reduced mod `p`), from `signing_v2.json`'s small-order
+   * ZIP-215's non-canonical encodings (`y` at or above `p`, reduced mod `p`), from `signing_v3.json`'s small-order
    * rows: a key and an `R` with one, and `x = 0` with the sign bit set. Each verifies; the challenge hashes the
    * encodings as given. SP1's curve25519-dalek patch refuses a non-canonical `y` unless it is reduced first. Each is
    * also run under `ed25519_verify_strict`, which refuses non-canonical and small-order points: false.
@@ -479,7 +479,7 @@ object OpCoverageCases extends IOApp {
     )
   }
 
-  /** A trie lookup's result in `trie_v2.json` (`trie-lookup-result`): `{"present": ...}`, `"absent"` or `"notCovered"`. */
+  /** A trie lookup's result in `trie_v3.json` (`trie-lookup-result`): `{"present": ...}`, `"absent"` or `"notCovered"`. */
   enum LookupResult(val wire: String) {
     case Present extends LookupResult("present")
     case Absent extends LookupResult("absent")
@@ -997,7 +997,7 @@ object OpCoverageCases extends IOApp {
       .spaces2 + "\n"
 
   def run(args: List[String]): IO[ExitCode] =
-    (Secp256k1.load[IO], vector("merkle_v2.json"), vector("trie_v2.json"), vector("sigma_v1.json"))
+    (Secp256k1.load[IO], vector("merkle_v3.json"), vector("trie_v3.json"), vector("sigma_v1.json"))
       .mapN((secp, mk, tr, sg) =>
         sweep ++ bytesAndHashing ++ casing ++ signatures(secp) ++ merkle(mk) ++ poseidonMerkle ++ proofWeight(mk) ++ tries(
           tr

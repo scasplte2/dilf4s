@@ -19,7 +19,7 @@ import scodec.bits.{ByteVector, hex}
 /** The conformance vectors for docs/specs/canonical-encoding.md; every SDK must reproduce them. */
 object CanonicalVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "canonical_encoding_v2.json")
+  val path: Path = Paths.get("shared", "vectors", "canonical_encoding_v3.json")
 
   private val tagName = "dilf4s/vectors/canonical/v1"
   private val tag = DomainTag(tagName).fixture
@@ -768,7 +768,7 @@ object CanonicalVectors {
 
   def build: VectorJson = obj(
     "spec"                 -> str("docs/specs/canonical-encoding.md"),
-    "version"              -> num(2),
+    "version"              -> num(3),
     "contentHashTag"       -> str(tagName),
     "contentHashAlgorithm" -> str("SHA-256"),
     "json" -> arr(jsonInputs.map { in =>

@@ -463,7 +463,7 @@ export const SigningScheme: c.Codec<SigningScheme> = c.record<SigningScheme>({
 /** `signing-vectors` (`shared/schemas/signing-vectors.cddl`). */
 export interface SigningVectors {
   readonly spec: "docs/specs/signing.md";
-  readonly version: 2n;
+  readonly version: 3n;
   readonly randomness: Hex;
   readonly signing: readonly SigningScheme[];
   readonly bip39: readonly Bip39Vector[];
@@ -481,7 +481,7 @@ export interface SigningVectors {
 
 export const SigningVectors: c.Codec<SigningVectors> = c.record<SigningVectors>({
   spec: c.required("spec", c.literalText("docs/specs/signing.md")),
-  version: c.required("version", c.literalInt(2n)),
+  version: c.required("version", c.literalInt(3n)),
   randomness: c.required("randomness", c.defer(() => Hex)),
   signing: c.required("signing", c.vector(c.defer(() => SigningScheme), 0, null)),
   bip39: c.required("bip39", c.vector(c.defer(() => Bip39Vector), 0, null)),

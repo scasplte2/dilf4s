@@ -1,6 +1,6 @@
 # dilf4s Merkle tree (v1)
 
-Status: normative. Conformance vectors: `shared/vectors/merkle_v2.json`.
+Status: normative. Conformance vectors: `shared/vectors/merkle_v3.json`.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
 ## 1. Construction
@@ -36,7 +36,7 @@ A commitment is bounded as an encoding is (`canonical-encoding.md` §2, `conform
 (`valueCommitmentWithin`), the tag byte and then the raw bytes or the encoding count against it, so `n` bytes commit
 within `n + 1`, and any other value within one more than its encoding's length; past the limit, or past the encoding
 ceiling without one, it is `TooLarge` with the limit as applied, before a byte is written or hashed.
-`merkle_v2.json`'s `commitmentLimits` pin both framings one byte under, at and one over, a limit past the ceiling and a
+`merkle_v3.json`'s `commitmentLimits` pin both framings one byte under, at and one over, a limit past the ceiling and a
 value past it.
 
 A value leaf's `d` is `commit(value)` (`MerkleTree.leaf`). Trees whose leaves are opaque bytes use those bytes as `d`

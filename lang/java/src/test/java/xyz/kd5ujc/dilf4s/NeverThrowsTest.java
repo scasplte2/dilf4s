@@ -304,10 +304,10 @@ public class NeverThrowsTest {
   /** A sample of every class of the API with instance methods of its own (records aside: their accessors take nothing). */
   private static List<Object> samples() throws java.io.IOException {
     final Value.Map map = V.ok(Value.map(java.util.Map.of("a", Value.integer(1))), "map");
-    final Value.Map trie = V.file("trie_v2.json");
+    final Value.Map trie = V.file("trie_v3.json");
     final Value.Map fixture = V.rows(trie, "fixtures").get(0);
     final Trie.KeyMode mode = V.ok(Trie.fixed(2), "mode");
-    final Value.Map versioned = V.file("versioned_trie_v2.json");
+    final Value.Map versioned = V.file("versioned_trie_v3.json");
     final Bip39.WordList words = V.ok(Bip39.wordList(Bip39.Language.ENGLISH, java.util.stream.IntStream.range(0, 2048).mapToObj(i -> "w" + i).toList()), "words");
     final Jlvm.Program program = V.ok(Jlvm.parse("{\"+\": [1, 2]}"), "program");
     return List.of(

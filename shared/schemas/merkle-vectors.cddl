@@ -1,11 +1,11 @@
 ;# import proofs-errors as errors
 ;# import codec-errors as codec
-; Schema of shared/vectors/merkle_v2.json (conformance vectors for docs/specs/merkle.md).
+; Schema of shared/vectors/merkle_v3.json (conformance vectors for docs/specs/merkle.md).
 ; Proofs are hex of their canonical CBOR, whose shape is shared/schemas/merkle.cddl.
 
 merkle-vectors = {
   "spec": "docs/specs/merkle.md",
-  "version": 2,
+  "version": 3,
   "hash": "SHA-256",
   "leaves": [* hex],
   "leafHashes": [* hex],

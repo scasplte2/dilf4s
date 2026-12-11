@@ -4,7 +4,7 @@
  * JSON lines, from the file or standard input, and writes one record line per case to standard output, so a driver
  * can stream to it. It is not part of the published package.
  *
- * A case is a `jlvm_v2.json` input case, every text as the hex of its UTF-8: `name`; `program` (surface text) or
+ * A case is a `jlvm_v3.json` input case, every text as the hex of its UTF-8: `name`; `program` (surface text) or
  * `form` (a canonical form's CBOR, read by `decode`); `data`; `env`, `[name, text]` pairs; `built`, `[name,
  * built-value]` pairs; `gasLimit`. It runs as the reference's `JlvmVectors.run` runs a vector case: the program, then
  * the data, then each binding in order; the first that fails is the outcome, with no gas. Then the bindings built with

@@ -1,4 +1,4 @@
-//! `shared/vectors/sigma_v1.json` (Ergo's proofs) and `sigma_dilf4s_v1.json` (the Scala prover's), both with Ergo's
+//! `shared/vectors/sigma_v1.json` (Ergo's proofs) and `sigma_dilf4s_v2.json` (the Scala prover's), both with Ergo's
 //! verdict on every case (`docs/specs/sigma.md`), then the malformed inputs of sections 1, 3 and 6.
 //!
 //! Each case goes through the JLVM path: the proposition in its canonical form, decoded by `Proposition::from_value`.
@@ -25,6 +25,7 @@ mod sigma_form;
 use common::{bytes, load};
 use dilf4s_core::Value;
 use dilf4s_core::generated::codec_errors::ValueKind;
+use dilf4s_core::generated::sigma_dilf4s_vectors::SigmaDilf4sVectors;
 use dilf4s_core::generated::sigma_refusal_vectors::{SigmaFailure, SigmaOutcome, SigmaRefusalVectors};
 use dilf4s_core::generated::sigma_vectors::{SigmaCase, SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
 use dilf4s_signing::error::{GroupDecodeReason, SigmaPointRole, SigmaPropositionReason, SigmaPropositionType};
@@ -101,15 +102,41 @@ fn check(c: &SigmaCase, tally: &mut Tally) -> Result<(), String> {
     }
 }
 
-fn run(file: &str) -> Tally {
-    let vectors: SigmaVectors = load(file);
+/// A sigma vector file with Ergo's verdict on every case, each read through its own schema: `sigma-vectors.cddl` and
+/// `sigma-dilf4s-vectors.cddl`, which share the case and differ in their version alone.
+#[derive(Clone, Copy, Debug)]
+enum SigmaFile {
+    /// `sigma_v1.json`: Ergo's proofs.
+    Ergo,
+    /// `sigma_dilf4s_v2.json`: the Scala prover's.
+    Dilf4s,
+}
+
+impl SigmaFile {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Ergo => "sigma_v1.json",
+            Self::Dilf4s => "sigma_dilf4s_v2.json",
+        }
+    }
+
+    fn cases(self) -> Vec<SigmaCase> {
+        match self {
+            Self::Ergo => load::<SigmaVectors>(self.name()).cases,
+            Self::Dilf4s => load::<SigmaDilf4sVectors>(self.name()).cases,
+        }
+    }
+}
+
+fn run(source: SigmaFile) -> Tally {
+    let (file, cases) = (source.name(), source.cases());
     let mut tally = Tally::default();
-    let failures: Vec<String> = vectors.cases.iter().filter_map(|c| check(c, &mut tally).err()).collect();
+    let failures: Vec<String> = cases.iter().filter_map(|c| check(c, &mut tally).err()).collect();
     assert!(
         failures.is_empty(),
         "{file}: {} of {} cases failed:\n{}",
         failures.len(),
-        vectors.cases.len(),
+        cases.len(),
         failures.join("\n")
     );
     println!("{file}: {tally:?}");
@@ -123,12 +150,12 @@ fn run(file: &str) -> Tally {
 
 #[test]
 fn ergo_proofs() {
-    run("sigma_v1.json");
+    run(SigmaFile::Ergo);
 }
 
 #[test]
 fn dilf4s_proofs() {
-    run("sigma_dilf4s_v1.json");
+    run(SigmaFile::Dilf4s);
 }
 
 #[test]
@@ -490,10 +517,10 @@ fn sigma_outcome(r: &Result<bool, SigmaError>) -> SigmaOutcome {
     }
 }
 
-/// Every `sigma_refusals_v2.json` case gives its whole outcome, the proposition decoded from its canonical CBOR.
+/// Every `sigma_refusals_v3.json` case gives its whole outcome, the proposition decoded from its canonical CBOR.
 #[test]
 fn refusals_whole() {
-    let v: SigmaRefusalVectors = load("sigma_refusals_v2.json");
+    let v: SigmaRefusalVectors = load("sigma_refusals_v3.json");
     let failures: Vec<String> = v
         .cases
         .iter()
@@ -511,11 +538,11 @@ fn refusals_whole() {
 /// `false` or an error.
 #[test]
 fn ergo_checked_cases_whole() {
-    let v: SigmaRefusalVectors = load("sigma_refusals_v2.json");
-    for (file, outcomes) in [("sigma_v1.json", &v.ergo_cases), ("sigma_dilf4s_v1.json", &v.dilf4s_cases)] {
-        let cases: SigmaVectors = load(file);
-        assert_eq!(cases.cases.len(), outcomes.len(), "{file}: one outcome per case");
-        for (i, (c, expected)) in cases.cases.iter().zip(outcomes).enumerate() {
+    let v: SigmaRefusalVectors = load("sigma_refusals_v3.json");
+    for (source, outcomes) in [(SigmaFile::Ergo, &v.ergo_cases), (SigmaFile::Dilf4s, &v.dilf4s_cases)] {
+        let (file, cases) = (source.name(), source.cases());
+        assert_eq!(cases.len(), outcomes.len(), "{file}: one outcome per case");
+        for (i, (c, expected)) in cases.iter().zip(outcomes).enumerate() {
             let actual =
                 sigma_outcome(&sigma::verify_value(&to_value(&c.proposition), &hex0x(&c.proof), &hex0x(&c.message)));
             assert_eq!(&actual, expected, "{file} case {i} {} ({:?})", c.name, c.kind);
@@ -528,7 +555,7 @@ fn ergo_checked_cases_whole() {
 /// added to the schema is a variant here, and needs a row.
 #[test]
 fn every_sigma_error_kind_has_a_row() {
-    let v: SigmaRefusalVectors = load("sigma_refusals_v2.json");
+    let v: SigmaRefusalVectors = load("sigma_refusals_v3.json");
     let kind = |o: &SigmaOutcome| match o {
         SigmaOutcome::SigmaFailure(SigmaFailure { error }) => Some(error.kind()),
         SigmaOutcome::Accepted | SigmaOutcome::Rejected => None,
@@ -536,10 +563,10 @@ fn every_sigma_error_kind_has_a_row() {
     for k in SigmaErrorKind::ALL {
         assert!(
             v.cases.iter().any(|c| kind(&c.outcome) == Some(k)),
-            "no sigma_refusals_v2.json row has a {k:?} outcome"
+            "no sigma_refusals_v3.json row has a {k:?} outcome"
         );
     }
     for result in [SigmaOutcome::Accepted, SigmaOutcome::Rejected] {
-        assert!(v.cases.iter().any(|c| c.outcome == result), "no sigma_refusals_v2.json row has outcome {result:?}");
+        assert!(v.cases.iter().any(|c| c.outcome == result), "no sigma_refusals_v3.json row has outcome {result:?}");
     }
 }

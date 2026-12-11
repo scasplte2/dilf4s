@@ -372,7 +372,7 @@ final class CallerReadTest {
   /** The `versions` row of the versioned trie's vectors, its claims as the caller gives them. */
   private record VersionsRow(int width, byte[] root, Value proof, long from, OptionalLong until, List<Map.Entry<Long, byte[]>> claimed) {
     static VersionsRow load() throws IOException {
-      final Value.Map v = V.file("versioned_trie_v2.json");
+      final Value.Map v = V.file("versioned_trie_v3.json");
       final Value.Map p = V.rows(v, "proofs").stream()
         .filter(r -> V.label(Labels.VtProof.values(), V.str(r, "kind")) == Labels.VtProof.VERSIONS && !V.rows(r, "versions").isEmpty())
         .findFirst().orElseThrow();

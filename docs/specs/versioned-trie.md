@@ -1,6 +1,6 @@
 # dilf4s versioned trie (v1)
 
-Status: normative. Conformance vectors: `shared/vectors/versioned_trie_v2.json`. Code:
+Status: normative. Conformance vectors: `shared/vectors/versioned_trie_v3.json`. Code:
 `xyz.kd5ujc.accumulators.versioned`.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
@@ -56,7 +56,7 @@ and one the pattern refuses is `Malformed` by its `PatternMismatch`, each at the
 the record (§5, decoding order). A key the schema accepts is then refused, as a meaning, by the refusals above (a
 versioned trie's `Key`): `TooManySegments` or `SegmentTooLong`. Every check reads the key at most once, in constant
 stack, so a key of any length is refused in time linear in its length. `InvalidSegment` and `SegmentTooLong` name the segment's position,
-which is normative (`conformance.md` §3); each refusal names the key only by its preview. `versioned_trie_v2.json`'s
+which is normative (`conformance.md` §3); each refusal names the key only by its preview. `versioned_trie_v3.json`'s
 `stateKeys`, `stateKeyBytes` and `namespaces` pin every kind and each order above.
 
 Keys are not hashed (`trie.md` §1), which is what makes namespace and range proofs possible. An application chooses
@@ -132,7 +132,7 @@ batch:
    store serves is one every replica decodes. The delta is weighed as it would be served: the parent head (none for
    the first commit), the head, every upsert with its value and every removed key. That is at most about sixteen
    values of 1 MiB, or many more smaller ones; a larger change is several commits. The `vt-commit` vectors
-   (`shared/vectors/refusals_v2.json`) pin the bound at exactly 2^24 and one over.
+   (`shared/vectors/refusals_v3.json`) pin the bound at exactly 2^24 and one over.
 2. **Recommit.** If the next version is the head's and the expected version is the head's parent, the commit is a
    retry: it succeeds without writing if the batch, applied to the parent's state, gives the head's state root, and is
    refused as a rewrite otherwise. Only the head can be recommitted.
@@ -311,7 +311,7 @@ Transport is out of scope; these are the data and the checks.
   its version key plus the length of its state root. Both limits are integers from 0 to 2^53 − 1, and the totals are
   exact. A chunk that would take a total over its limit is refused before anything in it is kept, with the resource
   (items or bytes), the limit and the total the chunk would reach; on the wire this is `TooLarge` with that limit
-  (`versioned_trie_v2.json`'s `snapshot` `budgets` rows pin each, with the index of the chunk refused). A
+  (`versioned_trie_v3.json`'s `snapshot` `budgets` rows pin each, with the index of the chunk refused). A
   chunk's bytes are first decoded (its wire form, which holds 1 to 1024 items, rule 4, and keys, versions and roots of
   their sizes) and the chunk placed (which kind may come next, rules 1 and 3); then come the item total, its entries'
   other rules (2 or 3), and last the byte total. A caller's chunk given already decoded may be refused by its item

@@ -21,6 +21,7 @@ import (
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/poseidonvectors"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/proofserrors"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/refusalvectors"
+	"github.com/scasplte2/dilf4s/lang/go/core/generated/sigmadilf4svectors"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/sigmarefusalvectors"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/sigmavectors"
 	"github.com/scasplte2/dilf4s/lang/go/core/generated/signingvectors"
@@ -400,6 +401,7 @@ func models() []modelCodec {
 		model("refusal-vectors:refusal-vectors", refusalvectors.DecodeRefusalVectors, refusalvectors.EncodeRefusalVectors),
 		model("refusal-vectors:trie-refusal", refusalvectors.DecodeTrieRefusal, refusalvectors.EncodeTrieRefusal),
 		model("refusal-vectors:vt-refusal", refusalvectors.DecodeVtRefusal, refusalvectors.EncodeVtRefusal),
+		model("sigma-dilf4s-vectors:sigma-dilf4s-vectors", sigmadilf4svectors.DecodeSigmaDilf4sVectors, sigmadilf4svectors.EncodeSigmaDilf4sVectors),
 		model("sigma-refusal-vectors:hex", sigmarefusalvectors.DecodeHex, sigmarefusalvectors.EncodeHex),
 		model("sigma-refusal-vectors:sigma-failure", sigmarefusalvectors.DecodeSigmaFailure, sigmarefusalvectors.EncodeSigmaFailure),
 		model("sigma-refusal-vectors:sigma-outcome", sigmarefusalvectors.DecodeSigmaOutcome, sigmarefusalvectors.EncodeSigmaOutcome),

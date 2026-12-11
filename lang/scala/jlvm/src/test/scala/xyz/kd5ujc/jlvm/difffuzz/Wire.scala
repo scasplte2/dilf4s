@@ -36,7 +36,7 @@ object WireError {
 /**
  * One case of a differential batch: a program (its JSON surface text, or a canonical form's CBOR read by `decode`), the
  * input data and host bindings as JSON surface text, host bindings built with shared parts (`built-value` recipes,
- * `jlvm-vectors.cddl`), and the gas limit (the default, 2^24, when absent). It is a `jlvm_v2.json` input case, plus the
+ * `jlvm-vectors.cddl`), and the gas limit (the default, 2^24, when absent). It is a `jlvm_v3.json` input case, plus the
  * canonical-bytes mode.
  */
 /**
@@ -127,7 +127,7 @@ object FuzzCase {
     }
 
   /**
-   * The case as a `jlvm_v2.json` input row (`jlvm-vectors.cddl` `jlvm-case`, without its outcome), with `form` (hex)
+   * The case as a `jlvm_v3.json` input row (`jlvm-vectors.cddl` `jlvm-case`, without its outcome), with `form` (hex)
    * in place of `program` for a canonical form: what a finding is written as, and what `--replay` reads.
    */
   def row(c: FuzzCase): Json =
@@ -143,7 +143,7 @@ object FuzzCase {
       c.gasLimit.map(l => "gasLimit" -> l.asJson)
     )
 
-  /** A `jlvm_v2.json` case, or a finding row, as a case; extra fields (an outcome, gas) are ignored. */
+  /** A `jlvm_v3.json` case, or a finding row, as a case; extra fields (an outcome, gas) are ignored. */
   def fromRow(c: HCursor): Either[WireError, FuzzCase] =
     for {
       name <- c.get[String]("name").leftMap(WireError.Json(_))

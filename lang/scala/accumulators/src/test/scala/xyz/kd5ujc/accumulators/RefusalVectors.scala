@@ -27,7 +27,7 @@ import scodec.bits.ByteVector
 import weaver.{Expectations, SimpleIOSuite}
 
 /**
- * Conformance vectors for docs/specs/conformance.md (shared/vectors/refusals_v2.json): calls into the verifiers and the
+ * Conformance vectors for docs/specs/conformance.md (shared/vectors/refusals_v3.json): calls into the verifiers and the
  * versioned trie, each with its outcome, a whole typed refusal (its family's wire view), or "accepted". A case is written as
  * JSON first, and its outcome is what [[run]] gives on that JSON, so the reference reads the cases exactly as every
  * SDK's loader does. Heavy inputs are recipes (`BuiltValues`), built with sharing and never encoded here.
@@ -56,7 +56,7 @@ object RefusalVectors {
 
   type H = Sha256
 
-  val path: Path = Paths.get("shared", "vectors", "refusals_v2.json")
+  val path: Path = Paths.get("shared", "vectors", "refusals_v3.json")
 
   // ---------------------------------------------------------------------------------------------------- outcomes
 
@@ -1509,7 +1509,7 @@ object RefusalVectors {
         )
       })
       .map { cs =>
-        Json.obj("spec" -> "docs/specs/conformance.md".asJson, "version" -> 2.asJson, "hash" -> "SHA-256".asJson, "cases" -> cs.asJson)
+        Json.obj("spec" -> "docs/specs/conformance.md".asJson, "version" -> 3.asJson, "hash" -> "SHA-256".asJson, "cases" -> cs.asJson)
       }
 
   def render: IO[String] = build.map(_.spaces2 + "\n")

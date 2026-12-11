@@ -271,7 +271,7 @@ func EncodeSigmaRefusalVectors(x SigmaRefusalVectors, at core.Encoding) (core.Va
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(2, inner)
+	f1, err := core.EncodeLiteralInt(3, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -299,7 +299,7 @@ func DecodeSigmaRefusalVectors(v core.Value) (SigmaRefusalVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/sigma.md"}); err != nil {
 		return SigmaRefusalVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 3}); err != nil {
 		return SigmaRefusalVectors{}, err
 	}
 	f2, err := core.Required(f, "cases", core.VecOf[SigmaRefusal]{Lo: 0, Hi: core.None[int](), Elem: SigmaRefusalCodec{}})

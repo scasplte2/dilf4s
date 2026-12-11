@@ -22,8 +22,8 @@ use dilf4s_core::codec::{Model, ToCborError};
 use dilf4s_core::error::PathSegment;
 use dilf4s_core::generated::{
     bloom_vectors, canonical_vectors, crypto, diagnostic_vectors, jlvm, jlvm_vectors, kes_vectors, merkle,
-    merkle_vectors, poseidon_vectors, refusal_vectors, sigma_refusal_vectors, sigma_vectors, signing_vectors,
-    trie_vectors, versioned_trie_vectors, vrf_vectors, zk_jlvm_vectors, zk_vectors,
+    merkle_vectors, poseidon_vectors, refusal_vectors, sigma_dilf4s_vectors, sigma_refusal_vectors, sigma_vectors,
+    signing_vectors, trie_vectors, versioned_trie_vectors, vrf_vectors, zk_jlvm_vectors, zk_vectors,
 };
 use dilf4s_core::{Preview, Value, json};
 
@@ -36,21 +36,21 @@ type Check = fn(&Value) -> Result<Value, String>;
 
 const SCHEMAS: [(&str, Check); 17] = [
     ("bloom_v1.json", round_trip::<bloom_vectors::BloomVectors>),
-    ("canonical_encoding_v2.json", round_trip::<canonical_vectors::CanonicalVectors>),
+    ("canonical_encoding_v3.json", round_trip::<canonical_vectors::CanonicalVectors>),
     ("diagnostics_v1.json", round_trip::<diagnostic_vectors::DiagnosticVectors>),
-    ("jlvm_v2.json", round_trip::<jlvm_vectors::JlvmVectors>),
+    ("jlvm_v3.json", round_trip::<jlvm_vectors::JlvmVectors>),
     ("kes_v2.json", round_trip::<kes_vectors::KesVectors>),
-    ("merkle_v2.json", round_trip::<merkle_vectors::MerkleVectors>),
+    ("merkle_v3.json", round_trip::<merkle_vectors::MerkleVectors>),
     ("poseidon_v1.json", round_trip::<poseidon_vectors::PoseidonVectors>),
-    ("refusals_v2.json", round_trip::<refusal_vectors::RefusalVectors>),
-    ("sigma_dilf4s_v1.json", round_trip::<sigma_vectors::SigmaVectors>),
-    ("sigma_refusals_v2.json", round_trip::<sigma_refusal_vectors::SigmaRefusalVectors>),
+    ("refusals_v3.json", round_trip::<refusal_vectors::RefusalVectors>),
+    ("sigma_dilf4s_v2.json", round_trip::<sigma_dilf4s_vectors::SigmaDilf4sVectors>),
+    ("sigma_refusals_v3.json", round_trip::<sigma_refusal_vectors::SigmaRefusalVectors>),
     ("sigma_v1.json", round_trip::<sigma_vectors::SigmaVectors>),
-    ("signing_v2.json", round_trip::<signing_vectors::SigningVectors>),
-    ("trie_v2.json", round_trip::<trie_vectors::TrieVectors>),
-    ("versioned_trie_v2.json", round_trip::<versioned_trie_vectors::VersionedTrieVectors>),
+    ("signing_v3.json", round_trip::<signing_vectors::SigningVectors>),
+    ("trie_v3.json", round_trip::<trie_vectors::TrieVectors>),
+    ("versioned_trie_v3.json", round_trip::<versioned_trie_vectors::VersionedTrieVectors>),
     ("vrf_v2.json", round_trip::<vrf_vectors::VrfVectors>),
-    ("zk_jlvm_v2.json", round_trip::<zk_jlvm_vectors::ZkJlvmVectors>),
+    ("zk_jlvm_v3.json", round_trip::<zk_jlvm_vectors::ZkJlvmVectors>),
     ("zk_v2.json", round_trip::<zk_vectors::ZkVectors>),
 ];
 
@@ -80,7 +80,7 @@ fn every_vector_file_round_trips_through_its_type() {
 
 #[test]
 fn a_schema_violation_names_the_failing_path() {
-    let Value::Map(file) = json::parse(&read_vectors("merkle_v2.json")).expect("JSON") else { panic!("a map") };
+    let Value::Map(file) = json::parse(&read_vectors("merkle_v3.json")).expect("JSON") else { panic!("a map") };
     let not_hex = Value::array(vec![Value::text("zz")]).expect("an array");
     let entries =
         file.into_entries().into_iter().map(|(k, v)| if k == "leaves" { (k, not_hex.clone()) } else { (k, v) });

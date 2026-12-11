@@ -1,4 +1,4 @@
-//! `shared/vectors/trie_v2.json` (the prover byte for byte, and the verifiers), the JLVM-shaped verifiers, and
+//! `shared/vectors/trie_v3.json` (the prover byte for byte, and the verifiers), the JLVM-shaped verifiers, and
 //! malformed, invalid and uncovered proofs.
 
 #![allow(
@@ -110,7 +110,7 @@ fn tags_match_core() {
 
 #[test]
 fn node_hashes_and_empty_root() {
-    let v: TrieVectors = load("trie_v2.json");
+    let v: TrieVectors = load("trie_v3.json");
     let t = TrieHashing::<H>::new();
     assert_eq!(t.empty(), d(&v.empty_root));
     let leaf = &v.node_hashes.leaf;
@@ -123,7 +123,7 @@ fn node_hashes_and_empty_root() {
 
 #[test]
 fn fixtures() {
-    let v: TrieVectors = load("trie_v2.json");
+    let v: TrieVectors = load("trie_v3.json");
     let t = TrieHashing::<H>::new();
     let (mut lookups, mut prefixes, mut ranges, mut proved) = (0, 0, 0, 0);
     for f in &v.fixtures {
@@ -658,7 +658,7 @@ fn structural_checks() {
 
 #[test]
 fn tampered_vector_proofs_are_root_mismatches() {
-    let v: TrieVectors = load("trie_v2.json");
+    let v: TrieVectors = load("trie_v3.json");
     let t = TrieHashing::<H>::new();
     for f in &v.fixtures {
         let mode = mode_of(&f.mode);
@@ -792,7 +792,7 @@ const MALFORMED: [&str; 18] = [
 /// is exactly the one the row records whole, the reference's (`TrieVectors.scala`).
 #[test]
 fn malformed_vectors() {
-    let v: TrieVectors = load("trie_v2.json");
+    let v: TrieVectors = load("trie_v3.json");
     let t = TrieHashing::<H>::new();
     assert_eq!(
         v.malformed.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),

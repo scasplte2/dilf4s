@@ -1,6 +1,6 @@
 # dilf4s signatures and key derivation (v1)
 
-Status: normative. Conformance vectors: `shared/vectors/signing_v2.json`.
+Status: normative. Conformance vectors: `shared/vectors/signing_v3.json`.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
 All byte strings are written in hex. `‖` is concatenation. `LE`/`BE` are little/big-endian. `L` is the order of the
@@ -253,7 +253,7 @@ the ethereum/bls12-381-tests v0.1.2 suite and with tessellation-bls.
     parent as a key.
 
   A key is `I2OSP(SK, 32)`, this scheme's secret key encoding. EIP-2333 has hardened children only: no public
-  derivation exists. The `eip2333` section of `signing_v2.json` holds EIP-2333's four test cases (its "Test Case 0" to
+  derivation exists. The `eip2333` section of `signing_v3.json` holds EIP-2333's four test cases (its "Test Case 0" to
   "Test Case 3", each a seed, its master key, a child index and the child key), whose keys the EIP writes as decimal
   integers and the vectors as `I2OSP(SK, 32)`, and the refusals above. The EIP's fifth vector, "Test Vector with
   Intermediate values", is test case 0 with its Lamport keys and `compressed_lamport_PK`, which no implementation

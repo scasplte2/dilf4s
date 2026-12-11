@@ -1,4 +1,4 @@
-//! The `ecrecover` section of `shared/vectors/signing_v2.json` (`jlvm.md` §6), without the `sign` feature (the SP1
+//! The `ecrecover` section of `shared/vectors/signing_v3.json` (`jlvm.md` §6), without the `sign` feature (the SP1
 //! guest's build): every recovery gives the row's address, `noKey` or its whole refusal, and so does every public key's
 //! address.
 
@@ -59,7 +59,7 @@ const fn reason(e: &CryptoError) -> Option<&EcrecoverError> {
 
 #[test]
 fn recoveries() {
-    let v: SigningVectors = load("signing_v2.json");
+    let v: SigningVectors = load("signing_v3.json");
     let rows = &v.ecrecover.recoveries;
     assert_eq!(rows.len(), 38, "recovery rows");
     for row in rows {
@@ -73,7 +73,7 @@ fn recoveries() {
 
 #[test]
 fn public_keys() {
-    let v: SigningVectors = load("signing_v2.json");
+    let v: SigningVectors = load("signing_v3.json");
     let rows = &v.ecrecover.public_keys;
     assert_eq!(rows.len(), 34, "public-key rows");
     for row in rows {
@@ -88,7 +88,7 @@ fn public_keys() {
 /// Every kind of `ecrecover-error`, and of its key fault, has a row.
 #[test]
 fn every_ecrecover_refusal_kind_has_a_row() {
-    let v: SigningVectors = load("signing_v2.json");
+    let v: SigningVectors = load("signing_v3.json");
     let refusals: Vec<&EcrecoverError> = v
         .ecrecover
         .recoveries

@@ -37,7 +37,7 @@ public class ProofVectorsTest {
 
   @Test
   void merkle() throws IOException {
-    final Value.Map m = file("merkle_v2.json");
+    final Value.Map m = file("merkle_v3.json");
     final List<byte[]> leaves = items(get(m, "leaves")).stream().map(v -> hex(text(v))).toList();
     final List<byte[]> hashes = items(get(m, "leafHashes")).stream().map(v -> hex(text(v))).toList();
     final List<Value.Map> trees = rows(m, "trees");
@@ -128,7 +128,7 @@ public class ProofVectorsTest {
 
   @Test
   void trie() throws IOException {
-    final Value.Map t = file("trie_v2.json");
+    final Value.Map t = file("trie_v3.json");
     final Trie.KeyMode any = ok(Trie.fixed(2), "fixed");
     same(hexAt(t, "emptyRoot"), ok(Trie.root(SHA256, any, List.of()), "empty"), "the empty root");
     final List<Value.Map> fixtures = rows(t, "fixtures");
@@ -183,7 +183,7 @@ public class ProofVectorsTest {
    */
   @Test
   void trieProver() throws IOException {
-    final List<Value.Map> fixtures = rows(file("trie_v2.json"), "fixtures");
+    final List<Value.Map> fixtures = rows(file("trie_v3.json"), "fixtures");
     final List<String> produced = fixtures.stream().map(f -> {
       final String name = str(f, "name");
       final Trie.KeyMode mode = mode(map(get(f, "mode")));
@@ -204,7 +204,7 @@ public class ProofVectorsTest {
 
   @Test
   void versionedTrie() throws IOException {
-    final Value.Map v = file("versioned_trie_v2.json");
+    final Value.Map v = file("versioned_trie_v3.json");
     final int width = (int) num(v, "width");
     final byte[] root = hexAt(v, "root");
     final Value.Map head = map(get(v, "head"));
@@ -350,10 +350,10 @@ public class ProofVectorsTest {
     };
   }
 
-  /** The version key width of {@code refusals_v2.json}'s versioned trie: a version is a long. */
+  /** The version key width of {@code refusals_v3.json}'s versioned trie: a version is a long. */
   private static final int REFUSAL_WIDTH = Long.BYTES;
 
-  /** Why the binding runs no call for a case of {@code refusals_v2.json}. */
+  /** Why the binding runs no call for a case of {@code refusals_v3.json}. */
   private enum Unbound {
     /**
      * It has no call for the check: the versioned trie's value check, chunk and delta decoding, replica and commit, and
@@ -548,13 +548,13 @@ public class ProofVectorsTest {
   }
 
   /**
-   * {@code refusals_v2.json}: every case the binding has a call for gives its row's outcome whole. The cases of a check
+   * {@code refusals_v3.json}: every case the binding has a call for gives its row's outcome whole. The cases of a check
    * it has no call for, and the Merkle cases it answers another way ({@link Unbound}, by exact name), are left out and
    * counted; the Scala reference replays each of them whole ({@code RefusalVectors}).
    */
   @Test
   void refusals() throws IOException {
-    final List<Value.Map> cases = rows(file("refusals_v2.json"), "cases");
+    final List<Value.Map> cases = rows(file("refusals_v3.json"), "cases");
     final List<Value.Map> bound = cases.stream().filter(c -> unbound(c).isEmpty()).toList();
     assertAll(Stream.concat(
       Stream.<Executable>of(

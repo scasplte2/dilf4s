@@ -19,6 +19,7 @@ export * as poseidon from "./poseidon.js";
 export * as poseidonVectors from "./poseidon_vectors.js";
 export * as proofsErrors from "./proofs_errors.js";
 export * as refusalVectors from "./refusal_vectors.js";
+export * as sigmaDilf4sVectors from "./sigma_dilf4s_vectors.js";
 export * as sigmaRefusalVectors from "./sigma_refusal_vectors.js";
 export * as sigmaVectors from "./sigma_vectors.js";
 export * as signingVectors from "./signing_vectors.js";

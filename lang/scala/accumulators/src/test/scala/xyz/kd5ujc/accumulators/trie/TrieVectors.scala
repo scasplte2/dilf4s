@@ -19,7 +19,7 @@ import weaver.SimpleIOSuite
 /** Conformance vectors for docs/specs/trie.md: roots, encoded proofs, and the answers each proof must give. */
 object TrieVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "trie_v2.json")
+  val path: Path = Paths.get("shared", "vectors", "trie_v3.json")
 
   private val T = TrieHashing[Sha256]
 
@@ -256,7 +256,7 @@ object TrieVectors {
     val variable3 = orDie(KeyMode.variable(3))
     Json.obj(
       "spec"      -> "docs/specs/trie.md".asJson,
-      "version"   -> 2.asJson,
+      "version"   -> 3.asJson,
       "hash"      -> "SHA-256".asJson,
       "emptyRoot" -> T.empty.hex.asJson,
       "nodeHashes" -> Json.obj(

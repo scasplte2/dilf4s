@@ -1,7 +1,7 @@
 ;# import jlvm-errors as errors
 ;# import jlvm as jlvm
 ;# import codec-errors as codec
-; Schema of shared/vectors/jlvm_v2.json (conformance vectors for docs/specs/jlvm.md, language v1, gas schedule v1).
+; Schema of shared/vectors/jlvm_v3.json (conformance vectors for docs/specs/jlvm.md, language v1, gas schedule v1).
 ; Each case is a program in the strict surface and its input data, both as JSON surface text, evaluated with the
 ; case's host bindings (none if absent; each value is JSON surface text, or, under "built", a value built with shared
 ; parts), its gas limit (the file's gasLimit if absent) and the default schedule. The program's text is read first,
@@ -11,7 +11,7 @@
 
 jlvm-vectors = {
   "spec": "docs/specs/jlvm.md",
-  "version": 2,
+  "version": 3,
   ; the JLVM language version the cases run under (jlvm.md)
   "language": 1,
   ; the gas schedule version the cases run under (jlvm.md section 7)

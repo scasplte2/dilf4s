@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/merkle.md",
-  "version" : 2,
+  "version" : 3,
   "hash" : "SHA-256",
   "leaves" : [
     "",
