@@ -81,6 +81,20 @@ pub enum VectorError {
         /// Why.
         cause: HashError,
     },
+    /// A row's program CBOR (`programCbor`) is not hex.
+    ProgramCborHex {
+        /// The row.
+        row: String,
+        /// Why.
+        cause: HashError,
+    },
+    /// A row's data CBOR (`dataCbor`) is not hex.
+    DataCborHex {
+        /// The row.
+        row: String,
+        /// Why.
+        cause: HashError,
+    },
     /// A row's value is not canonical CBOR.
     ValueCbor {
         /// The row.
@@ -95,8 +109,9 @@ pub enum VectorError {
         /// Why.
         cause: Box<NoStatement>,
     },
-    /// The native statement disagrees with its row: another outcome, or other gas. The row's texts, evaluated
-    /// natively, must use the row's gas, and the statement the gas of the call's canonical CBOR evaluated natively.
+    /// The native statement disagrees with its row: another outcome, or other gas. The row's program and data as it
+    /// gives them, evaluated natively, must use the row's gas, and the statement the gas of the call's canonical CBOR
+    /// evaluated natively.
     Disagrees {
         /// The row.
         row: String,
@@ -106,8 +121,9 @@ pub enum VectorError {
         outcome: Box<JlvmOutcome>,
         /// The row's gas.
         gas_used: u64,
-        /// The gas of the row's program and data texts, evaluated natively.
-        text_gas: u64,
+        /// The gas of the row's program and data as it gives them (its canonical CBOR where it has it, else its
+        /// texts), evaluated natively.
+        row_gas: u64,
         /// The gas of the call's canonical CBOR, evaluated natively.
         cbor_gas: u64,
     },
@@ -159,12 +175,14 @@ impl fmt::Display for VectorError {
             Self::Backend(e) => write!(f, "the JLVM backend: {e}"),
             Self::NoStatement { row, cause } => write!(f, "{row}: no statement: {cause}"),
             Self::ValueHex { row, cause } => write!(f, "{row}: its value's hex: {cause}"),
+            Self::ProgramCborHex { row, cause } => write!(f, "{row}: its program CBOR's hex: {cause}"),
+            Self::DataCborHex { row, cause } => write!(f, "{row}: its data CBOR's hex: {cause}"),
             Self::ValueCbor { row, cause } => write!(f, "{row}: its value is not canonical CBOR: {cause}"),
             Self::ValueDigest { row, cause } => write!(f, "{row}: its value's digest: {cause}"),
-            Self::Disagrees { row, statement, outcome, gas_used, text_gas, cbor_gas } => write!(
+            Self::Disagrees { row, statement, outcome, gas_used, row_gas, cbor_gas } => write!(
                 f,
-                "{row}: the statement {statement:?} disagrees with jlvm_v3.json's {outcome:?} (gas {gas_used}; its \
-                 texts natively {text_gas}, the call's canonical CBOR natively {cbor_gas})"
+                "{row}: the statement {statement:?} disagrees with jlvm_v3.json's {outcome:?} (gas {gas_used}; the \
+                 row as it gives its inputs natively {row_gas}, the call's canonical CBOR natively {cbor_gas})"
             ),
             Self::PublicValues { row, cause } => write!(f, "{row}: the statement's public values: {cause}"),
             Self::ProofHex { row, cause } => write!(f, "{row}: its proof's hex: {cause}"),
@@ -193,7 +211,10 @@ impl core::error::Error for VectorError {
             Self::Backend(e) => Some(e),
             Self::NoStatement { cause, .. } => Some(cause.as_ref()),
             Self::ValueDigest { cause, .. } => Some(cause.as_ref()),
-            Self::ValueHex { cause, .. } | Self::ProofHex { cause, .. } => Some(cause),
+            Self::ValueHex { cause, .. }
+            | Self::ProofHex { cause, .. }
+            | Self::ProgramCborHex { cause, .. }
+            | Self::DataCborHex { cause, .. } => Some(cause),
             Self::Unverified { cause, .. } => Some(cause.as_ref()),
             Self::Render(e) => Some(e),
             Self::NoRow(_) | Self::NoCall(_) | Self::Built { .. } | Self::Disagrees { .. } | Self::Unproved { .. } => {
@@ -517,10 +538,10 @@ fn given_gas(
 
 /// The statement natively, checked against what its row says: the same outcome (error kind and normative fields, or
 /// a value whose commitment digest is the statement's), and the same gas once the inputs are charged as the call gives
-/// them. The row gives the program and the data as text, and the call as the canonical CBOR the guest reads, whose
-/// charges differ (zk-jlvm.md section 1): so the row's texts evaluated natively must use the row's gas, and the
-/// statement the gas of the call's canonical CBOR evaluated natively. A bug native code shares with the guest cannot
-/// pass.
+/// them. The row gives the program and the data as text or as canonical CBOR (`programCbor`, `dataCbor`), and the call
+/// as the canonical CBOR the guest reads, whose charges can differ (zk-jlvm.md section 1): so the row evaluated
+/// natively as it gives them must use the row's gas, and the statement the gas of the call's canonical CBOR evaluated
+/// natively. A bug native code shares with the guest cannot pass.
 pub fn native(jlvm: &Jlvm<Native>, row: &JlvmCase, call: &Call) -> Result<ZkJlvmStatement, VectorError> {
     let s = statement(jlvm, call)
         .map_err(|cause| VectorError::NoStatement { row: row.name.clone(), cause: Box::new(cause) })?;
@@ -535,7 +556,21 @@ pub fn native(jlvm: &Jlvm<Native>, row: &JlvmCase, call: &Call) -> Result<ZkJlvm
             })
         })
         .collect::<Result<BTreeMap<_, _>, _>>()?;
-    let text_gas = given_gas(jlvm, &env, call.gas_limit, Input::Text(&row.program), Input::Text(&row.data));
+    let program_cbor = row
+        .program_cbor
+        .as_deref()
+        .map(hex::decode)
+        .transpose()
+        .map_err(|cause| VectorError::ProgramCborHex { row: row.name.clone(), cause })?;
+    let data_cbor = row
+        .data_cbor
+        .as_deref()
+        .map(hex::decode)
+        .transpose()
+        .map_err(|cause| VectorError::DataCborHex { row: row.name.clone(), cause })?;
+    let program = program_cbor.as_deref().map_or(Input::Text(&row.program), Input::Cbor);
+    let data = data_cbor.as_deref().map_or(Input::Text(&row.data), Input::Cbor);
+    let row_gas = given_gas(jlvm, &env, call.gas_limit, program, data);
     let cbor_gas = given_gas(jlvm, &env, call.gas_limit, Input::Cbor(&call.program), Input::Cbor(&call.data));
     let agrees = match (&row.outcome, &s.outcome) {
         (JlvmOutcome::JlvmValue(v), ZkJlvmOutcome::ZkJlvmResult(r)) => {
@@ -552,13 +587,13 @@ pub fn native(jlvm: &Jlvm<Native>, row: &JlvmCase, call: &Call) -> Result<ZkJlvm
         (JlvmOutcome::JlvmValue(_), ZkJlvmOutcome::ZkJlvmError(_))
         | (JlvmOutcome::JlvmError(_), ZkJlvmOutcome::ZkJlvmResult(_)) => false,
     };
-    if !agrees || text_gas != row.gas_used || s.gas_used != cbor_gas {
+    if !agrees || row_gas != row.gas_used || s.gas_used != cbor_gas {
         return Err(VectorError::Disagrees {
             row: row.name.clone(),
             statement: Box::new(s),
             outcome: Box::new(row.outcome.clone()),
             gas_used: row.gas_used,
-            text_gas,
+            row_gas,
             cbor_gas,
         });
     }
@@ -715,4 +750,37 @@ pub fn check_public_values(v: &ZkJlvmVectors) -> Vec<PublicValuesProblem> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic, reason = "tests fail by panicking")]
+mod tests {
+    use super::*;
+
+    /// A row given as canonical CBOR is checked by the gas of the form it gives, not by its texts', which are charged
+    /// otherwise: its native statement agrees with it, and a row whose gas is not its form's is refused.
+    #[test]
+    fn a_row_given_as_canonical_cbor_is_checked_as_it_gives_its_inputs() {
+        let v: JlvmVectors = load(vectors_dir().join("jlvm_v3.json")).unwrap();
+        let name = "dilf4s input charges: a program and data both given as encodings";
+        let row = v.cases.iter().find(|c| c.name == name).unwrap().clone();
+        assert!(row.program_cbor.is_some() && row.data_cbor.is_some(), "the row gives both as canonical CBOR");
+        let jlvm = dilf4s_zk_cases::call::jlvm().unwrap();
+        let call = call_of(&row, v.gas_limit).unwrap();
+        let texts =
+            given_gas(&jlvm, &BTreeMap::new(), call.gas_limit, Input::Text(&row.program), Input::Text(&row.data));
+        assert_ne!(texts, row.gas_used, "the texts are charged otherwise than the row's encodings");
+        assert_eq!(native(&jlvm, &row, &call).unwrap().gas_used, row.gas_used, "the call reads the row's encodings");
+        let off = JlvmCase { gas_used: row.gas_used + 1, ..row.clone() };
+        match native(&jlvm, &off, &call) {
+            Err(VectorError::Disagrees { row_gas, gas_used, cbor_gas, .. }) => {
+                assert_eq!(
+                    (row_gas, gas_used, cbor_gas),
+                    (row.gas_used, row.gas_used + 1, row.gas_used),
+                    "the gas each way"
+                );
+            }
+            other => panic!("a row whose gas is not its form's: {other:?}"),
+        }
+    }
 }
