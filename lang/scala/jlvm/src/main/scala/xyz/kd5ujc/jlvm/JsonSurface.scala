@@ -5,7 +5,7 @@ import cats.syntax.all._
 import scala.annotation.tailrec
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, CanonicalValue}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, CanonicalValue, TextPattern}
 import xyz.kd5ujc.jlvm.JlvmError._
 
 import scodec.bits.ByteVector
@@ -17,14 +17,12 @@ import scodec.bits.ByteVector
  */
 object JsonSurface {
 
-  private val HexBytes = "0x((?:[0-9a-f]{2})*)".r
-
-  /** The bytes a string denotes in the JSON surface, if it has the `0x`-hex form. */
+  /**
+   * The bytes a string denotes in the JSON surface, if it has the `0x`-hex form: the profile's `0x([0-9a-f]{2})*`, read
+   * once by its validator, never a regular expression, as a text of a program or its input may be of any length.
+   */
   def hexBytes(s: String): Option[ByteVector] =
-    s match {
-      case HexBytes(hex) => ByteVector.fromHex(hex)
-      case _             => None
-    }
+    Option.when(TextPattern.Hex0x.matches(s))(s.substring(2)).flatMap(ByteVector.fromHex(_))
 
   /**
    * Strings in `0x`-hex form become bytes, everywhere in the value (map keys stay text). Total, and stack-safe at any
@@ -106,7 +104,7 @@ object JsonSurface {
   private def hasHexText(todo: List[CanonicalValue]): Boolean =
     todo match {
       case Nil                => false
-      case CText(s) :: rest   => HexBytes.matches(s) || hasHexText(rest)
+      case CText(s) :: rest   => TextPattern.Hex0x.matches(s) || hasHexText(rest)
       case CArray(vs) :: rest => hasHexText(vs.toList ::: rest)
       case (m: CMap) :: rest  => hasHexText(m.entries.valuesIterator.toList ::: rest)
       case _ :: rest          => hasHexText(rest)
