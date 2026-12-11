@@ -392,10 +392,14 @@ function bindingsDigest(entries: readonly (readonly [string, Value])[]): Uint8Ar
 /**
  * The statement a proof of the call commits to (`docs/specs/zk-jlvm.md` section 1): the program and the data as their
  * canonical CBOR, as the guest reads them, so its gas is charged for the encodings, not for the texts the call gave
- * (`docs/specs/jlvm.md` section 7). A program or data whose text does not parse has no canonical form, and the result
- * says its statement is omitted. `undefined` if a digest could not be taken (or its error is no JLVM error's).
+ * (`docs/specs/jlvm.md` section 7). A program or data whose text does not parse has no canonical form, and a binding's
+ * name that is not text (a lone surrogate) no CBOR for the bindings commitment (`zk-jlvm.md` section 2): either way the
+ * result says its statement is omitted, and why. `undefined` if a digest could not be taken (or its error is no JLVM
+ * error's).
  */
 function provedStatement(programText: string, dataText: string, env: readonly (readonly [string, Value])[], bindings: Bindings, gasLimit: number): Readonly<Record<string, unknown>> | undefined {
+  // in the evaluation's order: the names, then the program and the data
+  if (env.some(([name]) => !Value.text(name).ok)) return { omitted: { statement: "BindingName" } };
   const program = parse(programText);
   const data = parseValue(dataText);
   if (!program.ok || !data.ok) return { omitted: { statement: "Unparsed" } };

@@ -5,7 +5,7 @@
  */
 import { PassThrough, Writable } from "node:stream";
 
-import { json, models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { json, models, Preview, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { compile, DEFAULT_GAS_LIMIT, evaluate as evaluateProgram, Input, IO_CHARGES_V2, MAX_GAS_LIMIT, messageOf, NOT_A_JLVM_ERROR, parse, parseValue, toWire, type JlvmError } from "@kd5ujc/dilf4s-jlvm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -126,6 +126,25 @@ describe("the tools", { timeout: 60_000 }, () => {
       warnings: [],
       omitted: { statement: "Unparsed" },
     });
+    // a name that is not text (JSON's \ud800 escape writes one) is the evaluation's BindingName, the first in code-point
+    // order, with no gas, and has no statement
+    const notText = (name: string): JlvmError => ({ kind: "Malformed", reason: { kind: "BindingName", name: Preview.of(name) } });
+    const refusedName = (name: string): Readonly<Record<string, unknown>> => ({
+      ok: true,
+      outcome: { error: { error: "Malformed", ...reasonOf(notText(name)), message: messageOf(notText(name)) } },
+      gasUsed: 0,
+      gasLimit: DEFAULT_GAS_CAP,
+      warnings: [],
+      omitted: { statement: "BindingName" },
+    });
+    expect(reasonOf(notText("\uff00\ud800")), "its wire reason: the name previewed, a lone surrogate as U+FFFD, its WTF-8 length").toStrictEqual({
+      reason: { kind: "Malformed", reason: { kind: "BindingName", name: { head: "\uff00\ufffd", length: 6 } } },
+    });
+    const lone = await evaluate({ program: '{"var": "$a"}', bindings: { a: "1", "\uff00\ud800": "2", "\u{1f600}\ud800": "3" } });
+    expect(lone.structured).toStrictEqual(refusedName("\uff00\ud800"));
+    // before the program is read: a program that does not parse is not reached
+    const first = await evaluate({ program: "{", bindings: { "\ud800": "1" } });
+    expect(first.structured).toStrictEqual(refusedName("\ud800"));
     const binding = await evaluate({ program: "1", bindings: { a: "1", b: "[" } });
     expect(binding.structured).toStrictEqual({
       ok: false,

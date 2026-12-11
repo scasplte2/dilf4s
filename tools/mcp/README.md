@@ -56,7 +56,10 @@ gives:
   CBOR. The statement is a proof's: of the call with its program and data as canonical CBOR, which the guest reads
   (`zk-jlvm.md` section 1), so it charges the encodings' bytes in place of the texts' and its `gasUsed`, and an
   outcome near the limit, can differ from the call's. A program or data whose text does not parse has no canonical
-  form, and so no statement: the result says `"omitted": {"statement": "Unparsed"}`.
+  form, and so no statement: the result says `"omitted": {"statement": "Unparsed"}`. A call that binds a name that is
+  not text (a lone surrogate, as JSON's `\ud800` escape writes one) has none either, as the bindings commitment
+  encodes each name: the evaluation refuses it as `Malformed` `BindingName`, with no gas used, and the result says
+  `"omitted": {"statement": "BindingName"}`.
 
 A program or data that does not parse is the evaluation's `Malformed` or `Limit` error, after the charges the texts'
 lengths take, its typed reason holding the offset of a JSON error. A binding that does not parse is refused before

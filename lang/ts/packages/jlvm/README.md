@@ -47,7 +47,9 @@ if (program.ok && data.ok) {
   `values` and `entries` list in code-point order through the map's code-point view, linear in its weight. What
   leaves the machine is the value it computed, as it is.
 - **Host bindings** are `Bindings` (which can bind a name to null: it then reads as null, where an unbound name is
-  `Malformed`, as in Scala and Rust) or a core `MapValue` (which binds none to null).
+  `Malformed`, as in Scala and Rust) or a core `MapValue` (which binds none to null). A `Bindings` name may hold a lone
+  surrogate, which is not text: `evaluate` refuses the first such name in code-point order as `Malformed`
+  `BindingName`, after the gas limit and before anything is charged, as Scala, Java and Python do.
 - **One table per class.** Strict operations (`ops.ts`) and cryptographic ones (`crypto.ts`) each have a handler table
   typed as a record over the generated `JlvmOp`, so a missing handler does not compile.
 
@@ -101,4 +103,5 @@ The package's tests are in `test/`:
 - `host-maps.test.ts`: host maps updated without listing or copying them, exact through any updates, and programs
   refused before they are read.
 - `api.test.ts`: typed refusals, host bindings and canonical round trips.
+- `host-bindings.test.ts`: a binding's name that is not text, and where its refusal falls in an evaluation.
 - `render.test.ts`: exact rendering.

@@ -208,7 +208,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
         warnings: { type: "array", items: wireWarning },
         statement,
         statementCbor: HEX,
-        omitted: { type: "object", required: ["statement"], properties: { statement: { const: "Unparsed" } }, additionalProperties: false },
+        omitted: { type: "object", required: ["statement"], properties: { statement: { enum: ["Unparsed", "BindingName"] } }, additionalProperties: false },
       },
       // the statement and its CBOR, or why there is none
       oneOf: [{ required: ["statement", "statementCbor"] }, { required: ["omitted"] }],

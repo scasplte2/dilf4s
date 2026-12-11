@@ -4,7 +4,7 @@
  * not a canonical map, which holds no null.
  */
 import { isValue, Preview, type CanonicalError, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
-import { argumentType, close, compareCodePoints, isArrayLength, isReadableArray, isResult, openWith, readGuarded, readStep, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
+import { argumentType, close, compareCodePoints, isArrayLength, isReadableArray, isResult, isWellFormed, openWith, readGuarded, readStep, walksAsArray } from "@kd5ujc/dilf4s-core/internal";
 
 /** The key the constructor takes, private to this module: without it, what it builds is no bindings. */
 const KEY: unique symbol = Symbol("bindings");
@@ -155,3 +155,13 @@ export function isBindings(x: unknown): x is Bindings {
  * digest reads them in that order (`proved.ts`). For this package's own use; the package does not export it.
  */
 export const bindingEntries = (b: Bindings): readonly (readonly [string, Value])[] => entriesOf(b);
+
+/**
+ * The first name of `b` that is not text (it holds a lone surrogate), in code-point order with a lone surrogate as its
+ * own code point, or `undefined`: the entries are sorted in that order, so the first found is the first. One pass over
+ * the names, O(their total length). For this package's own use; the package does not export it.
+ */
+export function firstNotText(b: Bindings): string | undefined {
+  for (const [name] of entriesOf(b)) if (!isWellFormed(name)) return name;
+  return undefined;
+}

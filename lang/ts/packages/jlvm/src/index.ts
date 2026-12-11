@@ -19,12 +19,12 @@
  * Library functions never throw: every failure is a typed result, and an argument of the wrong type (from JavaScript,
  * or a cast) is a `TypeMismatch`, checked before it is read.
  */
-import { isValue, type HostType, type MapValue, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
+import { isValue, Preview, type HostType, type MapValue, type Result, type TypeMismatch, type Value } from "@kd5ujc/dilf4s-core";
 import { argumentType, encodedLengthUpTo, isRevokedProxy, readGuarded, UNBOUNDED } from "@kd5ujc/dilf4s-core/internal";
 
 import { decodeProgram, fromCanonicalValue, isProgram, Program } from "./ast.js";
-import { Bindings, isBindings } from "./bindings.js";
-import { committedError, limit as limitError, messageOf, siteOf, toWire } from "./error.js";
+import { Bindings, firstNotText, isBindings } from "./bindings.js";
+import { committedError, limit as limitError, malformed, messageOf, siteOf, toWire } from "./error.js";
 import { ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed } from "./op.js";
 import type { JlvmError, LimitReason } from "./error.js";
 import { DEFAULT_GAS_LIMIT, LATEST_SCHEDULE, MAX_GAS_LIMIT, SCHEDULE_V2, type GasSchedule } from "./gas.js";
@@ -299,8 +299,8 @@ function admit(limit: number | bigint): Result<number, LimitReason> {
 const refusedOutcome = (r: Refused): Result<Outcome, TypeMismatch> => ({ ok: true, value: { gasUsed: r.gasUsed, result: { ok: false, error: r.error }, warnings: [] } });
 
 /**
- * Evaluates `program` against `data`, in jlvm.md section 7's order: the limit, with no gas used; the program's bytes and
- * then the data's, from their lengths; the program read, then the data, each charge as its reader reaches it; the
+ * Evaluates `program` against `data`, in jlvm.md section 7's order: the limit, then the bindings' names, with no gas used;
+ * the program's bytes and then the data's, from their lengths; the program read, then the data, each charge as its reader reaches it; the
  * program compiled; the run; the result's charge. Each refusal keeps the gas taken before it; out of gas, the whole
  * limit is used.
  *
@@ -309,7 +309,10 @@ const refusedOutcome = (r: Refused): Result<Outcome, TypeMismatch> => ({ ok: tru
  * {@link ChargeBasis}. An argument of the wrong type (a `program` that is none of these, `data` that is neither a
  * canonical value nor an {@link Input}, options whose `env` is neither {@link Bindings} nor a map, a gas limit that is
  * neither a whole number nor a bigint, an unpublished schedule) is a `TypeMismatch`, before anything is read. A gas
- * limit below zero or over {@link MAX_GAS_LIMIT} is an outcome, `Limit` with no gas used.
+ * limit below zero or over {@link MAX_GAS_LIMIT} is an outcome, `Limit` with no gas used; then a binding's name that is
+ * not text (it holds a lone surrogate, which {@link Bindings} can hold and a map cannot) is `Malformed` `BindingName`,
+ * the first such name in code-point order, previewed, with no gas used (jlvm.md section 4.1). A name bound twice is
+ * refused when the {@link Bindings} are made, as `DuplicateKey`.
  */
 export function evaluate(program: Program | Compiled | Input, data: Value | Input, options: EvaluateOptions = {}): Result<Outcome, TypeMismatch> {
   if (!isProgram(program) && !isCompiled(program) && !isInput(program)) return notA("givenProgram", 0);
@@ -319,6 +322,9 @@ export function evaluate(program: Program | Compiled | Input, data: Value | Inpu
   const { env: bindings, gasLimit, schedule } = read.value;
   const admitted = admit(gasLimit);
   if (!admitted.ok) return refusedOutcome({ kind: "Refused", error: limitError(admitted.error), gasUsed: 0 });
+  // a map's keys are text; bindings' names may not be
+  const unbindable = bindings !== undefined && isBindings(bindings) ? firstNotText(bindings) : undefined;
+  if (unbindable !== undefined) return refusedOutcome({ kind: "Refused", error: malformed({ kind: "BindingName", name: Preview.of(unbindable) }), gasUsed: 0 });
   const meter = new Meter(schedule.io ?? IO_FREE, admitted.value);
   const givenProgram: GivenProgram = isInput(program)
     ? { t: "source", given: given(program) }
