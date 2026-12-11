@@ -17,6 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # all history: the citation steps below read a pull request's merges and where their sides forked
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -28,6 +31,19 @@ jobs:
       - run: python3 tools/gas/campaign.py --selftest
       - run: python3 tools/gas/compare.py --selftest
       - run: python3 tools/gas/shape.py --selftest
+      - run: python3 tools/docs/citations.py --selftest
+      - run: python3 tools/docs/citations.py check
+      # a pull request is checked out as the merge of its head (HEAD^2) onto its target (HEAD^1). follow carries every
+      # citation through the pull request's own change, from the target whatever base.sha says. races fails a citation
+      # the pull request wrote whose code the target moved since the branch was based, and one a merge inside the
+      # branch (an integration batch) made wrong; a branch merely behind its target is not failed for the target's
+      # changes. A squash or rebase landing is checked only by this run, against the target as it was then: main's
+      # protection does not require a branch to be up to date before it lands (strict: false), and requiring it would
+      # close that gap
+      - if: github.event_name == 'pull_request'
+        run: python3 tools/docs/citations.py follow HEAD^1
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: python3 tools/docs/citations.py races HEAD^1
       # clean first: the sbt-scalafmt incremental cache can report false passes. The same run prints the JLVM's test
       # classpath, which the difffuzz job runs on
       - run: |

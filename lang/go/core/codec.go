@@ -100,6 +100,23 @@ func (e Encoding) drop(w uint64) error {
 	return nil
 }
 
+// entries reports whether a map of n entries can fit, its own node charged: each entry weighs at least 2, a kept one
+// against the budget (its value and its key) and a dropped one against the allowance (its key and its null), so a map
+// of more than ⌊b/2⌋ + ⌊a/2⌋ entries, for the budget b and the allowance a left, is refused as the budget's TooLarge,
+// in O(1), before any key is read (docs/specs/canonical-encoding.md section 2). No map within that count is refused
+// here.
+func (e Encoding) entries(n int) error {
+	kept, dropped := uint64(0), uint64(0)
+	if e.tally != nil {
+		kept, dropped = e.tally.kept, e.tally.dropped
+	}
+	most := (e.budget()-kept)/2 + (max(e.budget(), DefaultEncodingWeight)-dropped)/2
+	if n < 0 || uint64(n) > most {
+		return e.tooLarge()
+	}
+	return nil
+}
+
 // text is the text leaf build makes of s, refused by its length (a text weighs its length and one) before build
 // validates it, so a text past the budget costs no more than the check.
 func (e Encoding) text(s string, build func(string) (Value, error)) (Value, error) {
@@ -967,9 +984,13 @@ func encodeTextMap[T any](m TextMap[T], at Encoding, value Codec[T]) (Value, err
 	if err != nil {
 		return Value{}, err
 	}
-	// the map's own node, then each key once its value is encoded: kept with it, or dropped with a null. A key is
-	// charged by its length before it is validated, as a text is (a dropped one too, as Map validates every key).
+	// the map's own node, then its count, before any key is read, then each key once its value is encoded: kept with
+	// it, or dropped with a null. A key is charged by its length before it is validated, as a text is (a dropped one
+	// too, as Map validates every key).
 	if err := inner.charge(1); err != nil {
+		return Value{}, err
+	}
+	if err := inner.entries(len(m.keys)); err != nil {
 		return Value{}, err
 	}
 	ks := make([]string, 0, min(len(m.keys), 1024))
@@ -1499,7 +1520,8 @@ func (c VecOf[T]) Decode(v Value) ([]T, error) {
 }
 
 // TextMapCodec is a map with arbitrary text keys and values of one type (CDDL { * text => T }), held as a TextMap, each
-// value read and written by Value. Its misuse is Value's, so an empty map never hides it.
+// value read and written by Value in the canonical order of the encoded keys, the TextMap's own (canonical-encoding.md
+// section 2). Its misuse is Value's, so an empty map never hides it.
 type TextMapCodec[T any] struct {
 	Value Codec[T]
 }

@@ -20,6 +20,7 @@ import xyz.kd5ujc.dilf4s.error.EncodeError;
 import xyz.kd5ujc.dilf4s.error.HashError;
 import xyz.kd5ujc.dilf4s.error.Preview;
 import xyz.kd5ujc.dilf4s.error.RenderError;
+import xyz.kd5ujc.dilf4s.error.SchemaReason;
 
 /** {@code shared/vectors/canonical_encoding_v2.json}, every section, through the Java API. */
 public class CanonicalVectorsTest {
@@ -183,6 +184,66 @@ public class CanonicalVectorsTest {
         }
       }
     });
+  }
+
+  /** A value outside 0..0, by its bit length: the typed encoder's refusal of it. */
+  private static Value outside(long bits) {
+    final Optional<SchemaReason.IntegerBound> zero = Optional.of(new SchemaReason.IntegerBound.Exact(java.math.BigInteger.ZERO));
+    return ErrorWire.canonical(new CanonicalError.TypeMismatch(new SchemaReason.IntegerRange(false, bits, zero, zero)));
+  }
+
+  /** A row's recorded outcome and output, as compared: the outcome's refusal or "accepted", and the output if any. */
+  private record Recorded(Value outcome, Optional<Value> output) {}
+
+  private static Recorded refusedAs(String member, Value refusal) {
+    return new Recorded(ok(Value.map(java.util.Map.of(member, refusal)), "a refusal's row"), Optional.empty());
+  }
+
+  /**
+   * {@code typedMaps}: a typed encoder's text-keyed map of integers in 0..0, or of maps of nulls (canonical-encoding.md
+   * section 2). The binding has no call for a typed codec a caller chooses, only each family's own models, so every row
+   * is left out, by exact name, with its whole recorded outcome and output; the Scala reference it binds runs them all.
+   */
+  @Test
+  void typedMapsAreLeftOutWithTheirWholeOutcome() {
+    final Recorded tooLarge1 = refusedAs("encodeError", ErrorWire.encode(new EncodeError.TooLarge(1)));
+    final Recorded tooLarge3 = refusedAs("encodeError", ErrorWire.encode(new EncodeError.TooLarge(3)));
+    final Recorded tooLarge7 = refusedAs("encodeError", ErrorWire.encode(new EncodeError.TooLarge(7)));
+    final Recorded tooLarge20 = refusedAs("encodeError", ErrorWire.encode(new EncodeError.TooLarge(20)));
+    final java.util.Map<String, Recorded> excluded = java.util.Map.ofEntries(
+      java.util.Map.entry("two values refused: the shorter key's, though code-point order puts it last", refusedAs("error", outside(3))),
+      java.util.Map.entry("two values refused, the shorter key given first: the shorter key's", refusedAs("error", outside(3))),
+      java.util.Map.entry("two values refused under keys of one UTF-8 length: the first in code-point order", refusedAs("error", outside(3))),
+      java.util.Map.entry("a key's UTF-8 length, not its UTF-16 length: 3 bytes before 4", refusedAs("error", outside(1))),
+      java.util.Map.entry("code-point order, not UTF-16 order: U+E000 before U+10000", refusedAs("error", outside(1))),
+      java.util.Map.entry("the budget passed at the shorter key's value, before the longer key's refused value", tooLarge1),
+      java.util.Map.entry("the budget passed at the shorter key, before the longer key's refused value", tooLarge3),
+      java.util.Map.entry("the longer key's refused value, once the shorter key fits", refusedAs("error", outside(1))),
+      java.util.Map.entry("the shorter key's refused value, before the budget passed at the longer key", refusedAs("error", outside(3))),
+      java.util.Map.entry(
+        "every value within it, at its weight: accepted, the keys in the encoded order",
+        new Recorded(textValue(Labels.Accepted.ACCEPTED.wire()), Optional.of(textValue("a2617a0062616100")))
+      ),
+      java.util.Map.entry("every value within it, one under its weight: the longer key passes the budget", tooLarge7),
+      java.util.Map.entry("a map past the entries its budget and allowance left can hold: refused by its count, the budget", tooLarge20),
+      java.util.Map.entry(
+        "a map within the entries its budget and allowance left can hold: the allowance passed at its third dropped key",
+        refusedAs("encodeError", ErrorWire.encode(new EncodeError.TooLarge(1 << 24)))
+      ),
+      java.util.Map.entry(
+        "nulls that spend the allowance exactly: accepted, each dropped",
+        new Recorded(textValue(Labels.Accepted.ACCEPTED.wire()), Optional.of(textValue("a26161a06162a0")))
+      )
+    );
+    final List<Value.Map> rows = rows(vectors, "typedMaps");
+    assertAll(
+      () -> assertEquals(14, rows.size(), "typedMaps rows, every one left out"),
+      () -> assertEquals(excluded.keySet(), rows.stream().map(r -> str(r, "name")).collect(java.util.stream.Collectors.toSet()), "the rows left out, by name")
+    );
+    assertAll(
+      "typedMaps",
+      rows.stream().map(r -> () -> assertEquals(excluded.get(str(r, "name")), new Recorded(get(r, "outcome"), r.get("output")), str(r, "name") + ": left out, its whole outcome and output"))
+    );
   }
 
   /** An outcome as compared: an accepted encoding or digest as hex, or the refusal itself. */

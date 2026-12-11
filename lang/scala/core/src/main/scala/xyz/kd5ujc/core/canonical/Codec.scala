@@ -306,8 +306,9 @@ object Codec {
    *   - an array: its level ([[nested]]) and its length against the schema, then its own node, its length against the
    *     room left (each element weighs at least 1) and against the ceiling's reach ([[Cbor.arrayFits]]), then each
    *     element in order, a null kept by the array and charged here;
-   *   - a map: its level, its own node, then each value in the order taken ([[valueOrder]]) and after it its key: kept,
-   *     by its length, or dropped with a null and charged to the allowance;
+   *   - a map: its level, its own node, its count against the budget and allowance left ([[holds]]), then each value
+   *     in the encoded keys' order ([[valueOrder]]) and after it its key: kept, by its length, or dropped with a null
+   *     and charged to the allowance;
    *   - a record: its level, then each field in order, and once they are built its own node and kept keys, then its
    *     null fields with their keys, which its map drops, to the allowance;
    *   - the root: a null, and the value's weight once more against the budget.
@@ -359,8 +360,8 @@ object Codec {
         nested(level) match {
           case Left(e) => e.asLeft
           case Right(inner) =>
-            if (fits(kept, 1L, budget)) encoded(Node.Values(value, valueOrder(m), inner, Nil), open, kept + 1L, dropped, budget)
-            else tooLarge(budget)
+            if (!fits(kept, 1L, budget) || !holds(m.size, kept + 1L, dropped, budget)) tooLarge(budget)
+            else encoded(Node.Values(value, valueOrder(m), inner, Nil), open, kept + 1L, dropped, budget)
         }
 
       case Node.Values(value, rest, inner, built) =>
@@ -419,10 +420,20 @@ object Codec {
     }
 
   /**
-   * The order a map's values are taken in, each value's key charged after it: the map's own (UTF-16) order
-   * (canonical-encoding.md fixes none: `parity.md` GAP-60).
+   * The order a map's values are taken in, each value's key charged after it: the canonical order of the encoded keys
+   * (the shorter UTF-8 first, then code-point order: `canonical-encoding.md` section 2), from [[EncodedOrder]], each
+   * key measured once as the heap is built and each entry put in order only when it is reached.
    */
-  private def valueOrder[A](m: CanonicalEntries[A]): LinearSeq[(String, A)] = m.toList
+  private def valueOrder[A](m: CanonicalEntries[A]): LinearSeq[(String, A)] = EncodedOrder.of(m.iterator)
+
+  /**
+   * Whether a map of `n` entries fits once its own node is charged (`kept` included): each entry weighs at least 2, a
+   * kept one against the budget (its value and its key) and a dropped one against the allowance (its key and its null),
+   * so a map of more than ⌊b/2⌋ + ⌊a/2⌋ entries, for the budget b and the allowance a left, is refused as the budget's
+   * `TooLarge`, in O(1), before any key is read (`canonical-encoding.md` section 2). No map within that count is.
+   */
+  private def holds(n: Int, kept: Long, dropped: Long, budget: Long): Boolean =
+    n.toLong <= (budget - kept) / 2L + (allowance(budget) - dropped) / 2L
 
   /** The refusal past `budget`, its limit the budget as applied. */
   private def tooLarge(budget: Long): Either[Refusal, CanonicalValue] = (Cbor.TooLarge(budget.toInt): Refusal).asLeft
@@ -460,7 +471,8 @@ object Codec {
   /**
    * A text's weight (one node and its length as charged, [[Utf16.chargedLength]]), measured only when its UTF-16
    * length, which is no more than that length, fits `left`: past it, the weight of that length, which is refused as the
-   * measured one would be, so a text past the budget is never scanned.
+   * measured one would be, so a text past the budget is never scanned here. A map key has been scanned once already, as
+   * its map took the encoded keys' order ([[EncodedOrder]]), before the first value.
    */
   private def textWeight(s: String, left: Long): Long = {
     val lower = sized(s.length.toLong)
@@ -658,12 +670,12 @@ object Codec {
 
   /**
    * A map with arbitrary text keys and values of one type (CDDL `{ * text => T }`). Its keys are the caller's, so it is
-   * ordered, never hashed. Its values are encoded in the map's own order ([[valueOrder]]), each once the one before it
-   * is built, so none past the first refusal is encoded (`canonical-encoding.md` fixes no order: `parity.md` GAP-60);
-   * they are decoded in the canonical order of the encoded keys (the shorter UTF-8 first, then code-point order), the
-   * order the encoding writes them in, as Rust and Go read them, so the first refusal is the first in that order. Its
-   * own node is charged as it opens, then each value, then its key: kept with it (charged by its length), or dropped
-   * with a null, charged apart ([[encoded]]).
+   * ordered, never hashed. Its values are encoded, and decoded, in the canonical order of the encoded keys (the shorter
+   * UTF-8 first, then code-point order: `canonical-encoding.md` section 2), the order the encoding writes them in and
+   * every SDK takes them in, whatever the map's own order: each is taken from [[EncodedOrder]] ([[valueOrder]]) once
+   * the one before it is built, so the first refusal is the first in that order and none past it is encoded. Its own
+   * node is charged as it opens, then its count ([[holds]]), before any key is read or ordered, then each value, then
+   * its key: kept with it (charged by its length), or dropped with a null, charged apart ([[encoded]]).
    */
   def textMap[A](value: Codec[A]): Codec[CanonicalEntries[A]] =
     leveled(

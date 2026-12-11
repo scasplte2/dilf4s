@@ -800,9 +800,9 @@ mod tests {
     use crate::value::{IntegerTooWide, MAX_DEPTH, NumberError, bit_length};
 
     /// The consecutive Jacobsthal numbers `(J(k + 1), J(k))`, `J(k + 1) = J(k) + 2 J(k - 1)`, with `J(k + 1)` exactly
-    /// `bits` wide: coprime, and the binary gcd's worst case for their width, since each of its iterations subtracts,
-    /// shifts out one bit and leaves the pair before. (Fibonacci neighbours, Euclid's worst case, take about 0.7 times
-    /// as long.)
+    /// `bits` wide: coprime, and a worst case of the binary gcd for their width, since each of its iterations
+    /// subtracts, shifts out one bit and leaves the pair before. (Fibonacci neighbours, Euclid's worst case, take about
+    /// 0.7 times as long.)
     fn jacobsthal(bits: u64) -> (BigInt, BigInt) {
         let (mut a, mut b) = (BigInt::one(), BigInt::one());
         while (&a * 2u8 + &b).bits() <= bits {

@@ -15,8 +15,8 @@ use dilf4s_core::{MAX_RATIONAL_BITS, Value, cbor};
 use num_bigint::BigInt;
 use num_traits::One;
 
-/// The consecutive Jacobsthal numbers `(J(k + 1), J(k))` with `J(k + 1)` exactly `bits` wide: the binary gcd's worst
-/// case for their width.
+/// The consecutive Jacobsthal numbers `(J(k + 1), J(k))` with `J(k + 1)` exactly `bits` wide: a worst case of the
+/// binary gcd for their width.
 fn jacobsthal(bits: u64) -> (BigInt, BigInt) {
     let (mut a, mut b) = (BigInt::one(), BigInt::one());
     while (&a * 2u8 + &b).bits() <= bits {

@@ -8,14 +8,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalWire.given
 import xyz.kd5ujc.core.hash.{DomainTag, Sha256, TaggedHash}
-import xyz.kd5ujc.models.canonical_vectors.{
-  CanonicalJsonRejected,
-  CanonicalLimitEncodeRefusal,
-  CanonicalLimitEncoding,
-  CanonicalLimitOutcome,
-  CanonicalLimitRenderRefusal,
-  CanonicalVectors
-}
+import xyz.kd5ujc.models.canonical_vectors._
 import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.{codec_errors => wire}
 import xyz.kd5ujc.test.fixture
@@ -158,8 +151,40 @@ object CanonicalWireSuite extends SimpleIOSuite {
           .same(r.name -> expected, r.name -> outcome)
           .and(expect.same(r.name -> unbudgeted.map(_ => expected), r.name -> unbudgeted))
       }
-      (json ++ cbor ++ render ++ limits).foldLeft(
-        expect.same((67, 80, 3, 28), (json.size, cbor.size, render.size, limits.size))
+      // a typed encoder's text-keyed map (canonical-encoding.md section 2), of integers in 0..0 or of maps of nulls: the
+      // entries, in maps that keep them in UTF-16 order whatever order the row gives them in, give the row's outcome,
+      // the refusal of a map's count as it opens or the first refusal in the canonical order of the encoded keys, whole,
+      // or its encoding exactly
+      val zeros = Codec.textMap(Codec.longIn(0L, 0L))
+      val nullMaps = Codec.textMap(Codec.textMap(Codec.any))
+      def typedOutcome(result: Either[Codec.Refusal, CanonicalValue]): (CanonicalTypedMapOutcome, Option[String]) =
+        (result match {
+          case Left(e: CanonicalError) => CanonicalTypedMapRefusal(project[CanonicalError, wire.CanonicalError](e))
+          case Left(e: Cbor.TooLarge)  => CanonicalLimitEncodeRefusal(project(e))
+          case Right(_)                => CanonicalTypedMapOutcome.Accepted
+        }) -> result.toOption.map(Cbor.encode(_).fixture.toHex)
+      val typedMaps = v.typedMaps.map {
+        case r: CanonicalTypedMapCase =>
+          val entries = CanonicalEntries.from(r.entries.map(e => e.key -> e.value.toLong)).fixture
+          expect.same(r.name -> (r.outcome -> r.output), r.name -> typedOutcome(zeros.encodeWithin(entries, r.budget.toLong)))
+        case r: CanonicalTypedNullMapsCase =>
+          val maps = CanonicalEntries
+            .from(r.maps.map { m =>
+              m.key -> CanonicalEntries.from(m.nulls.map(t => t.text * t.times.toInt -> (CanonicalValue.CNull: CanonicalValue))).fixture
+            })
+            .fixture
+          expect.same(r.name -> (r.outcome -> r.output), r.name -> typedOutcome(nullMaps.encodeWithin(maps, r.budget.toLong)))
+      }
+      val (integerRows, nullRows) = v.typedMaps.partitionMap {
+        case r: CanonicalTypedMapCase      => Left(r.outcome)
+        case r: CanonicalTypedNullMapsCase => Right(r.outcome)
+      }
+      val accepted = (integerRows ++ nullRows).count(_ == CanonicalTypedMapOutcome.Accepted)
+      (json ++ cbor ++ render ++ limits ++ typedMaps).foldLeft(
+        expect.same(
+          (67, 80, 3, 28, 11, 3, 2),
+          (json.size, cbor.size, render.size, limits.size, integerRows.size, nullRows.size, accepted)
+        )
       )(_ and _)
     }
   }

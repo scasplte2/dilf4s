@@ -25,7 +25,7 @@ from dilf4s.core import (
     preview,
     tagged_hash,
 )
-from dilf4s.errors import canonical, decode_reason, encode, render, schema_reason
+from dilf4s.errors import canonical, decode_reason, encode, integer_bound, render, schema_reason
 from dilf4s.errors import hash as hash_errors
 from tests.support import Json, Mismatch, differs, err, failures, kind_of, load, ok, wire
 
@@ -163,8 +163,10 @@ def test_cbor_rejections() -> None:
 EXEMPT: Final = {"TypeMismatch"}
 """The kinds no canonical row this harness executes reaches. TypeMismatch is a typed encoder's refusal: its rows are
 `versioned_trie_v2.json`'s state-key "schema" outcomes, whose producer is the generated STATE_KEY codec (run by
-lang/rust/core/tests/conformance.rs). Python binds no generated model codec, so it accounts for those rows as an
-exclusion (`test_the_state_key_schema_rows_are_excluded_with_their_whole_outcome`), never as coverage."""
+lang/rust/core/tests/conformance.rs), and the `typedMaps` rows, a typed text-keyed map's. Python binds no generated
+model codec or typed codec, so it accounts for those rows as exclusions
+(`test_the_state_key_schema_rows_are_excluded_with_their_whole_outcome`,
+`test_the_typed_map_rows_are_excluded_with_their_whole_outcome`), never as coverage."""
 
 
 def test_every_canonical_error_kind_has_a_row() -> None:
@@ -197,6 +199,64 @@ def test_the_state_key_schema_rows_are_excluded_with_their_whole_outcome() -> No
         return differs(key[:60], "schema outcome", expected, recorded)
 
     assert failures(rows, check) == 33
+
+
+def outside(bits: int) -> canonical.CanonicalError:
+    """A value outside 0..0, by its bit length: the typed encoder's refusal of it."""
+    zero = integer_bound.Exact(value=0)
+    return canonical.TypeMismatch(reason=schema_reason.IntegerRange(negative=False, bits=bits, lower=zero, upper=zero))
+
+
+TYPED_MAPS: Final[dict[str, tuple[canonical.CanonicalError | encode.EncodeError | Literal["accepted"], str | None]]] = {
+    "two values refused: the shorter key's, though code-point order puts it last": (outside(3), None),
+    "two values refused, the shorter key given first: the shorter key's": (outside(3), None),
+    "two values refused under keys of one UTF-8 length: the first in code-point order": (outside(3), None),
+    "a key's UTF-8 length, not its UTF-16 length: 3 bytes before 4": (outside(1), None),
+    "code-point order, not UTF-16 order: U+E000 before U+10000": (outside(1), None),
+    "the budget passed at the shorter key's value, before the longer key's refused value": (
+        encode.TooLarge(limit=1),
+        None,
+    ),
+    "the budget passed at the shorter key, before the longer key's refused value": (encode.TooLarge(limit=3), None),
+    "the longer key's refused value, once the shorter key fits": (outside(1), None),
+    "the shorter key's refused value, before the budget passed at the longer key": (outside(3), None),
+    "every value within it, at its weight: accepted, the keys in the encoded order": ("accepted", "a2617a0062616100"),
+    "every value within it, one under its weight: the longer key passes the budget": (encode.TooLarge(limit=7), None),
+    "a map past the entries its budget and allowance left can hold: refused by its count, the budget": (
+        encode.TooLarge(limit=20),
+        None,
+    ),
+    "a map within the entries its budget and allowance left can hold: the allowance passed at its third dropped key": (
+        encode.TooLarge(limit=1 << 24),
+        None,
+    ),
+    "nulls that spend the allowance exactly: accepted, each dropped": ("accepted", "a26161a06162a0"),
+}
+"""Every `typedMaps` row, by exact name, with its whole outcome and output."""
+
+
+def test_the_typed_map_rows_are_excluded_with_their_whole_outcome() -> None:
+    """Harness exclusion: the 14 `typedMaps` rows are a typed encoder's text-keyed map of integers in 0..0, or of maps
+    of nulls (canonical-encoding.md section 2), run by the Scala, Rust, Go and TypeScript harnesses. Python binds no
+    typed codec, so each row is left out by exact name, its whole recorded outcome and output still asserted."""
+    rows = V["typedMaps"]
+    assert len(rows) == 14, "excluded: every typed map row"
+    assert {c["name"] for c in rows} == set(TYPED_MAPS), "the rows left out, by name"
+
+    def check(c: Json) -> Mismatch | None:
+        outcome = c["outcome"]
+        match outcome:
+            case "accepted":
+                recorded: object = "accepted"
+            case {"error": error}:
+                recorded = wire(canonical.CanonicalError, error)
+            case {"encodeError": error}:
+                recorded = wire(encode.EncodeError, error)
+            case _:
+                return differs(c["name"], "an outcome's kind", "accepted, error or encodeError", outcome)
+        return differs(c["name"], "outcome and output", TYPED_MAPS[c["name"]], (recorded, c.get("output")))
+
+    assert failures(rows, check) == 14
 
 
 def test_tagged_hashes_and_digests() -> None:
