@@ -38,6 +38,22 @@ object CodecStackSuite extends SimpleIOSuite {
   private def encoded(n: Int)(node: JlvmExpr => Either[CanonicalError, JlvmExpr]): Either[Codec.Refusal, Int] =
     chain(n)(node).flatMap(JlvmExpr.codec.encode).map(_.depth)
 
+  /** A record holding another of its kind under `n`, or none. */
+  final private case class Nest(n: Option[Nest])
+
+  private object Nest {
+
+    /** Its codec, the field `n` reached through `layers` deferred codecs and one more, which closes the cycle. */
+    def codec(layers: Int): Codec[Nest] = {
+      lazy val layered: Codec[Nest] = (1 to layers).foldLeft(Codec.defer(nest))((c, _) => Codec.defer(c))
+      lazy val nest: Codec[Nest] = Codec.leveled(
+        (a, level) => Codec.record(level)(inner => List(Codec.optionalField("n", layered, a.n, inner))),
+        CanonicalDecoder.record(List("n"))(_.optional[Nest]("n")(using layered.decoder).map(Nest(_)))
+      )
+      nest
+    }
+  }
+
   test("a model 20,000 deep is refused at the bound: through a record, an array and a map") {
     StackProbe.fits("20,000 deep")(List(record, array, map).map(encoded(Deep)))(rs => expect.same(List.fill(3)(refused), rs))
   }
@@ -63,6 +79,19 @@ object CodecStackSuite extends SimpleIOSuite {
     val deferred = (1 to Deep).foldLeft(Codec.bool)((c, _) => Codec.defer(c))
     StackProbe.fits("20,000 codecs")((mapped.encode(true), deferred.encode(false))) { rs =>
       expect.same((Right(CanonicalValue.CBool(true)), Right(CanonicalValue.CBool(false))), rs)
+    }
+  }
+
+  test("a model at the bound, each level reached through 1,000 deferred codecs, encodes on half a normal stack") {
+    // 256 levels of 1,002 steps each: a recursive encoder would take a frame a step, past a whole normal stack
+    val nest = Nest.codec(1000)
+    def chain(n: Int): Nest = (1 until n).foldLeft(Nest(None))((below, _) => Nest(Some(below)))
+    StackProbe.fits("1,000 codecs a level")(
+      (nest.encode(chain(CanonicalValue.MaxDepth)).map(v => (v.depth, v.weight)), nest.encode(chain(CanonicalValue.MaxDepth + 1)))
+    ) {
+      case (atBound, past) =>
+        // each level's map: its node and its key "n" (2), around the innermost {} (1)
+        expect.same(Right((CanonicalValue.MaxDepth, 3L * (CanonicalValue.MaxDepth - 1) + 1L)), atBound).and(expect.same(refused, past))
     }
   }
 
