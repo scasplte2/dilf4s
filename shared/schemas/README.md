@@ -63,9 +63,11 @@ number in the file's name (`jlvm_v2.json`, `"version": 2`); `docs/guides/vectors
   - `text .regexp` with one of the shared patterns `([0-9a-f]{2})*`, `0x([0-9a-f]{2})*`, `0|[1-9][0-9]*` and the
     versioned-trie state-key grammar `[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*`. Each SDK
     implements these as named validators rather than carrying a regular-expression engine, so a new pattern means a new
-    validator in every SDK core (`Profile.Patterns`). A **sized pattern**, `(text .size (lo..hi)) .regexp "…"`, bounds
-    the text's length too (UTF-8 bytes), checked before the pattern: a pattern bounds an alphabet, not a length, so an
-    error's hex that must stay bounded when decoded says so (`version-key-hex`, `digest-hex`);
+    validator in every SDK core (`Profile.Patterns`). A validator reads its text once, in constant stack, whatever its
+    length: a backtracking engine may recurse per repetition of a group (Java's overflowed its stack on a state key of
+    20,000 characters). A **sized pattern**, `(text .size (lo..hi)) .regexp "…"`, bounds the text's length too (UTF-8
+    bytes), checked before the pattern: a pattern bounds an alphabet, not a length, so a text that must stay bounded
+    when decoded says so (`state-key`, `version-key-hex`, `digest-hex`);
   - homogeneous arrays;
   - literal values;
   - choices of named map rules and text literals that can be told apart by their keys. A choice of text literals only

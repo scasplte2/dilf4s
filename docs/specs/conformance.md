@@ -555,10 +555,10 @@ the reference's `render` past `MaxRenderBytes` included. The state keys' `schema
 (§2): the reference's `CodecRefusalCoverageSuite`, `SharedVectorsSuite` and `CanonicalWireSuite`, the Rust
 (`core/tests/conformance.rs`), Go (`core/conformance_test.go`), TypeScript (`core/test/conformance.test.ts`), Java
 (`CanonicalVectorsTest`) and Python (`tests/test_core_vectors.py`) tests decode each row's error and compare it whole
-to the SDK's own refusal, with each section's exact row count, and check that every kind has a row. The 33 state-key
+to the SDK's own refusal, with each section's exact row count, and check that every kind has a row. The 34 state-key
 `schema` rows run a generated model's encoder, which the reference, Rust, Go and TypeScript expose: the Java binding,
 which exposes none, runs the reference's encoder through its own error adapter (`StateKeySchemaSuite`); the Python
-binding, which binds no generated model, excludes the 33 rows explicitly, asserting each row's whole outcome, and
+binding, which binds no generated model, excludes the 34 rows explicitly, asserting each row's whole outcome, and
 exempts `TypeMismatch` from its kind coverage, as no other row it runs reaches it. The `stateKeys`, `stateKeyBytes` and `namespaces`
 outcomes hold each `StateKeyError` whole (`state-key-error`): the reference's `RefusalCoverageSuite` gates its kinds with
 the verifier families, and the Rust (`proofs/tests/versioned.rs`) and TypeScript (`proofs/test/versioned.test.ts`)
@@ -787,7 +787,8 @@ different one (circe's position drops an array level when a field is sought in a
 circe's is reachable from the error.
 
 **Refused before converting.** An input over a length limit is refused by its length before it is split, decoded as
-text or hex-encoded: a state key over 256 characters before it is split into segments, trie-key bytes over 256 before
+text or hex-encoded: a state key over 256 characters before it is split into segments, a state key in a record's wire form outside 1 to
+256 UTF-8 bytes before its pattern reads it (`versioned-trie.md` §2), trie-key bytes over 256 before
 they are read as UTF-8 or ASCII, a storage namespace over 255 characters before it is encoded, a digest's hex with more
 digits than its width (after an optional `0x`) before it is decoded, reading at most one digit past the width (a
 character that is not a hex digit within that reach is `InvalidHex` at its offset, so the outcome does not depend on how

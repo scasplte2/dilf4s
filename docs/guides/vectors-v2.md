@@ -83,7 +83,7 @@ Some values have no row because no input can produce them:
 Some fields have no row at all:
 - `schema-reason`'s `IntegerRange`: an encoder refuses it for an integer field outside its schema's range. The only
   rows that run a typed encoder, `versioned_trie_v2.json`'s `stateKeys`, encode a key's text, so they reach
-  `PatternMismatch` and never an integer field.
+  `TextLength` and `PatternMismatch` and never an integer field.
 - Versioned-trie `ValueRange`: each SDK's own tests pin it, as its schema says.
 - Poseidon Merkle `OccupiedPosition`: only the reference's tree builder produces it.
 - `integer-bound`'s `Wide`: it is a schema constant, not the caller's integer.
