@@ -11,7 +11,7 @@ canonical-vectors = {
   "model": [* canonical-model-case],
   "renderRejections": [* canonical-render-rejection],
   "limits": [* canonical-limit-case],
-  "typedMaps": [* canonical-typed-map-case],
+  "typedMaps": [* canonical-typed-map-row],
   "cborRejections": [* canonical-cbor-rejection],
   "taggedHash": [* canonical-tagged-hash],
   "digests": [* canonical-digest],
@@ -66,6 +66,10 @@ canonical-limit-encode-refusal = { "encodeError": codec.encode-error }
 
 canonical-limit-render-refusal = { "renderError": codec.render-error }
 
+; A typed encoder's text-keyed map (section 2): a text map of integers in 0..0, or a text map of text maps whose values
+; are all null.
+canonical-typed-map-row = canonical-typed-map-case / canonical-typed-null-maps-case
+
 ; A typed encoder's text-keyed map (section 2) of integers in 0..0, CDDL `{ * text => 0..0 }` (each SDK's text map of
 ; its integer range codec, bounds 0 and 0), encoded within the weight budget "budget". "entries" is the caller's map
 ; in the order a caller gives it, to an SDK whose map takes its caller's order; one whose map keeps an order of its
@@ -87,6 +91,28 @@ canonical-typed-map-entry = { "key": text, "value": uint }
 canonical-typed-map-outcome = canonical-typed-map-refusal / canonical-limit-encode-refusal / "accepted"
 
 canonical-typed-map-refusal = { "error": codec.canonical-error }
+
+; A typed encoder's text map of text maps of any, CDDL `{ * text => { * text => any } }` (each SDK's text map of its
+; text map of its any codec), encoded within the weight budget "budget", whose inner maps' values are all null: each
+; inner entry is dropped, charged with its key against the allowance (section 2). "maps" is the outer map, each entry
+; its key and its inner map's keys, given in the order a caller gives them, as "entries" are. An inner key is "text"
+; written "times" times over, so a key as long as the allowance fits in the file. Each map is refused by its count as
+; it opens, past what the budget and allowance it has left hold at 2 an entry, so an inner map after a long dropped key
+; is refused by a small count. The outcome is that refusal (TooLarge, the budget), the first refusal in the encoded
+; keys' order (TooLarge, the budget or the allowance), or "accepted", and "output" is the encoding's hex, exactly when
+; it is accepted.
+canonical-typed-null-maps-case = {
+  "name": text,
+  "maps": [* canonical-typed-null-map],
+  "budget": uint,
+  "outcome": canonical-typed-map-outcome,
+  ? "output": hex,
+}
+
+canonical-typed-null-map = { "key": text, "nulls": [* canonical-repeated-text] }
+
+; "text" written "times" times over.
+canonical-repeated-text = { "text": text, "times": uint }
 
 ; A refusal: the whole error (conformance.md section 2).
 canonical-cbor-rejection = { "cbor": hex, "error": codec.canonical-error }

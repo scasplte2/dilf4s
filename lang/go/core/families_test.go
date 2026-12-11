@@ -895,3 +895,53 @@ func TestATextMapsValuesAreTakenInTheEncodedKeysOrder(t *testing.T) {
 		t.Errorf("within its weight: %x, %v", b, err)
 	}
 }
+
+// A text map with more entries than the budget and allowance it has left hold at 2 an entry is refused by its count as
+// it opens, the budget's TooLarge, before any key is read (canonical-encoding.md section 2). "a"'s map drops a null
+// under a key of 2^24 - 12 bytes, which leaves the allowance 10; within a budget of 20, "b"'s map opens with 15 of it
+// left, so it holds 7 + 5 = 12 entries.
+func TestATextMapPastItsCountIsRefusedAsItOpens(t *testing.T) {
+	nested := core.TextMapCodec[core.TextMap[core.Value]]{Value: core.TextMapCodec[core.Value]{Value: core.AnyCodec{}}}
+	textMap := func(entries ...core.TextEntry[core.Value]) core.TextMap[core.Value] {
+		m, err := core.NewTextMap(entries...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	spentThen := func(n int, v core.Value) core.TextMap[core.TextMap[core.Value]] {
+		b := make([]core.TextEntry[core.Value], 0, n)
+		for i := range n {
+			b = append(b, core.TextEntry[core.Value]{Key: fmt.Sprintf("k%d", 10+i), Value: v})
+		}
+		spent := textMap(core.TextEntry[core.Value]{Key: strings.Repeat("k", int(core.DefaultEncodingWeight)-12), Value: core.Null()})
+		m, err := core.NewTextMap(
+			core.TextEntry[core.TextMap[core.Value]]{Key: "a", Value: spent},
+			core.TextEntry[core.TextMap[core.Value]]{Key: "b", Value: textMap(b...)},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	cases := []struct {
+		what   string
+		n      int
+		v      core.Value
+		budget uint64
+		want   error
+	}{
+		{"13 nulls: the count, the budget", 13, core.Null(), 20, core.TooLarge{Limit: 20}},
+		{"12 nulls: the allowance, at the third dropped key", 12, core.Null(), 20, core.TooLarge{Limit: int(core.DefaultEncodingWeight)}},
+		{"13 kept entries: the count, as 13 nulls", 13, core.Int64(0), 20, core.TooLarge{Limit: 20}},
+		{"a budget of 0: the outer map's own node", 13, core.Null(), 0, core.TooLarge{Limit: 0}},
+	}
+	for _, c := range cases {
+		if _, err := nested.Encode(spentThen(c.n, c.v), core.EncodingWithin(c.budget)); !reflect.DeepEqual(err, c.want) {
+			t.Errorf("%s: %#v, want %#v", c.what, err, c.want)
+		}
+	}
+	if b, err := core.ToCBORWithin(spentThen(2, core.Null()), nested, 20); err != nil || fmt.Sprintf("%x", b) != "a26161a06162a0" {
+		t.Errorf("2 nulls, the allowance spent exactly: %x, %v", b, err)
+	}
+}

@@ -972,7 +972,9 @@ export function vector<T>(element: Codec<T>, min: number, max: number | null): C
 /**
  * A map with arbitrary text keys and values of one type (CDDL `{ * text => T }`), encoded and decoded in canonical key
  * order (`canonical-encoding.md` section 2): a caller's map is read whole, then its values taken in that order, whatever
- * order it gives them in. An explicit wider `T` is unchecked and acts as a cast (see {@link Codec}): let inference pick it.
+ * order it gives them in. A map of more entries than the budget and allowance left could hold, at 2 an entry, is refused
+ * by that count as its entries are read, as every SDK refuses it. An explicit wider `T` is unchecked and acts as a cast
+ * (see {@link Codec}): let inference pick it.
  */
 export function textMap<T>(value: Codec<T>): Codec<ReadonlyMap<string, T>> {
   return codecOf({ kind: "textMap", value });
@@ -1542,7 +1544,8 @@ function openEncoding(codec: Codec<unknown>, value: unknown, depth: number, stac
       // every entry, before any value is taken: the values are taken in the encoded keys' order, which only every key
       // decides (canonical-encoding.md section 2). Each entry weighs at least 2, a kept one against the budget (its
       // value and key) and a dropped one against the allowance (its key and null), so one entry past what both have
-      // left at 2 an entry is refused as it is read: no iterable, however long, is read further
+      // left at 2 an entry is refused as it is read, the count every SDK refuses as the map opens: no iterable, however
+      // long, is read further
       const most = (tally.budget - tally.kept) / 2n + allowanceLeft(tally) / 2n;
       const entries = readEntries(reader, Number(most), tally.budget);
       if (!entries.ok) return { done: entries };

@@ -243,6 +243,18 @@ object Codec {
       )
     }
 
+  /**
+   * A map of `n` entries opened, its own node charged, or the refusal past the budget: each entry weighs at least 2, a
+   * kept one against the budget (its value and its key) and a dropped one against the allowance (its key and its null),
+   * so a map of more than ⌊b/2⌋ + ⌊a/2⌋ entries, for the budget b and the allowance a left, is refused as the budget's
+   * `TooLarge`, in O(1), before any key is read (`canonical-encoding.md` section 2). No map within that count is.
+   */
+  private def entries(n: Int): StateT[Step, Tally, Unit] =
+    StateT { t =>
+      val most = (t.budget - t.kept) / 2L + (math.max(t.budget, DefaultEncodingWeight) - t.dropped) / 2L
+      EitherT.fromEither[Eval](Either.cond(n.toLong <= most, (t, ()), tooLarge(t)))
+    }
+
   /** A text's or byte string's weight: one node and its length in bytes. */
   private def sized(n: Long): Long = Weight.add(1L, n)
 
@@ -471,22 +483,25 @@ object Codec {
    * ordered, never hashed. Its values are encoded, and decoded, in the canonical order of the encoded keys (the shorter
    * UTF-8 first, then code-point order: `canonical-encoding.md` section 2), the order the encoding writes them in and
    * every SDK takes them in, whatever the map's own order: each is taken from [[EncodedOrder]] as the one before it is
-   * built, so the first refusal is the first in that order and none past it is taken.
+   * built, so the first refusal is the first in that order and none past it is taken. A map of more entries than the
+   * budget and allowance left could hold, at 2 an entry, is refused by its count first, before any key is read.
    */
   def textMap[A](value: Codec[A]): Codec[CanonicalEntries[A]] =
     leveled(
-      // its own node as it opens, then each value, then its key: kept with it (charged by its length), or dropped with
-      // a null, charged apart
+      // its own node as it opens, then its count, before any key is read or ordered, then each value, then its key:
+      // kept with it (charged by its length), or dropped with a null, charged apart
       (m, level) =>
         inside(level)(inner =>
-          charge(1L) >> eachOf(EncodedOrder.of(m.iterator)) {
-            case (k, v) =>
-              step(value.deferred(v, inner)).flatTap {
-                case CNull => dropKey(k)
-                case _     => chargeText(k)
-              }
-                .map(k -> _)
-          }
+          (charge(1L) >> entries(m.size)).flatMap(_ =>
+            eachOf(EncodedOrder.of(m.iterator)) {
+              case (k, v) =>
+                step(value.deferred(v, inner)).flatTap {
+                  case CNull => dropKey(k)
+                  case _     => chargeText(k)
+                }
+                  .map(k -> _)
+            }
+          )
         ).flatMap(es => lifted(CanonicalValue.map(es))),
       CanonicalDecoder.carrying(List(value.decoder)) {
         case CMap(entries) =>

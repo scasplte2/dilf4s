@@ -78,9 +78,10 @@ before its hash absorbs a byte. The Bloom filter of `bloom.md`, on core's tagged
 
 **Vectors that must pass.**
 - `canonical_encoding_v2.json`: all 12 sections. Run `encodedLengthWithin` on every CBOR `limits` row as well as
-  `encodeWithin`, as the existing SDKs do (`parity.md` GAP-20, closed), and each `typedMaps` row through the SDK's
-  typed text-keyed map of integers in 0..0, its entries given in the row's order and, where the SDK's map keeps the
-  order it is given, reversed too (`canonical-encoding.md` §2).
+  `encodeWithin`, as the existing SDKs do (`parity.md` GAP-20, closed), and each `typedMaps` row through the SDK's typed
+  text-keyed map: of integers in 0..0 for a row of `entries`, and of text maps of `any` for a row of `maps`, each inner
+  key its `text` written `times` times over and each value null. Give the entries in the row's order and, where the
+  SDK's map keeps the order it is given, reversed too (`canonical-encoding.md` §2).
 - `diagnostics_v1.json`.
 - `bloom_v1.json`: all 5 sections, each refusal whole.
 - `merkle_v2.json` `valueCommitments`.

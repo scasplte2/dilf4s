@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/scasplte2/dilf4s/lang/go/core"
@@ -266,52 +267,95 @@ func TestCanonicalLimitCases(t *testing.T) {
 	}
 }
 
-// Each typed map row (canonical-encoding.md section 2): its entries, as a TextMap (which holds them in the canonical
-// order of the encoded keys, whatever order the row gives them in), encoded by a text map of integers in 0..0 within
-// the row's budget, give the row's outcome, the first refusal in that order, whole, or its encoding exactly.
+// typedMapOutcome is a typed map row's outcome and output for a typed encoder's v and err: the refusal whole, or the
+// encoding's hex.
+func typedMapOutcome(t *testing.T, name string, v core.Value, err error) (canonicalvectors.CanonicalTypedMapOutcome, string) {
+	t.Helper()
+	var tooLarge core.TooLarge
+	var refusal core.CanonicalError
+	switch {
+	case err == nil:
+		b, eerr := core.Encode(v)
+		if eerr != nil {
+			t.Fatalf("%s: %v", name, eerr)
+		}
+		return canonicalvectors.CanonicalTypedMapOutcomeAccepted{}, hexOf(b)
+	case errors.As(err, &tooLarge):
+		return canonicalvectors.CanonicalLimitEncodeRefusal{EncodeError: tooLarge.EncodeError()}, ""
+	case errors.As(err, &refusal):
+		return canonicalvectors.CanonicalTypedMapRefusal{Error: refusal}, ""
+	default:
+		t.Fatalf("%s: %#v", name, err)
+		return nil, ""
+	}
+}
+
+// Each typed map row (canonical-encoding.md section 2), of integers in 0..0 or of maps of nulls: its entries, as
+// TextMaps (which hold them in the canonical order of the encoded keys, whatever order the row gives them in), encoded
+// within the row's budget, give the row's outcome, the refusal of a map's count as it opens or the first refusal in
+// that order, whole, or its encoding exactly.
 func TestCanonicalTypedMapCases(t *testing.T) {
 	rows := canonical(t).TypedMaps
 	zeros := core.TextMapCodec[uint64]{Value: core.Uint64In{Lo: 0, Hi: 0}}
-	accepted := 0
-	for _, c := range rows {
-		entries := make([]core.TextEntry[uint64], 0, len(c.Entries))
-		for _, e := range c.Entries {
-			entries = append(entries, core.TextEntry[uint64]{Key: e.Key, Value: e.Value})
-		}
-		m, err := core.NewTextMap(entries...)
-		if err != nil {
-			t.Fatalf("%s: %v", c.Name, err)
-		}
-		v, err := zeros.Encode(m, core.EncodingWithin(c.Budget))
-		var got canonicalvectors.CanonicalTypedMapOutcome
-		var output string
-		var tooLarge core.TooLarge
-		var refusal core.CanonicalError
-		switch {
-		case err == nil:
-			b, eerr := core.Encode(v)
-			if eerr != nil {
-				t.Fatalf("%s: %v", c.Name, eerr)
+	nullMaps := core.TextMapCodec[core.TextMap[core.Value]]{Value: core.TextMapCodec[core.Value]{Value: core.AnyCodec{}}}
+	integers, nulls, accepted := 0, 0, 0
+	for _, row := range rows {
+		var name string
+		var v core.Value
+		var err error
+		var outcome canonicalvectors.CanonicalTypedMapOutcome
+		var output core.Optional[string]
+		switch c := row.(type) {
+		case canonicalvectors.CanonicalTypedMapCase:
+			integers++
+			name, outcome, output = c.Name, c.Outcome, c.Output
+			entries := make([]core.TextEntry[uint64], 0, len(c.Entries))
+			for _, e := range c.Entries {
+				entries = append(entries, core.TextEntry[uint64]{Key: e.Key, Value: e.Value})
 			}
-			got, output = canonicalvectors.CanonicalTypedMapOutcomeAccepted{}, hexOf(b)
-			accepted++
-		case errors.As(err, &tooLarge):
-			got = canonicalvectors.CanonicalLimitEncodeRefusal{EncodeError: tooLarge.EncodeError()}
-		case errors.As(err, &refusal):
-			got = canonicalvectors.CanonicalTypedMapRefusal{Error: refusal}
+			m, merr := core.NewTextMap(entries...)
+			if merr != nil {
+				t.Fatalf("%s: %v", c.Name, merr)
+			}
+			v, err = zeros.Encode(m, core.EncodingWithin(c.Budget))
+		case canonicalvectors.CanonicalTypedNullMapsCase:
+			nulls++
+			name, outcome, output = c.Name, c.Outcome, c.Output
+			maps := make([]core.TextEntry[core.TextMap[core.Value]], 0, len(c.Maps))
+			for _, m := range c.Maps {
+				inner := make([]core.TextEntry[core.Value], 0, len(m.Nulls))
+				for _, k := range m.Nulls {
+					inner = append(inner, core.TextEntry[core.Value]{Key: strings.Repeat(k.Text, int(k.Times)), Value: core.Null()})
+				}
+				im, merr := core.NewTextMap(inner...)
+				if merr != nil {
+					t.Fatalf("%s: %v", c.Name, merr)
+				}
+				maps = append(maps, core.TextEntry[core.TextMap[core.Value]]{Key: m.Key, Value: im})
+			}
+			m, merr := core.NewTextMap(maps...)
+			if merr != nil {
+				t.Fatalf("%s: %v", c.Name, merr)
+			}
+			v, err = nullMaps.Encode(m, core.EncodingWithin(c.Budget))
 		default:
-			t.Fatalf("%s: %#v", c.Name, err)
+			t.Fatalf("a typed map row of no known kind: %#v", row)
 		}
-		if !same(got, c.Outcome, canonicalvectors.EncodeCanonicalTypedMapOutcome) {
-			t.Errorf("%s: %#v, want %#v", c.Name, got, c.Outcome)
+		got, hex := typedMapOutcome(t, name, v, err)
+		if err == nil {
+			accepted++
 		}
-		want, wanted := c.Output.Get()
-		if wanted != (err == nil) || (err == nil && output != want) {
-			t.Errorf("%s: output %q, want %q", c.Name, output, want)
+		if !same(got, outcome, canonicalvectors.EncodeCanonicalTypedMapOutcome) {
+			t.Errorf("%s: %#v, want %#v", name, got, outcome)
+		}
+		want, wanted := output.Get()
+		if wanted != (err == nil) || (err == nil && hex != want) {
+			t.Errorf("%s: output %q, want %q", name, hex, want)
 		}
 	}
-	if len(rows) != 11 || accepted != 1 {
-		t.Errorf("typedMaps cases: got %d, %d accepted; want 11, 1 accepted", len(rows), accepted)
+	if len(rows) != 14 || integers != 11 || nulls != 3 || accepted != 2 {
+		t.Errorf("typedMaps cases: got %d (%d of integers, %d of nulls), %d accepted; want 14 (11, 3), 2 accepted",
+			len(rows), integers, nulls, accepted)
 	}
 }
 

@@ -222,16 +222,25 @@ TYPED_MAPS: Final[dict[str, tuple[canonical.CanonicalError | encode.EncodeError 
     "the shorter key's refused value, before the budget passed at the longer key": (outside(3), None),
     "every value within it, at its weight: accepted, the keys in the encoded order": ("accepted", "a2617a0062616100"),
     "every value within it, one under its weight: the longer key passes the budget": (encode.TooLarge(limit=7), None),
+    "a map past the entries its budget and allowance left can hold: refused by its count, the budget": (
+        encode.TooLarge(limit=20),
+        None,
+    ),
+    "a map within the entries its budget and allowance left can hold: the allowance passed at its third dropped key": (
+        encode.TooLarge(limit=1 << 24),
+        None,
+    ),
+    "nulls that spend the allowance exactly: accepted, each dropped": ("accepted", "a26161a06162a0"),
 }
 """Every `typedMaps` row, by exact name, with its whole outcome and output."""
 
 
 def test_the_typed_map_rows_are_excluded_with_their_whole_outcome() -> None:
-    """Harness exclusion: the 11 `typedMaps` rows are a typed encoder's text-keyed map of integers in 0..0
-    (canonical-encoding.md section 2), run by the Scala, Rust, Go and TypeScript harnesses. Python binds no typed codec,
-    so each row is left out by exact name, its whole recorded outcome and output still asserted."""
+    """Harness exclusion: the 14 `typedMaps` rows are a typed encoder's text-keyed map of integers in 0..0, or of maps
+    of nulls (canonical-encoding.md section 2), run by the Scala, Rust, Go and TypeScript harnesses. Python binds no
+    typed codec, so each row is left out by exact name, its whole recorded outcome and output still asserted."""
     rows = V["typedMaps"]
-    assert len(rows) == 11, "excluded: every typed map row"
+    assert len(rows) == 14, "excluded: every typed map row"
     assert {c["name"] for c in rows} == set(TYPED_MAPS), "the rows left out, by name"
 
     def check(c: Json) -> Mismatch | None:
@@ -247,7 +256,7 @@ def test_the_typed_map_rows_are_excluded_with_their_whole_outcome() -> None:
                 return differs(c["name"], "an outcome's kind", "accepted, error or encodeError", outcome)
         return differs(c["name"], "outcome and output", TYPED_MAPS[c["name"]], (recorded, c.get("output")))
 
-    assert failures(rows, check) == 11
+    assert failures(rows, check) == 14
 
 
 def test_tagged_hashes_and_digests() -> None:

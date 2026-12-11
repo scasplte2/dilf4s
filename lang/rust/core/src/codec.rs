@@ -274,6 +274,19 @@ impl Encoding<'_> {
         Ok(())
     }
 
+    /// Whether a map of `n` entries can fit, its own node charged: each entry weighs at least 2, a kept one against the
+    /// budget (its value and its key) and a dropped one against the allowance (its key and its null), so a map of more
+    /// than ⌊b/2⌋ + ⌊a/2⌋ entries, for the budget b and the allowance a left, is refused as the budget's
+    /// [`ToCborError::TooLarge`], in O(1), before any key is read (`canonical-encoding.md` section 2). No map within that
+    /// count is refused here.
+    fn entries_within(self, n: usize) -> Result<(), ToCborError> {
+        let t = self.tally.get();
+        let allowance = self.budget.max(DEFAULT_ENCODING_WEIGHT);
+        // each half at most 2^63: no sum saturates
+        let most = (self.budget.saturating_sub(t.kept) / 2).saturating_add(allowance.saturating_sub(t.dropped) / 2);
+        if u64::try_from(n).is_ok_and(|n| n <= most) { Ok(()) } else { Err(self.too_large()) }
+    }
+
     /// A leaf `value`, charged by its weight. A null is charged by its container, which keeps it (an array) or drops it
     /// (a map).
     pub fn leaf(self, value: Value) -> Result<Value, ToCborError> {
@@ -1068,16 +1081,18 @@ impl<C: Codec> Codec for TextMapOf<C> {
     fn misuse(&self) -> Option<CodecMisuse> {
         self.0.misuse()
     }
-    /// Its own node, then each value, then its key: kept with it (charged by its length before it is copied), or
-    /// dropped with a null (charged apart, [`Encoding`]). The values are taken in the canonical order of the encoded
-    /// keys (the shorter UTF-8 first, then code-point order: `canonical-encoding.md` section 2), the order the encoding
-    /// writes them in, so the first refusal is the first in that order and none after it is encoded.
+    /// Its own node, then its count (more entries than the budget and allowance left could hold, at 2 an entry, are
+    /// refused before any key is read), then each value, then its key: kept with it (charged by its length before it is
+    /// copied), or dropped with a null (charged apart, [`Encoding`]). The values are taken in the canonical order of the
+    /// encoded keys (the shorter UTF-8 first, then code-point order: `canonical-encoding.md` section 2), the order the
+    /// encoding writes them in, so the first refusal is the first in that order and none after it is encoded.
     fn encode_at(&self, value: &BTreeMap<String, C::Target>, at: Encoding<'_>) -> Result<Value, ToCborError> {
         if let Some(m) = self.misuse() {
             return Err(misused(m));
         }
         let inner = at.nested()?;
         inner.charge(1)?;
+        inner.entries_within(value.len())?;
         // the map holds its keys in code-point order, so a stable sort by their UTF-8 lengths alone puts them in the
         // encoded keys' order: O(n log n) comparisons of lengths, no key read, before the first value
         let mut ordered: Vec<(&String, &C::Target)> = value.iter().collect();

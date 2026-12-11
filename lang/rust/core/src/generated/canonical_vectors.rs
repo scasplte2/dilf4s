@@ -571,6 +571,34 @@ impl c::Model for CanonicalRenderRejection {
     }
 }
 
+/// `canonical-repeated-text` (`shared/schemas/canonical-vectors.cddl`).
+///
+/// "text" written "times" times over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanonicalRepeatedText {
+    /// The `text` entry.
+    pub text: String,
+    /// The `times` entry.
+    pub times: u64,
+}
+
+impl c::Model for CanonicalRepeatedText {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
+            c::field("text", &c::Text, &self.text, inner)?,
+            c::field("times", &c::UINT, &self.times, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["text", "times"])?;
+        let f0 = fields.required("text", &c::Text)?;
+        let f1 = fields.required("times", &c::UINT)?;
+        Ok(Self { text: f0, times: f1 })
+    }
+}
+
 /// `canonical-tagged-hash` (`shared/schemas/canonical-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalTaggedHash {
@@ -735,6 +763,108 @@ impl c::Model for CanonicalTypedMapRefusal {
     }
 }
 
+/// `canonical-typed-map-row` (`shared/schemas/canonical-vectors.cddl`).
+///
+/// A typed encoder's text-keyed map (section 2): a text map of integers in 0..0, or a text map of text maps whose values
+/// are all null.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CanonicalTypedMapRow {
+    /// A [`CanonicalTypedMapCase`].
+    CanonicalTypedMapCase(CanonicalTypedMapCase),
+    /// A [`CanonicalTypedNullMapsCase`].
+    CanonicalTypedNullMapsCase(CanonicalTypedNullMapsCase),
+}
+
+impl c::Model for CanonicalTypedMapRow {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        match self {
+            Self::CanonicalTypedMapCase(a) => c::Model::to_value_at(a, at),
+            Self::CanonicalTypedNullMapsCase(a) => c::Model::to_value_at(a, at),
+        }
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        match c::select_alternative(value, &[(&["budget", "entries", "name", "outcome"], &["budget", "entries", "name", "outcome", "output"]), (&["budget", "maps", "name", "outcome"], &["budget", "maps", "name", "outcome", "output"])], &[])? {
+            0 => <CanonicalTypedMapCase as c::Model>::from_value(value).map(Self::CanonicalTypedMapCase),
+            _ => <CanonicalTypedNullMapsCase as c::Model>::from_value(value).map(Self::CanonicalTypedNullMapsCase),
+        }
+    }
+}
+
+/// `canonical-typed-null-map` (`shared/schemas/canonical-vectors.cddl`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanonicalTypedNullMap {
+    /// The `key` entry.
+    pub key: String,
+    /// The `nulls` entry.
+    pub nulls: Vec<CanonicalRepeatedText>,
+}
+
+impl c::Model for CanonicalTypedNullMap {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
+            c::field("key", &c::Text, &self.key, inner)?,
+            c::field("nulls", &c::VecOf { element: c::ModelOf::<CanonicalRepeatedText>::NEW, min: 0, max: None }, &self.nulls, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["key", "nulls"])?;
+        let f0 = fields.required("key", &c::Text)?;
+        let f1 = fields.required("nulls", &c::VecOf { element: c::ModelOf::<CanonicalRepeatedText>::NEW, min: 0, max: None })?;
+        Ok(Self { key: f0, nulls: f1 })
+    }
+}
+
+/// `canonical-typed-null-maps-case` (`shared/schemas/canonical-vectors.cddl`).
+///
+/// A typed encoder's text map of text maps of any, CDDL `{ * text => { * text => any } }` (each SDK's text map of its
+/// text map of its any codec), encoded within the weight budget "budget", whose inner maps' values are all null: each
+/// inner entry is dropped, charged with its key against the allowance (section 2). "maps" is the outer map, each entry
+/// its key and its inner map's keys, given in the order a caller gives them, as "entries" are. An inner key is "text"
+/// written "times" times over, so a key as long as the allowance fits in the file. Each map is refused by its count as
+/// it opens, past what the budget and allowance it has left hold at 2 an entry, so an inner map after a long dropped key
+/// is refused by a small count. The outcome is that refusal (TooLarge, the budget), the first refusal in the encoded
+/// keys' order (TooLarge, the budget or the allowance), or "accepted", and "output" is the encoding's hex, exactly when
+/// it is accepted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanonicalTypedNullMapsCase {
+    /// The `name` entry.
+    pub name: String,
+    /// The `maps` entry.
+    pub maps: Vec<CanonicalTypedNullMap>,
+    /// The `budget` entry.
+    pub budget: u64,
+    /// The `outcome` entry.
+    pub outcome: CanonicalTypedMapOutcome,
+    /// The `output` entry.
+    pub output: Option<Hex>,
+}
+
+impl c::Model for CanonicalTypedNullMapsCase {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
+            c::field("name", &c::Text, &self.name, inner)?,
+            c::field("maps", &c::VecOf { element: c::ModelOf::<CanonicalTypedNullMap>::NEW, min: 0, max: None }, &self.maps, inner)?,
+            c::field("budget", &c::UINT, &self.budget, inner)?,
+            c::field("outcome", &c::ModelOf::<CanonicalTypedMapOutcome>::NEW, &self.outcome, inner)?,
+            c::optional_field("output", &HEX, self.output.as_ref(), inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["name", "maps", "budget", "outcome", "output"])?;
+        let f0 = fields.required("name", &c::Text)?;
+        let f1 = fields.required("maps", &c::VecOf { element: c::ModelOf::<CanonicalTypedNullMap>::NEW, min: 0, max: None })?;
+        let f2 = fields.required("budget", &c::UINT)?;
+        let f3 = fields.required("outcome", &c::ModelOf::<CanonicalTypedMapOutcome>::NEW)?;
+        let f4 = fields.optional("output", &HEX)?;
+        Ok(Self { name: f0, maps: f1, budget: f2, outcome: f3, output: f4 })
+    }
+}
+
 /// `canonical-vectors` (`shared/schemas/canonical-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalVectors {
@@ -751,7 +881,7 @@ pub struct CanonicalVectors {
     /// The `limits` entry.
     pub limits: Vec<CanonicalLimitCase>,
     /// The `typedMaps` entry.
-    pub typed_maps: Vec<CanonicalTypedMapCase>,
+    pub typed_maps: Vec<CanonicalTypedMapRow>,
     /// The `cborRejections` entry.
     pub cbor_rejections: Vec<CanonicalCborRejection>,
     /// The `taggedHash` entry.
@@ -780,7 +910,7 @@ impl c::Model for CanonicalVectors {
             c::field("model", &c::VecOf { element: c::ModelOf::<CanonicalModelCase>::NEW, min: 0, max: None }, &self.model, inner)?,
             c::field("renderRejections", &c::VecOf { element: c::ModelOf::<CanonicalRenderRejection>::NEW, min: 0, max: None }, &self.render_rejections, inner)?,
             c::field("limits", &c::VecOf { element: c::ModelOf::<CanonicalLimitCase>::NEW, min: 0, max: None }, &self.limits, inner)?,
-            c::field("typedMaps", &c::VecOf { element: c::ModelOf::<CanonicalTypedMapCase>::NEW, min: 0, max: None }, &self.typed_maps, inner)?,
+            c::field("typedMaps", &c::VecOf { element: c::ModelOf::<CanonicalTypedMapRow>::NEW, min: 0, max: None }, &self.typed_maps, inner)?,
             c::field("cborRejections", &c::VecOf { element: c::ModelOf::<CanonicalCborRejection>::NEW, min: 0, max: None }, &self.cbor_rejections, inner)?,
             c::field("taggedHash", &c::VecOf { element: c::ModelOf::<CanonicalTaggedHash>::NEW, min: 0, max: None }, &self.tagged_hash, inner)?,
             c::field("digests", &c::VecOf { element: c::ModelOf::<CanonicalDigest>::NEW, min: 0, max: None }, &self.digests, inner)?,
@@ -801,7 +931,7 @@ impl c::Model for CanonicalVectors {
         let f5 = fields.required("model", &c::VecOf { element: c::ModelOf::<CanonicalModelCase>::NEW, min: 0, max: None })?;
         let f6 = fields.required("renderRejections", &c::VecOf { element: c::ModelOf::<CanonicalRenderRejection>::NEW, min: 0, max: None })?;
         let f7 = fields.required("limits", &c::VecOf { element: c::ModelOf::<CanonicalLimitCase>::NEW, min: 0, max: None })?;
-        let f8 = fields.required("typedMaps", &c::VecOf { element: c::ModelOf::<CanonicalTypedMapCase>::NEW, min: 0, max: None })?;
+        let f8 = fields.required("typedMaps", &c::VecOf { element: c::ModelOf::<CanonicalTypedMapRow>::NEW, min: 0, max: None })?;
         let f9 = fields.required("cborRejections", &c::VecOf { element: c::ModelOf::<CanonicalCborRejection>::NEW, min: 0, max: None })?;
         let f10 = fields.required("taggedHash", &c::VecOf { element: c::ModelOf::<CanonicalTaggedHash>::NEW, min: 0, max: None })?;
         let f11 = fields.required("digests", &c::VecOf { element: c::ModelOf::<CanonicalDigest>::NEW, min: 0, max: None })?;

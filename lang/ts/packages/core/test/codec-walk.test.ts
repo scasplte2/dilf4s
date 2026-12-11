@@ -375,7 +375,7 @@ describe("what the walks read and refuse", () => {
     expect(zeros.encode(given(lone)), "a repeated key and an unpaired surrogate").toStrictEqual(repeated);
   });
 
-  it("a map's iterable is read no further than the entries the map could encode: an endless one is refused, and closed", () => {
+  it("a map's iterable is read no further than the entries the map could encode, every SDK's count: an endless one is refused, and closed", () => {
     const nested = textMap(textMap(codec.any));
     // "a"'s map drops a null under a key of 2^24 - 12 bytes, which leaves the allowance 10: room for 5 dropped entries
     // at 2 each. Within a budget of 20, "b"'s map opens with 15 left: room for 7 kept ones. So 12 entries in all
@@ -416,7 +416,7 @@ describe("what the walks read and refuse", () => {
     expect(log, "read to their end").toStrictEqual(reads(13));
     log.length = 0;
     expect(within(counted(keyed(13))), "13 entries").toStrictEqual(tooLarge);
-    expect(log, "the 13th refused before it is read, and the iterator closed").toStrictEqual([...reads(13), "return"]);
+    expect(log, "the 13th refused before its key and value are read, and the iterator closed").toStrictEqual([...reads(13), "return"]);
     log.length = 0;
     expect(within(counted(() => ["k", int(0n)])), "an endless iterable").toStrictEqual(tooLarge);
     expect(log, "read as far as the 13th").toStrictEqual([...reads(13), "return"]);

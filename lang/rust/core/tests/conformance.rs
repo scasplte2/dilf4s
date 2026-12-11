@@ -17,11 +17,12 @@ use std::collections::BTreeMap;
 
 use common::{bytes, load};
 use dilf4s_core::built::{Step, build};
-use dilf4s_core::codec::{Codec, TextMapOf, ToCborError, U64In};
+use dilf4s_core::codec::{Any, Codec, TextMapOf, ToCborError, U64In};
 use dilf4s_core::commitment::{value_commitment, value_commitment_into, value_commitment_within};
 use dilf4s_core::generated::canonical_vectors::{
     CanonicalJsonCase, CanonicalLimitEncodeRefusal, CanonicalLimitEncoding, CanonicalLimitOutcome,
-    CanonicalLimitRenderRefusal, CanonicalTypedMapOutcome, CanonicalTypedMapRefusal, CanonicalVectors, HashOutcome,
+    CanonicalLimitRenderRefusal, CanonicalTypedMapOutcome, CanonicalTypedMapRefusal, CanonicalTypedMapRow,
+    CanonicalVectors, HashOutcome,
 };
 use dilf4s_core::generated::codec_errors::{CanonicalErrorKind, EncodeError};
 use dilf4s_core::generated::merkle_vectors::{MerkleCommitmentOutcome, MerkleCommitmentRefusal, MerkleVectors};
@@ -232,39 +233,84 @@ fn limits() {
     eprintln!("limits: {n} cases");
 }
 
-/// A typed encoder's text-keyed map (canonical-encoding.md section 2): each row's entries, in a `BTreeMap`, which keeps
-/// its keys in code-point order whatever order the row gives them in, encoded by a text map of integers in 0..0 within
-/// the row's budget, give the row's outcome, the first refusal in the canonical order of the encoded keys, whole, or
-/// its encoding exactly.
+/// A typed encoder's text-keyed map's outcome and output, as a row records them: the refusal whole, or the encoding.
+fn typed_map_outcome(
+    name: &str,
+    result: Result<dilf4s_core::Value, ToCborError>,
+) -> Result<(CanonicalTypedMapOutcome, Option<String>), Miss> {
+    Ok(match result {
+        Ok(value) => (
+            CanonicalTypedMapOutcome::Accepted,
+            Some(hex::encode(&cbor::encode(&value).map_err(|e| miss(name, "encodes", "an encoding", e))?)),
+        ),
+        Err(ToCborError::Canonical(error)) => {
+            (CanonicalTypedMapOutcome::CanonicalTypedMapRefusal(CanonicalTypedMapRefusal { error }), None)
+        }
+        Err(ToCborError::TooLarge(e)) => (
+            CanonicalTypedMapOutcome::CanonicalLimitEncodeRefusal(CanonicalLimitEncodeRefusal {
+                encode_error: EncodeError::from(e),
+            }),
+            None,
+        ),
+    })
+}
+
+/// A typed encoder's text-keyed map (canonical-encoding.md section 2), of integers in 0..0 or of maps of nulls: each
+/// row's entries, in `BTreeMap`s, which keep their keys in code-point order whatever order the row gives them in,
+/// encoded within the row's budget, give the row's outcome, the refusal of a map's count as it opens or the first
+/// refusal in the canonical order of the encoded keys, whole, or its encoding exactly.
 #[test]
 fn typed_maps() {
     let (v, _, _) = vectors();
     let zeros = TextMapOf(U64In { lo: 0, hi: 0 });
-    let n = run(&v.typed_maps, |c| {
-        let map: BTreeMap<String, u64> = c.entries.iter().map(|e| (e.key.clone(), e.value)).collect();
-        if map.len() != c.entries.len() {
-            return Err(miss(&c.name, "distinct keys", c.entries.len(), map.len()));
-        }
-        let result = match zeros.encode_within(&map, c.budget) {
-            Ok(value) => (
-                CanonicalTypedMapOutcome::Accepted,
-                Some(hex::encode(&cbor::encode(&value).map_err(|e| miss(&c.name, "encodes", "an encoding", e))?)),
-            ),
-            Err(ToCborError::Canonical(error)) => {
-                (CanonicalTypedMapOutcome::CanonicalTypedMapRefusal(CanonicalTypedMapRefusal { error }), None)
+    let null_maps = TextMapOf(TextMapOf(Any));
+    let n = run(&v.typed_maps, |row| match row {
+        CanonicalTypedMapRow::CanonicalTypedMapCase(c) => {
+            let map: BTreeMap<String, u64> = c.entries.iter().map(|e| (e.key.clone(), e.value)).collect();
+            if map.len() != c.entries.len() {
+                return Err(miss(&c.name, "distinct keys", c.entries.len(), map.len()));
             }
-            Err(ToCborError::TooLarge(e)) => (
-                CanonicalTypedMapOutcome::CanonicalLimitEncodeRefusal(CanonicalLimitEncodeRefusal {
-                    encode_error: EncodeError::from(e),
-                }),
-                None,
-            ),
-        };
-        let expected = (c.outcome.clone(), c.output.clone());
-        if result == expected { Ok(()) } else { Err(miss(&c.name, "outcome and output", expected, result)) }
+            let result = typed_map_outcome(&c.name, zeros.encode_within(&map, c.budget))?;
+            let expected = (c.outcome.clone(), c.output.clone());
+            if result == expected { Ok(()) } else { Err(miss(&c.name, "outcome and output", expected, result)) }
+        }
+        CanonicalTypedMapRow::CanonicalTypedNullMapsCase(c) => {
+            let mut maps: BTreeMap<String, BTreeMap<String, dilf4s_core::Value>> = BTreeMap::new();
+            for m in &c.maps {
+                let mut inner = BTreeMap::new();
+                for t in &m.nulls {
+                    let times = usize::try_from(t.times).map_err(|e| miss(&c.name, "a key's length", t.times, e))?;
+                    inner.insert(t.text.repeat(times), dilf4s_core::Value::Null);
+                }
+                if inner.len() != m.nulls.len() {
+                    return Err(miss(&c.name, "distinct inner keys", m.nulls.len(), inner.len()));
+                }
+                maps.insert(m.key.clone(), inner);
+            }
+            if maps.len() != c.maps.len() {
+                return Err(miss(&c.name, "distinct keys", c.maps.len(), maps.len()));
+            }
+            let result = typed_map_outcome(&c.name, null_maps.encode_within(&maps, c.budget))?;
+            let expected = (c.outcome.clone(), c.output.clone());
+            if result == expected { Ok(()) } else { Err(miss(&c.name, "outcome and output", expected, result)) }
+        }
     });
-    let accepted = v.typed_maps.iter().filter(|c| c.outcome == CanonicalTypedMapOutcome::Accepted).count();
-    assert_eq!((n, accepted), (11, 1), "typed map cases, and those accepted");
+    let kinds = v.typed_maps.iter().fold((0, 0, 0), |(integers, nulls, accepted), row| {
+        let (outcome, is_null) = match row {
+            CanonicalTypedMapRow::CanonicalTypedMapCase(c) => (&c.outcome, false),
+            CanonicalTypedMapRow::CanonicalTypedNullMapsCase(c) => (&c.outcome, true),
+        };
+        (
+            integers + usize::from(!is_null),
+            nulls + usize::from(is_null),
+            accepted + usize::from(*outcome == CanonicalTypedMapOutcome::Accepted),
+        )
+    });
+    assert_eq!(
+        (n, kinds),
+        (14, (11, 3, 2)),
+        "typed map rows, and of them the maps of integers, the maps of nulls and those accepted"
+    );
     eprintln!("typedMaps: {n} cases");
 }
 

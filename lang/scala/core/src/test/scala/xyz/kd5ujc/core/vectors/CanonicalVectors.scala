@@ -393,20 +393,74 @@ object CanonicalVectors {
   }
 
   /** A typed map row's outcome: its encoding, or the typed encoder's whole refusal, a CanonicalError or TooLarge. */
-  private def typedMapCase(name: String, entries: List[(String, Long)], budget: Long): VectorJson = {
-    val result = Codec.textMap(Codec.longIn(0L, 0L)).encodeWithin(CanonicalEntries.from(entries).fixture, budget)
+  private def typedMapCase(name: String, entries: List[(String, Long)], budget: Long): VectorJson =
+    typedMapRow(
+      name,
+      "entries" -> arr(entries.map { case (k, v) => obj("key" -> str(k), "value" -> num(v)) }),
+      budget,
+      Codec.textMap(Codec.longIn(0L, 0L)).encodeWithin(CanonicalEntries.from(entries).fixture, budget)
+    )
+
+  /** An inner map's key: `text` written `times` times over. */
+  final case class RepeatedText(text: String, times: Int) {
+    def built: String = text * times
+  }
+
+  /**
+   * A typed encoder's text map of text maps of any whose inner values are all null (canonical-encoding.md section 2):
+   * its name, its outer keys each with its inner map's keys, in the order a caller gives them, and its weight budget.
+   * "a" drops a null under a key of 2^24 - 12 bytes, which leaves the allowance 10, and "b" opens within a budget of 20
+   * with 15 of it left, so "b" can hold 7 + 5 = 12 entries: 13 are refused by their count, the budget, as "b" opens, and
+   * 12 by the allowance, at the third dropped key; two exhaust the allowance exactly, and are accepted.
+   */
+  val typedNullMapCases: List[(String, List[(String, List[RepeatedText])], Long)] = {
+    val spent = "a" -> List(RepeatedText("k", Codec.DefaultEncodingWeight.toInt - 12))
+    def keys(n: Int): List[RepeatedText] = List.tabulate(n)(i => RepeatedText(s"k${10 + i}", 1))
+    List(
+      (
+        "a map past the entries its budget and allowance left can hold: refused by its count, the budget",
+        List(spent, "b" -> keys(13)),
+        20L
+      ),
+      (
+        "a map within the entries its budget and allowance left can hold: the allowance passed at its third dropped key",
+        List(spent, "b" -> keys(12)),
+        20L
+      ),
+      ("nulls that spend the allowance exactly: accepted, each dropped", List(spent, "b" -> keys(2)), 20L)
+    )
+  }
+
+  /** A typed null-maps row's outcome, as [[typedMapCase]]'s: its encoding, or the typed encoder's whole refusal. */
+  private def typedNullMapsCase(name: String, maps: List[(String, List[RepeatedText])], budget: Long): VectorJson = {
+    val built = maps.map {
+      case (k, nulls) => k -> CanonicalEntries.from(nulls.map(_.built -> (CanonicalValue.CNull: CanonicalValue))).fixture
+    }
+    typedMapRow(
+      name,
+      "maps" -> arr(maps.map {
+        case (k, nulls) =>
+          obj("key" -> str(k), "nulls" -> arr(nulls.map(t => obj("text" -> str(t.text), "times" -> num(t.times.toLong)))))
+      }),
+      budget,
+      Codec.textMap(Codec.textMap(Codec.any)).encodeWithin(CanonicalEntries.from(built).fixture, budget)
+    )
+  }
+
+  private def typedMapRow(
+    name:   String,
+    input:  (String, VectorJson),
+    budget: Long,
+    result: Either[Codec.Refusal, CanonicalValue]
+  ): VectorJson = {
     val outcome = result match {
       case Left(e: CanonicalError) => obj("error" -> typed(e))
       case Left(e: Cbor.TooLarge)  => obj("encodeError" -> typed(e))
       case Right(_)                => str("accepted")
     }
     obj(
-      (List(
-        "name"    -> str(name),
-        "entries" -> arr(entries.map { case (k, v) => obj("key" -> str(k), "value" -> num(v)) }),
-        "budget"  -> num(budget),
-        "outcome" -> outcome
-      ) ++ result.toOption.map(v => "output" -> str(Cbor.encode(v).fixture.toHex)).toList)*
+      (List("name" -> str(name), input, "budget" -> num(budget), "outcome" -> outcome) ++
+      result.toOption.map(v => "output" -> str(Cbor.encode(v).fixture.toHex)).toList)*
     )
   }
 
@@ -746,8 +800,11 @@ object CanonicalVectors {
         case other => unexpected(other, "renderRejections")
       }
     }),
-    "limits"    -> arr(limitCases.flatMap { case (name, encoding, v, limits) => limits.map(limitCase(name, encoding, v, _)) }),
-    "typedMaps" -> arr(typedMapCases.map { case (name, entries, budget) => typedMapCase(name, entries, budget) }),
+    "limits" -> arr(limitCases.flatMap { case (name, encoding, v, limits) => limits.map(limitCase(name, encoding, v, _)) }),
+    "typedMaps" -> arr(
+      typedMapCases.map { case (name, entries, budget) => typedMapCase(name, entries, budget) } ++
+      typedNullMapCases.map { case (name, maps, budget) => typedNullMapsCase(name, maps, budget) }
+    ),
     "cborRejections" -> arr(cborRejections.map { b =>
       Cbor.decode(b).fold(e => obj(("cbor" -> str(b.toHex)) :: refusal(e)*), v => unexpected(v, s"cborRejections ${b.toHex}"))
     }),

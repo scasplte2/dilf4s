@@ -265,6 +265,21 @@ export const CanonicalRenderRejection: c.Codec<CanonicalRenderRejection> = c.rec
   error: c.required("error", c.defer(() => codecErrors.RenderError)),
 });
 
+/**
+ * `canonical-repeated-text` (`shared/schemas/canonical-vectors.cddl`).
+ *
+ * "text" written "times" times over.
+ */
+export interface CanonicalRepeatedText {
+  readonly text: string;
+  readonly times: bigint;
+}
+
+export const CanonicalRepeatedText: c.Codec<CanonicalRepeatedText> = c.record<CanonicalRepeatedText>({
+  text: c.required("text", c.text),
+  times: c.required("times", c.uint),
+});
+
 /** `canonical-tagged-hash` (`shared/schemas/canonical-vectors.cddl`). */
 export interface CanonicalTaggedHash {
   readonly algorithm: string;
@@ -339,6 +354,59 @@ export const CanonicalTypedMapRefusal: c.Codec<CanonicalTypedMapRefusal> = c.rec
   error: c.required("error", c.defer(() => codecErrors.CanonicalError)),
 });
 
+/**
+ * `canonical-typed-map-row` (`shared/schemas/canonical-vectors.cddl`).
+ *
+ * A typed encoder's text-keyed map (section 2): a text map of integers in 0..0, or a text map of text maps whose values
+ * are all null.
+ */
+export type CanonicalTypedMapRow = CanonicalTypedMapCase | CanonicalTypedNullMapsCase;
+
+export const CanonicalTypedMapRow: c.Codec<CanonicalTypedMapRow> = c.union<CanonicalTypedMapRow>("CanonicalTypedMapRow", [
+  c.alternative(c.defer(() => CanonicalTypedMapCase), [["budget", "entries", "name", "outcome"], ["budget", "entries", "name", "outcome", "output"]], [["budget", "entries", "name", "outcome"], ["budget", "entries", "name", "outcome", "output"]]),
+  c.alternative(c.defer(() => CanonicalTypedNullMapsCase), [["budget", "maps", "name", "outcome"], ["budget", "maps", "name", "outcome", "output"]], [["budget", "maps", "name", "outcome"], ["budget", "maps", "name", "outcome", "output"]]),
+], []);
+
+/** `canonical-typed-null-map` (`shared/schemas/canonical-vectors.cddl`). */
+export interface CanonicalTypedNullMap {
+  readonly key: string;
+  readonly nulls: readonly CanonicalRepeatedText[];
+}
+
+export const CanonicalTypedNullMap: c.Codec<CanonicalTypedNullMap> = c.record<CanonicalTypedNullMap>({
+  key: c.required("key", c.text),
+  nulls: c.required("nulls", c.vector(c.defer(() => CanonicalRepeatedText), 0, null)),
+});
+
+/**
+ * `canonical-typed-null-maps-case` (`shared/schemas/canonical-vectors.cddl`).
+ *
+ * A typed encoder's text map of text maps of any, CDDL `{ * text => { * text => any } }` (each SDK's text map of its
+ * text map of its any codec), encoded within the weight budget "budget", whose inner maps' values are all null: each
+ * inner entry is dropped, charged with its key against the allowance (section 2). "maps" is the outer map, each entry
+ * its key and its inner map's keys, given in the order a caller gives them, as "entries" are. An inner key is "text"
+ * written "times" times over, so a key as long as the allowance fits in the file. Each map is refused by its count as
+ * it opens, past what the budget and allowance it has left hold at 2 an entry, so an inner map after a long dropped key
+ * is refused by a small count. The outcome is that refusal (TooLarge, the budget), the first refusal in the encoded
+ * keys' order (TooLarge, the budget or the allowance), or "accepted", and "output" is the encoding's hex, exactly when
+ * it is accepted.
+ */
+export interface CanonicalTypedNullMapsCase {
+  readonly name: string;
+  readonly maps: readonly CanonicalTypedNullMap[];
+  readonly budget: bigint;
+  readonly outcome: CanonicalTypedMapOutcome;
+  readonly output?: Hex;
+}
+
+export const CanonicalTypedNullMapsCase: c.Codec<CanonicalTypedNullMapsCase> = c.record<CanonicalTypedNullMapsCase>({
+  name: c.required("name", c.text),
+  maps: c.required("maps", c.vector(c.defer(() => CanonicalTypedNullMap), 0, null)),
+  budget: c.required("budget", c.uint),
+  outcome: c.required("outcome", c.defer(() => CanonicalTypedMapOutcome)),
+  output: c.optional("output", c.defer(() => Hex)),
+});
+
 /** `canonical-vectors` (`shared/schemas/canonical-vectors.cddl`). */
 export interface CanonicalVectors {
   readonly spec: "docs/specs/canonical-encoding.md";
@@ -349,7 +417,7 @@ export interface CanonicalVectors {
   readonly model: readonly CanonicalModelCase[];
   readonly renderRejections: readonly CanonicalRenderRejection[];
   readonly limits: readonly CanonicalLimitCase[];
-  readonly typedMaps: readonly CanonicalTypedMapCase[];
+  readonly typedMaps: readonly CanonicalTypedMapRow[];
   readonly cborRejections: readonly CanonicalCborRejection[];
   readonly taggedHash: readonly CanonicalTaggedHash[];
   readonly digests: readonly CanonicalDigest[];
@@ -368,7 +436,7 @@ export const CanonicalVectors: c.Codec<CanonicalVectors> = c.record<CanonicalVec
   model: c.required("model", c.vector(c.defer(() => CanonicalModelCase), 0, null)),
   renderRejections: c.required("renderRejections", c.vector(c.defer(() => CanonicalRenderRejection), 0, null)),
   limits: c.required("limits", c.vector(c.defer(() => CanonicalLimitCase), 0, null)),
-  typedMaps: c.required("typedMaps", c.vector(c.defer(() => CanonicalTypedMapCase), 0, null)),
+  typedMaps: c.required("typedMaps", c.vector(c.defer(() => CanonicalTypedMapRow), 0, null)),
   cborRejections: c.required("cborRejections", c.vector(c.defer(() => CanonicalCborRejection), 0, null)),
   taggedHash: c.required("taggedHash", c.vector(c.defer(() => CanonicalTaggedHash), 0, null)),
   digests: c.required("digests", c.vector(c.defer(() => CanonicalDigest), 0, null)),

@@ -200,15 +200,16 @@ public class CanonicalVectorsTest {
   }
 
   /**
-   * {@code typedMaps}: a typed encoder's text-keyed map of integers in 0..0 (canonical-encoding.md section 2). The binding
-   * has no call for a typed codec a caller chooses, only each family's own models, so every row is left out, by exact
-   * name, with its whole recorded outcome and output; the Scala reference it binds runs them all.
+   * {@code typedMaps}: a typed encoder's text-keyed map of integers in 0..0, or of maps of nulls (canonical-encoding.md
+   * section 2). The binding has no call for a typed codec a caller chooses, only each family's own models, so every row
+   * is left out, by exact name, with its whole recorded outcome and output; the Scala reference it binds runs them all.
    */
   @Test
   void typedMapsAreLeftOutWithTheirWholeOutcome() {
     final Recorded tooLarge1 = refusedAs("encodeError", ErrorWire.encode(new EncodeError.TooLarge(1)));
     final Recorded tooLarge3 = refusedAs("encodeError", ErrorWire.encode(new EncodeError.TooLarge(3)));
     final Recorded tooLarge7 = refusedAs("encodeError", ErrorWire.encode(new EncodeError.TooLarge(7)));
+    final Recorded tooLarge20 = refusedAs("encodeError", ErrorWire.encode(new EncodeError.TooLarge(20)));
     final java.util.Map<String, Recorded> excluded = java.util.Map.ofEntries(
       java.util.Map.entry("two values refused: the shorter key's, though code-point order puts it last", refusedAs("error", outside(3))),
       java.util.Map.entry("two values refused, the shorter key given first: the shorter key's", refusedAs("error", outside(3))),
@@ -223,11 +224,20 @@ public class CanonicalVectorsTest {
         "every value within it, at its weight: accepted, the keys in the encoded order",
         new Recorded(textValue(Labels.Accepted.ACCEPTED.wire()), Optional.of(textValue("a2617a0062616100")))
       ),
-      java.util.Map.entry("every value within it, one under its weight: the longer key passes the budget", tooLarge7)
+      java.util.Map.entry("every value within it, one under its weight: the longer key passes the budget", tooLarge7),
+      java.util.Map.entry("a map past the entries its budget and allowance left can hold: refused by its count, the budget", tooLarge20),
+      java.util.Map.entry(
+        "a map within the entries its budget and allowance left can hold: the allowance passed at its third dropped key",
+        refusedAs("encodeError", ErrorWire.encode(new EncodeError.TooLarge(1 << 24)))
+      ),
+      java.util.Map.entry(
+        "nulls that spend the allowance exactly: accepted, each dropped",
+        new Recorded(textValue(Labels.Accepted.ACCEPTED.wire()), Optional.of(textValue("a26161a06162a0")))
+      )
     );
     final List<Value.Map> rows = rows(vectors, "typedMaps");
     assertAll(
-      () -> assertEquals(11, rows.size(), "typedMaps rows, every one left out"),
+      () -> assertEquals(14, rows.size(), "typedMaps rows, every one left out"),
       () -> assertEquals(excluded.keySet(), rows.stream().map(r -> str(r, "name")).collect(java.util.stream.Collectors.toSet()), "the rows left out, by name")
     );
     assertAll(

@@ -239,6 +239,31 @@ object EncodingBudgetSuite extends SimpleIOSuite {
       )
   }
 
+  pureTest("a map past the entries its budget and allowance left hold is refused by its count as it opens") {
+    // "a"'s map drops a null under a key of 2^24 - 12 bytes, its weight and the null's 2^24 - 10, which leaves the
+    // allowance 10. Within a budget of 20, "b"'s map opens with 15 of it left (the outer map's node, "a"'s, "a" and
+    // "b"'s): room for 7 kept entries at 2 each and 5 dropped ones, 12 in all
+    val zero = Some(IntegerBound.of(0))
+    val outside = CanonicalError.TypeMismatch(SchemaReason.IntegerRange(false, 1, zero, zero))
+    // a value of "b"'s taken is refused: null passes, and 1 is outside 0..0
+    val nullsOnly = Codec[CanonicalValue](v => Either.cond(v == CNull, v, outside), Codec.any.decoder)
+    val nested = Codec.textMap(Codec.textMap(nullsOnly))
+    val spent = CanonicalEntries.from(List("k" * (Default.toInt - 12) -> (CNull: CanonicalValue))).fixture
+    def spentThen(n: Int, v: CanonicalValue) =
+      CanonicalEntries.from(List("a" -> spent, "b" -> CanonicalEntries.from(List.tabulate(n)(i => s"k${10 + i}" -> v)).fixture)).fixture
+    expect
+      .same(tooLarge(20), nested.encodeWithin(spentThen(13, CNull), 20))
+      .and(expect.same(tooLarge(Default), nested.encodeWithin(spentThen(12, CNull), 20)))
+      .and(expect.same(Right("a26161a06162a0"), nested.encodeWithin(spentThen(2, CNull), 20).map(Cbor.encode(_).fixture.toHex)))
+      // 13 values that would be refused: the count is refused first, before any value is taken; 12 are taken
+      .and(expect.same(tooLarge(20), nested.encodeWithin(spentThen(13, CInt(1L)), 20)))
+      .and(expect.same(Left(outside), nested.encodeWithin(spentThen(12, CInt(1L)), 20)))
+      // 4096 of them, where 12 fit: refused as "b" opens, before its keys are ordered or measured
+      .and(expect.same(tooLarge(20), nested.encodeWithin(spentThen(4096, CInt(1L)), 20)))
+      // the map's own node is charged before its count: a budget of 0 is passed at the outer map's
+      .and(expect.same(tooLarge(0), nested.encodeWithin(spentThen(13, CNull), 0)))
+  }
+
   pureTest("a map's key with an unpaired surrogate takes its place as its own code point, and is refused at the close") {
     // "\ud800" is three bytes long as charged, so it comes after "ab" and before "abcd"; U+D800 before U+E000
     val zeros = Codec.textMap(Codec.intIn(0, 0))

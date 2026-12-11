@@ -8,13 +8,14 @@
 extern crate alloc;
 
 use alloc::collections::BTreeMap;
+use core::cell::Cell;
 
 use dilf4s_core::cbor::{self, MAX_ENCODED_BYTES, TooLarge};
 use dilf4s_core::codec::{
-    Any, BigIntIn, Bytes, Codec, DEFAULT_ENCODING_WEIGHT, LiteralText, Matching, Model, SizedBytes, SizedMatching,
-    SizedText, Text, TextMapOf, TextPattern, ToCborError, U64In, VecOf,
+    Any, BigIntIn, Bytes, Codec, DEFAULT_ENCODING_WEIGHT, Encoding, LiteralText, Matching, Model, SizedBytes,
+    SizedMatching, SizedText, Text, TextMapOf, TextPattern, ToCborError, U64In, VecOf,
 };
-use dilf4s_core::error::{IntegerBound, SchemaReason};
+use dilf4s_core::error::{DecodeFailure, IntegerBound, SchemaReason};
 use dilf4s_core::generated::limits::MAX_PROOF_WEIGHT;
 use dilf4s_core::generated::merkle::MerkleInclusion;
 use dilf4s_core::value::{MAX_INTEGER_BITS, MAX_WEIGHT};
@@ -163,6 +164,63 @@ fn a_maps_values_are_encoded_in_the_encoded_keys_order() {
         Ok(vec![0xa2, 0x61, 0x7a, 0, 0x62, 0x61, 0x61, 0])
     );
     assert_eq!(zeros.encode_within(&fits, 7), Err(too_large(7)), "the longer key past the budget");
+}
+
+/// "a"'s map drops a null under a key of 2^24 - 12 bytes, its weight and the null's 2^24 - 10, which leaves the
+/// allowance 10. Within a budget of 20, "b"'s map opens with 15 of it left (the outer map's node, "a"'s, "a" and
+/// "b"'s): room for 7 kept entries at 2 each and 5 dropped ones, 12 in all.
+fn spent_then(b: BTreeMap<String, Value>) -> BTreeMap<String, BTreeMap<String, Value>> {
+    let spent = BTreeMap::from([("k".repeat(usize::try_from(DEFAULT_ENCODING_WEIGHT - 12).unwrap()), Value::Null)]);
+    BTreeMap::from([(String::from("a"), spent), (String::from("b"), b)])
+}
+
+/// `n` keys "k10", "k11", ... each with a null.
+fn nulls(n: usize) -> BTreeMap<String, Value> {
+    (0..n).map(|i| (format!("k{}", 10 + i), Value::Null)).collect()
+}
+
+#[test]
+fn a_map_past_the_entries_its_budget_and_allowance_left_hold_is_refused_by_its_count_as_it_opens() {
+    let nested = TextMapOf(TextMapOf(Any));
+    assert_eq!(nested.encode_within(&spent_then(nulls(13)), 20), Err(too_large(20)), "13: its count, the budget");
+    assert_eq!(
+        nested.encode_within(&spent_then(nulls(12)), 20),
+        Err(too_large(DEFAULT_ENCODING_WEIGHT)),
+        "12: the allowance, at the third dropped key"
+    );
+    assert_eq!(
+        nested.encode_within(&spent_then(nulls(2)), 20).map(|v| cbor::encode(&v).unwrap()),
+        Ok(vec![0xa2, 0x61, 0x61, 0xa0, 0x61, 0x62, 0xa0]),
+        "2: the allowance spent exactly"
+    );
+    // 13 kept entries: refused by the count, as 13 nulls are, though the budget alone would refuse the fourth value
+    let kept = (0..13).map(|i| (format!("k{}", 10 + i), Value::int(0_u64))).collect();
+    assert_eq!(nested.encode_within(&spent_then(kept), 20), Err(too_large(20)), "13 kept");
+    // a map's own node is charged before its count: a budget of 0 is passed there, at the outer map
+    assert_eq!(nested.encode_within(&spent_then(nulls(13)), 0), Err(too_large(0)), "the outer map's own node");
+}
+
+/// [`Any`], counting the values it is given: what a map's encode takes.
+struct Counted<'c>(&'c Cell<usize>);
+
+impl Codec for Counted<'_> {
+    type Target = Value;
+    fn encode_at(&self, value: &Value, at: Encoding<'_>) -> Result<Value, ToCborError> {
+        self.0.set(self.0.get() + 1);
+        Any.encode_at(value, at)
+    }
+    fn decode(&self, value: &Value) -> Result<Value, DecodeFailure> {
+        Any.decode(value)
+    }
+}
+
+#[test]
+fn a_map_past_its_count_is_refused_before_any_of_its_values_is_taken() {
+    // 2^16 entries where 12 fit: refused as "b"'s map opens, in O(1), before its keys are ordered or any value taken
+    let taken = Cell::new(0);
+    let nested = TextMapOf(TextMapOf(Counted(&taken)));
+    assert_eq!(nested.encode_within(&spent_then(nulls(1 << 16)), 20), Err(too_large(20)));
+    assert_eq!(taken.get(), 1, "\"a\"'s null, and none of \"b\"'s");
 }
 
 #[test]

@@ -1714,6 +1714,188 @@
           "limit" : 7
         }
       }
+    },
+    {
+      "name" : "a map past the entries its budget and allowance left can hold: refused by its count, the budget",
+      "maps" : [
+        {
+          "key" : "a",
+          "nulls" : [
+            {
+              "text" : "k",
+              "times" : 16777204
+            }
+          ]
+        },
+        {
+          "key" : "b",
+          "nulls" : [
+            {
+              "text" : "k10",
+              "times" : 1
+            },
+            {
+              "text" : "k11",
+              "times" : 1
+            },
+            {
+              "text" : "k12",
+              "times" : 1
+            },
+            {
+              "text" : "k13",
+              "times" : 1
+            },
+            {
+              "text" : "k14",
+              "times" : 1
+            },
+            {
+              "text" : "k15",
+              "times" : 1
+            },
+            {
+              "text" : "k16",
+              "times" : 1
+            },
+            {
+              "text" : "k17",
+              "times" : 1
+            },
+            {
+              "text" : "k18",
+              "times" : 1
+            },
+            {
+              "text" : "k19",
+              "times" : 1
+            },
+            {
+              "text" : "k20",
+              "times" : 1
+            },
+            {
+              "text" : "k21",
+              "times" : 1
+            },
+            {
+              "text" : "k22",
+              "times" : 1
+            }
+          ]
+        }
+      ],
+      "budget" : 20,
+      "outcome" : {
+        "encodeError" : {
+          "kind" : "TooLarge",
+          "limit" : 20
+        }
+      }
+    },
+    {
+      "name" : "a map within the entries its budget and allowance left can hold: the allowance passed at its third dropped key",
+      "maps" : [
+        {
+          "key" : "a",
+          "nulls" : [
+            {
+              "text" : "k",
+              "times" : 16777204
+            }
+          ]
+        },
+        {
+          "key" : "b",
+          "nulls" : [
+            {
+              "text" : "k10",
+              "times" : 1
+            },
+            {
+              "text" : "k11",
+              "times" : 1
+            },
+            {
+              "text" : "k12",
+              "times" : 1
+            },
+            {
+              "text" : "k13",
+              "times" : 1
+            },
+            {
+              "text" : "k14",
+              "times" : 1
+            },
+            {
+              "text" : "k15",
+              "times" : 1
+            },
+            {
+              "text" : "k16",
+              "times" : 1
+            },
+            {
+              "text" : "k17",
+              "times" : 1
+            },
+            {
+              "text" : "k18",
+              "times" : 1
+            },
+            {
+              "text" : "k19",
+              "times" : 1
+            },
+            {
+              "text" : "k20",
+              "times" : 1
+            },
+            {
+              "text" : "k21",
+              "times" : 1
+            }
+          ]
+        }
+      ],
+      "budget" : 20,
+      "outcome" : {
+        "encodeError" : {
+          "kind" : "TooLarge",
+          "limit" : 16777216
+        }
+      }
+    },
+    {
+      "name" : "nulls that spend the allowance exactly: accepted, each dropped",
+      "maps" : [
+        {
+          "key" : "a",
+          "nulls" : [
+            {
+              "text" : "k",
+              "times" : 16777204
+            }
+          ]
+        },
+        {
+          "key" : "b",
+          "nulls" : [
+            {
+              "text" : "k10",
+              "times" : 1
+            },
+            {
+              "text" : "k11",
+              "times" : 1
+            }
+          ]
+        }
+      ],
+      "budget" : 20,
+      "outcome" : "accepted",
+      "output" : "a26161a06162a0"
     }
   ],
   "cborRejections" : [

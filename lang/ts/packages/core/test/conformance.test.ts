@@ -23,6 +23,7 @@ import {
   type Result,
   TaggedHash,
   taggedHash,
+  type TooLarge,
   type TypeMismatch,
   Value,
   valueCommitment,
@@ -48,8 +49,10 @@ describe("canonical_encoding_v2.json", () => {
     expect(vectors.cborRejections, "CBOR refusals").toHaveLength(80);
     expect(vectors.renderRejections, "render refusals").toHaveLength(3);
     expect(vectors.limits, "limit rows").toHaveLength(28);
-    expect(vectors.typedMaps, "typed map rows").toHaveLength(11);
-    expect(vectors.typedMaps.filter((c) => c.outcome === "accepted"), "typed map rows accepted").toHaveLength(1);
+    expect(vectors.typedMaps, "typed map rows").toHaveLength(14);
+    expect(vectors.typedMaps.filter((c) => "entries" in c), "typed map rows of integers").toHaveLength(11);
+    expect(vectors.typedMaps.filter((c) => "maps" in c), "typed map rows of maps of nulls").toHaveLength(3);
+    expect(vectors.typedMaps.filter((c) => c.outcome === "accepted"), "typed map rows accepted").toHaveLength(2);
   });
 
   it.each(accepted.map((c) => [c.json.slice(0, 60), c] as const))("JSON %s encodes, hashes and renders as the reference does", (_, c) => {
@@ -125,16 +128,23 @@ describe("canonical_encoding_v2.json", () => {
     }
   });
 
-  // a typed encoder's text-keyed map of integers in 0..0 (canonical-encoding.md section 2): a Map holds its entries in
-  // the order it is given them, so each row runs in its own order and reversed, and both give the row's outcome, the
-  // first refusal in the canonical order of the encoded keys, whole, or its encoding exactly
+  // a typed encoder's text-keyed map (canonical-encoding.md section 2), of integers in 0..0 or of maps of nulls: a Map
+  // holds its entries in the order it is given them, so each row runs in its own order and reversed (each inner map
+  // too), and both give the row's outcome, the refusal of a map's count as it is read or the first refusal in the
+  // canonical order of the encoded keys, whole, or its encoding exactly
   const zeros = codec.textMap(codec.intRange(0n, 0n));
+  const nullMaps = codec.textMap(codec.textMap(codec.any));
+  const encodedRow = (c: models.canonicalVectors.CanonicalTypedMapRow, reversed: boolean): Result<Value, CanonicalError | TooLarge> => {
+    const ordered = <T>(xs: readonly T[]): readonly T[] => (reversed ? [...xs].reverse() : xs);
+    if ("entries" in c) return codec.encodeWithin(zeros, new Map(ordered(c.entries.map((e) => [e.key, e.value] as const))), c.budget);
+    const maps = ordered(c.maps).map((m) => [m.key, new Map(ordered(m.nulls).map((t) => [t.text.repeat(Number(t.times)), Value.null] as const))] as const);
+    return codec.encodeWithin(nullMaps, new Map(maps), c.budget);
+  };
   it.each(vectors.typedMaps.map((c) => [c.name, c] as const))("%s: the reference's outcome, in either order given", (_, c) => {
-    const given: readonly (readonly [string, bigint])[] = c.entries.map((e) => [e.key, e.value]);
-    for (const entries of [given, [...given].reverse()]) {
-      const e = codec.encodeWithin(zeros, new Map(entries), c.budget);
+    for (const reversed of [false, true]) {
+      const e = encodedRow(c, reversed);
       const outcome = e.ok ? "accepted" : e.error.kind === "TooLarge" ? { encodeError: e.error } : { error: e.error };
-      expect(outcome, JSON.stringify(entries.map(([k]) => k))).toEqual(c.outcome);
+      expect(outcome, reversed ? "reversed" : "as given").toEqual(c.outcome);
       expect(e.ok ? hexOf(expectOk(cbor.encode(e.value), "encodes")) : undefined).toBe(c.output);
     }
   });
