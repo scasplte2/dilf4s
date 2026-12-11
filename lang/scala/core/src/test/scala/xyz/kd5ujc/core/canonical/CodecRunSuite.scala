@@ -38,10 +38,9 @@ object CodecRunSuite extends SimpleIOSuite {
         )
       )
       .and(expect(!typeChecks("Codec.Node.Built(CanonicalValue.CBool(true))"), "an instruction of the run built"))
-      .and(expect(!typeChecks("Codec.encoded"), "the run's loop reached"))
   }
 
-  pureTest("a record of no fields and an array and a map of no members are their own nodes, charged as they open") {
+  pureTest("a record of no fields and an array and a map of no members are each their own node, weighing 1") {
     val none = Codec.leveled[Unit](
       (_, level) => Codec.record(level)(_ => Nil),
       CanonicalDecoder.record(List.empty[String])(_ => CanonicalDecoder.decoded(()))

@@ -646,8 +646,8 @@ object Codec {
 
   /**
    * A map with arbitrary text keys and values of one type (CDDL `{ * text => T }`). Its keys are the caller's, so it is
-   * ordered, never hashed. Its values are encoded in the map's own order ([[valueOrder]]), each taken as the one before
-   * it is built, so none past the first refusal is taken (`canonical-encoding.md` fixes no order: `parity.md` GAP-60);
+   * ordered, never hashed. Its values are encoded in the map's own order ([[valueOrder]]), each once the one before it
+   * is built, so none past the first refusal is encoded (`canonical-encoding.md` fixes no order: `parity.md` GAP-60);
    * they are decoded in the canonical order of the encoded keys (the shorter UTF-8 first, then code-point order), the
    * order the encoding writes them in, as Rust and Go read them, so the first refusal is the first in that order. Its
    * own node is charged as it opens, then each value, then its key: kept with it (charged by its length), or dropped

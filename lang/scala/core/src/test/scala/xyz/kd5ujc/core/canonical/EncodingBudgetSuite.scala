@@ -86,34 +86,18 @@ object EncodingBudgetSuite extends SimpleIOSuite {
     expect
       .same(tooLarge(5), pair.encodeWithin(true, 5))
       .and(expect.same(mismatch(SchemaReason.IntegerRange(false, 1, zero, zero)), pair.encodeWithin(true, Default)))
-      // an encoding is opaque: built from the codecs' steps, never from a state a caller writes, reads or replaces
+      // the tally is the run's own: built from the codecs' steps, never from a state a caller writes, reads or replaces
       .and(
         expect(typeChecks("Codec.leveled[Boolean]((b, level) => Codec.bool.encodeAt(b, level), CanonicalDecoder.bool)"), "a codec's step")
       )
       .and(
         expect(
-          !typeChecks(
-            "Codec.leveled[Boolean]((_, _) => cats.data.StateT.pure[Codec.Step, Codec.Tally, CanonicalValue](CanonicalValue.CBool(true)), CanonicalDecoder.bool)"
-          ),
-          "a value no step charged"
+          !typeChecks("Codec.encoded(Codec.Node.Whole(CanonicalValue.CBool(true)), Nil, 0L, 0L, 99L)"),
+          "a tally a caller sets"
         )
       )
-      .and(
-        expect(
-          !typeChecks("(Codec.bool.encodeAt(true, Codec.Level.Root): cats.data.StateT[Codec.Step, Codec.Tally, CanonicalValue])"),
-          "a step's state read"
-        )
-      )
-      .and(
-        expect(
-          !typeChecks(
-            "(Codec.field(\"a\", Codec.bool, true, Codec.Level.Root): cats.data.StateT[Codec.Step, Codec.Tally, Option[(String, CanonicalValue)]])"
-          ),
-          "an entry's state read"
-        )
-      )
-      .and(expect(!typeChecks("new Codec.Tally(0L, 0L, 99L)"), "a tally built"))
-      .and(expect(!typeChecks("Codec.Tally.fromProduct((0L, 0L, 99L))"), "a tally rebuilt as a product"))
+      .and(expect(!typeChecks("Codec.Frame.InRecord(\"a\", Nil, Nil, 0L, 0L)"), "a record's charges a caller sets"))
+      .and(expect(!typeChecks("Codec.Node.Fields(Nil, Nil, 1L, 0L)"), "a record's charges replaced"))
   }
 
   pureTest("a record's key is charged as a text is: an unpaired surrogate three bytes, kept or dropped") {
