@@ -382,7 +382,7 @@ object CanonicalVectors {
       ("two values refused, the shorter key given first: the shorter key's", List("z" -> 5L, "aa" -> 1L), default),
       ("two values refused under keys of one UTF-8 length: the first in code-point order", List("b" -> 1L, "a" -> 5L), default),
       ("a key's UTF-8 length, not its UTF-16 length: 3 bytes before 4", List("😀" -> 5L, "abc" -> 1L), default),
-      ("code-point order, not UTF-16 order: U+E000 before U+10000", List("𐀀" -> 5L, "a" -> 1L), default),
+      ("code-point order, not UTF-16 order: U+E000 before U+10000", List("\ud800\udc00" -> 5L, "\ue000a" -> 1L), default),
       ("the budget passed at the shorter key's value, before the longer key's refused value", List("aa" -> 1L, "z" -> 0L), 1L),
       ("the budget passed at the shorter key, before the longer key's refused value", List("aa" -> 1L, "z" -> 0L), 3L),
       ("the longer key's refused value, once the shorter key fits", List("aa" -> 1L, "z" -> 0L), 4L),

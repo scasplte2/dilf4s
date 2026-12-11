@@ -86,9 +86,9 @@ before its hash absorbs a byte. The Bloom filter of `bloom.md`, on core's tagged
 - `merkle_v2.json` `valueCommitments`.
 - `versioned_trie_v2.json` `stateKeys`, through the generated state-key codec's `schema` outcome.
 - The refusal rows of `canonical_encoding_v2.json` (`json`, `cborRejections`, `renderRejections`, `limits` and
-  `typedMaps`) and the `schema` outcomes of `stateKeys` hold the whole typed error: compare each whole to the SDK's
-  own refusal, with each section's exact row count (`conformance.md` §2 and §6). `diagnostics_v1.json` holds a `DuplicateKey`'s preview with
-  its `truncated` flag, and is compared as its schema reads.
+  `typedMaps`) and the `schema` outcomes of `stateKeys` hold the whole typed error: compare each whole to the SDK's own
+  refusal, with each section's exact row count (`conformance.md` §2 and §6). `diagnostics_v1.json` holds a
+  `DuplicateKey`'s preview with its `truncated` flag, and is compared as its schema reads.
 - Every vector file round-trips through its generated type (`rs/core/tests/vector_schemas.rs:69`).
 - Kind coverage: `CanonicalError`, `HashError`, the expansion refusals and `BloomError`.
 

@@ -875,7 +875,7 @@ func TestATextMapsValuesAreTakenInTheEncodedKeysOrder(t *testing.T) {
 		{"a refused value at the shorter key before the budget", entries("aa", 0, "z", 5), 3, outside(3)},
 		{"one UTF-8 length in code-point order", entries("b", 1, "a", 5), core.DefaultEncodingWeight, outside(3)},
 		{"the UTF-8 length, not the UTF-16 one", entries("\U0001F600", 5, "abc", 1), core.DefaultEncodingWeight, outside(1)},
-		{"code-point order, not UTF-16 order", entries("\U00010000", 5, "a", 1), core.DefaultEncodingWeight, outside(1)},
+		{"code-point order, not UTF-16 order", entries("\U00010000", 5, "\uE000a", 1), core.DefaultEncodingWeight, outside(1)},
 		{"the longer key past the budget", entries("aa", 0, "z", 0), 7, core.TooLarge{Limit: 7}},
 	}
 	for _, c := range cases {

@@ -330,58 +330,56 @@ Further rules:
   limit, never a digest. `canonical_encoding_v2.json`'s `limits` pin an encoding at its length and one byte under it,
   refused from the weight and refused as measured; a limit past the ceiling (2^40), applied as it; and a value past it,
   built with shared parts (2^31 nulls), refused at the ceiling from its weight, as `encode` refuses it.
-- **A typed encoder's weight budget.** A model's typed encoder (the generated codecs and the codecs they are built
-  from) charges each node its value keeps against a weight budget as the node is built, before it is allocated, and
-  refuses a value heavier than the budget with `TooLarge` and the limit as applied (the budget, at most the encoding
-  ceiling), before more than the budget is built: a model that shares its parts (a caller's `any` value held many
-  times, an array of a zero-sized element) costs no more than its budget. The weight charged is the value's weight
-  (`jlvm.md` §2), so whether a model fits depends on its value alone. The default budget is 2^24
-  (`limits.max-proof-weight`) in every SDK, the budget of Go's zero `Encoding` and of each SDK's encoder without a
-  budget; a caller gives another to Go's `EncodingWithin`, Rust's `Codec::encode_within` and
-  `Model::to_value_within`, TypeScript's `encodeWithin` and Scala's `Codec.encodeWithin` (Java's entry points, which
-  bind Scala's encoders, take the default or their family's limit), and the default as `DEFAULT_ENCODING_WEIGHT`
-  (`DefaultEncodingWeight`, Scala's `Codec.DefaultEncodingWeight`). A budget of 0 is 0 in every SDK, never the
-  default: every value weighs at least 1, so none fits it. A budget past the encoding ceiling is applied as the
-  ceiling, as no value is heavier than its encoding is long, so none heavier encodes (a value whose weight saturates
-  is refused under every budget), and TypeScript's and Scala's negative budget is 0. A model's
+- **A typed encoder's weight budget.** A model's typed encoder (the generated codecs and the codecs they are built from)
+  charges each node its value keeps against a weight budget as the node is built, before it is allocated, and refuses a
+  value heavier than the budget with `TooLarge` and the limit as applied (the budget, at most the encoding ceiling),
+  before more than the budget is built: a model that shares its parts (a caller's `any` value held many times, an array
+  of a zero-sized element) costs no more than its budget. The weight charged is the value's weight (`jlvm.md` §2), so
+  whether a model fits depends on its value alone. The default budget is 2^24 (`limits.max-proof-weight`) in every SDK,
+  the budget of Go's zero `Encoding` and of each SDK's encoder without a budget; a caller gives another to Go's
+  `EncodingWithin`, Rust's `Codec::encode_within` and `Model::to_value_within`, TypeScript's `encodeWithin` and Scala's
+  `Codec.encodeWithin` (Java's entry points, which bind Scala's encoders, take the default or their family's limit), and
+  the default as `DEFAULT_ENCODING_WEIGHT` (`DefaultEncodingWeight`, Scala's `Codec.DefaultEncodingWeight`). A budget of
+  0 is 0 in every SDK, never the default: every value weighs at least 1, so none fits it. A budget past the encoding
+  ceiling is applied as the ceiling, as no value is heavier than its encoding is long, so none heavier encodes (a value
+  whose weight saturates is refused under every budget), and TypeScript's and Scala's negative budget is 0. A model's
   CBOR within a byte limit (`ToCBORWithin`, `to_cbor_within`, `toCborWithin`) is encoded within a weight budget of the
   limit, as no encoding is shorter than its weight, a limit of 0 refused first. The charges, in order: an array's own
   node, then its length against the budget left (each element weighs at least 1), and then, past the ceiling's reach
   (its head and a byte for each element longer than the ceiling), `TooLarge` with the ceiling as its limit, before any
-  element is built; then
-  each element as it is built, a null by its array (a null at the root, which has no container, by the root); a text
-  by its length before its content is checked (its UTF-8,
-  size and pattern), once; a byte string after its size bound, before it is copied; a map's own node as it opens, and
-  each key once its value is built, the values in the order below; a record's own node and the keys it keeps once its
-  fields are built. The null
-  members a map or record drops are charged with their keys
-  apart, against an allowance of the budget or the default, whichever is larger, and refused past it as `TooLarge`
-  with the allowance as its limit.
-- **A typed encoder's text-keyed map** (CDDL `{ * text => T }`) takes its values one at a time in the canonical order
-  of their encoded keys, the order the encoding writes them in and every decoder reads them in: the shorter UTF-8
-  first, then code-point order. It does so whatever order the caller's map keeps or gives them in (Rust's `BTreeMap`
-  keeps code-point order, Scala's map UTF-16 order, and a TypeScript `Map` its insertion order). After the map's own
-  node is charged, each value is built and then its key charged, or the value dropped as a null with its key, before
-  the next value is taken. The refusal is the first in that order. Of two values outside their schema, the one under
-  the shorter key is refused, and of two keys of one UTF-8 length, the first in code-point order. When one value is
-  outside its schema and the budget is passed at another value or key, whichever comes first is the refusal. No value
-  after the refusal is built.
+  element is built; then each element as it is built, a null by its array (a null at the root, which has no container,
+  by the root); a text by its length before its content is checked (its UTF-8, size and pattern), once; a byte string
+  after its size bound, before it is copied; a map's own node as it opens, and each key once its value is built, the
+  values in the order below (Scala and TypeScript scan every key for its UTF-8 length before the first value, so a map
+  key, unlike any other text, is scanned before it is charged); a record's own node and the keys it keeps once its
+  fields are built. The null members a map or record drops are charged with their keys apart, against an allowance of
+  the budget or the default, whichever is larger, and refused past it as `TooLarge` with the allowance as its limit.
+- **A typed encoder's text-keyed map** (CDDL `{ * text => T }`) takes its values one at a time in the canonical order of
+  their encoded keys, the order the encoding writes them in and every decoder reads them in: the shorter UTF-8 first,
+  then code-point order. It does so whatever order the caller's map keeps or gives them in (Rust's `BTreeMap` keeps
+  code-point order, Scala's map UTF-16 order, and a TypeScript `Map` its insertion order). After the map's own node is
+  charged, each value is built and then its key charged, or the value dropped as a null with its key, before the next
+  value is taken. The refusal is the first in that order. Of two values outside their schema, the one under the shorter
+  key is refused, and of two keys of one UTF-8 length, the first in code-point order. When one value is outside its
+  schema and the budget is passed at another value or key, whichever comes first is the refusal. No value after the
+  refusal is built.
 
-  Each key's UTF-8 length is measured before the first value, and the order costs no weight. Where a map does not
-  keep this order, taking it costs at most O(n log n) comparisons of n keys before the first value, never more. A
-  UTF-16 string (Scala, Java, TypeScript) can hold an unpaired surrogate, and its key is ordered as if the surrogate
-  were its own code point of three bytes (WTF-8). The map is still `UnpairedSurrogate` (§1) once its values are
-  built, at its close, so a value that comes before the close in this order is refused first. A Go string can hold
-  ill-formed UTF-8, ordered by its bytes, and its key is `InvalidUtf8` once its value is built and the key charged,
-  in this order. A TypeScript map is
-  read whole, as `for...of` reads it, before its first value is built. So an entry that is not a pair of a text key
-  and a value is refused before any value is (`TypeMismatch`), and the iterator is closed as `for...of` closes it. A
-  key given twice is `DuplicateKey` at the close. At the close, the first repeated key or unpaired surrogate in this
-  order is the refusal. Each entry weighs at least 2: a kept one against the budget (its value and its key), a dropped
-  one against the allowance (its key and its null). So TypeScript reads no entry past ⌊b/2⌋ + ⌊a/2⌋, for the budget
-  b and the allowance a the map has left once its own node is charged. It refuses that entry as `TooLarge`, with the
-  budget as its limit, before reading it, and closes the iterator: an iterable that never ends is refused, not read
-  forever. The other SDKs hold their maps whole and take any count in this order (`parity.md` GAP-70).
+  Each key's UTF-8 length is measured before the first value, and the order costs no weight. Where a map does not keep
+  this order, taking it costs at most O(n log n) comparisons of n keys before the first value, never more. A UTF-16
+  string (Scala, Java, TypeScript) can hold an unpaired surrogate, and its key is ordered as if the surrogate were its
+  own code point of three bytes (WTF-8). The map is still `UnpairedSurrogate` (§1) once its values are built, at its
+  close, so a value that comes before the close in this order is refused first. A Go string can hold ill-formed UTF-8,
+  ordered by its bytes, and its key is `InvalidUtf8` once its value is built and the key charged, in this order. A
+  TypeScript map is read whole, as `for...of` reads it, before its first value is built. So an entry that is not a pair
+  of a text key and a value is refused before any value is (`TypeMismatch`), and the iterator is closed as `for...of`
+  closes it. A key given twice is `DuplicateKey` at the close. At the close, the first repeated key or unpaired
+  surrogate in this order is the refusal. Each entry weighs at least 2: a kept one against the budget (its value and its
+  key), a dropped one against the allowance (its key and its null). So TypeScript reads no entry past ⌊b/2⌋ + ⌊a/2⌋, for
+  the budget b and the allowance a the map has left once its own node is charged. It refuses that entry as `TooLarge`,
+  with the budget as its limit, before its key and value are read (its iterator result's `value` is read, as `for...of`
+  reads it), and closes the iterator: an iterable that never ends is refused, not read forever. The other SDKs hold
+  their maps whole and take any count in this order, so a map past that count can be refused differently there
+  (`parity.md` GAP-70).
 
   `canonical_encoding_v2.json`'s `typedMaps` pin the order: each SDK's text map of integers in 0..0, the caller's
   entries given in either order, with two refused values, a refused value and the budget passed at another value or

@@ -280,7 +280,8 @@ const allowanceLeft = (t: Tally): bigint => (t.budget > DEFAULT_ENCODING_WEIGHT 
 /**
  * A text's weight (a map key's, a union's text), measured only when its UTF-16 length, which is no more than its UTF-8
  * length, fits `left`: past it, the weight of that length, which is refused as the measured one would be, so a text
- * past the budget is never scanned.
+ * past the budget is never scanned here. A map key has been scanned once already, as its map took the encoded keys'
+ * order ({@link readEntries}), before the first value.
  */
 function textWeight(s: string, left: bigint): bigint {
   const lower = sizedWeight(s.length);
@@ -1625,9 +1626,10 @@ const encodedKeyOrder = (a: MapEntry, b: MapEntry): number => a.length - b.lengt
  * throws a `TypeError` for, or a key that is not text, is refused and the iterator closed, as that `TypeError` would
  * close it; a result that is no object, which `for...of` throws a `TypeError` for without closing the iterator, is
  * refused and the iterator left open. An entry past the `most` the map could encode is refused, `TooLarge` with the
- * `budget` as applied, before it is read, and the iterator closed, as leaving `for...of` early closes it. Caller code
- * that throws as an entry is read propagates, the iterator closed first; one that throws from `next()` or a result's
- * getters propagates with it open, as `for...of` leaves it.
+ * `budget` as applied, before its key and value are read (its result's `value` is read, as `for...of` reads it before
+ * the loop's body), and the iterator closed, as leaving `for...of` early closes it. Caller code that throws as an entry
+ * is read propagates, the iterator closed first; one that throws from `next()` or a result's getters propagates with
+ * it open, as `for...of` leaves it.
  *
  * Unlike `for...of`, a `return` that throws as the iterator is closed for a caller's error replaces that error, where
  * `for...of` keeps the first and drops the rest. Keeping the first would need a catch clause, which this SDK does not

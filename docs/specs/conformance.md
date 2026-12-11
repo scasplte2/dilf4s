@@ -333,14 +333,14 @@ wrong width against a proof that does not decode, is malformed, or is over the c
 argument against argument, shape against meaning, and meaning against meaning.
 
 **Codec order.** Canonical CBOR and canonical JSON are refused in the orders `canonical-encoding.md` §2 and §3 state:
-one pass in reading order, the first fault met is the refusal, a container that would pass the depth limit is refused
-at its head or bracket (an empty one too), and the one deferred check is a JSON member name's unpaired surrogate, at
-its object's close. A typed encoder takes a text-keyed map's values in the canonical order of their encoded keys, and
-the first refusal in that order is the refusal (`canonical-encoding.md` §2). A state key is refused in the order
-`versioned-trie.md` §2 gives. `canonical_encoding_v2.json` and `versioned_trie_v2.json` pin each kind and each pair
-of faults an order could otherwise answer differently. A nested
-refusal in `refusals_v2.json` (`Key.SegmentTooLong`, `Trie.Encoding`) holds the inner error whole, under its `error`,
-exactly as that family's own rows record it.
+one pass in reading order, the first fault met is the refusal, a container that would pass the depth limit is refused at
+its head or bracket (an empty one too), and the one deferred check is a JSON member name's unpaired surrogate, at its
+object's close. A typed encoder takes a text-keyed map's values in the canonical order of their encoded keys, and the
+first refusal in that order is the refusal (`canonical-encoding.md` §2), except that TypeScript refuses a map of more
+entries than it could encode by that count, as it reads them (`parity.md` GAP-70). A state key is refused in the order
+`versioned-trie.md` §2 gives. `canonical_encoding_v2.json` and `versioned_trie_v2.json` pin each kind and each pair of
+faults an order could otherwise answer differently. A nested refusal in `refusals_v2.json` (`Key.SegmentTooLong`,
+`Trie.Encoding`) holds the inner error whole, under its `error`, exactly as that family's own rows record it.
 
 What a verifier refuses, no producer emits. A trie proof heavier than `MaxProofWeight` is `TooLarge` where it would be
 emitted: `Trie.prove` and `TrieProofs.encode` in Scala, `Trie::prove` and `TrieProof::to_value` in Rust and

@@ -249,7 +249,8 @@ object Codec {
   /**
    * A text's weight (one node and its length as charged, [[Utf16.chargedLength]]), measured only when its UTF-16
    * length, which is no more than that length, fits `left`: past it, the weight of that length, which is refused as the
-   * measured one would be, so a text past the budget is never scanned.
+   * measured one would be, so a text past the budget is never scanned here. A map key has been scanned once already, as
+   * its map took the encoded keys' order ([[EncodedOrder]]), before the first value.
    */
   private def textWeight(s: String, left: Long): Long = {
     val lower = sized(s.length.toLong)

@@ -227,7 +227,7 @@ object EncodingBudgetSuite extends SimpleIOSuite {
       // UTF-16 order, where a supplementary code point meets one in U+E000..U+FFFF
       .and(expect.same(mismatch(range(3)), zeros.encodeWithin(entries("b" -> 1, "a" -> 5), Default)))
       .and(expect.same(mismatch(range(1)), zeros.encodeWithin(entries("😀" -> 5, "abc" -> 1), Default)))
-      .and(expect.same(mismatch(range(1)), zeros.encodeWithin(entries("𐀀" -> 5, "a" -> 1), Default)))
+      .and(expect.same(mismatch(range(1)), zeros.encodeWithin(entries("\ud800\udc00" -> 5, "\ue000a" -> 1), Default)))
       // every value within it: its weight at the budget, and one under it the longer key's charge passes it
       .and(expect.same(Right(8L), zeros.encodeWithin(fits, 8).map(_.weight)))
       .and(expect.same(tooLarge(7), zeros.encodeWithin(fits, 7)))
@@ -247,8 +247,8 @@ object EncodingBudgetSuite extends SimpleIOSuite {
     def entries(kvs: (String, Int)*) = CanonicalEntries.from(kvs).fixture
     expect
       .same(mismatch(range(3)), zeros.encodeWithin(entries("abcd" -> 1, "\ud800" -> 5, "ab" -> 0), Default))
-      .and(expect.same(mismatch(range(3)), zeros.encodeWithin(entries("" -> 1, "\ud800" -> 5), Default)))
-      .and(expect.same(mismatch(range(3)), zeros.encodeWithin(entries("𐀀" -> 1, "\ud800a" -> 5), Default)))
+      .and(expect.same(mismatch(range(3)), zeros.encodeWithin(entries("\ue000" -> 1, "\ud800" -> 5), Default)))
+      .and(expect.same(mismatch(range(3)), zeros.encodeWithin(entries("\ud800\udc00" -> 1, "\ud800a" -> 5), Default)))
       .and(expect.same(Left(CanonicalError.UnpairedSurrogate), zeros.encodeWithin(entries("\ud800" -> 0, "a" -> 0), Default)))
   }
 
