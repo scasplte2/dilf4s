@@ -176,7 +176,8 @@ object Codec {
 
   /**
    * The run's instructions, built by the codecs' own steps and read only by the run ([[encoded]]): a value built whole
-   * ([[Codec.apply]]), a text, a step through another codec, an array, a map or a record yet to open, a refusal; and
+   * ([[Codec.apply]]), a text, a byte string, a step through another codec, an array, a map or a record yet to open, a
+   * refusal; and
    * the run's own, what is left of a container it has opened and a value it has built and charged.
    */
   sealed private trait Node
@@ -188,6 +189,9 @@ object Codec {
 
     /** A text, charged by its length before `rule` reads it ([[textWeight]]). */
     final case class Text(text: String, rule: TextRule) extends Node
+
+    /** A byte string, charged by its size before it is copied flat ([[CBytes]]). */
+    final case class Bytes(bytes: ByteVector) extends Node
 
     /** `encoding` of `a` at `level`, built when the run reaches it: a codec mapped or deferred is a step, not a frame. */
     final case class Deferred[A](encoding: (A, Level) => Encoded, a: A, level: Level) extends Node {
@@ -298,6 +302,7 @@ object Codec {
    *
    *   - a value built whole, its weight; a null none, as its container charges it ([[Codec.apply]]);
    *   - a text, its length, before its content is read ([[textWeight]]);
+   *   - a byte string, its size, before it is copied;
    *   - an array: its level ([[nested]]) and its length against the schema, then its own node, its length against the
    *     room left (each element weighs at least 1) and against the ceiling's reach ([[Cbor.arrayFits]]), then each
    *     element in order, a null kept by the array and charged here;
@@ -326,6 +331,10 @@ object Codec {
             case Right(v) => encoded(Node.Built(v), open, kept + w, dropped, budget)
             case Left(e)  => e.asLeft
           }
+
+      case Node.Bytes(b) =>
+        val w = sized(b.size)
+        if (fits(kept, w, budget)) encoded(Node.Built(CBytes(b)), open, kept + w, dropped, budget) else tooLarge(budget)
 
       case step: Node.Deferred[?] => encoded(step.next, open, kept, dropped, budget)
 
@@ -500,7 +509,9 @@ object Codec {
   }
 
   val bool: Codec[Boolean] = Codec(b => CBool(b).asRight, CanonicalDecoder.bool)
-  val bytes: Codec[ByteVector] = Codec(b => CBytes(b).asRight, CanonicalDecoder.bytes)
+
+  /** A byte string of any size, charged by its size before it is copied. */
+  val bytes: Codec[ByteVector] = leveled((b, _) => Node.Bytes(b), CanonicalDecoder.bytes)
 
   /** A text's codec of `rule`, charged by its length before `rule` reads it ([[TextRule]]). */
   private def textBy(rule: TextRule, decoder: CanonicalDecoder[String]): Codec[String] =
@@ -557,13 +568,14 @@ object Codec {
       CanonicalDecoder.longIn(lo, hi)
     )
 
+  /** A byte string `lo` to `hi` bytes long: its size checked, then charged, before it is copied. */
   def sizedBytes(lo: Long, hi: Option[Long]): Codec[ByteVector] =
     if (!CanonicalDecoder.sizeBounds(lo, hi)) boundsMisuse
     else
-      Codec(
-        b =>
-          Either
-            .cond(b.size >= lo && hi.forall(b.size <= _), CBytes(b), mismatch(SchemaReason.ByteLength(b.size, lo.toInt, hi.map(_.toInt)))),
+      leveled(
+        (b, _) =>
+          if (b.size >= lo && hi.forall(b.size <= _)) Node.Bytes(b)
+          else Node.Refused(mismatch(SchemaReason.ByteLength(b.size, lo.toInt, hi.map(_.toInt)))),
         CanonicalDecoder.sizedBytes(lo, hi)
       )
 

@@ -274,4 +274,28 @@ object EncodingBudgetSuite extends SimpleIOSuite {
       .and(expect.same(Right(15 * (megabyte.weight + 5) + 1 + 4 + 1), JlvmExpr.codec.encode(fits).map(_.weight)))
       .and(expect.same(Right(Right(fits)), JlvmExpr.codec.encode(fits).map(JlvmExpr.codec.decoder.decode)))
   }
+
+  pureTest("a byte string is charged by its size before it is copied flat: one 64 KiB chunk doubled to 4 GiB is refused") {
+    // 16 appends of a rope to itself: 2^32 bytes, which copied flat would not fit one array
+    val chunk = ByteVector.fill(1L << 16)(1)
+    val rope = (1 to 16).foldLeft(chunk)((b, _) => b ++ b)
+    val two = chunk ++ chunk
+    expect
+      .same(1L << 32, rope.size)
+      .and(expect.same(tooLarge(1000), Codec.bytes.encodeWithin(rope, 1000)))
+      .and(expect.same(tooLarge(Default), Codec.bytes.encode(rope)))
+      .and(expect.same(tooLarge(Ceiling), Codec.bytes.encodeWithin(rope, Long.MaxValue)))
+      .and(expect.same(tooLarge(Default), Codec.vector(Codec.bytes, 0, None).encode(Vector.fill(3)(rope))))
+      .and(expect.same(tooLarge(1000), Codec.sizedBytes(0, None).encodeWithin(rope, 1000)))
+      // its size bound first, then its charge
+      .and(
+        expect.same(
+          mismatch(SchemaReason.ByteLength(1L << 32, 0, Some(1 << 17))),
+          Codec.sizedBytes(0, Some(1L << 17)).encodeWithin(rope, 1000)
+        )
+      )
+      // within the budget, copied flat once charged
+      .and(expect.same(tooLarge(1L << 17), Codec.bytes.encodeWithin(two, 1L << 17)))
+      .and(expect.same(Right(CBytes(two)), Codec.bytes.encodeWithin(two, (1L << 17) + 1)))
+  }
 }
