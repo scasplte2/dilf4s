@@ -574,33 +574,95 @@ async fn jlvm() {
 fn every_operation_runs_in_the_guest() {
     let sample = vectors::jlvm(real_inputs).unwrap();
     let empty = BTreeMap::new();
-    let mut failures: Vec<String> = Vec::new();
+    let mut failures: Vec<CoverageMiss> = Vec::new();
     for op in JlvmOp::ALL {
-        let name = op.wire();
         let run = sample.run.get(&op).unwrap_or(&empty);
         let file = sample.file.get(&op).unwrap_or(&empty);
-        let refusal = |s: &Shows| matches!(s, Shows::Refusal { .. });
-        let Gives { verdict, refuses } = gives(op);
-        if !run.contains_key(&Shows::Value) {
-            failures.push(format!("{name}: no row run in the guest returns a value"));
-        }
-        if verdict && !run.contains_key(&Shows::False) {
-            failures.push(format!("{name}: no row run in the guest returns a negative verdict"));
-        }
-        if refuses && !run.keys().any(refusal) {
-            failures.push(format!("{name}: no row run in the guest refuses"));
-        }
-        if !refuses && file.keys().any(refusal) {
-            failures.push(format!("{name}: said never to refuse, yet jlvm_v3.json has a refusal at its site"));
-        }
-        for shown in file.keys().filter(|s| !run.contains_key(*s)) {
-            failures.push(format!("{name}: jlvm_v3.json shows {shown:?}, which no row run in the guest does"));
-        }
+        failures.extend(coverage(op, gives(op), run, file));
         let per =
             |m: &BTreeMap<Shows, usize>| m.iter().map(|(s, n)| format!("{s:?} {n}")).collect::<Vec<_>>().join(", ");
-        println!("{name}: {}", per(run));
+        println!("{}: {}", op.wire(), per(run));
     }
-    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+    assert!(failures.is_empty(), "{} failures:\n{failures:#?}", failures.len());
+}
+
+/// What the rows run in the guest lack of an operation, beside what it gives and what `jlvm_v3.json` shows of it.
+#[derive(Debug, PartialEq)]
+enum Uncovered {
+    /// No row run in the guest returns a value.
+    NoValue,
+    /// It gives a negative verdict, and no row run in the guest returns one.
+    NoNegativeVerdict,
+    /// It refuses, and no row run in the guest refuses.
+    NoRefusal,
+    /// It is said never to refuse, yet `jlvm_v3.json` has these refusals at its site.
+    RefusesInFile { refusals: Vec<Shows> },
+    /// `jlvm_v3.json` shows this of it, and no row run in the guest does.
+    Unrun(Shows),
+}
+
+/// An operation of the closed list that the rows run in the guest do not cover, and what they lack.
+#[derive(Debug, PartialEq)]
+struct CoverageMiss {
+    op: JlvmOp,
+    uncovered: Uncovered,
+}
+
+/// What the rows run in the guest (`run`) lack of `op`, given what it gives and what `jlvm_v3.json` shows of it
+/// (`file`), each counted by what it shows.
+fn coverage(
+    op: JlvmOp,
+    Gives { verdict, refuses }: Gives,
+    run: &BTreeMap<Shows, usize>,
+    file: &BTreeMap<Shows, usize>,
+) -> Vec<CoverageMiss> {
+    let refusal = |s: &&Shows| matches!(s, Shows::Refusal { .. });
+    let refused_in_file: Vec<Shows> = file.keys().filter(refusal).cloned().collect();
+    let lacks = [
+        (!run.contains_key(&Shows::Value)).then_some(Uncovered::NoValue),
+        (verdict && !run.contains_key(&Shows::False)).then_some(Uncovered::NoNegativeVerdict),
+        (refuses && !run.keys().any(|s| refusal(&s))).then_some(Uncovered::NoRefusal),
+        (!refuses && !refused_in_file.is_empty()).then_some(Uncovered::RefusesInFile { refusals: refused_in_file }),
+    ];
+    lacks
+        .into_iter()
+        .flatten()
+        .chain(file.keys().filter(|s| !run.contains_key(*s)).cloned().map(Uncovered::Unrun))
+        .map(|uncovered| CoverageMiss { op, uncovered })
+        .collect()
+}
+
+/// The coverage gate names what an operation lacks, typed: an operation that gives a negative verdict and refuses,
+/// whose rows in the guest only return values; one said never to refuse, with a refusal in the file and no row; and
+/// one whose rows in the guest only refuse.
+#[test]
+fn an_operation_the_guest_rows_miss_is_a_typed_miss() {
+    let refusal = Shows::Refusal { error: JlvmErrorKind::Type, cause: None };
+    let run = BTreeMap::from([(Shows::Value, 1)]);
+    let file = BTreeMap::from([(Shows::Value, 2), (Shows::False, 1), (refusal.clone(), 1)]);
+    let miss = |op, uncovered| CoverageMiss { op, uncovered };
+    assert_eq!(
+        coverage(JlvmOp::Sha3_256, Gives { verdict: true, refuses: true }, &run, &file),
+        vec![
+            miss(JlvmOp::Sha3_256, Uncovered::NoNegativeVerdict),
+            miss(JlvmOp::Sha3_256, Uncovered::NoRefusal),
+            miss(JlvmOp::Sha3_256, Uncovered::Unrun(Shows::False)),
+            miss(JlvmOp::Sha3_256, Uncovered::Unrun(refusal.clone())),
+        ]
+    );
+    let file = BTreeMap::from([(refusal.clone(), 1)]);
+    assert_eq!(
+        coverage(JlvmOp::Merge, Gives { verdict: false, refuses: false }, &BTreeMap::new(), &file),
+        vec![
+            miss(JlvmOp::Merge, Uncovered::NoValue),
+            miss(JlvmOp::Merge, Uncovered::RefusesInFile { refusals: vec![refusal.clone()] }),
+            miss(JlvmOp::Merge, Uncovered::Unrun(refusal)),
+        ]
+    );
+    assert_eq!(
+        coverage(JlvmOp::Sha3_256, Gives { verdict: true, refuses: true }, &file, &file),
+        vec![miss(JlvmOp::Sha3_256, Uncovered::NoValue), miss(JlvmOp::Sha3_256, Uncovered::NoNegativeVerdict)]
+    );
 }
 
 /// The rows the guest runs of `jlvm_v3.json`, exactly (`README.md`, "The JLVM rows"): a row the picks gain or
@@ -754,7 +816,7 @@ fn row(program: &str, data: &str, outcome: JlvmOutcome) -> JlvmCase {
 #[test]
 fn the_selector_reads_operations_not_names() {
     let value = || JlvmOutcome::JlvmValue(JlvmValue { cbor: String::from("f5"), json: None });
-    let mut failures: Vec<String> = Vec::new();
+    let mut failures: Vec<SelectorMiss> = Vec::new();
     let mut pairs = 0usize;
     for outer in JlvmOp::ALL {
         for inner in JlvmOp::ALL.into_iter().filter(|o| *o != outer && outer.wire().contains(o.wire())) {
@@ -764,10 +826,7 @@ fn the_selector_reads_operations_not_names() {
                 r#"{{"{b}": [{{"var": "{a}"}}, "{a}", {{"object": {{"{a}": "{a}"}}}}, {{"literal": {{"{a}": ["{a}"]}}}}]}}"#
             );
             let data = format!(r#"{{"{a}": "{a}"}}"#);
-            let shown = vectors::shows(&row(&program, &data, value())).unwrap().map(|(op, _)| op);
-            if shown != Some(outer) {
-                failures.push(format!("{program}: shows {shown:?}, not {b}"));
-            }
+            failures.extend(select(&program, &data, value(), Selected::Op(Some(outer))));
         }
     }
     // 43 pairs, among them `if` in `ed25519_verify_strict` and `ed25519_verify` in `ed25519_verify_strict`
@@ -776,10 +835,7 @@ fn the_selector_reads_operations_not_names() {
         [("getKey", JlvmOp::Get), ("setKey", JlvmOp::Set), ("deleteKey", JlvmOp::Unset), ("size", JlvmOp::Length)]
     {
         let program = format!(r#"{{"{alias}": [{{"var": "m"}}, "k"]}}"#);
-        let shown = vectors::shows(&row(&program, "null", value())).unwrap().map(|(o, _)| o);
-        if shown != Some(op) {
-            failures.push(format!("{program}: shows {shown:?}, not {}", op.wire()));
-        }
+        failures.extend(select(&program, "null", value(), Selected::Op(Some(op))));
     }
     // an error's site is typed: it is the operation that refused, whatever the root and whatever the text names
     let refused = JlvmOutcome::JlvmError(JlvmError {
@@ -793,17 +849,66 @@ fn the_selector_reads_operations_not_names() {
         },
     });
     let program = r#"{"cat": ["sha256", {"sha3_256": [{"var": "bls_aggregate_verify"}]}]}"#;
-    let shown = vectors::shows(&row(program, "null", refused)).unwrap();
-    if shown != Some((JlvmOp::Sha3_256, Shows::Refusal { error: JlvmErrorKind::Type, cause: None })) {
-        failures.push(format!("{program}: shows {shown:?}, not a sha3_256 refusal"));
-    }
+    let sha3_refusal = (JlvmOp::Sha3_256, Shows::Refusal { error: JlvmErrorKind::Type, cause: None });
+    failures.extend(select(program, "null", refused, Selected::Row(Some(sha3_refusal))));
     // a program that calls nothing shows nothing, whatever its path and its data name
-    let shown =
-        vectors::shows(&row(r#"{"var": "bip340_verify"}"#, r#"{"bip340_verify": "sha3_256"}"#, value())).unwrap();
-    if shown.is_some() {
-        failures.push(format!("a var read naming bip340_verify shows {shown:?}"));
-    }
-    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+    let (program, data) = (r#"{"var": "bip340_verify"}"#, r#"{"bip340_verify": "sha3_256"}"#);
+    failures.extend(select(program, data, value(), Selected::Row(None)));
+    assert!(failures.is_empty(), "{} failures:\n{failures:#?}", failures.len());
+}
+
+/// What a selector check compares: the operation a row shows, or that operation with what the row shows of it.
+#[derive(Debug, PartialEq)]
+enum Selected {
+    Op(Option<JlvmOp>),
+    Row(Option<(JlvmOp, Shows)>),
+}
+
+/// A selector input whose row shows other than what the check expects: the input, and both selections.
+#[derive(Debug, PartialEq)]
+struct SelectorMiss {
+    program: String,
+    data: String,
+    expected: Selected,
+    actual: Selected,
+}
+
+/// The selector over a row of `program` and `data` giving `outcome`, compared with `expected` at its precision.
+fn select(program: &str, data: &str, outcome: JlvmOutcome, expected: Selected) -> Option<SelectorMiss> {
+    let shown = vectors::shows(&row(program, data, outcome)).unwrap();
+    let actual = match expected {
+        Selected::Op(_) => Selected::Op(shown.map(|(op, _)| op)),
+        Selected::Row(_) => Selected::Row(shown),
+    };
+    (actual != expected).then(|| SelectorMiss { program: program.to_owned(), data: data.to_owned(), expected, actual })
+}
+
+/// A selector check that fails names its input and both selections, typed: an alias expected as another operation,
+/// and a program that calls nothing expected to show a value.
+#[test]
+fn a_selector_mismatch_is_a_typed_miss() {
+    let value = JlvmOutcome::JlvmValue(JlvmValue { cbor: String::from("f5"), json: None });
+    let program = r#"{"getKey": [{"var": "m"}, "k"]}"#;
+    assert_eq!(select(program, "null", value.clone(), Selected::Op(Some(JlvmOp::Get))), None, "getKey is get");
+    assert_eq!(
+        select(program, "null", value.clone(), Selected::Op(Some(JlvmOp::Set))),
+        Some(SelectorMiss {
+            program: program.to_owned(),
+            data: String::from("null"),
+            expected: Selected::Op(Some(JlvmOp::Set)),
+            actual: Selected::Op(Some(JlvmOp::Get)),
+        })
+    );
+    let (program, data) = (r#"{"var": "bip340_verify"}"#, r#"{"bip340_verify": "sha3_256"}"#);
+    assert_eq!(
+        select(program, data, value, Selected::Row(Some((JlvmOp::Bip340Verify, Shows::Value)))),
+        Some(SelectorMiss {
+            program: program.to_owned(),
+            data: data.to_owned(),
+            expected: Selected::Row(Some((JlvmOp::Bip340Verify, Shows::Value))),
+            actual: Selected::Row(None),
+        })
+    );
 }
 
 /// A value row the selector cannot read is refused with its typed cause, never taken to show nothing: a value that is
