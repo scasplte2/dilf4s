@@ -255,7 +255,7 @@ public class ProofVectorsTest {
         check.execute();
       }),
       Stream.<Executable>of(() -> assertEquals(
-        List.of(33L, 25L, 8L, 6L, 8L, 5L, 9L, 3L),
+        List.of(34L, 26L, 8L, 6L, 8L, 5L, 9L, 3L),
         Stream.of("stateKeys", "stateKeyBytes", "namespaces", "versionKeys")
           .flatMap(section -> Stream.of((long) rows(v, section).size(), rows(v, section).stream().filter(r -> !accepted(r)).count()))
           .toList(),
@@ -404,12 +404,21 @@ public class ProofVectorsTest {
     Map.entry("value: 254 levels deep", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("depth", 254L, "kind", "TooDeep", "limit", 253L, "subject", w("key", w("head", "a/1", "length", 3L), "kind", "StateValue"))), Optional.empty()))),
     Map.entry("chunk: 2^22 zero bytes pass the size check and do not decode", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("cause", w("kind", "TrailingBytes", "offset", 1L), "kind", "Canonical"), "kind", "Value"))), Optional.empty()))),
     Map.entry("chunk: 2^22 + 1 zero bytes, refused by size", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "TooLarge", "limit", 4194304L, "subject", w("kind", "SnapshotChunk"))), Optional.empty()))),
+    Map.entry("chunk: a state chunk with a 257-byte key, refused by the key's size", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 3L, "kind", "Decode", "path", List.of(w("key", w("head", "state", "length", 5L), "kind", "Key"), w("index", 0L, "kind", "Index"), w("key", w("head", "k", "length", 1L), "kind", "Key")), "reason", w("actual", 257L, "kind", "TextLength", "lower", 1L, "upper", 256L)), "kind", "Value"))), Optional.empty()))),
+    Map.entry("chunk: a state chunk with a key of an empty segment, refused by the key's pattern", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 3L, "kind", "Decode", "path", List.of(w("key", w("head", "state", "length", 5L), "kind", "Key"), w("index", 0L, "kind", "Index"), w("key", w("head", "k", "length", 1L), "kind", "Key")), "reason", w("actual", w("head", "a//b", "length", 4L), "kind", "PatternMismatch", "pattern", "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*")), "kind", "Value"))), Optional.empty()))),
     Map.entry("delta: weight exactly 2^24 decodes", new Excluded(Unbound.NO_CALL, new Ran(ACCEPTED, Optional.empty()))),
     Map.entry("delta: weight 2^24 + 1, refused before decoding", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 0L, "kind", "Decode", "path", List.of(), "reason", w("kind", "OverWeight", "limit", 16777216L)), "kind", "Value"))), Optional.empty()))),
     Map.entry("delta: a saturated weight, refused before decoding", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 0L, "kind", "Decode", "path", List.of(), "reason", w("kind", "OverWeight", "limit", 16777216L)), "kind", "Value"))), Optional.empty()))),
     Map.entry("delta: a key the schema pattern accepts but the grammar refuses (a 65-byte segment)", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("error", w("key", w("head", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "length", 65L), "kind", "SegmentTooLong", "limit", 64L, "segment", 0L), "kind", "Key")), Optional.empty()))),
+    Map.entry("delta: a 256-byte key of 128 segments passes the size, and the grammar refuses it", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("error", w("key", w("head", "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/", "length", 256L), "kind", "TooManySegments", "limit", 16L), "kind", "Key")), Optional.empty()))),
+    Map.entry("delta: a 257-byte key the pattern accepts, refused by its size", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 3L, "kind", "Decode", "path", List.of(w("key", w("head", "upserts", "length", 7L), "kind", "Key"), w("index", 0L, "kind", "Index"), w("key", w("head", "k", "length", 1L), "kind", "Key")), "reason", w("actual", 257L, "kind", "TextLength", "lower", 1L, "upper", 256L)), "kind", "Value"))), Optional.empty()))),
+    Map.entry("delta: a removed 257-byte key that breaks the pattern at its end: its size first", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 2L, "kind", "Decode", "path", List.of(w("key", w("head", "removes", "length", 7L), "kind", "Key"), w("index", 0L, "kind", "Index")), "reason", w("actual", 257L, "kind", "TextLength", "lower", 1L, "upper", 256L)), "kind", "Value"))), Optional.empty()))),
+    Map.entry("delta: an empty key, refused by its size", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 3L, "kind", "Decode", "path", List.of(w("key", w("head", "upserts", "length", 7L), "kind", "Key"), w("index", 0L, "kind", "Index"), w("key", w("head", "k", "length", 1L), "kind", "Key")), "reason", w("actual", 0L, "kind", "TextLength", "lower", 1L, "upper", 256L)), "kind", "Value"))), Optional.empty()))),
+    Map.entry("delta: a key of an empty segment, refused by its pattern", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 3L, "kind", "Decode", "path", List.of(w("key", w("head", "upserts", "length", 7L), "kind", "Key"), w("index", 0L, "kind", "Index"), w("key", w("head", "k", "length", 1L), "kind", "Key")), "reason", w("actual", w("head", "a//b", "length", 4L), "kind", "PatternMismatch", "pattern", "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*")), "kind", "Value"))), Optional.empty()))),
     Map.entry("delta precedence: a 31-byte parent root, and head version 2^63: the parent first", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("error", w("actual", 31L, "algorithm", "SHA-256", "expected", 32L, "kind", "InvalidLength"), "kind", "InvalidDigest", "subject", "encoded"))), Optional.empty()))),
     Map.entry("delta precedence: head version 2^63, and an upserted key the grammar refuses: the head first", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "InvalidVersion", "reason", w("bits", 64L, "kind", "EncodedRange", "maximum", 9223372036854775807L))), Optional.empty()))),
+    Map.entry("delta precedence: head version 2^63, and a 257-byte upserted key: the key's size first, as shape", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 3L, "kind", "Decode", "path", List.of(w("key", w("head", "upserts", "length", 7L), "kind", "Key"), w("index", 0L, "kind", "Index"), w("key", w("head", "k", "length", 1L), "kind", "Key")), "reason", w("actual", 257L, "kind", "TextLength", "lower", 1L, "upper", 256L)), "kind", "Value"))), Optional.empty()))),
+    Map.entry("delta precedence: head version 2^63, and an upserted key of an empty segment: the key's pattern first, as shape", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 3L, "kind", "Decode", "path", List.of(w("key", w("head", "upserts", "length", 7L), "kind", "Key"), w("index", 0L, "kind", "Index"), w("key", w("head", "k", "length", 1L), "kind", "Key")), "reason", w("actual", w("head", "a//b", "length", 4L), "kind", "PatternMismatch", "pattern", "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*")), "kind", "Value"))), Optional.empty()))),
     Map.entry("delta precedence: head version 2^63, and upserts that are not an array: the shape first", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 1L, "kind", "Decode", "path", List.of(w("key", w("head", "upserts", "length", 7L), "kind", "Key")), "reason", w("actual", "int", "expected", List.of("array"), "kind", "ExpectedType")), "kind", "Value"))), Optional.empty()))),
     Map.entry("chunk precedence: a history version 2^63 with a state root that is not bytes: the shape first", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "Malformed", "reason", w("cause", w("depth", 3L, "kind", "Decode", "path", List.of(w("key", w("head", "history", "length", 7L), "kind", "Key"), w("index", 0L, "kind", "Index"), w("key", w("head", "s", "length", 1L), "kind", "Key")), "reason", w("actual", "int", "expected", List.of("bytes"), "kind", "ExpectedType")), "kind", "Value"))), Optional.empty()))),
     Map.entry("chunk precedence: a history version 2^63 with a 31-byte state root: v first", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "InvalidVersion", "reason", w("bits", 64L, "kind", "EncodedRange", "maximum", 9223372036854775807L))), Optional.empty()))),
@@ -552,8 +561,8 @@ public class ProofVectorsTest {
         () -> assertEquals(
           Map.ofEntries(
             Map.entry(Labels.RefusalCheck.VT_VALUE, 6L),
-            Map.entry(Labels.RefusalCheck.VT_CHUNK, 4L),
-            Map.entry(Labels.RefusalCheck.VT_DELTA, 7L),
+            Map.entry(Labels.RefusalCheck.VT_CHUNK, 6L),
+            Map.entry(Labels.RefusalCheck.VT_DELTA, 14L),
             Map.entry(Labels.RefusalCheck.VT_PROOF, 8L),
             Map.entry(Labels.RefusalCheck.VT_STATE, 4L),
             Map.entry(Labels.RefusalCheck.VT_HISTORICAL, 1L),
@@ -573,7 +582,7 @@ public class ProofVectorsTest {
           "the cases of each check"
         ),
         () -> assertEquals(
-          Map.of(Unbound.NO_CALL, 33L, Unbound.ANSWERED_FALSE, 3L, Unbound.DECODED_FIRST, 4L, Unbound.SIZE_PAST_LONG, 1L),
+          Map.of(Unbound.NO_CALL, 42L, Unbound.ANSWERED_FALSE, 3L, Unbound.DECODED_FIRST, 4L, Unbound.SIZE_PAST_LONG, 1L),
           cases.stream().flatMap(c -> unbound(c).stream()).collect(Collectors.groupingBy(Function.identity(), Collectors.counting())),
           "the cases left out, by why"
         ),
@@ -582,7 +591,7 @@ public class ProofVectorsTest {
           cases.stream().map(c -> str(c, "name")).filter(EXCLUDED::containsKey).collect(Collectors.toSet()),
           "every case left out names a case"
         ),
-        () -> assertEquals(41, cases.size() - bound.size(), "the cases left out"),
+        () -> assertEquals(50, cases.size() - bound.size(), "the cases left out"),
         () -> assertEquals(
           cases.stream().filter(c -> NO_CALL_CHECKS.contains(refusalCheck(c))).map(c -> str(c, "name")).collect(Collectors.toSet()),
           EXCLUDED.entrySet().stream().filter(e -> e.getValue().why() == Unbound.NO_CALL).map(Map.Entry::getKey).collect(Collectors.toSet()),

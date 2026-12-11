@@ -307,12 +307,12 @@ function rootRefusal(check: Check, actual: number): Refusal | undefined {
 }
 
 describe("refusals_v2.json", { timeout: 120_000 }, () => {
-  it("has 114 cases over every check: 25 accepted, and 28, 28, 29 and 4 refusals of each family", () => {
-    expect(vectors.cases.length, "the corpus's cases").toBe(114);
+  it("has 123 cases over every check: 25 accepted, and 37, 28, 29 and 4 refusals of each family", () => {
+    expect(vectors.cases.length, "the corpus's cases").toBe(123);
     expect(new Set(vectors.cases.map((c) => c.check)), "the checks").toEqual(new Set(Object.keys(FAMILY)));
     const counts = new Map<Family | "accepted", number>();
     for (const c of vectors.cases) counts.set(outcomeKind(c.outcome), (counts.get(outcomeKind(c.outcome)) ?? 0) + 1);
-    expect(Object.fromEntries(counts), "the outcomes").toEqual({ accepted: 25, versionedTrie: 28, merkle: 28, trie: 29, poseidonMerkle: 4 });
+    expect(Object.fromEntries(counts), "the outcomes").toEqual({ accepted: 25, versionedTrie: 37, merkle: 28, trie: 29, poseidonMerkle: 4 });
     expect(vectors.cases.filter((c) => c.holds !== undefined).length, "the accepted rows of the Boolean checks").toBe(15);
   });
 

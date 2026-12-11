@@ -9,16 +9,19 @@ import (
 )
 
 // StateKey is `state-key` (shared/schemas/versioned-trie.cddl).
+//
+// A state key: its length, 1 to 256 UTF-8 bytes, then the grammar of versioned-trie.md section 2. The length is checked
+// first, so no pattern reads an over-long key.
 type StateKey = string
 
 // EncodeStateKey is the canonical value of x, encoded at at.
 func EncodeStateKey(x StateKey, at core.Encoding) (core.Value, error) {
-	return core.Matching{Pattern: core.PatternStateKey}.Encode(x, at)
+	return core.SizedMatching{Pattern: core.PatternStateKey, Lo: 1, Hi: core.Some(256)}.Encode(x, at)
 }
 
 // DecodeStateKey is the StateKey of v.
 func DecodeStateKey(v core.Value) (StateKey, error) {
-	return core.Matching{Pattern: core.PatternStateKey}.Decode(v)
+	return core.SizedMatching{Pattern: core.PatternStateKey, Lo: 1, Hi: core.Some(256)}.Decode(v)
 }
 
 // StateKeyCodec is StateKey's codec (EncodeStateKey, DecodeStateKey), as composites and entry points take it.

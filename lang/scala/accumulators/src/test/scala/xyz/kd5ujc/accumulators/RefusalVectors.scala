@@ -359,17 +359,30 @@ object RefusalVectors {
     )
   }
 
-  /** Byte inputs against `VersionedTrie.MaxChunkBytes` (2^22): the size is checked before anything is decoded. */
+  /**
+   * Byte inputs against `VersionedTrie.MaxChunkBytes` (2^22): the size is checked before anything is decoded. A state
+   * key's size (1 to 256 bytes) is the schema's, so an over-long key is refused as the chunk's shape.
+   */
   private def chunkCases: List[Case] = List(
     Case("chunk: 2^22 zero bytes pass the size check and do not decode", RefusalCheck.VtChunk, List("zeros" -> (1L << 22).asJson)),
-    Case("chunk: 2^22 + 1 zero bytes, refused by size", RefusalCheck.VtChunk, List("zeros" -> ((1L << 22) + 1).asJson))
+    Case("chunk: 2^22 + 1 zero bytes, refused by size", RefusalCheck.VtChunk, List("zeros" -> ((1L << 22) + 1).asJson)),
+    Case(
+      "chunk: a state chunk with a 257-byte key, refused by the key's size",
+      RefusalCheck.VtChunk,
+      List("chunk" -> hex(xyz.kd5ujc.core.canonical.CanonicalGens.encoded(obj("state" -> arr(obj("k" -> text("x" * 257), "v" -> int(1)))))))
+    ),
+    Case(
+      "chunk: a state chunk with a key of an empty segment, refused by the key's pattern",
+      RefusalCheck.VtChunk,
+      List("chunk" -> hex(xyz.kd5ujc.core.canonical.CanonicalGens.encoded(obj("state" -> arr(obj("k" -> text("a//b"), "v" -> int(1)))))))
+    )
   )
 
   private val head: CanonicalValue =
     obj("v" -> CBytes(ByteVector.fill(8)(0)), "s" -> CBytes(ByteVector.fill(32)(1)), "h" -> CBytes(ByteVector.fill(32)(2)))
 
   private def delta(k: String, v: CanonicalValue): CanonicalValue =
-    obj("head" -> head, "upserts" -> arr(obj("k" -> get(CanonicalValue.text(k)), "v" -> v)), "removes" -> arr())
+    obj("head" -> head, "upserts" -> arr(obj("k" -> text(k), "v" -> v)), "removes" -> arr())
 
   /** A delta (well formed but for its weight) whose upserted value makes it weigh exactly `target`. */
   private def deltaOfWeight(target: Long): Built = {
@@ -397,6 +410,28 @@ object RefusalVectors {
       "delta: a key the schema pattern accepts but the grammar refuses (a 65-byte segment)",
       RefusalCheck.VtDelta,
       List(input(literal(delta("x" * 65, int(1)))))
+    ),
+    // a key's size, 1 to 256 bytes, is the schema's and is checked before its pattern, which never reads a longer key
+    Case(
+      "delta: a 256-byte key of 128 segments passes the size, and the grammar refuses it",
+      RefusalCheck.VtDelta,
+      List(input(literal(delta("a/" * 127 + "aa", int(1)))))
+    ),
+    Case(
+      "delta: a 257-byte key the pattern accepts, refused by its size",
+      RefusalCheck.VtDelta,
+      List(input(literal(delta("x" * 257, int(1)))))
+    ),
+    Case(
+      "delta: a removed 257-byte key that breaks the pattern at its end: its size first",
+      RefusalCheck.VtDelta,
+      List(input(literal(obj("head" -> head, "upserts" -> arr(), "removes" -> arr(text("a/" * 128 + "A"))))))
+    ),
+    Case("delta: an empty key, refused by its size", RefusalCheck.VtDelta, List(input(literal(delta("", int(1)))))),
+    Case(
+      "delta: a key of an empty segment, refused by its pattern",
+      RefusalCheck.VtDelta,
+      List(input(literal(delta("a//b", int(1)))))
     )
   )
 
@@ -494,7 +529,15 @@ object RefusalVectors {
       delta("a 31-byte parent root, and head version 2^63: the parent first", badHeadV(edit(withParent, "parent")(shortS))),
       delta(
         "head version 2^63, and an upserted key the grammar refuses: the head first",
-        badHeadV(edit(withParent, "upserts")(_ => arr(obj("k" -> get(CanonicalValue.text("x" * 65)), "v" -> int(1)))))
+        badHeadV(edit(withParent, "upserts")(_ => arr(obj("k" -> text("x" * 65), "v" -> int(1)))))
+      ),
+      delta(
+        "head version 2^63, and a 257-byte upserted key: the key's size first, as shape",
+        badHeadV(edit(withParent, "upserts")(_ => arr(obj("k" -> text("x" * 257), "v" -> int(1)))))
+      ),
+      delta(
+        "head version 2^63, and an upserted key of an empty segment: the key's pattern first, as shape",
+        badHeadV(edit(withParent, "upserts")(_ => arr(obj("k" -> text("a//b"), "v" -> int(1)))))
       ),
       // shape against meaning: the schema is checked whole first, so a shape fault anywhere answers Malformed
       proof(

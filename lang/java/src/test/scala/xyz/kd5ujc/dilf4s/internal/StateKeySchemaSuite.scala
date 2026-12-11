@@ -2,6 +2,7 @@ package xyz.kd5ujc.dilf4s.internal
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
+import java.util.OptionalInt
 
 import cats.effect.IO
 import cats.syntax.all._
@@ -21,9 +22,9 @@ import weaver.SimpleIOSuite
 
 /**
  * `versioned_trie_v2.json`'s state-key `schema` rows through the Java binding's error adapter: the reference's typed
- * encoder of the state-key pattern runs on each key, its refusal mapped by `Errors.canonicalError`, and compared whole to
- * the Java record the row's error describes. The Java API has no entry point of its own that encodes a model, so the
- * adapter is what the binding contributes.
+ * encoder of the schema's state key (its size, then its pattern) runs on each key, its refusal mapped by
+ * `Errors.canonicalError`, and compared whole to the Java record the row's error describes. The Java API has no entry
+ * point of its own that encodes a model, so the adapter is what the binding contributes.
  */
 object StateKeySchemaSuite extends SimpleIOSuite {
 
@@ -36,8 +37,10 @@ object StateKeySchemaSuite extends SimpleIOSuite {
     case wire.ProfilePattern.StateKey => JProfilePattern.STATE_KEY
   }
 
-  /** The Java record a row's error names: a state key is refused by its pattern alone. */
+  /** The Java record a row's error names: a state key is refused by its size, then by its pattern. */
   private def expected(e: wire.CanonicalError): Option[JCanonical] = e match {
+    case wire.CanonicalError.TypeMismatch(wire.SchemaReason.TextLength(actual, lower, upper)) =>
+      Some(new JCanonical.TypeMismatch(new JReason.TextLength(actual, lower, upper.fold(OptionalInt.empty())(OptionalInt.of))))
     case wire.CanonicalError.TypeMismatch(wire.SchemaReason.PatternMismatch(p, actual)) =>
       Some(new JCanonical.TypeMismatch(new JReason.PatternMismatch(pattern(p), new JPreview(actual.head, actual.length, actual.truncated))))
     case _ => None
@@ -60,7 +63,7 @@ object StateKeySchemaSuite extends SimpleIOSuite {
           expect.same(row.key -> want, row.key -> Some(got))
         }
         val refused = v.stateKeys.count(_.schema != VtSchemaOutcome.Accepted)
-        checks.foldLeft(expect.same((33, 21), (v.stateKeys.size, refused)))(_ and _)
+        checks.foldLeft(expect.same((34, 23), (v.stateKeys.size, refused)))(_ and _)
       }
   }
 }

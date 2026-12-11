@@ -179,26 +179,36 @@ def test_every_canonical_error_kind_has_a_row() -> None:
 
 
 STATE_KEY_PATTERN: Final = "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+STATE_KEY_SIZE: Final = (1, 256)
+"""The `.size` of versioned-trie.cddl's `state-key`, in UTF-8 bytes, checked before its pattern."""
 
 
 def test_the_state_key_schema_rows_are_excluded_with_their_whole_outcome() -> None:
-    """Harness exclusion: the 33 state-key "schema" outcomes are the generated STATE_KEY codec's (Rust's, run by
+    """Harness exclusion: the 34 state-key "schema" outcomes are the generated STATE_KEY codec's (Rust's, run by
     lang/rust/core/tests/conformance.rs), which Python does not bind. Each row's outcome is still asserted whole:
-    "accepted" for a key the pattern matches, else the TypeMismatch of that pattern and the key's preview."""
+    the TextLength of a key outside the schema's size, else the TypeMismatch of the pattern a key does not match, with
+    its preview, else "accepted"."""
     assert STATE_KEY_PATTERN in get_args(decode_reason.ProfilePattern)
     rows = load("versioned_trie_v2.json")["stateKeys"]
-    assert len(rows) == 33, "excluded: every state-key row's schema outcome"
-    assert sum(c["schema"] != "accepted" for c in rows) == 21, "of which refused"
+    assert len(rows) == 34, "excluded: every state-key row's schema outcome"
+    assert sum(c["schema"] != "accepted" for c in rows) == 23, "of which refused"
+    lower, upper = STATE_KEY_SIZE
 
     def check(c: Json) -> Mismatch | None:
         key = c["key"]
-        reason = schema_reason.PatternMismatch(pattern=STATE_KEY_PATTERN, actual=ok(preview(key), "preview"))
-        expected = "accepted" if re.fullmatch(STATE_KEY_PATTERN, key) else canonical.TypeMismatch(reason=reason)
+        size = len(key.encode())
+        expected: object = "accepted"
+        if not lower <= size <= upper:
+            expected = canonical.TypeMismatch(reason=schema_reason.TextLength(actual=size, lower=lower, upper=upper))
+        elif not re.fullmatch(STATE_KEY_PATTERN, key):
+            reason = schema_reason.PatternMismatch(pattern=STATE_KEY_PATTERN, actual=ok(preview(key), "preview"))
+            expected = canonical.TypeMismatch(reason=reason)
         schema = c["schema"]
         recorded = "accepted" if schema == "accepted" else wire(canonical.CanonicalError, schema["error"])
         return differs(key[:60], "schema outcome", expected, recorded)
 
-    assert failures(rows, check) == 33
+    assert failures(rows, check) == 34
+    assert sum(len(c["key"].encode()) not in range(lower, upper + 1) for c in rows) == 4, "of which refused by size"
 
 
 def outside(bits: int) -> canonical.CanonicalError:

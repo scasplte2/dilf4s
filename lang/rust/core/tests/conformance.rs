@@ -499,24 +499,46 @@ fn every_hash_error_kind_has_a_row() {
     }
 }
 
+/// The decoder's refusal of a key the row's encoder refuses: the encoder's reason, at the root; `None` for a refusal
+/// no decoder gives.
+fn decoded_outcome(schema: &VtSchemaOutcome) -> Option<Result<(), dilf4s_core::DecodeFailure>> {
+    use dilf4s_core::generated::codec_errors::{CanonicalError, DecodeReason, SchemaReason};
+    let at_root = |reason| Some(Err(dilf4s_core::DecodeFailure { path: Vec::new(), reason }));
+    match schema {
+        VtSchemaOutcome::Accepted => Some(Ok(())),
+        VtSchemaOutcome::VtSchemaRefusal(VtSchemaRefusal { error: CanonicalError::TypeMismatch { reason } }) => {
+            match reason {
+                SchemaReason::TextLength { actual, lower, upper } => {
+                    at_root(DecodeReason::TextLength { actual: *actual, lower: *lower, upper: *upper })
+                }
+                SchemaReason::PatternMismatch { pattern, actual } => {
+                    at_root(DecodeReason::PatternMismatch { pattern: *pattern, actual: actual.clone() })
+                }
+                _ => None,
+            }
+        }
+        VtSchemaOutcome::VtSchemaRefusal(_) => None,
+    }
+}
+
 #[test]
 fn state_keys() {
     let vt: VersionedTrieVectors = load("versioned_trie_v2.json");
     let n = run(&vt.state_keys, |c| {
-        let decoded = STATE_KEY.decode(&dilf4s_core::Value::text(c.key.clone())).is_ok();
+        let decoded = STATE_KEY.decode(&dilf4s_core::Value::text(c.key.clone())).map(|_| ());
         let encoded = match STATE_KEY.encode(&c.key) {
             Ok(_) => VtSchemaOutcome::Accepted,
             Err(ToCborError::Canonical(error)) => VtSchemaOutcome::VtSchemaRefusal(VtSchemaRefusal { error }),
             Err(ToCborError::TooLarge(t)) => panic!("a state key is within the default budget: {t}"),
         };
-        if decoded == (c.schema == VtSchemaOutcome::Accepted) && encoded == c.schema {
+        if decoded_outcome(&c.schema) == Some(decoded.clone()) && encoded == c.schema {
             Ok(())
         } else {
             Err(miss(&c.key, "schema outcome, and whether it decodes", c.schema.clone(), (decoded, encoded)))
         }
     });
     let refused = vt.state_keys.iter().filter(|c| c.schema != VtSchemaOutcome::Accepted).count();
-    assert_eq!((n, refused), (33, 21), "state keys, and the schema's refusals");
+    assert_eq!((n, refused), (34, 23), "state keys, and the schema's refusals");
     eprintln!("stateKeys: {n} cases");
 }
 

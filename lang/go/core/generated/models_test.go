@@ -453,7 +453,7 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 		what      string
 		got, want int
 	}{
-		{"refusals_v2.json values", refused, 187},
+		{"refusals_v2.json values", refused, 194},
 		{"jlvm_v2.json bindings", bindings, 27},
 		{"jlvm_v2.json decodings", decodings, 37},
 	} {

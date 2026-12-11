@@ -245,14 +245,18 @@ function known(name: string): HashAlgorithm {
 
 describe("versioned_trie_v2.json state keys", () => {
   const { StateKey } = models.versionedTrie;
-  test("exactly 33 state-key rows, 21 of them refused by the schema", () => {
-    expect(stateKeys.stateKeys).toHaveLength(33);
-    expect(stateKeys.stateKeys.filter((c) => c.schema !== "accepted")).toHaveLength(21);
+  test("exactly 34 state-key rows, 23 of them refused by the schema, 4 of those by their size", () => {
+    expect(stateKeys.stateKeys).toHaveLength(34);
+    expect(stateKeys.stateKeys.filter((c) => c.schema !== "accepted")).toHaveLength(23);
+    // the size first: a key over 256 bytes (or empty) is refused by its length, whatever its pattern
+    expect(stateKeys.stateKeys.flatMap((c) => (c.schema !== "accepted" && c.schema.error.kind === "TypeMismatch" && c.schema.error.reason.kind === "TextLength" ? [c.key.length] : []))).toEqual([257, 0, 129, 257]);
   });
   it.each(stateKeys.stateKeys.map((c) => [JSON.stringify(c.key).slice(0, 40), c] as const))("state key %s matches the schema pattern as the reference does", (_, c) => {
+    // the decoder's whole refusal: the encoder's reason, at the root
     const decoded = StateKey.decode(expectOk(Value.text(c.key), "text"));
-    expect(decoded.ok).toBe(c.schema === "accepted");
-    // the encoder's whole refusal, as the row holds it (a TypeMismatch of the state-key pattern)
+    const reason = c.schema === "accepted" ? null : c.schema.error.kind === "TypeMismatch" ? c.schema.error.reason : undefined;
+    expect(decoded.ok ? "accepted" : decoded.error, "the decoder agrees, refusing at the root with the row's reason").toEqual(reason === null ? "accepted" : { path: [], reason });
+    // the encoder's whole refusal, as the row holds it (a TypeMismatch of the state key's size, else of its pattern)
     const encoded = StateKey.encode(c.key);
     expect(encoded.ok ? "accepted" : { error: encoded.error }, "the encoder agrees, refusing with the row's whole error").toEqual(c.schema);
   });

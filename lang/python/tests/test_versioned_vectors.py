@@ -1,5 +1,6 @@
 """`versioned_trie_v2.json` and `refusals_v2.json` through the Python API."""
 
+import threading
 import tracemalloc
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -337,7 +338,7 @@ def test_state_keys_namespaces_and_their_bytes() -> None:
     """Every `stateKeys`, `stateKeyBytes` and `namespaces` row: the binding's outcome is the row's whole, a refusal
     exactly the reference's."""
     keys, key_bytes, namespaces = VECTORS["stateKeys"], VECTORS["stateKeyBytes"], VECTORS["namespaces"]
-    assert (len(keys), refused_rows(keys)) == (33, 25), "state keys, refused"
+    assert (len(keys), refused_rows(keys)) == (34, 26), "state keys, refused"
     assert (len(key_bytes), refused_rows(key_bytes)) == (8, 6), "state key bytes, refused"
     assert (len(namespaces), refused_rows(namespaces)) == (8, 5), "namespaces, refused"
 
@@ -353,7 +354,7 @@ def test_state_keys_namespaces_and_their_bytes() -> None:
         got = key_outcome(state_namespace_parse(c["namespace"]))
         return differs(repr(c["namespace"])[:40], "namespace", key_row(c["outcome"]), got)
 
-    assert failures(keys, parsed) == 33
+    assert failures(keys, parsed) == 34
     assert failures(key_bytes, from_bytes) == 8
     assert failures(namespaces, namespace) == 8
     rows = [key_row(c["outcome"]) for c in keys + key_bytes + namespaces]
@@ -821,7 +822,7 @@ def run(c: Json) -> object:
 
 def test_every_refusal_case_gives_its_whole_outcome() -> None:
     cases = REFUSALS["cases"]
-    assert len(cases) == 114, "refusal cases"
+    assert len(cases) == 123, "refusal cases"
     assert {Check(c["check"]) for c in cases} == set(Check), "a case for every check"
     rows = [recorded(c["outcome"]) for c in cases]
     families = (
@@ -831,11 +832,11 @@ def test_every_refusal_case_gives_its_whole_outcome() -> None:
         sum(isinstance(o, trie_errors.TrieError) for o in rows),
         sum(isinstance(o, pmt_errors.PoseidonMerkleError) for o in rows),
     )
-    assert families == (25, 28, 28, 29, 4), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
+    assert families == (25, 37, 28, 29, 4), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
     verdicts = [c["name"] for c in cases if "holds" in c]
     assert len(verdicts) == 15, "the accepted rows of the Boolean checks, each with its verdict"
     assert all(c["outcome"] == "accepted" for c in cases if "holds" in c), "a verdict only on an accepted row"
-    assert failures(cases, lambda c: differs(c["name"], "outcome", expected(c), run(c))) == 114
+    assert failures(cases, lambda c: differs(c["name"], "outcome", expected(c), run(c))) == 123
 
 
 def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:
@@ -863,3 +864,54 @@ def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:
     exempt_poseidon = {"Depth", "OccupiedPosition", "DepthMismatch"}
     for k in get_args(pmt_errors.PoseidonMerkleErrorKind):
         assert (k in poseidons) != (k in exempt_poseidon), f"Poseidon {k}: a row exactly when not exempt"
+
+
+def test_an_over_long_state_key_is_refused_by_its_size_on_a_small_stack() -> None:
+    """A state key of a million characters ("a", then 500,000 times "/a") in a delta or snapshot chunk is malformed by
+    its size, which the schema checks before its pattern reads the key; the parser refuses it by its length. Each call
+    runs on a thread of 256 KiB of stack, the binding's Rust on that thread."""
+    many = "a" + "/a" * 500_000
+    bad_end = many[:-1] + "A"
+
+    def text(s: str) -> Value:
+        return ok(Value.text(s), "text")
+
+    def by_size(path: list[Json], key: str) -> object:
+        reason = {"kind": "TextLength", "actual": len(key), "lower": 1, "upper": 256}
+        cause = {"kind": "Decode", "reason": reason, "path": path, "depth": len(path)}
+        return wire(vt_errors.VersionedTrieError, {"kind": "Malformed", "reason": {"kind": "Value", "cause": cause}})
+
+    def key(name: str) -> Json:
+        return {"kind": "Key", "key": {"head": name, "length": len(name)}}
+
+    index0: Json = {"kind": "Index", "index": 0}
+    zeros8, zeros32 = ok(Value.bytes(bytes(8)), "v"), ok(Value.bytes(bytes(32)), "root")
+    head = ok(Value.map({"v": zeros8, "s": zeros32, "h": zeros32}), "head")
+    upsert = ok(Value.map({"k": text(bad_end), "v": ok(Value.int(1), "1")}), "upsert")
+    none = ok(Value.array([]), "none")
+    upserting = ok(Value.map({"head": head, "upserts": ok(Value.array([upsert]), "upserts"), "removes": none}), "delta")
+    removing = ok(
+        Value.map({"head": head, "upserts": none, "removes": ok(Value.array([text(many)]), "removes")}), "delta"
+    )
+    chunk = ok(cbor_encode(ok(Value.map({"state": ok(Value.array([upsert]), "state")}), "chunk")), "chunk bytes")
+    results: dict[str, object] = {}
+
+    def run() -> None:
+        results["upserting"] = err(VT.decode_delta(upserting), "a delta upserting it")
+        results["removing"] = err(VT.decode_delta(removing), "a delta removing it")
+        results["chunk"] = err(VT.decode_chunk(chunk), "a snapshot state chunk holding it")
+        results["parsed"] = err(state_key_parse(many), "the parser")
+
+    previous = threading.stack_size(256 * 1024)
+    try:
+        worker = threading.Thread(target=run)
+        worker.start()
+        worker.join()
+    finally:
+        threading.stack_size(previous)
+    assert results == {
+        "upserting": by_size([key("upserts"), index0, key("k")], bad_end),
+        "removing": by_size([key("removes"), index0], many),
+        "chunk": by_size([key("state"), index0, key("k")], bad_end),
+        "parsed": wire(state_key_errors.StateKeyError, {"kind": "TooLong", "limit": 256}),
+    }

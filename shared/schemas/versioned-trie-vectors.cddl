@@ -63,9 +63,9 @@ vt-unknown-version = { "kind": "UnknownVersion", "version": errors.version-key-h
 ; A version asked that the version key refuses, and why.
 vt-invalid-version = { "kind": "InvalidVersion", "reason": errors.version-refusal }
 
-; A candidate state key: whether the generated codec of versioned-trie.cddl's state-key pattern encodes it ("schema":
-; "accepted", or the typed encoder's whole CanonicalError, a TypeMismatch; its decoder refuses the same texts), and
-; the outcome of the full grammar of section 2, with its length and segment limits ("outcome").
+; A candidate state key: whether the generated codec of versioned-trie.cddl's state-key rule, its size then its pattern,
+; encodes it ("schema": "accepted", or the typed encoder's whole CanonicalError, a TypeMismatch; its decoder refuses the
+; same texts), and the outcome of the full grammar of section 2, with its length and segment limits ("outcome").
 vt-state-key = { "key": text, "schema": vt-schema-outcome, "outcome": vt-state-key-outcome }
 
 vt-schema-outcome = vt-schema-refusal / "accepted"

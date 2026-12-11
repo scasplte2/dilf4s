@@ -29,6 +29,7 @@ use common::{bytes, load};
 use dilf4s_core::cbor;
 use dilf4s_core::codec::{DecodeReason, Model, TextPattern, ValueKind};
 use dilf4s_core::generated::codec_errors::DecodeRefusal;
+use dilf4s_core::generated::limits::as_usize::STATE_KEY_MAX_LENGTH;
 use dilf4s_core::generated::trie::TrieRecord;
 use dilf4s_core::generated::versioned_trie_vectors::{
     VersionedTrieVectors, VtBudgetOutcome, VtInvalidVersion, VtKind, VtOverBudget, VtProof, VtSchemaOutcome,
@@ -923,7 +924,7 @@ fn state_keys() {
     let (v, _) = setup();
     assert_eq!(
         (v.state_keys.len(), refused_rows(v.state_keys.iter().map(|c| &c.outcome))),
-        (33, 25),
+        (34, 26),
         "state keys, refused"
     );
     assert_eq!(
@@ -938,7 +939,9 @@ fn state_keys() {
     );
     for c in &v.state_keys {
         assert_eq!(key_outcome(StateKey::parse(&c.key)), c.outcome, "state key {:?}", c.key);
-        assert_eq!(TextPattern::StateKey.matches(&c.key), c.schema == VtSchemaOutcome::Accepted, "{:?} schema", c.key);
+        // the schema's state key: its size in UTF-8 bytes, then its pattern
+        let schema = (1..=STATE_KEY_MAX_LENGTH).contains(&c.key.len()) && TextPattern::StateKey.matches(&c.key);
+        assert_eq!(schema, c.schema == VtSchemaOutcome::Accepted, "{:?} schema", c.key);
     }
     for c in &v.state_key_bytes {
         assert_eq!(key_outcome(StateKey::from_bytes(&bytes(&c.bytes))), c.outcome, "state key bytes {}", c.bytes);
@@ -1482,4 +1485,117 @@ fn a_byte_string_as_long_as_the_ceiling_has_no_bytes_hash() {
     let ceiling = cbor::TooLarge { limit: cbor::MAX_ENCODED_BYTES };
     let long = vec![0u8; cbor::MAX_ENCODED_BYTES];
     assert_eq!(vt.bytes_hash(&long), Err(ceiling));
+}
+
+/// A state key of a million characters (`a`, then 500,000 times `/a`), and of eight million, is refused by its size on
+/// a 128 KiB stack: the schema's `state-key` reads its length before its pattern, on encode and on decode, and a delta
+/// or snapshot chunk holding one is malformed by that key's size. The pattern itself reads any length in one pass.
+#[test]
+fn an_over_long_state_key_is_refused_by_its_size_in_constant_stack() {
+    use dilf4s_core::codec::{Codec, Matching, ToCborError};
+    use dilf4s_core::generated::codec_errors::{PathSegment, SchemaReason};
+    use dilf4s_core::generated::versioned_trie::STATE_KEY;
+    use dilf4s_core::{CanonicalError, DecodeFailure};
+
+    fn run() {
+        let many = format!("a{}", "/a".repeat(500_000));
+        let bad_end = format!("{}A", &many[..many.len() - 1]);
+        let past = format!("a{}", "/a".repeat(4_000_000));
+        assert!(TextPattern::StateKey.matches(&many), "a million characters, well formed");
+        assert!(!TextPattern::StateKey.matches(&bad_end), "its last character outside the grammar");
+        assert!(!TextPattern::StateKey.matches(&format!("{many}/")), "an empty last segment");
+        assert!(TextPattern::StateKey.matches(&past), "eight million characters, well formed");
+
+        let pattern = Matching(TextPattern::StateKey);
+        assert_eq!(
+            pattern.decode(&Value::text(bad_end.clone())),
+            Err(DecodeFailure {
+                path: Vec::new(),
+                reason: DecodeReason::PatternMismatch {
+                    pattern: TextPattern::StateKey.profile(),
+                    actual: Preview::of(&bad_end)
+                },
+            }),
+            "the pattern's own codec refuses it whole"
+        );
+
+        let max = u32::try_from(STATE_KEY_MAX_LENGTH).unwrap();
+        for key in [&many, &bad_end, &past] {
+            let actual = u64::try_from(key.len()).unwrap();
+            assert_eq!(
+                STATE_KEY.encode(key),
+                Err(ToCborError::Canonical(CanonicalError::TypeMismatch {
+                    reason: SchemaReason::TextLength { actual, lower: 1, upper: Some(max) }
+                })),
+                "{} characters, encoded",
+                key.len()
+            );
+            assert_eq!(
+                STATE_KEY.decode(&Value::text(key.clone())),
+                Err(DecodeFailure {
+                    path: Vec::new(),
+                    reason: DecodeReason::TextLength { actual, lower: 1, upper: Some(max) }
+                }),
+                "{} characters, decoded",
+                key.len()
+            );
+        }
+
+        let vt = Vt::new(U64Key::new(8).unwrap()).unwrap();
+        let by_size = |path: Vec<PathSegment>, key: &str| {
+            Err::<(), _>(malformed(VtMalformedReason::Value {
+                cause: DecodeRefusal::Decode {
+                    reason: DecodeReason::TextLength {
+                        actual: u64::try_from(key.len()).unwrap(),
+                        lower: 1,
+                        upper: Some(max),
+                    },
+                    depth: u64::try_from(path.len()).unwrap(),
+                    path,
+                },
+            }))
+        };
+        let k = |name: &str| PathSegment::Key { key: Preview::of(name) };
+        let map = |es: Vec<(&str, Value)>| Value::map(es.into_iter().map(|(k, v)| (k.to_string(), v))).unwrap();
+        // the key's size is the delta's shape, refused before the head is read
+        let head = map(vec![
+            ("v", Value::bytes(vec![0, 0, 0, 0, 0, 0, 0, 1])),
+            ("s", Value::bytes(vec![0; 32])),
+            ("h", Value::bytes(vec![0; 32])),
+        ]);
+        let upserting = map(vec![
+            ("head", head.clone()),
+            (
+                "upserts",
+                Value::array(vec![map(vec![("k", Value::text(bad_end.clone())), ("v", Value::int(1))])]).unwrap(),
+            ),
+            ("removes", Value::array(Vec::new()).unwrap()),
+        ]);
+        let removing = map(vec![
+            ("head", head),
+            ("upserts", Value::array(Vec::new()).unwrap()),
+            ("removes", Value::array(vec![Value::text(many.clone())]).unwrap()),
+        ]);
+        assert_eq!(
+            vt.decode_delta(&upserting).map(drop),
+            by_size(vec![k("upserts"), PathSegment::Index { index: 0 }, k("k")], &bad_end),
+            "a delta upserting it"
+        );
+        assert_eq!(
+            vt.decode_delta(&removing).map(drop),
+            by_size(vec![k("removes"), PathSegment::Index { index: 0 }], &many),
+            "a delta removing it"
+        );
+        let chunk = cbor::encode(&map(vec![(
+            "state",
+            Value::array(vec![map(vec![("k", Value::text(bad_end.clone())), ("v", Value::int(1))])]).unwrap(),
+        )]))
+        .unwrap();
+        assert_eq!(
+            vt.decode_chunk(&chunk).map(drop),
+            by_size(vec![k("state"), PathSegment::Index { index: 0 }, k("k")], &bad_end),
+            "a snapshot state chunk holding it"
+        );
+    }
+    std::thread::Builder::new().stack_size(128 * 1024).spawn(run).unwrap().join().unwrap();
 }

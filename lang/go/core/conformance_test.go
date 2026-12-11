@@ -3,6 +3,7 @@ package core_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -609,9 +610,9 @@ func TestEveryHashErrorKindHasARow(t *testing.T) {
 
 // versioned_trie_v2.json's state keys: the schema pattern decides, and the encoder agrees, refusing with the row's
 // whole CanonicalError (a TypeMismatch).
-func TestStateKeysMatchTheSchemaPattern(t *testing.T) {
+func TestStateKeysMatchTheSchema(t *testing.T) {
 	vectors := load(t, "versioned_trie_v2.json", versionedtrievectors.VersionedTrieVectorsCodec{})
-	refused := 0
+	refused, bySize := 0, 0
 	for _, c := range vectors.StateKeys {
 		text, err := core.Text(c.Key)
 		if err != nil {
@@ -621,14 +622,20 @@ func TestStateKeysMatchTheSchemaPattern(t *testing.T) {
 		if _, accepted := c.Schema.(versionedtrievectors.VtSchemaOutcomeAccepted); (derr == nil) != accepted {
 			t.Errorf("%.40q decodes: %v, want %#v", c.Key, derr, c.Schema)
 		}
-		// the decoder refuses a refused row's text with the encoder's pattern and preview
+		// the decoder refuses a refused row's text with the encoder's reason: the key's size, else its pattern and preview
 		if r, ok := c.Schema.(versionedtrievectors.VtSchemaRefusal); ok {
 			refused++
 			var f core.DecodeFailure
 			mismatch, isMismatch := r.Error.(core.CanonicalErrorTypeMismatch)
-			pattern, isPattern := mismatch.Reason.(core.SchemaReasonPatternMismatch)
-			want := core.DecodeReason(core.DecodeReasonPatternMismatch(pattern))
-			if !isMismatch || !isPattern || !errors.As(derr, &f) || len(f.Path()) != 0 || f.Reason() != want {
+			var want core.DecodeReason
+			switch reason := mismatch.Reason.(type) {
+			case core.SchemaReasonTextLength:
+				bySize++
+				want = core.DecodeReasonTextLength(reason)
+			case core.SchemaReasonPatternMismatch:
+				want = core.DecodeReasonPatternMismatch(reason)
+			}
+			if !isMismatch || want == nil || !errors.As(derr, &f) || len(f.Path()) != 0 || f.Reason() != want {
 				t.Errorf("%.40q decodes: %#v, want the row's %#v", c.Key, derr, r.Error)
 			}
 		}
@@ -646,8 +653,8 @@ func TestStateKeysMatchTheSchemaPattern(t *testing.T) {
 			t.Errorf("%.40q encodes: %#v, want %#v", c.Key, got, c.Schema)
 		}
 	}
-	if len(vectors.StateKeys) != 33 || refused != 21 {
-		t.Errorf("%d state-key rows, %d refused by the schema; want exactly 33 and 21", len(vectors.StateKeys), refused)
+	if len(vectors.StateKeys) != 34 || refused != 23 || bySize != 4 {
+		t.Errorf("%d state-key rows, %d refused by the schema, %d by size; want exactly 34, 23 and 4", len(vectors.StateKeys), refused, bySize)
 	}
 }
 
@@ -700,4 +707,61 @@ func TestDiagnosticPreviews(t *testing.T) {
 func hexOf(b []byte) string {
 	s, _ := core.ToHex(b)
 	return s
+}
+
+// A state key of a million characters ("a", then 500,000 times "/a") is refused by the schema's size before its pattern
+// reads it: on encode and decode, and in a delta or snapshot chunk, whose decoder is the untrusted path, at that key.
+func TestAnOverLongStateKeyIsRefusedByItsSize(t *testing.T) {
+	many := "a" + strings.Repeat("/a", 500_000)
+	badEnd := many[:len(many)-1] + "A"
+	must := func(v core.Value, err error) core.Value {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	bySize := func(key string) core.DecodeReason {
+		return core.DecodeReasonTextLength{Actual: uint64(len(key)), Lower: 1, Upper: core.Some[uint32](256)}
+	}
+	refused := func(what string, err error, want core.DecodeFailure) {
+		t.Helper()
+		var f core.DecodeFailure
+		if !errors.As(err, &f) || !reflect.DeepEqual(f.Refusal(), want.Refusal()) {
+			t.Errorf("%s: %#v, want %#v", what, err, want)
+		}
+	}
+	for _, key := range []string{many, badEnd} {
+		_, err := versionedtrie.EncodeStateKey(key, core.Encoding{})
+		want := core.CanonicalErrorTypeMismatch{Reason: core.SchemaReasonTextLength{Actual: uint64(len(key)), Lower: 1, Upper: core.Some[uint32](256)}}
+		var ce core.CanonicalError
+		if !errors.As(err, &ce) || ce != core.CanonicalError(want) {
+			t.Errorf("%d characters, encoded: %#v, want %#v", len(key), err, want)
+		}
+		_, err = versionedtrie.DecodeStateKey(must(core.Text(key)))
+		refused(fmt.Sprintf("%d characters, decoded", len(key)), err, core.Failure(bySize(key)))
+	}
+	head := must(core.Map(
+		core.Entry{Key: "v", Value: core.Bytes(make([]byte, 8))},
+		core.Entry{Key: "s", Value: core.Bytes(make([]byte, 32))},
+		core.Entry{Key: "h", Value: core.Bytes(make([]byte, 32))},
+	))
+	upsert := must(core.Map(core.Entry{Key: "k", Value: must(core.Text(badEnd))}, core.Entry{Key: "v", Value: core.Int64(1)}))
+	none := must(core.Array())
+	upserting := must(core.Map(
+		core.Entry{Key: "head", Value: head},
+		core.Entry{Key: "upserts", Value: must(core.Array(upsert))},
+		core.Entry{Key: "removes", Value: none},
+	))
+	removing := must(core.Map(
+		core.Entry{Key: "head", Value: head},
+		core.Entry{Key: "upserts", Value: none},
+		core.Entry{Key: "removes", Value: must(core.Array(must(core.Text(many))))},
+	))
+	_, err := versionedtrie.DecodeVersionedTrieDelta(upserting)
+	refused("a delta upserting it", err, core.Failure(bySize(badEnd)).AtKey("k").AtIndex(0).AtKey("upserts"))
+	_, err = versionedtrie.DecodeVersionedTrieDelta(removing)
+	refused("a delta removing it", err, core.Failure(bySize(many)).AtIndex(0).AtKey("removes"))
+	_, err = versionedtrie.DecodeVersionedTrieSnapshotChunk(must(core.Map(core.Entry{Key: "state", Value: must(core.Array(upsert))})))
+	refused("a snapshot state chunk holding it", err, core.Failure(bySize(badEnd)).AtKey("k").AtIndex(0).AtKey("state"))
 }

@@ -479,7 +479,17 @@
     },
     {
       "key" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-      "schema" : "accepted",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : 257,
+            "kind" : "TextLength",
+            "lower" : 1,
+            "upper" : 256
+          }
+        }
+      },
       "outcome" : {
         "error" : {
           "kind" : "TooLong",
@@ -493,12 +503,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
-            "actual" : {
-              "head" : "",
-              "length" : 0
-            },
-            "kind" : "PatternMismatch",
-            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+            "actual" : 0,
+            "kind" : "TextLength",
+            "lower" : 1,
+            "upper" : 256
           }
         }
       },
@@ -852,12 +860,10 @@
         "error" : {
           "kind" : "TypeMismatch",
           "reason" : {
-            "actual" : {
-              "head" : "éééééééééééééééééééééééééééééééé",
-              "length" : 258
-            },
-            "kind" : "PatternMismatch",
-            "pattern" : "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
+            "actual" : 258,
+            "kind" : "TextLength",
+            "lower" : 1,
+            "upper" : 256
           }
         }
       },
@@ -891,6 +897,26 @@
           },
           "kind" : "InvalidSegment",
           "segment" : 0
+        }
+      }
+    },
+    {
+      "key" : "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/A",
+      "schema" : {
+        "error" : {
+          "kind" : "TypeMismatch",
+          "reason" : {
+            "actual" : 257,
+            "kind" : "TextLength",
+            "lower" : 1,
+            "upper" : 256
+          }
+        }
+      },
+      "outcome" : {
+        "error" : {
+          "kind" : "TooLong",
+          "limit" : 256
         }
       }
     },

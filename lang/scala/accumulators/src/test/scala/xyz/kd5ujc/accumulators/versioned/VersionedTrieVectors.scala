@@ -150,7 +150,13 @@ object VersionedTrieVectors {
   /** The `.regexp` of `state-key` in shared/schemas/versioned-trie.cddl: the grammar without its length limits. */
   val StateKeyPattern: String = "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
 
-  /** Candidate state keys: whether each matches the schema pattern, and whether StateKey (with the limits) accepts it. */
+  /** The `.size` of `state-key` in shared/schemas/versioned-trie.cddl, in UTF-8 bytes: checked before the pattern. */
+  val StateKeySize: (Int, Int) = (1, StateKey.MaxLength)
+
+  /**
+   * Candidate state keys: whether the schema's `state-key` (its size, then its pattern) accepts each, and whether
+   * StateKey (with the segment limits too) accepts it.
+   */
   val stateKeyCases: List[String] = List(
     "a",
     "0",
@@ -181,6 +187,8 @@ object VersionedTrieVectors {
     // any segment, then each segment in order, its grammar before its length
     "\u00e9" * 129,
     "\u00e9" * 128,
+    // 257 bytes of 129 segments, the last breaking the pattern at its end: the schema's size first, and StateKey's length
+    "a/" * 128 + "A",
     "A/" * 16 + "a",
     "\u00e9" * 40,
     "A" + "x" * 70,
@@ -612,37 +620,50 @@ object VersionedTrieVectorGen extends IOApp {
 
 object VersionedTrieVectorsSuite extends SimpleIOSuite {
 
-  pureTest("the schema's state-key pattern is the grammar of StateKey without its length limits") {
-    val patternOnly =
-      VersionedTrieVectors.stateKeyCases.filter(k => k.matches(VersionedTrieVectors.StateKeyPattern) && StateKey.parse(k).isLeft)
+  /** The schema's `state-key` as written, on these short keys: its size in UTF-8 bytes, then `java.util.regex`. */
+  private def schemaAccepts(k: String): Boolean = {
+    val n = k.getBytes(UTF_8).length
+    n >= VersionedTrieVectors.StateKeySize._1 && n <= VersionedTrieVectors.StateKeySize._2 && k.matches(
+      VersionedTrieVectors.StateKeyPattern
+    )
+  }
+
+  pureTest("the schema's state key is the grammar of StateKey with its length, without its segment limits") {
+    val schemaOnly = VersionedTrieVectors.stateKeyCases.filter(k => schemaAccepts(k) && StateKey.parse(k).isLeft)
     VersionedTrieVectors.stateKeyCases.map { k =>
-      expect(StateKey.parse(k).isLeft || k.matches(VersionedTrieVectors.StateKeyPattern), s"$k is a StateKey but fails the schema pattern")
+      expect(StateKey.parse(k).isLeft || schemaAccepts(k), s"$k is a StateKey but fails the schema")
     }.reduce(_ and _)
       .and(
         expect(
-          patternOnly.forall(k =>
-            k.length > StateKey.MaxLength || k.split("/", -1).length > StateKey.MaxSegments || k
-              .split("/", -1)
-              .exists(_.length > StateKey.MaxSegmentLength)
+          schemaOnly.forall(k =>
+            k.split("/", -1).length > StateKey.MaxSegments || k.split("/", -1).exists(_.length > StateKey.MaxSegmentLength)
           ),
-          s"keys the pattern accepts and StateKey rejects break only a length limit: $patternOnly"
+          s"keys the schema accepts and StateKey rejects break only a segment limit: $schemaOnly"
         )
       )
-      .and(
-        expect.same(
-          List("x" * 65, List.fill(17)("a").mkString("/"), List("x" * 64, "x" * 64, "x" * 64, "x" * 62).mkString("/"), "a/" + "x" * 65),
-          patternOnly
-        )
-      )
+      .and(expect.same(List("x" * 65, List.fill(17)("a").mkString("/"), "a/" + "x" * 65), schemaOnly))
   }
 
-  pureTest("the generated state-key codec encodes exactly the texts the schema pattern matches, and refuses the rest whole") {
+  pureTest("the generated state-key codec refuses a key outside its size by its length, before the pattern, and the rest whole") {
     val cases = VersionedTrieVectors.stateKeyCases
-    val refused = cases.count(k => !k.matches(VersionedTrieVectors.StateKeyPattern))
-    cases.foldLeft(expect.same((33, 21), (cases.size, refused))) { (acc, k) =>
+    val (lo, hi) = VersionedTrieVectors.StateKeySize
+    def size(k: String) = k.getBytes(UTF_8).length
+    val bySize = cases.filter(k => size(k) < lo || size(k) > hi)
+    val byPattern = cases.filter(k => !bySize.contains(k) && !k.matches(VersionedTrieVectors.StateKeyPattern))
+    cases.foldLeft(
+      expect
+        .same((34, 4, 19), (cases.size, bySize.size, byPattern.size))
+        .and(
+          expect.same(
+            List("", "\u00e9" * 129, "a/" * 128 + "A", List("x" * 64, "x" * 64, "x" * 64, "x" * 62).mkString("/")).sorted,
+            bySize.sorted
+          )
+        )
+    ) { (acc, k) =>
       val expected =
-        if (k.matches(VersionedTrieVectors.StateKeyPattern)) Right(())
-        else Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(TextPattern.StateKey, Preview.of(k))))
+        if (bySize.contains(k)) Left(CanonicalError.TypeMismatch(SchemaReason.TextLength(size(k).toLong, lo, Some(hi))))
+        else if (byPattern.contains(k)) Left(CanonicalError.TypeMismatch(SchemaReason.PatternMismatch(TextPattern.StateKey, Preview.of(k))))
+        else Right(())
       acc.and(expect.same(k -> expected, k -> VersionedTrieVectors.schemaOutcome(k)))
     }
   }

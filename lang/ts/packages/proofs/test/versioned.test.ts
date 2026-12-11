@@ -83,21 +83,25 @@ describe("versioned_trie_v2.json", () => {
     expect(expectOk(replica.get(key("oracle/a/b")), "get")).toEqual(expectOk(Value.text("a"), "text"));
   });
 
-  it("has 33 state keys (25 refused), 8 state key byte strings (6 refused) and 8 namespaces (5 refused)", () => {
-    expect(tally(vectors.stateKeys), "stateKeys").toEqual({ rows: 33, refused: 25 });
+  it("has 34 state keys (26 refused), 8 state key byte strings (6 refused) and 8 namespaces (5 refused)", () => {
+    expect(tally(vectors.stateKeys), "stateKeys").toEqual({ rows: 34, refused: 26 });
     expect(tally(vectors.stateKeyBytes), "stateKeyBytes").toEqual({ rows: 8, refused: 6 });
     expect(tally(vectors.namespaces), "namespaces").toEqual({ rows: 8, refused: 5 });
   });
 
   it.each(vectors.stateKeys.map((c) => [JSON.stringify(c.key).slice(0, 40), c] as const))("state key %s", (_, c) => {
     expect(keyOutcome(versioned.StateKey.parse(c.key)), "the grammar with its limits, the refusal whole").toEqual(c.outcome);
-    // the schema pattern's typed encoder: accepted, or its whole refusal as the row holds it (decoded through the
-    // generated codec of codec-errors.cddl), compared with this SDK's own
+    // the schema's typed encoder (its size, then its pattern): accepted, or its whole refusal as the row holds it
+    // (decoded through the generated codec of codec-errors.cddl), compared with this SDK's own
     const encoded = models.versionedTrie.StateKey.encode(c.key);
-    expect(encoded.ok ? "accepted" : { error: encoded.error }, "the schema pattern's encoder").toStrictEqual(c.schema);
-    // its decoder refuses the same texts
+    expect(encoded.ok ? "accepted" : { error: encoded.error }, "the schema's encoder").toStrictEqual(c.schema);
+    // its decoder refuses the same texts, with the encoder's reason at the root
     const text = Value.text(c.key);
-    if (text.ok) expect(models.versionedTrie.StateKey.decode(text.value).ok, "the schema pattern's decoder").toBe(c.schema === "accepted");
+    const reason = c.schema === "accepted" ? null : c.schema.error.kind === "TypeMismatch" ? c.schema.error.reason : undefined;
+    if (text.ok) {
+      const decoded = models.versionedTrie.StateKey.decode(text.value);
+      expect(decoded.ok ? "accepted" : decoded.error, "the schema's decoder").toEqual(reason === null ? "accepted" : { path: [], reason });
+    }
   });
 
   it.each(vectors.stateKeyBytes.map((c) => [c.bytes.slice(0, 40), c] as const))("state key bytes %s", (_, c) => {
@@ -660,4 +664,49 @@ describe("a snapshot's out-of-order versions are named by their full keys", () =
       expect(e).toEqual(snapshot({ kind: "VersionsOutOfOrder", previous: hexOf(b), next: hexOf(a) }));
     });
   }
+});
+
+describe("an over-long state key", { timeout: 120_000 }, () => {
+  // a million characters: "a", then 500,000 times "/a"; the schema's size is read before its pattern reads the key
+  const many = "a" + "/a".repeat(500_000);
+  const badEnd = many.slice(0, -1) + "A";
+  const text = (s: string): Value => expectOk(Value.text(s), "text");
+  const map = (entries: [string, Value][]): Value => expectOk(Value.map(entries), "map");
+  const array = (items: Value[]): Value => expectOk(Value.array(items), "array");
+  const key = (name: string) => ({ kind: "Key", key: Preview.of(name) }) as const;
+  const index0 = { kind: "Index", index: 0 } as const;
+  const bySize = (path: readonly (ReturnType<typeof key> | typeof index0)[], k: string) => ({
+    kind: "Malformed",
+    reason: { kind: "Value", cause: { kind: "Decode", reason: { kind: "TextLength", actual: k.length, lower: 1, upper: 256 }, path, depth: path.length } },
+  });
+  const head = map([
+    ["v", bytesValue(new Uint8Array(8))],
+    ["s", bytesValue(new Uint8Array(32))],
+    ["h", bytesValue(new Uint8Array(32))],
+  ]);
+  const upsert = map([
+    ["k", text(badEnd)],
+    ["v", int(1n)],
+  ]);
+
+  it("in a delta or snapshot chunk is malformed by its size, at that key", () => {
+    const upserting = map([
+      ["head", head],
+      ["upserts", array([upsert])],
+      ["removes", array([])],
+    ]);
+    const removing = map([
+      ["head", head],
+      ["upserts", array([])],
+      ["removes", array([text(many)])],
+    ]);
+    expect(expectErr(vt.decodeDelta(upserting), "a delta upserting it")).toEqual(bySize([key("upserts"), index0, key("k")], badEnd));
+    expect(expectErr(vt.decodeDelta(removing), "a delta removing it")).toEqual(bySize([key("removes"), index0], many));
+    const chunk = expectOk(cbor.encode(map([["state", array([upsert])]])), "the chunk's bytes");
+    expect(expectErr(vt.decodeChunk(chunk), "a snapshot state chunk holding it")).toEqual(bySize([key("state"), index0, key("k")], badEnd));
+  });
+
+  it("is refused by its length by the parser, before it is read", () => {
+    expect(expectErr(versioned.StateKey.parse(many), "the parser")).toEqual({ kind: "TooLong", limit: 256 });
+  });
 });

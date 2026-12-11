@@ -332,22 +332,31 @@ fn run(vt: &Vt, c: &RefusalCase) -> Ran {
 
 /// The refused rows, by name: the refusals of `RefusalVectors.scala` (the `expected` and `versioned` results it holds,
 /// and the store's, the value checks' and the snapshot reader's refusals it gives).
-const REFUSED: [&str; 89] = [
+const REFUSED: [&str; 98] = [
     "value: 2^20 + 1 bytes, measured to the limit (weight 327,681)",
     "value: weight 2^21 - 1, refused by weight alone",
     "value: a saturated weight (70 doublings)",
     "value: 254 levels deep",
     "chunk: 2^22 zero bytes pass the size check and do not decode",
     "chunk: 2^22 + 1 zero bytes, refused by size",
+    "chunk: a state chunk with a 257-byte key, refused by the key's size",
+    "chunk: a state chunk with a key of an empty segment, refused by the key's pattern",
     "delta: weight 2^24 + 1, refused before decoding",
     "delta: a saturated weight, refused before decoding",
     "delta: a key the schema pattern accepts but the grammar refuses (a 65-byte segment)",
+    "delta: a 256-byte key of 128 segments passes the size, and the grammar refuses it",
+    "delta: a 257-byte key the pattern accepts, refused by its size",
+    "delta: a removed 257-byte key that breaks the pattern at its end: its size first",
+    "delta: an empty key, refused by its size",
+    "delta: a key of an empty segment, refused by its pattern",
     "proof precedence: head version 2^63, and a trailing top record: the head first",
     "proof precedence: a trailing top record, and an at version 2^63: the top first",
     "proof precedence: an at version 2^63, and a trailing history record: at first",
     "proof precedence: head version 2^63, and a 31-byte state root in the head: v first",
     "delta precedence: a 31-byte parent root, and head version 2^63: the parent first",
     "delta precedence: head version 2^63, and an upserted key the grammar refuses: the head first",
+    "delta precedence: head version 2^63, and a 257-byte upserted key: the key's size first, as shape",
+    "delta precedence: head version 2^63, and an upserted key of an empty segment: the key's pattern first, as shape",
     "proof precedence: head version 2^63, and a top that is not an array: the shape first",
     "delta precedence: head version 2^63, and upserts that are not an array: the shape first",
     "chunk precedence: a history version 2^63 with a state root that is not bytes: the shape first",
@@ -428,10 +437,10 @@ const REFUSED: [&str; 89] = [
 fn every_refusal_case_gives_its_whole_outcome() {
     let v: RefusalVectors = load("refusals_v2.json");
     let vt = Vt::new(U64Key::new(8).unwrap()).unwrap();
-    assert_eq!(v.cases.len(), 114, "refusal cases");
+    assert_eq!(v.cases.len(), 123, "refusal cases");
     let of = |family| v.cases.iter().filter(|c| outcome_family(&c.outcome) == family).count();
     assert_eq!(of(None), 25, "accepted rows");
-    assert_eq!(of(Some(Family::Versioned)), 28, "versioned-trie refusals");
+    assert_eq!(of(Some(Family::Versioned)), 37, "versioned-trie refusals");
     assert_eq!(of(Some(Family::Merkle)), 28, "Merkle refusals");
     assert_eq!(of(Some(Family::Trie)), 29, "trie refusals");
     assert_eq!(of(Some(Family::Poseidon)), 4, "Poseidon refusals");

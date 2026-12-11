@@ -5,10 +5,13 @@ use alloc::vec::Vec;
 use crate::codec as c;
 
 /// `state-key` (`shared/schemas/versioned-trie.cddl`).
+///
+/// A state key: its length, 1 to 256 UTF-8 bytes, then the grammar of versioned-trie.md section 2. The length is checked
+/// first, so no pattern reads an over-long key.
 pub type StateKey = String;
 
 /// The codec of [`StateKey`].
-pub const STATE_KEY: c::Matching = c::Matching(c::TextPattern::StateKey);
+pub const STATE_KEY: c::SizedMatching = c::SizedMatching { pattern: c::TextPattern::StateKey, lo: 1, hi: Some(256) };
 
 /// `versioned-trie-at` (`shared/schemas/versioned-trie.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]

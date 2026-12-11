@@ -1351,9 +1351,9 @@ func (c *VtSnapshotBudgetCodec) IsNil() bool { return c == nil }
 
 // VtStateKey is `vt-state-key` (shared/schemas/versioned-trie-vectors.cddl).
 //
-// A candidate state key: whether the generated codec of versioned-trie.cddl's state-key pattern encodes it ("schema":
-// "accepted", or the typed encoder's whole CanonicalError, a TypeMismatch; its decoder refuses the same texts), and
-// the outcome of the full grammar of section 2, with its length and segment limits ("outcome").
+// A candidate state key: whether the generated codec of versioned-trie.cddl's state-key rule, its size then its pattern,
+// encodes it ("schema": "accepted", or the typed encoder's whole CanonicalError, a TypeMismatch; its decoder refuses the
+// same texts), and the outcome of the full grammar of section 2, with its length and segment limits ("outcome").
 type VtStateKey struct {
 	// Key is the `key` entry.
 	Key string
