@@ -215,7 +215,7 @@ describe("JLVM merkle_verify", () => {
 });
 
 describe("merkle_v3.json malformed proofs", () => {
-  it("has 12 rows", () => {
+  it("has 13 rows", () => {
     expect(vectors.malformed.length, "the rows").toBe(13);
   });
 
