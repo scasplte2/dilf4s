@@ -112,9 +112,10 @@ evolution (`conformance.md` §6).
 Every top-level section of every file. Counts are rows. Besides the 17 JSON files, `jlvm_parse_refusals_v2.tsv` lists
 the 74 `jlvm_v3.json` cases whose program text the parser refuses, each with its error kind (73 `Malformed`, one
 `Limit`); see `jlvm_v3.json` below. A file's version is the number in its name and its schema's `"version"`, and
-each file counts its own: the files whose rows changed with the typed wire reasons became version 2, and those whose
-bytes changed on `main` since then version 3 (`sigma_dilf4s_v2.json`, at its second); `bloom_v1.json`, added since, is
-version 1. `vectors-v2.md` and `vectors-v3.md` say what each version changes, file by file.
+each file counts its own. The files whose rows changed with the typed wire reasons became version 2 (#236, b380b84e).
+Those whose bytes now differ from #236's, changed in place on `main` afterward (#245, #264) or on guest/v2, are
+version 3, except `sigma_dilf4s_v2.json`, which is at its second. `bloom_v1.json`, added since, is version 1.
+`vectors-v2.md` and `vectors-v3.md` say what each version changes, file by file.
 
 ### `bloom_v1.json` (`bloom.md`, `conformance.md` §6)
 
