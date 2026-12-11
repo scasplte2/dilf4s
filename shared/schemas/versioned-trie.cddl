@@ -24,8 +24,8 @@ versioned-trie-proof = {
   ? "state": trie.trie-proof,
 }
 
-; A state key: its length, 1 to 256 UTF-8 bytes, then the grammar of versioned-trie.md section 2. The length is checked
-; first, so no pattern reads an over-long key.
+; A state key: its length, 1 to 256 UTF-8 bytes, then the grammar of versioned-trie.md section 2 without its segment
+; limits, which the domain checks. The length is checked first, so no pattern reads an over-long key.
 state-key = (text .size (1..limits.state-key-max-length)) .regexp "[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*"
 
 ; A value is at most 253 levels deep, so that this record inside a delta or a snapshot chunk (a map, an array and a

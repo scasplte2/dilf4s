@@ -8,7 +8,8 @@ import scala.annotation.tailrec
  *
  * Each is a named validator, as in every SDK (shared/schemas/README.md), never a regular expression: it reads the text
  * once, in constant stack, whatever its length. `java.util.regex` recurses once per repetition of a group of variable
- * width, so the state-key pattern overflowed a 1 MiB stack on a key of a few thousand segments.
+ * width, so the state-key pattern overflowed a 1 MiB stack on a key of about 1,200 one-character segments (3,500 once
+ * the JIT had compiled the matcher; JDK 21).
  */
 enum TextPattern(val source: String) {
 

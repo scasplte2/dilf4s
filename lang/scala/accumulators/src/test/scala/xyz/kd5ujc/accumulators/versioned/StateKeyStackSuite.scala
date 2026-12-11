@@ -10,9 +10,10 @@ import weaver.SimpleIOSuite
 
 /**
  * A state key of any length is matched and refused in constant stack (`java.util.regex` recursed once per segment, so
- * a key of some ten thousand segments overflowed a 1 MiB stack on decode and on encode). Each read runs on a 128 KiB
- * stack, a quarter of [[StackProbe.Bytes]]. The schema's `state-key` is refused by its size before its pattern reads
- * it, so a delta or snapshot chunk holding an over-long key is malformed, by that key's size.
+ * a key of about 1,200 one-character segments, 3,500 once the JIT had compiled the matcher, overflowed a 1 MiB stack on
+ * JDK 21, on decode and on encode). Each read runs on a 128 KiB stack, a quarter of [[StackProbe.Bytes]]. The schema's
+ * `state-key` is refused by its size before its pattern reads it, so a delta or snapshot chunk holding an over-long key
+ * is malformed, by that key's size.
  */
 object StateKeyStackSuite extends SimpleIOSuite {
 

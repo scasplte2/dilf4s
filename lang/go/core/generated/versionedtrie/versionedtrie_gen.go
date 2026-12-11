@@ -10,8 +10,8 @@ import (
 
 // StateKey is `state-key` (shared/schemas/versioned-trie.cddl).
 //
-// A state key: its length, 1 to 256 UTF-8 bytes, then the grammar of versioned-trie.md section 2. The length is checked
-// first, so no pattern reads an over-long key.
+// A state key: its length, 1 to 256 UTF-8 bytes, then the grammar of versioned-trie.md section 2 without its segment
+// limits, which the domain checks. The length is checked first, so no pattern reads an over-long key.
 type StateKey = string
 
 // EncodeStateKey is the canonical value of x, encoded at at.
