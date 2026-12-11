@@ -8,18 +8,7 @@ import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalWire.given
 import xyz.kd5ujc.core.hash.{DomainTag, Sha256, TaggedHash}
-import xyz.kd5ujc.models.canonical_vectors.{
-  CanonicalJsonRejected,
-  CanonicalLimitEncodeRefusal,
-  CanonicalLimitEncoding,
-  CanonicalLimitOutcome,
-  CanonicalLimitRenderRefusal,
-  CanonicalTypedMapCase,
-  CanonicalTypedMapOutcome,
-  CanonicalTypedMapRefusal,
-  CanonicalTypedNullMapsCase,
-  CanonicalVectors
-}
+import xyz.kd5ujc.models.canonical_vectors._
 import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.{codec_errors => wire}
 import xyz.kd5ujc.test.fixture
