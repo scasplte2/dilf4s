@@ -33,10 +33,10 @@ use dilf4s_core::hash::HashError;
 use dilf4s_core::json;
 use dilf4s_core::{BigInt, CanonicalError, DecodeFailure};
 use dilf4s_jlvm::{ArithmeticReason, JlvmError as NativeJlvmError, LimitReason, MalformedReason};
-use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SuiteId, VectorError};
+use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SignerPairMiss, SuiteId, VectorError};
 use dilf4s_zk_cases::{
-    Body, Case, Failure, Family, Informative, JlvmRefusal, Output, Refusal, Request, Response, Unwired, UnwiredCause,
-    Warning, Wire, run,
+    Body, Case, Failure, Family, Informative, JlvmRefusal, Outcome, Output, Refusal, Request, Response, Unwired,
+    UnwiredCause, Warning, Wire, run,
 };
 use dilf4s_zk_host::execute;
 use sp1_core_executor::SyscallCode;
@@ -59,23 +59,20 @@ async fn check_beyond(family: &str, named: Vec<Named>, syscalls: &[SyscallCode],
     let guest = guest.unwrap_or_else(|u| panic!("{family}: in the guest, a value does not encode: {u:?}"));
     assert_eq!(guest.len(), named.len(), "{family}: outcome count");
 
-    let mut failures: Vec<String> = Vec::new();
+    let mut failures: Vec<Miss<'_>> = Vec::new();
     for ((n, g), x) in named.iter().zip(&guest).zip(&native) {
         if g != x {
-            failures.push(format!("{}: guest {g:?}, native {x:?}", n.name));
+            failures.push(Miss::GuestDiffers { case: &n.name, guest: g, native: x });
         }
         if !n.expect.holds(x) {
-            failures.push(format!("{}: native {x:?}, the vector says {:?}", n.name, n.expect));
+            failures.push(Miss::Vector { case: &n.name, native: x, expect: &n.expect });
         }
     }
-    failures.extend(Expect::signer_pairs_hold(&named, &native));
+    failures.extend(Expect::signer_pairs_hold(&named, &native).into_iter().map(Miss::SignerPair));
     for code in syscalls {
         let (count, floor) = (report.syscall_counts[*code], base.map_or(0, |b| b.syscall_counts[*code]));
         if count <= floor {
-            failures.push(format!(
-                "{family}: {count} {code:?} syscalls, no more than the {floor} of a run without its cases: the patch's \
-                 zkVM path did not run"
-            ));
+            failures.push(Miss::PatchPathUnrun { code: *code, count, floor });
         }
     }
     let precompiles: Vec<String> = report
@@ -101,7 +98,20 @@ async fn check_beyond(family: &str, named: Vec<Named>, syscalls: &[SyscallCode],
         report.total_syscall_count(),
         precompiles.join(", ")
     );
-    assert!(failures.is_empty(), "{family}: {} failures:\n{}", failures.len(), failures.join("\n"));
+    assert!(failures.is_empty(), "{family}: {} failures:\n{failures:#?}", failures.len());
+}
+
+/// Why a family's run does not hold, with what was compared.
+#[derive(Debug, PartialEq)]
+enum Miss<'a> {
+    /// The guest's outcome is not the native one.
+    GuestDiffers { case: &'a str, guest: &'a Outcome, native: &'a Outcome },
+    /// The native outcome is not what the vector says.
+    Vector { case: &'a str, native: &'a Outcome, expect: &'a Expect },
+    /// A signer pair does not recover its signer exactly once.
+    SignerPair(SignerPairMiss),
+    /// A syscall was made no more often than in a run without the family's cases: the patch's zkVM path did not run.
+    PatchPathUnrun { code: SyscallCode, count: u64, floor: u64 },
 }
 
 fn scheme(ids: &'static [SchemeId]) -> impl Fn(SchemeId) -> bool {
@@ -196,6 +206,21 @@ async fn ecrecover() {
     assert_eq!(parities, 18, "ecrecover: both parities of each of the 9 committed secp256k1 signatures");
     assert_eq!(cases.len() - parities, 38, "ecrecover: every recovery row of signing_v3.json");
     check("ecrecover", cases, &[SyscallCode::SECP256K1_ADD, SyscallCode::KECCAK_PERMUTE]).await;
+}
+
+/// A signer pair in which neither parity recovers the signer is named whole, with both its cases; executes nothing.
+#[test]
+fn a_signer_pair_that_recovers_nobody_is_a_typed_miss() {
+    let cases = vectors::ecrecover().unwrap();
+    let parities: Vec<&Named> = cases.iter().filter(|n| matches!(n.expect, Expect::SignerParity { .. })).collect();
+    let nobody: Vec<_> = cases.iter().map(|_| Ok(Output::Address(None))).collect();
+    let expected: Vec<SignerPairMiss> = parities
+        .chunks(2)
+        .map(|pair| SignerPairMiss { cases: pair.iter().map(|n| n.name.clone()).collect(), recovered: 0 })
+        .collect();
+    assert_eq!(expected.len(), 9, "the 9 committed secp256k1 signatures");
+    assert!(expected.iter().all(|m| m.cases.len() == 2), "each pair has its two parities: {expected:#?}");
+    assert_eq!(Expect::signer_pairs_hold(&cases, &nobody), expected);
 }
 
 #[tokio::test]

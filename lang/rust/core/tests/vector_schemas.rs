@@ -25,14 +25,22 @@ use dilf4s_core::generated::{
     merkle_vectors, poseidon_vectors, refusal_vectors, sigma_dilf4s_vectors, sigma_refusal_vectors, sigma_vectors,
     signing_vectors, trie_vectors, versioned_trie_vectors, vrf_vectors, zk_jlvm_vectors, zk_vectors,
 };
-use dilf4s_core::{Preview, Value, json};
+use dilf4s_core::{DecodeFailure, Preview, Value, json};
 
-fn round_trip<T: Model>(value: &Value) -> Result<Value, String> {
-    let decoded = T::from_value(value).map_err(|e| e.to_string())?;
-    decoded.to_value().map_err(|e| e.to_string())
+/// Why a vector file does not round-trip through its model: the model's own refusal, kept whole.
+#[derive(Debug, PartialEq)]
+enum RoundTripFailure {
+    /// The model's decoder refuses the file.
+    Decode(DecodeFailure),
+    /// The decoded model's encoder refuses it.
+    Encode(ToCborError),
 }
 
-type Check = fn(&Value) -> Result<Value, String>;
+fn round_trip<T: Model>(value: &Value) -> Result<Value, RoundTripFailure> {
+    T::from_value(value).map_err(RoundTripFailure::Decode)?.to_value().map_err(RoundTripFailure::Encode)
+}
+
+type Check = fn(&Value) -> Result<Value, RoundTripFailure>;
 
 const SCHEMAS: [(&str, Check); 17] = [
     ("bloom_v1.json", round_trip::<bloom_vectors::BloomVectors>),
@@ -69,7 +77,7 @@ fn every_vector_file_has_a_schema() {
 fn every_vector_file_round_trips_through_its_type() {
     for (file, check) in SCHEMAS {
         let value = json::parse(&read_vectors(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
-        let again = check(&value).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let again = check(&value).unwrap_or_else(|e| panic!("{file}: {e:?}"));
         assert_eq!(
             json::render_within(&again, usize::MAX),
             json::render_within(&value, usize::MAX),
@@ -92,6 +100,11 @@ fn a_schema_violation_names_the_failing_path() {
         "{failure}"
     );
     assert!(failure.to_string().starts_with("leaves.[0]: "), "{failure}");
+    assert_eq!(
+        round_trip::<merkle_vectors::MerkleVectors>(&value),
+        Err(RoundTripFailure::Decode(failure)),
+        "the round trip keeps the decoder's refusal whole"
+    );
 }
 
 #[test]

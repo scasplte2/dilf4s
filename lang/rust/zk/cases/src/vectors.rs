@@ -231,8 +231,10 @@ impl Expect {
         }
     }
 
-    /// Of each two consecutive `SignerParity` cases (`v` = 27 then 28), exactly one recovers the signer.
-    pub fn signer_pairs_hold(named: &[Named], outcomes: &[Outcome]) -> Vec<String> {
+    /// Of each two consecutive `SignerParity` cases (`v` = 27 then 28), exactly one recovers the signer: the pairs
+    /// that do not, each whole.
+    #[must_use]
+    pub fn signer_pairs_hold(named: &[Named], outcomes: &[Outcome]) -> Vec<SignerPairMiss> {
         let pairs: Vec<(&Named, &Outcome)> =
             named.iter().zip(outcomes).filter(|(n, _)| matches!(n.expect, Self::SignerParity { .. })).collect();
         pairs
@@ -245,12 +247,20 @@ impl Expect {
                         Self::Output(_) | Self::Failure(_) | Self::Verified | Self::Jlvm { .. } => false,
                     })
                     .count();
-                (pair.len() != 2 || recovered != 1).then(|| {
-                    format!("{}: {recovered} parities recover the signer", pair.first().map_or("", |(n, _)| &n.name))
-                })
+                (pair.len() != 2 || recovered != 1)
+                    .then(|| SignerPairMiss { cases: pair.iter().map(|(n, _)| n.name.clone()).collect(), recovered })
             })
             .collect()
     }
+}
+
+/// `SignerParity` cases that should be a pair of which exactly one recovers the signer, and are not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignerPairMiss {
+    /// The cases' names: two, unless the parities do not pair up.
+    pub cases: Vec<String>,
+    /// How many of them recover the signer.
+    pub recovered: usize,
 }
 
 /// A case with its name and what its vector says it gives.

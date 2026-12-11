@@ -30,19 +30,65 @@ use dilf4s_signing::{
     CryptoError, KeyError, KeyErrorKind, SchemeId, bls, ecdsa, ed25519, ed25519_bip32, ristretto255, schnorr,
 };
 
-/// Checks every case, collecting failures so one run reports all of them; returns the number of cases.
-fn run<T>(cases: &[T], check: impl Fn(&T) -> Result<(), String>) -> usize {
-    let failures: Vec<String> = cases.iter().filter_map(|c| check(c).err()).collect();
-    assert!(failures.is_empty(), "{} of {} cases failed:\n{}", failures.len(), cases.len(), failures.join("\n"));
+/// What a row's value is compared as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Compared {
+    SigningKey,
+    VerifyingKey,
+    Signature,
+    PopVerifyingKey,
+    Pop,
+    Mnemonic,
+    Entropy,
+    Seed,
+}
+
+/// A property of a proof of possession that must hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PopProperty {
+    /// `PopVerify` accepts it.
+    Verifies,
+    /// It is not a signature on the key's own bytes.
+    IsNoSignature,
+}
+
+/// Why a row does not hold: a refusal kept whole, or what was compared, expected and found.
+#[derive(Debug, PartialEq)]
+enum Miss {
+    /// The row names no scheme this SDK has.
+    UnknownScheme { name: String },
+    /// The row's scheme verifies but has no signing key of its own.
+    NoSigner { scheme: SchemeId },
+    /// A call the row expects to succeed refuses.
+    Crypto(CryptoError),
+    /// A key derivation the row expects to succeed refuses.
+    Key(KeyError),
+    /// What the SDK gave is not the row's, each as the row writes it (hex, or a phrase).
+    Differs { compared: Compared, expected: String, actual: String },
+    /// A committed signature does not verify, under the key it was re-signed with.
+    Unverified { message: String },
+    /// A proof of possession lacks a property.
+    Pop(PopProperty),
+    /// A key decoding gives another result than the row's.
+    Decoding { expected: KeyDecodingResult, actual: KeyDecodingResult },
+    /// A key derivation call gives another result than the row's refusal.
+    Refusal { expected: KeyError, actual: Result<(), KeyError> },
+}
+
+/// Checks every case, collecting failures so one run reports all of them, each with its row; returns the number of
+/// cases.
+fn run<T: core::fmt::Debug>(cases: &[T], check: impl Fn(&T) -> Result<(), Miss>) -> usize {
+    let failures: Vec<(&T, Miss)> = cases.iter().filter_map(|c| check(c).err().map(|m| (c, m))).collect();
+    assert!(failures.is_empty(), "{} of {} cases failed:\n{failures:#?}", failures.len(), cases.len());
     cases.len()
 }
 
-fn same(what: &str, expected: &str, actual: &str) -> Result<(), String> {
-    if expected == actual { Ok(()) } else { Err(format!("{what}: expected {expected}, got {actual}")) }
-}
-
-fn ensure(what: &str, ok: bool) -> Result<(), String> {
-    if ok { Ok(()) } else { Err(format!("{what}: failed")) }
+fn same(compared: Compared, expected: &str, actual: &str) -> Result<(), Miss> {
+    if expected == actual {
+        Ok(())
+    } else {
+        Err(Miss::Differs { compared, expected: expected.to_owned(), actual: actual.to_owned() })
+    }
 }
 
 /// One key of one scheme: the derived key pair, then every signature re-signed and verified.
@@ -50,26 +96,26 @@ fn check_key(
     scheme: &str,
     key: &dilf4s_core::generated::signing_vectors::SigningKey,
     aux: &[u8; 32],
-) -> Result<(), String> {
+) -> Result<(), Miss> {
     let seed = bytes(&key.seed);
-    let id = SchemeId::from_name(scheme).ok_or_else(|| format!("unknown scheme {scheme}"))?;
+    let id = SchemeId::from_name(scheme).ok_or_else(|| Miss::UnknownScheme { name: scheme.to_owned() })?;
     // (signing key, verifying key, signer)
     type Signer = Box<dyn Fn(&[u8]) -> Vec<u8>>;
-    let (sk, vk, sign): (Vec<u8>, Vec<u8>, Signer) = match scheme {
-        "Ed25519" => {
-            let (sk, vk) = ed25519::from_seed(&seed).map_err(|e| e.to_string())?;
+    let (sk, vk, sign): (Vec<u8>, Vec<u8>, Signer) = match id {
+        SchemeId::Ed25519 => {
+            let (sk, vk) = ed25519::from_seed(&seed).map_err(Miss::Crypto)?;
             (sk.as_bytes().to_vec(), vk.as_bytes().to_vec(), Box::new(move |m| sk.sign(m).unwrap().as_bytes().to_vec()))
         }
-        "P-256-ECDSA" => {
-            let (sk, vk) = ecdsa::p256::from_seed(&seed).map_err(|e| e.to_string())?;
+        SchemeId::P256Ecdsa => {
+            let (sk, vk) = ecdsa::p256::from_seed(&seed).map_err(Miss::Crypto)?;
             (sk.to_bytes().to_vec(), vk.as_bytes().to_vec(), Box::new(move |m| sk.sign(m).unwrap().as_bytes().to_vec()))
         }
-        "secp256k1-ECDSA" => {
-            let (sk, vk) = ecdsa::secp256k1::from_seed(&seed).map_err(|e| e.to_string())?;
+        SchemeId::Secp256k1Ecdsa => {
+            let (sk, vk) = ecdsa::secp256k1::from_seed(&seed).map_err(Miss::Crypto)?;
             (sk.to_bytes().to_vec(), vk.as_bytes().to_vec(), Box::new(move |m| sk.sign(m).unwrap().as_bytes().to_vec()))
         }
-        "BIP-340" => {
-            let (sk, vk) = schnorr::bip340::from_seed(&seed).map_err(|e| e.to_string())?;
+        SchemeId::Bip340 => {
+            let (sk, vk) = schnorr::bip340::from_seed(&seed).map_err(Miss::Crypto)?;
             let aux = *aux;
             (
                 sk.as_bytes().to_vec(),
@@ -77,8 +123,8 @@ fn check_key(
                 Box::new(move |m| sk.sign(m.try_into().unwrap(), &aux).unwrap().as_bytes().to_vec()),
             )
         }
-        "secp256k1-tagged-Schnorr" => {
-            let (sk, vk) = schnorr::tagged::from_seed(&seed).map_err(|e| e.to_string())?;
+        SchemeId::TaggedSchnorr => {
+            let (sk, vk) = schnorr::tagged::from_seed(&seed).map_err(Miss::Crypto)?;
             let aux = *aux;
             (
                 sk.as_bytes().to_vec(),
@@ -86,8 +132,8 @@ fn check_key(
                 Box::new(move |m| sk.sign(m, &aux).unwrap().as_bytes().to_vec()),
             )
         }
-        "ristretto255-Schnorr" => {
-            let (sk, vk) = ristretto255::from_seed(&seed).map_err(|e| e.to_string())?;
+        SchemeId::Ristretto255Schnorr => {
+            let (sk, vk) = ristretto255::from_seed(&seed).map_err(Miss::Crypto)?;
             let aux = *aux;
             (
                 sk.to_bytes().to_vec(),
@@ -95,21 +141,20 @@ fn check_key(
                 Box::new(move |m| sk.sign(m, &aux).unwrap().as_bytes().to_vec()),
             )
         }
-        "BLS12-381-PoP" => {
-            let (sk, vk) = bls::from_seed(&seed).map_err(|e| e.to_string())?;
+        SchemeId::BlsPop => {
+            let (sk, vk) = bls::from_seed(&seed).map_err(Miss::Crypto)?;
             (sk.as_bytes().to_vec(), vk.as_bytes().to_vec(), Box::new(move |m| sk.sign(m).as_bytes().to_vec()))
         }
-        other => return Err(format!("unexpected scheme {other}")),
+        SchemeId::Ed25519Strict | SchemeId::Ed25519Libsodium => return Err(Miss::NoSigner { scheme: id }),
     };
-    same(&format!("{scheme} signing key"), &key.signing_key, &hex::encode(&sk))?;
-    same(&format!("{scheme} verifying key"), &key.verifying_key, &hex::encode(&vk))?;
+    same(Compared::SigningKey, &key.signing_key, &hex::encode(&sk))?;
+    same(Compared::VerifyingKey, &key.verifying_key, &hex::encode(&vk))?;
     for s in &key.signatures {
         let m = bytes(&s.message);
-        same(&format!("{scheme} signature on {}", s.message), &s.signature, &hex::encode(&sign(&m)))?;
-        ensure(
-            &format!("{scheme} verifies {}", s.message),
-            id.verify_bytes(&vk, &m, &bytes(&s.signature)) == Ok(true),
-        )?;
+        same(Compared::Signature, &s.signature, &hex::encode(&sign(&m)))?;
+        if id.verify_bytes(&vk, &m, &bytes(&s.signature)) != Ok(true) {
+            return Err(Miss::Unverified { message: s.message.clone() });
+        }
     }
     Ok(())
 }
@@ -148,13 +193,15 @@ fn ristretto255_nonces_are_bound_to_the_message() {
 fn bls_proofs_of_possession() {
     let v: SigningVectors = load("signing_v3.json");
     let n = run(&v.bls_pop, |p| {
-        let sk = bls::SigningKey::from_bytes(&bytes(&p.signing_key)).map_err(|e| e.to_string())?;
+        let sk = bls::SigningKey::from_bytes(&bytes(&p.signing_key)).map_err(Miss::Crypto)?;
         let vk = sk.verifying_key();
-        same("PoP verifying key", &p.verifying_key, &hex::encode(vk.as_bytes()))?;
+        same(Compared::PopVerifyingKey, &p.verifying_key, &hex::encode(vk.as_bytes()))?;
         let proof = sk.pop_prove();
-        same("PoP", &p.proof, &hex::encode(proof.as_bytes()))?;
-        ensure("PopVerify", bls::pop_verify(&vk, &proof))?;
-        ensure("a PoP is not a message signature", !bls::verify(&vk, vk.as_bytes(), &proof))
+        same(Compared::Pop, &p.proof, &hex::encode(proof.as_bytes()))?;
+        if !bls::pop_verify(&vk, &proof) {
+            return Err(Miss::Pop(PopProperty::Verifies));
+        }
+        if bls::verify(&vk, vk.as_bytes(), &proof) { Err(Miss::Pop(PopProperty::IsNoSignature)) } else { Ok(()) }
     });
     assert_eq!(n, 3);
 }
@@ -165,12 +212,12 @@ fn bip39_mnemonics_and_seeds() {
     let english = bip39::WordList::english();
     let n = run(&v.bip39, |c| {
         let entropy = bytes(&c.entropy);
-        let mnemonic = bip39::to_mnemonic(&entropy, &english).map_err(|e| e.to_string())?;
-        same("mnemonic", &c.mnemonic, &mnemonic.phrase())?;
-        let (parsed, back) = bip39::to_entropy(&c.mnemonic, &english).map_err(|e| e.to_string())?;
-        same("entropy", &c.entropy, &hex::encode(back.expose()))?;
-        let seed = bip39::seed(&parsed, &c.passphrase).map_err(|e| e.to_string())?;
-        same("seed", &c.seed, &hex::encode(seed.expose()))
+        let mnemonic = bip39::to_mnemonic(&entropy, &english).map_err(Miss::Key)?;
+        same(Compared::Mnemonic, &c.mnemonic, &mnemonic.phrase())?;
+        let (parsed, back) = bip39::to_entropy(&c.mnemonic, &english).map_err(Miss::Key)?;
+        same(Compared::Entropy, &c.entropy, &hex::encode(back.expose()))?;
+        let seed = bip39::seed(&parsed, &c.passphrase).map_err(Miss::Key)?;
+        same(Compared::Seed, &c.seed, &hex::encode(seed.expose()))
     });
     assert_eq!(n, 7, "bip39 rows");
 }
@@ -235,24 +282,45 @@ fn slip10_bip32_and_icarus_derivations() {
     let n = run(&i.signatures, |s| {
         let m = bytes(&s.message);
         let sig = address.key.sign(&m).unwrap();
-        same("Icarus signature", &s.signature, &hex::encode(sig.as_bytes()))?;
-        ensure("Icarus signature verifies", ed25519::verify(&address_vk, &m, &sig))
+        same(Compared::Signature, &s.signature, &hex::encode(sig.as_bytes()))?;
+        if ed25519::verify(&address_vk, &m, &sig) {
+            Ok(())
+        } else {
+            Err(Miss::Unverified { message: s.message.clone() })
+        }
     });
     assert_eq!(n, 3);
 }
 
-/// Decodes a signing key of the named scheme.
-fn signing_key_decodes(scheme: &str, b: &[u8]) -> Option<Result<(), CryptoError>> {
-    Some(match scheme {
-        "Ed25519" => ed25519::SigningKey::from_bytes(b).map(|_| ()),
-        "Ed25519-BIP32" => ed25519_bip32::SigningKey::from_bytes(b).map(|_| ()),
-        "P-256-ECDSA" => ecdsa::p256::SigningKey::from_bytes(b).map(|_| ()),
-        "secp256k1-ECDSA" => ecdsa::secp256k1::SigningKey::from_bytes(b).map(|_| ()),
-        "BIP-340" => schnorr::bip340::SigningKey::from_bytes(b).map(|_| ()),
-        "secp256k1-tagged-Schnorr" => schnorr::tagged::SigningKey::from_bytes(b).map(|_| ()),
-        "ristretto255-Schnorr" => ristretto255::SigningKey::from_bytes(b).map(|_| ()),
-        "BLS12-381-PoP" => bls::SigningKey::from_bytes(b).map(|_| ()),
-        _ => return None,
+/// A `keyDecoding` row's signing-key scheme: a verification scheme's, or Ed25519-BIP32's, whose extended keys sign
+/// under Ed25519.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyScheme {
+    Verification(SchemeId),
+    Ed25519Bip32,
+}
+
+impl KeyScheme {
+    /// The scheme a row names, parsed here, at the row's boundary.
+    fn from_name(name: &str) -> Option<Self> {
+        SchemeId::from_name(name).map(Self::Verification).or((name == "Ed25519-BIP32").then_some(Self::Ed25519Bip32))
+    }
+}
+
+/// Decodes a signing key of the scheme: `Ok` when it decodes, else its whole refusal.
+fn signing_key_decodes(scheme: KeyScheme, b: &[u8]) -> Result<Result<(), CryptoError>, Miss> {
+    Ok(match scheme {
+        KeyScheme::Verification(SchemeId::Ed25519) => ed25519::SigningKey::from_bytes(b).map(|_| ()),
+        KeyScheme::Ed25519Bip32 => ed25519_bip32::SigningKey::from_bytes(b).map(|_| ()),
+        KeyScheme::Verification(SchemeId::P256Ecdsa) => ecdsa::p256::SigningKey::from_bytes(b).map(|_| ()),
+        KeyScheme::Verification(SchemeId::Secp256k1Ecdsa) => ecdsa::secp256k1::SigningKey::from_bytes(b).map(|_| ()),
+        KeyScheme::Verification(SchemeId::Bip340) => schnorr::bip340::SigningKey::from_bytes(b).map(|_| ()),
+        KeyScheme::Verification(SchemeId::TaggedSchnorr) => schnorr::tagged::SigningKey::from_bytes(b).map(|_| ()),
+        KeyScheme::Verification(SchemeId::Ristretto255Schnorr) => ristretto255::SigningKey::from_bytes(b).map(|_| ()),
+        KeyScheme::Verification(SchemeId::BlsPop) => bls::SigningKey::from_bytes(b).map(|_| ()),
+        KeyScheme::Verification(scheme @ (SchemeId::Ed25519Strict | SchemeId::Ed25519Libsodium)) => {
+            return Err(Miss::NoSigner { scheme });
+        }
     })
 }
 
@@ -263,19 +331,26 @@ fn signing_key_decoding() {
     let v: SigningVectors = load("signing_v3.json");
     let rows: Vec<_> = v.key_decoding.iter().filter(|c| c.part == KeyPart::SigningKey).collect();
     let n = run(&rows, |c| {
-        let actual = signing_key_decodes(&c.scheme, &bytes(&c.bytes))
-            .ok_or_else(|| format!("unknown scheme {}", c.scheme))?
-            .map_or_else(
-                |error| KeyDecodingResult::CryptoRefusal(CryptoRefusal { error }),
-                |()| KeyDecodingResult::Accepted,
-            );
-        if actual == c.result {
-            Ok(())
-        } else {
-            Err(format!("{} {}: expected {:?}, got {actual:?}", c.scheme, c.name, c.result))
-        }
+        let scheme = KeyScheme::from_name(&c.scheme).ok_or_else(|| Miss::UnknownScheme { name: c.scheme.clone() })?;
+        let actual = signing_key_decodes(scheme, &bytes(&c.bytes))?.map_or_else(
+            |error| KeyDecodingResult::CryptoRefusal(CryptoRefusal { error }),
+            |()| KeyDecodingResult::Accepted,
+        );
+        if actual == c.result { Ok(()) } else { Err(Miss::Decoding { expected: c.result.clone(), actual }) }
     });
     assert_eq!(n, 48, "signing-key rows");
+}
+
+/// The harness's own misses are typed: a scheme parsed from a row's name, one with no signer of its own, a mismatch.
+#[test]
+fn the_harness_names_its_misses_by_type() {
+    assert_eq!(KeyScheme::from_name("Ed25519-BIP32"), Some(KeyScheme::Ed25519Bip32));
+    assert_eq!(KeyScheme::from_name("BIP-340"), Some(KeyScheme::Verification(SchemeId::Bip340)));
+    assert_eq!(KeyScheme::from_name("ed25519-bip32"), None);
+    let strict = KeyScheme::Verification(SchemeId::Ed25519Strict);
+    assert_eq!(signing_key_decodes(strict, &[0; 32]), Err(Miss::NoSigner { scheme: SchemeId::Ed25519Strict }));
+    let differs = Miss::Differs { compared: Compared::Seed, expected: "00".to_owned(), actual: "01".to_owned() };
+    assert_eq!(same(Compared::Seed, "00", "01"), Err(differs));
 }
 
 /// What a `keyRefusals` row's call gives: `Ok` when it is accepted, else the error.
@@ -316,9 +391,8 @@ fn key_call(c: &KeyRefusal) -> Result<(), KeyError> {
 fn key_derivation_refusals() {
     let v: SigningVectors = load("signing_v3.json");
     let n = run(&v.key_refusals, |c| match key_call(c) {
-        Ok(()) => Err(format!("{:?} {}: accepted, expected {:?}", c.check, c.name, c.error)),
         Err(e) if e == c.error => Ok(()),
-        Err(e) => Err(format!("{:?} {}: expected {:?}, got {e:?}", c.check, c.name, c.error)),
+        actual => Err(Miss::Refusal { expected: c.error.clone(), actual }),
     });
     assert_eq!(n, 23, "key refusal rows");
 }

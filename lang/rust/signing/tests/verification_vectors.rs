@@ -17,8 +17,8 @@ mod common;
 
 use common::{bytes, load};
 use dilf4s_core::generated::signing_vectors::{
-    CryptoRefusal, KeyDecodingResult, KeyPart, KeyRefusalError, PathIndices, PathResult, SigningVectors,
-    VerificationPart, VerificationRefusal, VerificationResult,
+    CryptoRefusal, KeyDecodingCase, KeyDecodingResult, KeyPart, KeyRefusalError, PathIndices, PathResult,
+    SigningVectors, VerificationCase, VerificationPart, VerificationRefusal, VerificationResult,
 };
 use dilf4s_signing::keys::path;
 use dilf4s_signing::{
@@ -68,32 +68,47 @@ const fn part(e: &CryptoError) -> Option<VerificationPart> {
     }
 }
 
+/// Why a row does not hold, with what it gave.
+#[derive(Debug, PartialEq)]
+enum Miss {
+    /// The row names no scheme this SDK has.
+    UnknownScheme { name: String },
+    /// The key does not decode, yet the verification gave a verdict.
+    MalformedKeyVerified { key: CryptoError, verdict: bool },
+    /// The verification refused with an error that names no part of a verification.
+    NoPart(CryptoError),
+    /// The verification gives another result than the row's.
+    Verification { expected: VerificationResult, actual: VerificationResult },
+    /// The key decoding gives another result than the row's.
+    KeyDecoding { expected: KeyDecodingResult, actual: KeyDecodingResult },
+}
+
+/// A `verification` row's result, or why it has none: a refusal names its part by its subject, and with several
+/// faults, the first in conformance.md section 5's order.
+fn verification(c: &VerificationCase) -> Result<VerificationResult, Miss> {
+    let id = SchemeId::from_name(&c.scheme).ok_or_else(|| Miss::UnknownScheme { name: c.scheme.clone() })?;
+    let (key, message, signature) = (bytes(&c.verifying_key), bytes(&c.message), bytes(&c.signature));
+    match (key_decodes(id, &key), id.verify_bytes(&key, &message, &signature)) {
+        (Err(key), Ok(verdict)) => Err(Miss::MalformedKeyVerified { key, verdict }),
+        (_, Err(e)) => part(&e).map(|p| refusal(p, &e)).ok_or(Miss::NoPart(e)),
+        (Ok(()), Ok(true)) => Ok(VerificationResult::Valid),
+        (Ok(()), Ok(false)) => Ok(VerificationResult::Invalid),
+    }
+}
+
 #[test]
 fn verification_verdicts() {
     let v: SigningVectors = load("signing_v3.json");
-    let failures: Vec<String> = v
+    let failures: Vec<(&VerificationCase, Miss)> = v
         .verification
         .iter()
-        .filter_map(|c| {
-            let Some(id) = SchemeId::from_name(&c.scheme) else {
-                return Some(format!("unknown scheme {}", c.scheme));
-            };
-            let (key, message, signature) = (bytes(&c.verifying_key), bytes(&c.message), bytes(&c.signature));
-            let verdict = id.verify_bytes(&key, &message, &signature);
-            // a refusal names its part by its subject: with several faults, the first in conformance.md section 5's order
-            let actual = match (key_decodes(id, &key), &verdict) {
-                (Err(_), Ok(_)) => return Some(format!("{} {}: a malformed key verified", c.scheme, c.name)),
-                (_, Err(e)) => match part(e) {
-                    Some(p) => refusal(p, e),
-                    None => return Some(format!("{} {}: {e:?} names no part of a verification", c.scheme, c.name)),
-                },
-                (Ok(()), Ok(true)) => VerificationResult::Valid,
-                (Ok(()), Ok(false)) => VerificationResult::Invalid,
-            };
-            (actual != c.result).then(|| format!("{} {}: expected {:?}, got {actual:?}", c.scheme, c.name, c.result))
+        .filter_map(|c| match verification(c) {
+            Ok(actual) if actual == c.result => None,
+            Ok(actual) => Some((c, Miss::Verification { expected: c.result.clone(), actual })),
+            Err(miss) => Some((c, miss)),
         })
         .collect();
-    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+    assert!(failures.is_empty(), "{} failures:\n{failures:#?}", failures.len());
     assert_eq!(v.verification.len(), 708, "verification cases");
 }
 
@@ -169,20 +184,20 @@ fn every_signing_error_kind_has_a_row() {
 fn verifying_key_decoding() {
     let v: SigningVectors = load("signing_v3.json");
     let rows: Vec<_> = v.key_decoding.iter().filter(|c| c.part == KeyPart::VerifyingKey).collect();
-    let failures: Vec<String> = rows
+    let failures: Vec<(&&KeyDecodingCase, Miss)> = rows
         .iter()
         .filter_map(|c| {
             let Some(id) = SchemeId::from_name(&c.scheme) else {
-                return Some(format!("unknown scheme {}", c.scheme));
+                return Some((c, Miss::UnknownScheme { name: c.scheme.clone() }));
             };
             let actual = key_decodes(id, &bytes(&c.bytes)).map_or_else(
                 |error| KeyDecodingResult::CryptoRefusal(CryptoRefusal { error }),
                 |()| KeyDecodingResult::Accepted,
             );
-            (actual != c.result).then(|| format!("{} {}: expected {:?}, got {actual:?}", c.scheme, c.name, c.result))
+            (actual != c.result).then(|| (c, Miss::KeyDecoding { expected: c.result.clone(), actual }))
         })
         .collect();
-    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+    assert!(failures.is_empty(), "{} failures:\n{failures:#?}", failures.len());
     assert_eq!(rows.len(), 57, "verifying-key rows");
 }
 
