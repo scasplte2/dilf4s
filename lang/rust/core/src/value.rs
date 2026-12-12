@@ -18,8 +18,9 @@
 //! - anything that expands a value ([`crate::cbor::encode`], [`crate::json::render_within`], hashing, commitments, decoding
 //!   into typed models) costs O(weight), not O(memory): bound the weight of a value not known to be small first, or
 //!   use the budgeted [`crate::cbor::encode_within`] and [`crate::cbor::encoded_len_within`];
-//! - equality never expands: it records the pairs of shared parts it has proven equal and skips them when they recur,
-//!   and records nothing for parts that cannot recur;
+//! - equality never walks a part of weight 2^16 or more twice: it records such pairs once proven equal and skips them
+//!   when they recur, so it costs at most a walk of the expanded values, and a DAG at most O(2^16) per element of each
+//!   distinct such pair, whatever its weight;
 //! - [`fmt::Debug`] shows at most [`DEBUG_BUDGET`] units of weight and [`DEBUG_DEPTH`] levels, and elides the rest as `…`.
 //!
 //! Values decoded from bytes are trees, not shared, so their weight is bounded by their input: every canonical
@@ -115,7 +116,7 @@ pub(crate) fn bit_length(n: &BigInt) -> u64 {
 
 /// A canonical value.
 ///
-/// Cloning is O(1), comparing never expands shared parts, and formatting is budgeted: see the [module
+/// Cloning is O(1), comparing never walks a heavy shared part twice, and formatting is budgeted: see the [module
 /// documentation](self). No walk of it recurses by its depth or size (see [`MAX_DEPTH`]).
 #[derive(Clone)]
 pub enum Value {
@@ -867,11 +868,6 @@ impl Array {
         self.items.as_ref().map_or(0, |b| Arc::as_ptr(b).addr())
     }
 
-    /// Whether the storage has another owner: whether equality may meet it again (see [`Comparison`]).
-    fn shared(&self) -> bool {
-        self.items.as_ref().is_some_and(shared)
-    }
-
     /// The elements, by value: O(n) reference-count increments, never a deep copy.
     pub fn into_items(self) -> Vec<Value> {
         self.items().to_vec()
@@ -906,27 +902,30 @@ pub fn canonical_key_order(a: &str, b: &str) -> Ordering {
 
 // ------------------------------------------------------------------------------------------------ equality
 
-// Equality is on content (the canonical encoding is the identity), and costs O(the distinct pairs of payloads compared),
-// never O(weight), with no memory beyond its stack when nothing in the values is shared.
+// Equality is on content (the canonical encoding is the identity). It walks both values in step and stops at the first
+// difference. The JLVM charges it by weight, so its cost must stay within a constant per unit of weight, whatever the
+// values' shapes and whoever else owns their parts.
 //
-// A payload is reached at more than one place in a value only through a payload with more than one owner: one with a
-// single owner is held by one parent, so it is reached once each time that parent is. A map's tree nodes are payloads on
-// the way to its entries, since an update shares every subtree it does not change. A comparison therefore tracks, on each
-// side, whether a payload on the path from its root down to the current one, that one included, has another owner
-// ([`Sharing`]). The root is reached once, so its own owners do not count. Only a pair shared on both sides can recur:
-// such pairs of containers, and of large texts, byte strings and numbers, are recorded once proven equal and skipped
-// when they recur, and every other pair is compared where it is met, which is the one time it is met. A value with
-// no shared part (as decoded from bytes) is walked once, and nothing is recorded. Owners outside the compared values
-// only make a pair look shared: they cost a record, never a result.
+// A shared value's weight can be exponential in its memory (`[x, x]` nested), so the walk records the pairs it has
+// proven equal and skips them when they recur. Only a heavy pair, of weight at least [`HEAVY`], is recorded or
+// looked up; a light pair is compared where it is met. Whether a pair is heavy is read from its cached weight, never
+// from its owners, so the bookkeeping is bounded by the weight compared, whatever is shared and whoever holds what:
+// - Each heavy pair the walk meets sits at a heavy node of the first value's expanded tree, of weight `n`. The heavy
+//   nodes with no heavy child have disjoint subtrees, each of weight at least `HEAVY`, so there are at most
+//   `n / HEAVY` of them, and every heavy node is one of them or one of their at most `MAX_DEPTH` ancestors. So a
+//   comparison makes at most `(MAX_DEPTH + 1) n / HEAVY` lookups, and as many records: under 0.004 per unit.
+// - A heavy pair is opened at most once. Values hold no cycles, so it is met again only after its first opening ended:
+//   with every element equal, and the pair recorded, or with the comparison over. A light pair is walked in full, at
+//   most its weight, each time it is met. So a comparison never costs more than a walk of the expanded values, and a
+//   DAG at most `HEAVY` per element of each distinct heavy pair, whatever its weight.
 //
 // An address is only ever a fast path: equal addresses are the same payload, and a pair is recorded only after its
-// contents compared equal, while both values are borrowed (so neither address is freed or reused, and each owner inside
-// them stays). Small scalars are compared outright: cheaper than the record.
+// contents compared equal, while both values are borrowed (so neither address is freed or reused).
 
 impl PartialEq for Value {
     fn eq(&self, other: &Self) -> bool {
         let mut c = Comparison::default();
-        let first = c.seen.step(&mut c.open, self, other, At::Root);
+        let first = c.seen.step(&mut c.open, self, other);
         c.run(first)
     }
 }
@@ -936,7 +935,7 @@ impl Eq for Value {}
 impl PartialEq for Array {
     fn eq(&self, other: &Self) -> bool {
         let mut c = Comparison::default();
-        let first = c.seen.array(&mut c.open, self, other, At::Root);
+        let first = c.seen.array(&mut c.open, self, other);
         c.run(first)
     }
 }
@@ -946,7 +945,7 @@ impl Eq for Array {}
 impl PartialEq for Map {
     fn eq(&self, other: &Self) -> bool {
         let mut c = Comparison::default();
-        let first = c.seen.map(&mut c.open, self, other, At::Root);
+        let first = c.seen.map(&mut c.open, self, other);
         c.run(first)
     }
 }
@@ -958,23 +957,21 @@ fn address<T>(items: &[T]) -> usize {
     items.as_ptr().addr()
 }
 
-/// The address of a shared payload.
-fn at<T>(item: &T) -> usize {
-    core::ptr::from_ref(item).addr()
-}
+/// The weight from which a pair is heavy: recorded once proven equal, and looked up whenever it is met (see the bound
+/// above). No number is this heavy, so numbers are always compared outright.
+const HEAVY: u64 = 1 << 16;
 
-/// Whether a payload has another owner besides the one it is read through.
-fn shared<T: ?Sized>(payload: &Arc<T>) -> bool {
-    Arc::strong_count(payload) > 1
-}
+// the widest integer weighs 520, the widest rational 1040
+const _: () = assert!(
+    MAX_INTEGER_BITS.saturating_div(64).saturating_add(1) < HEAVY
+        && MAX_RATIONAL_BITS.saturating_div(64).saturating_mul(2).saturating_add(2) < HEAVY
+);
 
-/// The kind of a recorded pair's payloads.
+/// The kind of a recorded pair's payloads: the kinds that can be heavy.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
     Array,
     Map,
-    Int,
-    Rational,
     Text,
     Bytes,
 }
@@ -982,57 +979,11 @@ enum Kind {
 /// A kind of payload and the addresses of two of them.
 type Pair = (Kind, usize, usize);
 
-/// The weight from which a text or byte string is recorded (bytes: one unit each).
-const LARGE_STRING: u64 = 64;
-/// The weight from which a number is recorded (limbs: eight bytes each).
-const LARGE_NUMBER: u64 = 8;
-
-/// For each side of a comparison, whether a payload on the path from its root down to the current one, that one
-/// included and the root itself excluded, has another owner: whether the current payload may be reached again.
-#[derive(Clone, Copy)]
-struct Sharing {
-    a: bool,
-    b: bool,
-}
-
-impl Sharing {
-    /// Further down, given whether each side's next payload on the path has another owner (read only while that side
-    /// is not already shared).
-    fn below(self, a: impl FnOnce() -> bool, b: impl FnOnce() -> bool) -> Self {
-        Self { a: self.a || a(), b: self.b || b() }
-    }
-
-    /// Whether the pair here can be reached again: only then is it recorded.
-    const fn recurs(self) -> bool {
-        self.a && self.b
-    }
-}
-
-/// Where a comparison meets a pair of payloads.
-#[derive(Clone, Copy)]
-enum At {
-    /// The comparison's root: reached once, whoever else owns it, so its owners are never read.
-    Root,
-    /// Below the root, under the sharing of the path down to the pair, the pair excluded.
-    Under(Sharing),
-}
-
-impl At {
-    /// The sharing at the pair met here, given whether each payload has another owner (read only when it can matter).
-    fn sharing(self, a: impl FnOnce() -> bool, b: impl FnOnce() -> bool) -> Sharing {
-        match self {
-            Self::Root => Sharing { a: false, b: false },
-            Self::Under(above) => above.below(a, b),
-        }
-    }
-}
-
-/// Two containers whose elements are being compared, their sides' [`Sharing`], and the address pair to record once they
-/// are all equal, if they can recur. A map pair's entries are read from the [`OpenEntries`] of each side, from the bases
-/// it was opened at.
+/// Two containers whose elements are being compared, and their address pair if heavy, to record once all are equal. A
+/// map pair's entries are read from the [`OpenEntries`] of each side, from the bases it was opened at.
 enum Frame<'a> {
-    Items { a: core::slice::Iter<'a, Value>, b: core::slice::Iter<'a, Value>, sharing: Sharing, record: Option<Pair> },
-    Entries { a: usize, b: usize, sharing: Sharing, record: Option<Pair> },
+    Items { a: core::slice::Iter<'a, Value>, b: core::slice::Iter<'a, Value>, record: Option<Pair> },
+    Entries { a: usize, b: usize, record: Option<Pair> },
 }
 
 impl Frame<'_> {
@@ -1048,7 +999,7 @@ impl Frame<'_> {
 enum Step {
     /// They differ.
     Differ,
-    /// They are equal: scalars, the same payload, or a pair proven equal before.
+    /// They are equal: scalars, the same payload, or a heavy pair proven equal before.
     Same,
     /// Containers alike in kind, weight, depth and size, now open on the stack, their elements still to compare.
     Opened,
@@ -1069,7 +1020,7 @@ struct Comparison<'a> {
     seen: Seen<'a>,
 }
 
-/// The pairs that can recur proven equal so far, and the pending entries of every open map pair, one stack per side.
+/// The heavy pairs proven equal so far, and the pending entries of every open map pair, one stack per side.
 #[derive(Default)]
 struct Seen<'a> {
     proven: BTreeSet<Pair>,
@@ -1095,7 +1046,7 @@ impl Comparison<'_> {
             };
             let next = match frame {
                 // small integers, the commonest elements, are compared here: their values are cached inline
-                Frame::Items { a, b, sharing, .. } => loop {
+                Frame::Items { a, b, .. } => loop {
                     let Some((x, y)) = a.next().zip(b.next()) else { break None };
                     match (x, y) {
                         (Value::Int(p), Value::Int(q)) if p.bit_length < 64 && q.bit_length < 64 => {
@@ -1103,27 +1054,24 @@ impl Comparison<'_> {
                                 return false;
                             }
                         }
-                        _ => break Some((x, y, At::Under(*sharing))),
+                        _ => break Some((x, y)),
                     }
                 },
-                // in-order entries: the trees' shapes may differ, their contents decide; a node on the way to an entry
-                // may be shared even where the map is not
-                Frame::Entries { a, b, sharing, .. } => {
-                    match (self.seen.entries_a.next(*a), self.seen.entries_b.next(*b)) {
-                        (Some((ka, x, na)), Some((kb, y, nb))) => {
-                            if ka != kb {
-                                return false;
-                            }
-                            Some((x, y, At::Under(sharing.below(|| na, || nb))))
+                // in-order entries: the trees' shapes may differ, their contents decide
+                Frame::Entries { a, b, .. } => match (self.seen.entries_a.next(*a), self.seen.entries_b.next(*b)) {
+                    (Some((ka, x)), Some((kb, y))) => {
+                        if ka != kb {
+                            return false;
                         }
-                        (None, None) => None,
-                        // maps of one length end together
-                        (Some(_), None) | (None, Some(_)) => return false,
+                        Some((x, y))
                     }
-                }
+                    (None, None) => None,
+                    // maps of one length end together
+                    (Some(_), None) | (None, Some(_)) => return false,
+                },
             };
-            if let Some((x, y, place)) = next {
-                if self.seen.step(&mut self.open, x, y, place) == Step::Differ {
+            if let Some((x, y)) = next {
+                if self.seen.step(&mut self.open, x, y) == Step::Differ {
                     return false;
                 }
             } else {
@@ -1137,76 +1085,55 @@ impl Comparison<'_> {
 }
 
 impl<'a> Seen<'a> {
-    /// One pair of values met at `place`: compared outright when scalars, or opened on `open` when containers alike in
-    /// shape.
-    fn step(&mut self, open: &mut Vec<Frame<'a>>, a: &'a Value, b: &'a Value, place: At) -> Step {
+    /// One pair of values: compared outright when scalars, or opened on `open` when containers alike in shape.
+    fn step(&mut self, open: &mut Vec<Frame<'a>>, a: &'a Value, b: &'a Value) -> Step {
         match (a, b) {
-            (Value::Array(x), Value::Array(y)) => self.array(open, x, y, place),
-            (Value::Map(x), Value::Map(y)) => self.map(open, x, y, place),
-            (Value::Int(x), Value::Int(y)) => {
-                if x.bit_length != y.bit_length {
-                    return Step::Differ;
-                }
-                let pair = (Kind::Int, at(x.as_bigint()), at(y.as_bigint()));
-                let sharing = || place.sharing(|| shared(&x.value), || shared(&y.value));
-                self.scalar(pair, x.weight() >= LARGE_NUMBER, sharing, || x == y)
-            }
+            (Value::Array(x), Value::Array(y)) => self.array(open, x, y),
+            (Value::Map(x), Value::Map(y)) => self.map(open, x, y),
+            // numbers are never heavy: an integer that fits an i64 compares its cached value, a wider number its
+            // payload's address and then its content
+            (Value::Int(x), Value::Int(y)) => Step::of(x == y),
+            (Value::Rational(x), Value::Rational(y)) => Step::of(x == y),
             (Value::Null, Value::Null) => Step::Same,
             (Value::Bool(x), Value::Bool(y)) => Step::of(x == y),
-            (Value::Rational(x), Value::Rational(y)) => {
-                if x.weight() != y.weight() {
-                    return Step::Differ;
-                }
-                let pair = (Kind::Rational, at(x.numerator()), at(y.numerator()));
-                let sharing = || place.sharing(|| shared(&x.0), || shared(&y.0));
-                self.scalar(pair, x.weight() >= LARGE_NUMBER, sharing, || x == y)
-            }
             (Value::Text(x), Value::Text(y)) => {
                 if x.len() != y.len() {
                     return Step::Differ;
                 }
                 let pair = (Kind::Text, address(x.as_bytes()), address(y.as_bytes()));
-                let sharing = || place.sharing(|| shared(&x.text), || shared(&y.text));
-                self.scalar(pair, sized_weight(x.len()) >= LARGE_STRING, sharing, || x == y)
+                self.scalar(pair, sized_weight(x.len()), || x == y)
             }
             (Value::Bytes(x), Value::Bytes(y)) => {
                 if x.len() != y.len() {
                     return Step::Differ;
                 }
                 let pair = (Kind::Bytes, address(x), address(y));
-                let sharing = || place.sharing(|| shared(x), || shared(y));
-                self.scalar(pair, sized_weight(x.len()) >= LARGE_STRING, sharing, || x == y)
+                self.scalar(pair, sized_weight(x.len()), || x == y)
             }
             _ => Step::Differ,
         }
     }
 
-    /// Two scalars of one kind and weight: the same payload, a large pair that can recur already proven equal, or
-    /// compared now (and such a pair recorded when equal). A small pair's sharing is never read.
-    fn scalar(
-        &mut self,
-        pair: Pair,
-        large: bool,
-        sharing: impl FnOnce() -> Sharing,
-        equal: impl FnOnce() -> bool,
-    ) -> Step {
+    /// Two strings of one kind and length: the same payload, a heavy pair already proven equal, or compared now (and a
+    /// heavy pair recorded when equal).
+    fn scalar(&mut self, pair: Pair, weight: u64, equal: impl FnOnce() -> bool) -> Step {
         if pair.1 == pair.2 {
             return Step::Same;
         }
-        let recurs = large && sharing().recurs();
-        if recurs && self.proven.contains(&pair) {
+        let heavy = weight >= HEAVY;
+        if heavy && self.proven.contains(&pair) {
             return Step::Same;
         }
         let same = equal();
-        if same && recurs {
+        if same && heavy {
             self.proven.insert(pair);
         }
         Step::of(same)
     }
 
-    /// Two arrays: unequal unless alike in weight, depth (both cached) and length; then the same storage, a pair that
-    /// can recur already proven equal, or opened.
-    fn array(&mut self, open: &mut Vec<Frame<'a>>, a: &'a Array, b: &'a Array, place: At) -> Step {
+    /// Two arrays: unequal unless alike in weight, depth (both cached) and length; then the same storage, a heavy pair
+    /// already proven equal, or opened.
+    fn array(&mut self, open: &mut Vec<Frame<'a>>, a: &'a Array, b: &'a Array) -> Step {
         if a.weight != b.weight || a.depth != b.depth {
             return Step::Differ;
         }
@@ -1218,32 +1145,31 @@ impl<'a> Seen<'a> {
         if pair.1 == pair.2 {
             return Step::Same;
         }
-        let sharing = place.sharing(|| a.shared(), || b.shared());
-        let record = sharing.recurs().then_some(pair);
+        let record = (a.weight >= HEAVY).then_some(pair);
         if record.is_some_and(|pair| self.proven.contains(&pair)) {
             return Step::Same;
         }
-        open.push(Frame::Items { a: x.iter(), b: y.iter(), sharing, record });
+        open.push(Frame::Items { a: x.iter(), b: y.iter(), record });
         Step::Opened
     }
 
     /// Two maps, as [`Seen::array`]: their lengths first (cached in the map), then weights and depths (cached in their
     /// roots).
-    fn map(&mut self, open: &mut Vec<Frame<'a>>, a: &'a Map, b: &'a Map, place: At) -> Step {
-        if a.len() != b.len() || a.weight() != b.weight() || a.depth() != b.depth() {
+    fn map(&mut self, open: &mut Vec<Frame<'a>>, a: &'a Map, b: &'a Map) -> Step {
+        let weight = a.weight();
+        if a.len() != b.len() || weight != b.weight() || a.depth() != b.depth() {
             return Step::Differ;
         }
         let pair = (Kind::Map, a.address(), b.address());
         if pair.1 == pair.2 {
             return Step::Same;
         }
-        let sharing = place.sharing(|| a.shared(), || b.shared());
-        let record = sharing.recurs().then_some(pair);
+        let record = (weight >= HEAVY).then_some(pair);
         if record.is_some_and(|pair| self.proven.contains(&pair)) {
             return Step::Same;
         }
         let (a, b) = (self.entries_a.open(a), self.entries_b.open(b));
-        open.push(Frame::Entries { a, b, sharing, record });
+        open.push(Frame::Entries { a, b, record });
         Step::Opened
     }
 }
@@ -1645,24 +1571,34 @@ mod decimal_tests {
 mod equality_tests {
     #![allow(clippy::unwrap_used, clippy::panic, clippy::arithmetic_side_effects, reason = "tests fail by panicking")]
 
-    use alloc::string::ToString;
+    use alloc::string::{String, ToString};
     use alloc::vec;
+    use alloc::vec::Vec;
 
-    use super::{At, Comparison, Map, Step, Text, Value};
+    use super::{Comparison, HEAVY, MAX_DEPTH, Map, Step, Text, Value};
 
-    /// Whether `a` and `b` are equal, and how many pairs the comparison recorded.
+    /// Whether `a` and `b` are equal, and how many pairs the comparison recorded, checked against the bound: at most
+    /// `MAX_DEPTH + 1` records per `HEAVY` units of the first value's weight.
     fn compared(a: &Value, b: &Value) -> (bool, usize) {
         let mut c = Comparison::default();
-        let equal = match c.seen.step(&mut c.open, a, b, At::Root) {
+        let equal = match c.seen.step(&mut c.open, a, b) {
             Step::Differ => false,
             Step::Same => true,
             Step::Opened => c.finish(),
         };
-        (equal, c.seen.proven.len())
+        let records = c.seen.proven.len();
+        let bound = u128::from(a.weight()) * (u128::try_from(MAX_DEPTH).unwrap() + 1);
+        assert!(u128::try_from(records).unwrap() * u128::from(HEAVY) <= bound, "{records} records over the bound");
+        (equal, records)
     }
 
-    fn array(items: alloc::vec::Vec<Value>) -> Value {
+    fn array(items: Vec<Value>) -> Value {
         Value::array(items).unwrap()
+    }
+
+    /// The lightest heavy text: `HEAVY - 1` bytes, of weight `HEAVY`.
+    fn heavy_text() -> Value {
+        Value::text("h".repeat(usize::try_from(HEAVY).unwrap() - 1))
     }
 
     /// `[x, x]` nested `k` deep over `leaf`.
@@ -1685,8 +1621,49 @@ mod equality_tests {
         }
     }
 
+    /// A clone of every part of `v`, `v` included: an outside owner for each.
+    fn every_part(v: &Value, out: &mut Vec<Value>) {
+        out.push(v.clone());
+        match v {
+            Value::Array(a) => a.items().iter().for_each(|x| every_part(x, out)),
+            Value::Map(m) => m.values().for_each(|x| every_part(x, out)),
+            _ => {}
+        }
+    }
+
+    /// The records of `a == b` under each pattern of outside owners: none, the roots', every part's, and a child of each
+    /// root's; then of `[a] == [b]` with `a` and `b` held, and of each map updated with a new key while it is held.
+    fn under_every_owner(a: &Value, b: &Value) -> Vec<(bool, usize)> {
+        let mut out = vec![compared(a, b)];
+        let roots = (a.clone(), b.clone());
+        out.push(compared(a, b));
+        drop(roots);
+        let mut held = Vec::new();
+        every_part(a, &mut held);
+        every_part(b, &mut held);
+        out.push(compared(a, b));
+        drop(held);
+        let children: Vec<Value> = [a, b]
+            .iter()
+            .filter_map(|v| match v {
+                Value::Array(x) => x.items().first().cloned(),
+                Value::Map(m) => m.values().next().cloned(),
+                _ => None,
+            })
+            .collect();
+        out.push(compared(a, b));
+        drop(children);
+        out.push(compared(&array(vec![a.clone()]), &array(vec![b.clone()])));
+        if let (Value::Map(x), Value::Map(y)) = (a, b) {
+            let z = || Value::int(1);
+            let (x2, y2) = (x.updated(Text::from("z"), z()).unwrap(), y.updated(Text::from("z"), z()).unwrap());
+            out.push(compared(&Value::Map(x2), &Value::Map(y2)));
+        }
+        out
+    }
+
     #[test]
-    fn nothing_unshared_is_recorded() {
+    fn light_pairs_are_never_recorded_whoever_owns_them() {
         let long = "x".repeat(100);
         let leaves: [&dyn Fn() -> Value; 4] = [
             &|| Value::int(7),
@@ -1695,14 +1672,18 @@ mod equality_tests {
             &|| Value::bytes(long.as_bytes()),
         ];
         for leaf in leaves {
+            // at most 256 * 101 + 255 units: every pair light
             let (a, b) = (tree(leaf, 8), tree(leaf, 8));
-            assert_eq!(compared(&a, &b), (true, 0), "unshared trees");
-            // the roots' other owners do not count: each root is reached once
-            let (a2, b2) = (a.clone(), b.clone());
-            assert_eq!(compared(&a2, &b2), (true, 0), "roots with other owners");
+            assert!(a.weight() < HEAVY);
+            assert_eq!(under_every_owner(&a, &b), [(true, 0); 5], "trees");
             let (c, d) = (map_tree(leaf, 6), map_tree(leaf, 6));
-            assert_eq!(compared(&c, &d), (true, 0), "unshared map trees");
+            assert!(c.weight() < HEAVY);
+            assert_eq!(under_every_owner(&c, &d), [(true, 0); 6], "map trees");
         }
+        // the heaviest light DAG, 2^16 - 1 units, is walked in full: 2^15 leaf pairs
+        let (a, b) = (doubled(Value::int(1), 15), doubled(Value::int(1), 15));
+        assert_eq!(a.weight(), HEAVY - 1);
+        assert_eq!(compared(&a, &b), (true, 0), "a light DAG");
         let other = array(vec![
             tree(&|| Value::int(7), 7),
             array(vec![tree(&|| Value::int(7), 6), {
@@ -1717,14 +1698,59 @@ mod equality_tests {
     }
 
     #[test]
-    fn a_doubled_dag_records_one_pair_a_level_below_the_root() {
+    fn heavy_pairs_are_recorded_whoever_owns_them() {
+        // 1000-byte texts, 1001 units: a subtree of height h weighs 1002 * 2^h - 1, heavy from h = 7, so the root and
+        // its two children are recorded, and the wrapper over the root as well
+        let leaf = || Value::text("t".repeat(1000));
+        let (a, b) = (tree(&leaf, 8), tree(&leaf, 8));
+        assert_eq!(a.weight(), 1002 * 256 - 1);
+        assert_eq!(under_every_owner(&a, &b), [(true, 3), (true, 3), (true, 3), (true, 3), (true, 4)]);
+        // a map tree of depth d over them weighs 1008 * 2^d - 7: heavy from depth 7, so again the root and its two
+        // children; an update with a new key adds a light entry
+        let (c, d) = (map_tree(&leaf, 8), map_tree(&leaf, 8));
+        assert_eq!(c.weight(), 1008 * 256 - 7);
+        assert_eq!(under_every_owner(&c, &d), [(true, 3), (true, 3), (true, 3), (true, 3), (true, 4), (true, 3)]);
+    }
+
+    /// `[[...[payload]...]]`, `length` arrays deep.
+    fn broom(payload: Value, length: usize) -> Value {
+        (0..length).fold(payload, |v, _| array(vec![v]))
+    }
+
+    #[test]
+    fn brooms_reach_the_bound_and_keep_to_it() {
+        // the most records per unit: every heavy node above a minimal one, each over the lightest heavy payload
+        let brooms = |payload: &dyn Fn() -> Value| array((0..4).map(|_| broom(payload(), MAX_DEPTH - 1)).collect());
+        let (own_a, own_b) = (brooms(&heavy_text), brooms(&heavy_text));
+        assert_eq!(own_a.depth(), MAX_DEPTH);
+        assert_eq!(own_a.weight(), 1 + 4 * (HEAVY + 255));
+        // the root, and for each broom 255 arrays and its text; the bound allows 1032
+        assert_eq!(compared(&own_a, &own_b), (true, 1 + 4 * 256));
+        // one payload under every broom of a side: its pair is recorded once
+        let (text_a, text_b) = (heavy_text(), heavy_text());
+        let (one_a, one_b) = (brooms(&|| text_a.clone()), brooms(&|| text_b.clone()));
+        assert_eq!(compared(&one_a, &one_b), (true, 1 + 4 * 255 + 1));
+        let other = Value::text("i".repeat(usize::try_from(HEAVY).unwrap() - 1));
+        assert_eq!(compared(&one_a, &brooms(&|| other.clone())), (false, 0), "a differing payload");
+    }
+
+    #[test]
+    fn a_caterpillar_records_its_spine_and_legs() {
+        // `[leg, [leg, [... [leg, leg]]]]`, 255 deep over heavy legs: every spine array and every leg is heavy
+        let caterpillar = || (0..MAX_DEPTH - 1).fold(heavy_text(), |rest, _| array(vec![heavy_text(), rest]));
+        let (a, b) = (caterpillar(), caterpillar());
+        assert_eq!(compared(&a, &b), (true, 255 + 256));
+    }
+
+    #[test]
+    fn a_doubled_dag_records_its_heavy_levels_once() {
         for k in [1usize, 2, 10, 60] {
+            // level j weighs 2^(j + 1) - 1: heavy from 16
             let (a, b) = (doubled(Value::int(1), k), doubled(Value::int(1), k));
-            // the levels k - 1 down to 1 are arrays held twice on both sides; the root and the small leaves are not kept
-            assert_eq!(compared(&a, &b), (true, k - 1), "doubled {k}");
-            let long = || Value::text("y".repeat(64));
-            let (a, b) = (doubled(long(), k), doubled(long(), k));
-            assert_eq!(compared(&a, &b), (true, k), "doubled {k} over a large text: the leaf pair too");
+            assert_eq!(compared(&a, &b), (true, k.saturating_sub(15)), "doubled {k}");
+            // over a heavy text, every level is heavy, and the text pair too
+            let (a, b) = (doubled(heavy_text(), k), doubled(heavy_text(), k));
+            assert_eq!(compared(&a, &b), (true, k + 1), "doubled {k} over a heavy text");
         }
     }
 
@@ -1734,19 +1760,19 @@ mod equality_tests {
     }
 
     #[test]
-    fn sharing_on_alternate_levels_of_each_side_is_still_recorded() {
+    fn sharing_on_alternate_levels_of_each_side_is_compared_once_per_heavy_pair() {
         // a: shared at even depths from 2, held once at odd ones; b the other way round, as [s, s] over the same
-        // construction one level shorter. Their payloads are never both multiply owned at one pair, so only the
-        // inherited sharing keeps this from 2^60 node pairs.
+        // construction one level shorter. Both expand to the complete binary tree of depth 60 over 1, whose nodes of
+        // height 16 and up (depth 44 and up) are heavy. They meet as the root's pair and two distinct pairs at each
+        // depth from 1 to 44: each opened once, and the light pairs below the deepest walked in full
         let levels = 30;
         let leaf = Value::int(1);
         let even = (0..levels).fold(leaf.clone(), |v, _| alternating(v));
         let half = (0..levels - 1).fold(array(vec![leaf.clone(), leaf]), |v, _| alternating(v));
         let odd = array(vec![half.clone(), half]);
         assert_eq!(even.weight(), odd.weight(), "the same tree");
-        // depths 2 to 2 * levels - 1 hold two distinct pairs each, all reached under sharing on both sides
-        assert_eq!(compared(&even, &odd), (true, 4 * levels - 4));
-        assert_eq!(compared(&odd, &even), (true, 4 * levels - 4));
+        assert_eq!(compared(&even, &odd), (true, 1 + 2 * 44));
+        assert_eq!(compared(&odd, &even), (true, 1 + 2 * 44));
         let half = (0..levels - 1).fold(array(vec![Value::int(1), Value::int(2)]), |v, _| alternating(v));
         let differing = array(vec![half.clone(), half]);
         assert!(!compared(&even, &differing).0, "a differing leaf");
@@ -1762,14 +1788,20 @@ mod equality_tests {
     }
 
     #[test]
-    fn a_map_node_shared_by_two_maps_is_recorded_under() {
+    fn entries_reached_through_a_shared_map_node_are_compared_once_per_heavy_pair() {
         let k = 60;
-        let (a, b) = ((0..k).fold(Value::int(5), |v, _| through_a_shared_node(v)), {
-            (0..k).fold(Value::int(5), |v, _| through_a_shared_node(v))
-        });
-        // below the top two maps, each level's array and two maps are reached through a shared node on both sides
-        assert_eq!(compared(&a, &b), (true, 3 * (k - 1)));
-        let c = (0..k).fold(Value::int(6), |v, _| through_a_shared_node(v));
-        assert!(!compared(&a, &c).0, "a differing leaf");
+        let built = |leaf: i64| (0..k).fold(Value::int(leaf), |v, _| through_a_shared_node(v));
+        let (a, b) = (built(5), built(5));
+        // level j's array weighs 20 * 2^j - 19, heavy from 12, and its maps 9 more than level j - 1's array, heavy
+        // from 13: each a distinct pair, the array reached through both maps' shared node and recorded once
+        assert_eq!(compared(&a, &b), (true, (k - 11) + 2 * (k - 12)));
+        assert!(!compared(&a, &built(6)).0, "a differing leaf");
+    }
+
+    #[test]
+    fn keys_are_compared_where_maps_meet() {
+        let m = |key: &str| Value::map([(String::from(key), heavy_text())]).unwrap();
+        assert_eq!(compared(&m("a"), &m("a")), (true, 2));
+        assert_eq!(compared(&m("a"), &m("b")), (false, 0));
     }
 }

@@ -306,9 +306,10 @@ fn render_within_agrees_with_an_unlimited_render_and_refuses_with_the_limit_alon
 }
 
 #[test]
-fn equality_of_shared_dags_never_expands_them() {
+fn equality_of_shared_dags_walks_each_heavy_pair_once() {
     let start = Instant::now();
-    // separately allocated, so no pointer is shared between them: 2^60 leaves each
+    // separately allocated, so no pointer is shared between them: 2^60 leaves each, of which the walk expands the
+    // light parts under the lowest heavy pairs, under 2^16 units each
     let a = doubled(Value::text("a"), 60);
     let b = doubled(Value::text("a"), 60);
     assert!(a == b, "content-equal DAGs are equal");
@@ -354,7 +355,7 @@ fn debug_output_is_budgeted() {
 }
 
 #[test]
-fn equality_compares_each_pair_of_large_payloads_once() {
+fn equality_compares_each_pair_of_heavy_payloads_once() {
     const N: usize = 100_000;
     let mib = "x".repeat(1 << 20);
     // separately allocated, equal: without the memo this is N full comparisons of 1 MiB (about 100 GiB)
@@ -363,6 +364,7 @@ fn equality_compares_each_pair_of_large_payloads_once() {
     assert!(texts(&mib) == texts(&mib), "equal texts");
     let bytes = |b: &[u8]| Value::array(vec![Value::bytes(b); N]).unwrap();
     assert!(bytes(mib.as_bytes()) == bytes(mib.as_bytes()), "equal byte strings");
+    // no number is heavy, the widest integer 520 units: each pair is compared, about 4 KiB, within its charge
     let big = (BigInt::from(1) << dilf4s_core::MAX_INTEGER_BITS) - 1;
     let ints = |n: &BigInt| Value::array(vec![Value::integer(n.clone()).unwrap(); N]).unwrap();
     assert!(ints(&big) == ints(&big), "equal integers");

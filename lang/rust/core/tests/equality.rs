@@ -1,7 +1,8 @@
 //! Equality against its specification: two values are equal exactly when their canonical encodings are
 //! (docs/specs/canonical-encoding.md section 1). Random nested pairs, equal and not, with and without shared parts, maps
-//! and arrays, to `MAX_DEPTH`; the equality walk records only pairs that can recur, so sharing, where it sits and who
-//! else owns a part must never change an outcome.
+//! and arrays, light and heavy, to `MAX_DEPTH`; the equality walk records the heavy pairs (weight 2^16 and up) it has
+//! proven equal and skips them when they recur, so sharing, where it sits and who else owns a part must never change
+//! an outcome.
 
 #![allow(
     clippy::unwrap_used,
@@ -58,33 +59,55 @@ fn scalar(rng: &mut Rng) -> Value {
         0 => Value::Null,
         1 => Value::Bool(rng.chance(50)),
         2 | 3 => Value::int(rng.below(3)),
-        // past one limb: recorded when shared, weight 1 + bits / 64
+        // past one limb, so compared through its payload: weight 1 + bits / 64
         4 => Value::integer((BigInt::from(1) << (64 + rng.below(3) * 200)) + rng.below(2)).unwrap(),
         5 => Value::number(&BigInt::from(rng.below(3) + 1), &BigInt::from(rng.below(2) + 2)).unwrap(),
         6 => Value::text(["", "a", "b", "ab"][rng.below(4) as usize]),
-        // 64 bytes and more: recorded when shared
+        // 64 bytes and more
         7 => Value::text(["x", "y"][rng.below(2) as usize].repeat(64 + rng.below(2) as usize)),
         8 => Value::bytes(vec![b'a'; rng.below(3) as usize]),
         _ => Value::bytes(vec![b'z'; 64 + rng.below(2) as usize]),
     }
 }
 
+/// Which scalars a value is drawn with.
+#[derive(Clone, Copy)]
+enum Scalars {
+    /// Scalars of at most 66 units: every pair of them, and of the containers above them, is light.
+    Light,
+    /// Now and then a text or byte string of 2^16 units and more: heavy, as is every container above it.
+    SomeHeavy,
+}
+
+/// A heavy text or byte string, from four contents, so that independent draws often coincide.
+fn heavy(rng: &mut Rng) -> Value {
+    let n = 65_535 + rng.below(2) as usize;
+    if rng.chance(50) { Value::text("h".repeat(n)) } else { Value::bytes(vec![b'h'; n]) }
+}
+
+fn leaf(rng: &mut Rng, scalars: Scalars) -> Value {
+    match scalars {
+        Scalars::SomeHeavy if rng.chance(5) => heavy(rng),
+        Scalars::Light | Scalars::SomeHeavy => scalar(rng),
+    }
+}
+
 /// A random value at most `depth` deep. `pool` holds earlier draws, which are reused (shared) at random when `share` is
 /// set.
-fn value(rng: &mut Rng, depth: usize, share: bool, pool: &mut Vec<Value>) -> Value {
+fn value(rng: &mut Rng, depth: usize, share: bool, scalars: Scalars, pool: &mut Vec<Value>) -> Value {
     if share && !pool.is_empty() && rng.chance(25) {
         return pool[rng.below(pool.len() as u64) as usize].clone();
     }
     let v = if depth == 0 || rng.chance(35) {
-        scalar(rng)
+        leaf(rng, scalars)
     } else if rng.chance(50) {
         let n = rng.below(4) as usize;
-        Value::array((0..n).map(|_| value(rng, depth - 1, share, pool)).collect()).unwrap()
+        Value::array((0..n).map(|_| value(rng, depth - 1, share, scalars, pool)).collect()).unwrap()
     } else {
         let n = rng.below(4) as usize;
         let keys = ["k", "l", "m", "n", "o", "p"];
         let entries: Vec<(String, Value)> =
-            (0..n).map(|i| (keys[i].to_owned(), value(rng, depth - 1, share, pool))).collect();
+            (0..n).map(|i| (keys[i].to_owned(), value(rng, depth - 1, share, scalars, pool))).collect();
         let map = Map::new(entries).unwrap();
         // an update shares the subtrees it does not change: entries reached through tree nodes of two maps
         if share && map.len() >= 3 && rng.chance(50) {
@@ -153,7 +176,7 @@ struct Outcomes {
     unequal: std::collections::BTreeMap<Making, usize>,
 }
 
-fn pairs(seed: u64, n: usize, share: bool) -> Vec<(Making, Value, Value)> {
+fn pairs(seed: u64, n: usize, share: bool, scalars: Scalars) -> Vec<(Making, Value, Value)> {
     let mut rng = Rng(seed);
     let mut pool = Vec::new();
     (0..n)
@@ -162,7 +185,7 @@ fn pairs(seed: u64, n: usize, share: bool) -> Vec<(Making, Value, Value)> {
             let needs_leaf = matches!(making, Making::OneLeaf | Making::OneLeafApart);
             // a value with a leaf to replace, when one is needed: empty containers have none
             let a = loop {
-                let a = value(&mut rng, 6, share, &mut pool);
+                let a = value(&mut rng, 6, share, scalars, &mut pool);
                 if !needs_leaf || leaves(&a) > 0 {
                     break a;
                 }
@@ -172,9 +195,9 @@ fn pairs(seed: u64, n: usize, share: bool) -> Vec<(Making, Value, Value)> {
                 Making::OneLeaf | Making::OneLeafApart => {
                     let base = if making == Making::OneLeaf { a.clone() } else { apart(&a) };
                     let mut pick = rng.below(leaves(&base) as u64) as usize;
-                    replaced(&base, &mut pick, &scalar(&mut rng)).unwrap()
+                    replaced(&base, &mut pick, &leaf(&mut rng, scalars)).unwrap()
                 }
-                Making::Independent => value(&mut rng, 6, share, &mut pool),
+                Making::Independent => value(&mut rng, 6, share, scalars, &mut pool),
             };
             (making, a, b)
         })
@@ -200,7 +223,7 @@ fn counted(entries: [(Making, usize); 4]) -> std::collections::BTreeMap<Making, 
 
 #[test]
 fn equality_is_equality_of_encodings_on_random_trees() {
-    let o = outcomes(&pairs(0x5eed_0001, 4000, false));
+    let o = outcomes(&pairs(0x5eed_0001, 4000, false, Scalars::Light));
     assert_eq!(
         o,
         Outcomes {
@@ -222,7 +245,7 @@ fn equality_is_equality_of_encodings_on_random_trees() {
 
 #[test]
 fn equality_is_equality_of_encodings_on_random_values_with_shared_parts() {
-    let o = outcomes(&pairs(0x5eed_0002, 4000, true));
+    let o = outcomes(&pairs(0x5eed_0002, 4000, true, Scalars::Light));
     assert_eq!(
         o,
         Outcomes {
@@ -242,6 +265,31 @@ fn equality_is_equality_of_encodings_on_random_values_with_shared_parts() {
     );
 }
 
+#[test]
+fn equality_is_equality_of_encodings_on_random_values_with_heavy_and_shared_parts() {
+    let pairs = pairs(0x5eed_0006, 1000, true, Scalars::SomeHeavy);
+    let heavy = pairs.iter().filter(|(_, a, _)| a.weight() >= 1 << 16).count();
+    assert_eq!(heavy, 139, "heavy first values");
+    let o = outcomes(&pairs);
+    assert_eq!(
+        o,
+        Outcomes {
+            equal: counted([
+                (Making::Apart, 250),
+                (Making::OneLeaf, 10),
+                (Making::OneLeafApart, 11),
+                (Making::Independent, 8)
+            ]),
+            unequal: counted([
+                (Making::Apart, 0),
+                (Making::OneLeaf, 240),
+                (Making::OneLeafApart, 239),
+                (Making::Independent, 242)
+            ]),
+        }
+    );
+}
+
 /// Holds a clone of random parts of `v` in `held`: owners from outside the compared values.
 fn hold(v: &Value, rng: &mut Rng, held: &mut Vec<Value>) {
     if rng.chance(30) {
@@ -254,11 +302,11 @@ fn hold(v: &Value, rng: &mut Rng, held: &mut Vec<Value>) {
     }
 }
 
-/// Every pair again with outside owners added to random parts of both values: sharing seen from outside changes what
-/// the walk records, never what it answers.
+/// Every pair again with outside owners added to random parts of both values: the walk never reads them, and they never
+/// change what it answers.
 #[test]
 fn outside_owners_never_change_an_outcome() {
-    let pairs = pairs(0x5eed_0003, 2000, true);
+    let pairs = pairs(0x5eed_0003, 2000, true, Scalars::SomeHeavy);
     let mut rng = Rng(0x5eed_0004);
     let expected: Vec<bool> = pairs.iter().map(|(_, a, b)| a == b).collect();
     let mut held: Vec<Value> = Vec::new();
@@ -268,14 +316,13 @@ fn outside_owners_never_change_an_outcome() {
     }
     let again: Vec<bool> = pairs.iter().map(|(_, a, b)| a == b).collect();
     assert_eq!(again, expected);
-    assert_eq!(expected.iter().filter(|e| **e).count(), 567, "equal pairs");
+    assert_eq!(expected.iter().filter(|e| **e).count(), 541, "equal pairs");
 }
 
-/// Threads clone and drop parts of the values while others compare them: an owner count read mid-change only makes a
-/// part look shared.
+/// Threads clone and drop parts of the values while others compare them: owners change mid-comparison, outcomes never.
 #[test]
 fn concurrent_owners_never_change_an_outcome() {
-    let pairs = Arc::new(pairs(0x5eed_0005, 400, true));
+    let pairs = Arc::new(pairs(0x5eed_0005, 400, true, Scalars::SomeHeavy));
     let expected: Vec<bool> = pairs.iter().map(|(_, a, b)| encoded_equal(a, b)).collect();
     let stop = Arc::new(AtomicBool::new(false));
     let start = Arc::new(Barrier::new(5));
@@ -358,7 +405,7 @@ fn chains_to_the_depth_limit_compare_by_content() {
 }
 
 #[test]
-fn doubled_dags_to_the_depth_limit_compare_without_expanding() {
+fn doubled_dags_to_the_depth_limit_compare_each_heavy_level_once() {
     let start = Instant::now();
     // weights saturate: no encoding exists, so the outcome is known from the construction
     let k = MAX_DEPTH - 1;
