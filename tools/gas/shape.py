@@ -75,16 +75,24 @@ class Outcome(enum.Enum):
 @dataclass(frozen=True)
 class Case:
     """A case's identity in a cases file: its exact name, its group (an operation, or the rate it is charged at) and its
-    work; and the outcome its job's check must print for it."""
+    work."""
     name: str
     group: str
     work: Work
-    outcome: Outcome = Outcome.OK
+
+
+@dataclass(frozen=True)
+class Expected:
+    """A case a cases file holds, and the outcome its job's check must print for it (a line does not show it)."""
+    case: Case
+    outcome: Outcome
 
 
 # the export's first two cases, the units every case is timed against (GasCases.AnchorName, GasCases.ReferenceName)
 ANCHOR = Case('anchor: secp256k1_verify, 18-byte message', 'anchor', Work.EVALUATE)
 REFERENCE = Case('reference: sha256, 1024 bytes', 'reference', Work.EVALUATE)
+# every cases file's first two lines, each expected to print ok
+UNITS = (Expected(ANCHOR, Outcome.OK), Expected(REFERENCE, Outcome.OK))
 
 # the ordinary values `IoCases` decodes, parses and encodes
 ORDINARY = ('a map of 46,656 3-character keys', 'a map of 1024 keys sharing a 1024-character prefix', '262,144 empty arrays',
@@ -98,13 +106,19 @@ FRAME_SHAPES = ((8, 1, 1), (8, 4096, 1), (1024, 1, 1), (1024, 1, 4), (65536, 1, 
 GROUND = 'a ground challenge (99 Euclidean steps)'
 
 
+def ok(cases):
+    """Cases each expected to print ok."""
+    return tuple(Expected(c, Outcome.OK) for c in cases)
+
+
 def named(group, work, names):
-    return tuple(Case(n, group, work) for n in names)
+    return ok(Case(n, group, work) for n in names)
 
 
 def evaluated(*cases):
-    """Evaluation cases, each `(group, description)` or `(group, description, outcome)`: named `<group>: <description>`."""
-    return tuple(Case(f'{c[0]}: {c[1]}', c[0], Work.EVALUATE, *c[2:]) for c in cases)
+    """Evaluation cases, each `(group, description)` (ok) or `(group, description, outcome)`: named
+    `<group>: <description>`."""
+    return tuple(Expected(Case(f'{c[0]}: {c[1]}', c[0], Work.EVALUATE), *(c[2:] or (Outcome.OK,))) for c in cases)
 
 
 # a needle against k near-copies (each equal to it but its last leaf): every element walked in full, and no match
@@ -144,7 +158,7 @@ SUITES = {
     Suite.IO_RESULT: named('resultByte', Work.ENCODE_RESULT, tuple(f'encode result: 60 rationals doubled {d} times' for d in (10, 15, 17))
                            + ('encode result: an integer doubled 18 times',) + tuple(f'encode result: {v}' for v in ORDINARY)
                            + ('encode result: 1024 chains of 250 nested arrays, built a level at a time',)),
-    Suite.EXTREMA: tuple(Case(f'{op}: {what}', op, Work.EVALUATE) for op, what in (
+    Suite.EXTREMA: ok(Case(f'{op}: {what}', op, Work.EVALUATE) for op, what in (
         ('max', 'a 4096-bit rational accumulator over 999 ones'), ('min', 'a 4096-bit rational accumulator over 999 ones'),
         ('max', 'a 4096-bit integer accumulator over 999 ones'),
         ('max', 'a 4096-bit rational accumulator over 999 smaller 4096-bit rationals'),
@@ -155,8 +169,8 @@ SUITES = {
         for n, p, d in FRAME_SHAPES)),
     Suite.MAP_BOUND: named('map', Work.EVALUATE, ('map: 1000 bodies returning a 16,001-weight array',
                                                   'map: 1000 bodies returning an integer', 'map: 4000 elements, a literal body')),
-    Suite.ED25519: tuple(Case(f'{op}: {what}', op, Work.EVALUATE) for op in ('ed25519_verify_strict', 'ed25519_verify')
-                         for what in ('18-byte message', '64000-byte message', GROUND)),
+    Suite.ED25519: ok(Case(f'{op}: {what}', op, Work.EVALUATE) for op in ('ed25519_verify_strict', 'ed25519_verify')
+                      for what in ('18-byte message', '64000-byte message', GROUND)),
     # A suite's first two cases settle the process (a JVM's probe is slower over them while it compiles): the
     # calibration's flat rows, timed elsewhere too.
     # Structural equality on nested values (EqualityCases): R7's DAGs and the shapes that do the most work per gas,
@@ -267,11 +281,12 @@ class Dedup:
 
     def cases(self):
         """The names of the cases this shape times, in order: `shape.py` writes the one recipe case."""
-        return [c.name for c in self.expected()]
+        return [e.case.name for e in self.expected()]
 
     def expected(self):
-        """The cases this shape times, in order, each with its group and work."""
-        return [Case(f'dedup/{self.render()}', self.op.value, Work.EVALUATE)]
+        """The cases this shape times, in order, each with its group, work and outcome: unique gives its first
+        occurrences, intersect true."""
+        return [Expected(Case(f'dedup/{self.render()}', self.op.value, Work.EVALUATE), Outcome.OK)]
 
 
 @dataclass(frozen=True)
@@ -286,7 +301,7 @@ class Named:
         return f'suite:{self.suite.value}'
 
     def cases(self):
-        return [c.name for c in self.expected()]
+        return [e.case.name for e in self.expected()]
 
     def expected(self):
         return list(SUITES[self.suite])
@@ -324,13 +339,12 @@ def row(shape):
                       'evaluate'])
 
 
-def identity(line, outcome=Outcome.OK):
-    """A case line's identity: its name, group and work (the first, second and seventh of its seven fields), as a case
-    expecting `outcome` (a line does not show its outcome; its check prints it), or None for a line that is not seven
-    fields or names no work."""
+def identity(line):
+    """A case line's identity: its name, group and work (the first, second and seventh of its seven fields), or None for
+    a line that is not seven fields or names no work."""
     f = line.split('\t')
     try:
-        return Case(f[0], f[1], Work(f[6]), outcome) if len(f) == 7 else None
+        return Case(f[0], f[1], Work(f[6])) if len(f) == 7 else None
     except ValueError:
         return None
 
@@ -355,13 +369,13 @@ def lines(all_cases, shape):
     units, by_name = all_cases[:2], index(all_cases[2:])
     if isinstance(shape, Dedup):
         return units + [row(shape)]
-    expected = shape.expected()
+    expected = [e.case for e in shape.expected()]
     for case in expected:
         if [c.name for c in expected].count(case.name) > 1:
             raise RepeatedCase(case.name[:64])
         if case.name not in by_name:
             raise MissingCase(case.name[:64])
-        if identity(by_name[case.name], case.outcome) != case:
+        if identity(by_name[case.name]) != case:
             raise MismatchedCase(case.name[:64])
     return units + [by_name[c.name] for c in expected]
 
@@ -369,7 +383,7 @@ def lines(all_cases, shape):
 def outcomes(shape):
     """The outcome the check must print for each line of the shape's cases file: the anchor's, the reference's, then
     each case's."""
-    return [c.outcome for c in [ANCHOR, REFERENCE] + shape.expected()]
+    return [e.outcome for e in UNITS + tuple(shape.expected())]
 
 
 def verify(all_cases):
@@ -408,15 +422,15 @@ def selftest():
     def line(c):
         return f'{c.name}\t{c.group}\t0\tp\tb\tnull\t{c.work.value}'
     # each case once, though a suite may share one with another (the depth-17 data trees: equality, walk-order)
-    distinct = list({c.name: c for s in Suite for c in SUITES[s]}.values())
+    distinct = list({e.case.name: e.case for s in Suite for e in SUITES[s]}.values())
     export = [line(ANCHOR), line(REFERENCE)] + [line(c) for c in distinct]
     verify(export)
-    assert lines(export, Named(Suite.MAP_BOUND)) == export[:2] + [line(c) for c in SUITES[Suite.MAP_BOUND]]
+    assert lines(export, Named(Suite.MAP_BOUND)) == export[:2] + [line(e.case) for e in SUITES[Suite.MAP_BOUND]]
     assert lines(export, parse('dedup:int:5:permuted:unique')) == export[:2] + [row(parse('dedup:int:5:permuted:unique'))]
     # a case expecting false resolves to its line as any other: the line holds no outcome, the check prints it
-    assert lines(export, Named(Suite.MEMBERSHIP)) == export[:2] + [line(c) for c in SUITES[Suite.MEMBERSHIP]]
-    assert [s for s in Suite for c in SUITES[s] if c.name == 'in: array membership, 8000'] == [Suite.MEMBERSHIP]
-    assert [s for s in Suite for c in SUITES[s] if c.name == '==: data binary trees of depth 17, unshared'] == [
+    assert lines(export, Named(Suite.MEMBERSHIP)) == export[:2] + [line(e.case) for e in SUITES[Suite.MEMBERSHIP]]
+    assert [s for s in Suite for e in SUITES[s] if e.case.name == 'in: array membership, 8000'] == [Suite.MEMBERSHIP]
+    assert [s for s in Suite for e in SUITES[s] if e.case.name == '==: data binary trees of depth 17, unshared'] == [
         Suite.EQUALITY, Suite.WALK_ORDER]
     last = distinct[-1]
     assert last == Case('==: binary trees of depth 17 built a level at a time, children taken in a shuffled order, '
@@ -437,9 +451,9 @@ def selftest():
         else:
             raise AssertionError(f'expected {expected!r}')
     assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5], [len(SUITES[s]) for s in Suite]
-    assert all(len({c.name for c in SUITES[s]}) == len(SUITES[s]) for s in Suite)
+    assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)
     # the cases whose answer is false by design, each an evaluation (other work prints ok once it completes)
-    falses = {s: [c.name for c in SUITES[s] if c.outcome == Outcome.FALSE] for s in Suite}
+    falses = {s: [e.case.name for e in SUITES[s] if e.outcome == Outcome.FALSE] for s in Suite}
     assert falses == {s: [] for s in Suite} | {
         Suite.EQUALITY: ['!=: [acc, acc] x20 from [1], built twice', '==: [acc, acc] x20 against one differing in the last leaf'],
         Suite.MEMBERSHIP: ['in: array membership, 8000', 'in: substring, size 64000',
@@ -447,15 +461,15 @@ def selftest():
         + [f'in: [acc, acc] x18 against {copies(k)} differing in the last leaf' for k in SWEEP]
         + [f'in: data tree of depth 14 against {copies(k, "unshared ")} differing in the last leaf' for k in SWEEP],
         Suite.DEDUP_NESTED: ['intersect: [x16] in 8 copies differing in the last leaf']}, falses
-    assert all(c.work == Work.EVALUATE for s in Suite for c in SUITES[s] if c.outcome == Outcome.FALSE)
+    assert all(e.case.work == Work.EVALUATE for s in Suite for e in SUITES[s] if e.outcome == Outcome.FALSE)
     assert [copies(k) for k in SWEEP] == ['1 copy', '2 copies', '4 copies', '8 copies', '16 copies']
     assert [o.value for o in outcomes(Named(Suite.DEDUP_NESTED))] == ['ok'] * 14 + ['false'] + ['ok'] * 5
     assert outcomes(parse('dedup:int:5:permuted:intersect')) == [Outcome.OK] * 3
-    assert identity(line(last)) == last and identity(line(last), Outcome.FALSE) == Case(last.name, '==', Work.EVALUATE,
-                                                                                       Outcome.FALSE)
-    assert [c.work for c in SUITES[Suite.IO_EXPONENT]] == [Work.PARSE_PROGRAM] * 5 + [Work.PARSE_DATA]
+    assert identity(line(last)) == last and identity(line(last).rsplit('\t', 1)[0]) is None
+    assert identity(line(last).rsplit('\t', 1)[0] + '\tencode') is None
+    assert [e.case.work for e in SUITES[Suite.IO_EXPONENT]] == [Work.PARSE_PROGRAM] * 5 + [Work.PARSE_DATA]
     assert Dedup(Kind.INT, 5, Order.PERMUTED, Operation.INTERSECT).expected() == [
-        Case('dedup/int-5-permuted-intersect', 'intersect', Work.EVALUATE)]
+        Expected(Case('dedup/int-5-permuted-intersect', 'intersect', Work.EVALUATE), Outcome.OK)]
     print('selftest ok')
 
 

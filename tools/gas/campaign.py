@@ -36,7 +36,7 @@ import re
 import sys
 import tempfile
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # its sibling modules, also under python -I
 import plan  # noqa: E402
@@ -298,6 +298,7 @@ class Checked:
     case: shapes.Case
     adjust: int
     charge: int
+    outcome: shapes.Outcome
 
 
 def case_line(line):
@@ -324,12 +325,7 @@ def check_rows(j):
             len(f) != 3 or f[0] != c.name or f[2] not in outcomes or not re.fullmatch(r'-?[0-9]{1,19}', f[1])
             for f, (c, _) in zip(rows, named)):
         return None
-    return [Checked(replace(c, outcome=outcomes[f[2]]), adjust, int(f[1])) for f, (c, adjust) in zip(rows, named)]
-
-
-def identity(case):
-    """What a cases file shows of a case: its name, group and work."""
-    return case.name, case.group, case.work
+    return [Checked(c, adjust, int(f[1]), outcomes[f[2]]) for f, (c, adjust) in zip(rows, named)]
 
 
 def reference_label(heap):
@@ -359,10 +355,10 @@ def refusal(j, path, protocols=(ratios.PROTOCOL,)):
         return NotConfirmed(path, Unconfirmed.STEAL)
     # the units, then exactly the shape's cases in its order, each with its name, group and work, as the job's check ran
     # them, and each with the outcome the shape expects of it: from the shape (its plan), never from the job's own files
-    expected = [shapes.ANCHOR, shapes.REFERENCE] + j.shape.expected()
-    if [identity(c.case) for c in checked] != [identity(c) for c in expected]:
+    expected = list(shapes.UNITS) + j.shape.expected()
+    if [c.case for c in checked] != [e.case for e in expected]:
         return NotConfirmed(path, Unconfirmed.CASES)
-    if [c.case.outcome for c in checked] != [c.outcome for c in expected]:
+    if [c.outcome for c in checked] != [e.outcome for e in expected]:
         return NotConfirmed(path, Unconfirmed.OUTCOME)
     # work other than an evaluation is charged its adjustment exactly, and that is a charge: schedule v2's rate on at
     # least one unit, never zero or less
@@ -640,6 +636,9 @@ def selftest():
             # unique gives its first occurrences, never false; an error is no outcome
             (dict(outcomes=('ok', 'ok', 'false')), Unconfirmed.OUTCOME),
             (dict(outcomes=('ok', 'ok', 'error Limit')), Unconfirmed.CHECK_FAILED),
+            # the units print ok, whatever their cases expect
+            (dict(outcomes=('false', 'ok', 'ok')), Unconfirmed.OUTCOME),
+            (dict(outcomes=('ok', 'false', 'ok')), Unconfirmed.OUTCOME),
             (dict(spec=dict(spec, processes=0)), Unconfirmed.UNPLANNED),
             # a case grouped otherwise than its job's operation, in the check's cases and the raw file alike
             (dict(cases=((case, 'intersect'),), extra={'jvm-1.tsv': good_text.replace('\tunique\t6000', '\tintersect\t6000')}),
@@ -723,7 +722,7 @@ def selftest():
         assert job(write(os.path.join(root, 'old'), spec=legacy_spec), {spec['id']: spec}).shape == good.shape
         # a suite job: each case its own row, in its suite's order, and every case of every process vouched for
         suite = dict(spec, shape='suite:map-bound', id='002-measure-jvm-suite-map-bound-h4-j1')
-        names = [c.name for c in shapes.SUITES[shapes.Suite.MAP_BOUND]]
+        names = [e.case.name for e in shapes.SUITES[shapes.Suite.MAP_BOUND]]
 
         def suite_text(names=names, group='map', order=None, charges=None, broken=()):
             """A process file of `names`' cases, each case's rounds at the anchor's cost (its baselines disagreeing in
@@ -755,8 +754,8 @@ def selftest():
             got = refusal(j, os.path.join(j.path, 'jvm-1.tsv'))
             assert got == NotConfirmed(os.path.join(j.path, 'jvm-1.tsv'), reason), (k, got)
         # input work: each case's group and work are the suite's, and its charge is its adjustment exactly
-        exponents = [c.name for c in shapes.SUITES[shapes.Suite.IO_EXPONENT]]
-        works = [c.work.value for c in shapes.SUITES[shapes.Suite.IO_EXPONENT]]
+        exponents = [e.case.name for e in shapes.SUITES[shapes.Suite.IO_EXPONENT]]
+        works = [e.case.work.value for e in shapes.SUITES[shapes.Suite.IO_EXPONENT]]
         io_spec = dict(spec, shape='suite:io-exponent', id='003-measure-jvm-suite-io-exponent-h4-j1')
         io_text = suite_text(exponents, 'literalExponent')
 
@@ -779,8 +778,8 @@ def selftest():
             assert got == (None if reason is None else NotConfirmed(os.path.join(j.path, 'jvm-1.tsv'), reason)), (name, got)
         # a suite whose cases answer false by design: each case's outcome is its suite's, exactly
         member = dict(spec, shape='suite:membership', id='004-measure-jvm-suite-membership-h4-j1')
-        members = [c.name for c in shapes.SUITES[shapes.Suite.MEMBERSHIP]]
-        wanted = tuple(c.outcome.value for c in shapes.SUITES[shapes.Suite.MEMBERSHIP])
+        members = [e.case.name for e in shapes.SUITES[shapes.Suite.MEMBERSHIP]]
+        wanted = tuple(e.outcome.value for e in shapes.SUITES[shapes.Suite.MEMBERSHIP])
         assert wanted == ('false', 'false', 'ok', 'ok', 'ok') + ('false',) * 11, wanted
         for name, outcomes, reason in [('member', wanted, None),
                                        ('member-ok', ('ok',) * len(members), Unconfirmed.OUTCOME),
