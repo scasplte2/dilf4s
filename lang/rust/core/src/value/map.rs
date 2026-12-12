@@ -394,6 +394,11 @@ impl Map {
     pub(super) fn address(&self) -> usize {
         self.root.as_ref().map_or(0, |n| Arc::as_ptr(n).addr())
     }
+
+    /// Whether the root node has another owner: whether equality may meet this map again.
+    pub(super) fn shared(&self) -> bool {
+        self.root.as_ref().is_some_and(|n| Arc::strong_count(n) > 1)
+    }
 }
 
 /// The keys of a map, checked once: distinct, and their canonical order found. A map with exactly these keys is then
@@ -506,6 +511,47 @@ impl<'a> Iterator for Entries<'a> {
 impl ExactSizeIterator for Entries<'_> {}
 
 impl FusedIterator for Entries<'_> {}
+
+/// The entries of the maps an equality walk has open on one side, in canonical key order, read from one explicit stack
+/// of pending nodes: a map opened while another is open is read to its end before the outer one goes on, so its nodes
+/// sit above the outer map's, and no map needs a stack of its own. Each node carries whether a node on the path from its
+/// map's root down to it, that node included and the root excluded, has another owner. An update shares every subtree
+/// it does not change with the map it came from, so the entries of a shared node can be reached through either map,
+/// whatever their own owners (see the equality walk in the parent module).
+#[derive(Default)]
+pub(super) struct OpenEntries<'a> {
+    /// Pending nodes, each with its path's sharing: at most the tree's height per open map.
+    nodes: Vec<(&'a Node, bool)>,
+}
+
+impl<'a> OpenEntries<'a> {
+    /// Opens `map`'s entries above those already open, and returns the base its entries are read from.
+    pub(super) fn open(&mut self, map: &'a Map) -> usize {
+        let base = self.nodes.len();
+        self.descend(map.root.as_deref(), false);
+        base
+    }
+
+    /// The next entry of the map opened at `base`, as `(key, value, shared)`, or `None` once every one is read.
+    pub(super) fn next(&mut self, base: usize) -> Option<(&'a Text, &'a Value, bool)> {
+        if self.nodes.len() <= base {
+            return None;
+        }
+        let (n, shared) = self.nodes.pop()?;
+        let right = n.right.as_ref();
+        self.descend(right.map(|r| &**r), shared || right.is_some_and(|r| Arc::strong_count(r) > 1));
+        Some((&n.key, &n.value, shared))
+    }
+
+    fn descend(&mut self, mut link: Option<&'a Node>, mut shared: bool) {
+        while let Some(n) = link {
+            self.nodes.push((n, shared));
+            let left = n.left.as_ref();
+            shared = shared || left.is_some_and(|l| Arc::strong_count(l) > 1);
+            link = left.map(|l| &**l);
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

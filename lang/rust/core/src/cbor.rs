@@ -364,7 +364,10 @@ pub(crate) fn write_value<S: Sink>(out: &mut S, value: &Value) -> Result<(), S::
             Some(Value::Null) => out.put(&[0xf6])?,
             Some(Value::Bool(false)) => out.put(&[0xf4])?,
             Some(Value::Bool(true)) => out.put(&[0xf5])?,
-            Some(Value::Int(n)) => write_integer(out, n)?,
+            Some(Value::Int(n)) => match n.as_small() {
+                Some(small) => write_small(out, small)?,
+                None => write_integer(out, n)?,
+            },
             Some(Value::Rational(r)) => {
                 head(out, MAJOR_TAG, TAG_RATIONAL)?;
                 head(out, MAJOR_ARRAY, 2)?;
@@ -444,6 +447,17 @@ fn write_integer<S: Sink>(out: &mut S, n: &BigInt) -> Result<(), S::Error> {
         }
     }
     Ok(())
+}
+
+/// An integer that fits an `i64`, from that value alone, as [`write_integer`] writes it: `n` for `n >= 0` and `-1 - n`
+/// (that is `|n| - 1`) for `n < 0`.
+fn write_small<S: Sink>(out: &mut S, n: i64) -> Result<(), S::Error> {
+    if n < 0 {
+        // |n| >= 1 here
+        head(out, MAJOR_NEGATIVE, n.unsigned_abs().saturating_sub(1))
+    } else {
+        head(out, MAJOR_UNSIGNED, n.unsigned_abs())
+    }
 }
 
 /// The shortest-form initial byte and argument.

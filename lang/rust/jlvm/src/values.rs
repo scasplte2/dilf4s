@@ -389,6 +389,11 @@ impl crate::radix::Key for EqualityKey<'_> {
         self.payload_len().saturating_add(9)
     }
 
+    /// The payload, from byte 9 on: a boolean's byte is not stored, so it is read on its own.
+    fn run(&self) -> (usize, &[u8]) {
+        if matches!(self.value, Value::Bool(_)) { (crate::radix::Key::len(self), &[]) } else { (9, self.payload()) }
+    }
+
     fn byte(&self, index: usize) -> u8 {
         if index < 8 {
             let length = u64::try_from(self.payload_len()).unwrap_or(u64::MAX);

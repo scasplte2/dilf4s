@@ -18,7 +18,8 @@
 //! - anything that expands a value ([`crate::cbor::encode`], [`crate::json::render_within`], hashing, commitments, decoding
 //!   into typed models) costs O(weight), not O(memory): bound the weight of a value not known to be small first, or
 //!   use the budgeted [`crate::cbor::encode_within`] and [`crate::cbor::encoded_len_within`];
-//! - equality never expands: it records the pairs of shared parts it has proven equal and skips them when they recur;
+//! - equality never expands: it records the pairs of shared parts it has proven equal and skips them when they recur,
+//!   and records nothing for parts that cannot recur;
 //! - [`fmt::Debug`] shows at most [`DEBUG_BUDGET`] units of weight and [`DEBUG_DEPTH`] levels, and elides the rest as `…`.
 //!
 //! Values decoded from bytes are trees, not shared, so their weight is bounded by their input: every canonical
@@ -51,6 +52,7 @@ use crate::error::CanonicalError;
 mod code_points;
 mod map;
 
+use map::OpenEntries;
 pub use map::{Entries, Map, MapShape};
 
 /// The nesting limit for arrays and maps: a scalar has depth 0, an array or map one more than its deepest element.
@@ -158,7 +160,7 @@ impl Value {
     pub fn weight(&self) -> u64 {
         match self {
             Self::Null | Self::Bool(_) => 1,
-            Self::Int(n) => n.weight,
+            Self::Int(n) => n.weight(),
             Self::Rational(r) => r.0.weight,
             Self::Text(t) => sized_weight(t.len()),
             Self::Bytes(b) => sized_weight(b.len()),
@@ -409,13 +411,15 @@ impl From<Text> for Arc<str> {
 
 // ------------------------------------------------------------------------------------------------ numbers
 
-/// A shared, immutable integer within [`MAX_INTEGER_BITS`]: derefs to [`BigInt`], clones in O(1), and caches its
-/// weight. Built by [`Int::new`], which checks the width, or from a primitive integer, which always fits.
+/// A shared, immutable integer within [`MAX_INTEGER_BITS`]: derefs to [`BigInt`], clones in O(1), and caches its bit
+/// length (so its weight) and, when it fits an `i64`, its value: comparing or encoding such an integer never reads the
+/// shared payload. Built by [`Int::new`], which checks the width, or from a primitive integer, which always fits.
 #[derive(Clone)]
 pub struct Int {
     value: Arc<BigInt>,
     bit_length: u64,
-    weight: u64,
+    /// The integer itself when its bit length is under 64 (exactly when it fits an `i64`), and 0 otherwise.
+    small: i64,
 }
 
 /// An integer wider than [`MAX_INTEGER_BITS`]: no [`Int`] holds one.
@@ -441,17 +445,25 @@ impl Int {
     /// wide one.
     pub fn new(n: BigInt) -> Result<Self, IntegerTooWide> {
         let bits = bit_length(&n);
-        if bits > MAX_INTEGER_BITS {
-            Err(IntegerTooWide)
-        } else {
-            Ok(Self { value: Arc::new(n), bit_length: bits, weight: int_weight(bits) })
-        }
+        if bits > MAX_INTEGER_BITS { Err(IntegerTooWide) } else { Ok(Self::of(n, bits)) }
     }
 
     /// A primitive integer, at most 128 bits: always within [`MAX_INTEGER_BITS`].
     fn small(n: BigInt) -> Self {
         let bits = bit_length(&n);
-        Self { value: Arc::new(n), bit_length: bits, weight: int_weight(bits) }
+        Self::of(n, bits)
+    }
+
+    /// `n`, of Java bit length `bits`, with its value cached when it fits an `i64`.
+    fn of(n: BigInt, bits: u64) -> Self {
+        let small = if bits < 64 { i64::try_from(&n).unwrap_or(0) } else { 0 };
+        Self { value: Arc::new(n), bit_length: bits, small }
+    }
+
+    /// The integer as an `i64`, if its bit length is under 64 (exactly when it fits). O(1): read from the cache, never
+    /// from the shared payload.
+    pub const fn as_small(&self) -> Option<i64> {
+        if self.bit_length < 64 { Some(self.small) } else { None }
     }
 
     /// The integer.
@@ -464,9 +476,9 @@ impl Int {
         Arc::unwrap_or_clone(self.value)
     }
 
-    /// `1 + bitLength / 64` (see [`Value::weight`]).
+    /// `1 + bitLength / 64` (see [`Value::weight`]): at most 520, within [`MAX_INTEGER_BITS`].
     pub const fn weight(&self) -> u64 {
-        self.weight
+        (self.bit_length / 64).saturating_add(1)
     }
 
     /// Java's `BigInteger.bitLength` (the Scala reference's): the bits of the minimal two's-complement form without
@@ -530,8 +542,12 @@ impl AsRef<BigInt> for Int {
 
 impl PartialEq for Int {
     fn eq(&self, other: &Self) -> bool {
-        // `Arc<T: Eq>` compares pointers first, then content
-        self.value == other.value
+        match (self.as_small(), other.as_small()) {
+            (Some(a), Some(b)) => a == b,
+            // `Arc<T: Eq>` compares pointers first, then content
+            (None, None) => self.value == other.value,
+            (Some(_), None) | (None, Some(_)) => false,
+        }
     }
 }
 
@@ -851,6 +867,11 @@ impl Array {
         self.items.as_ref().map_or(0, |b| Arc::as_ptr(b).addr())
     }
 
+    /// Whether the storage has another owner: whether equality may meet it again (see [`Comparison`]).
+    fn shared(&self) -> bool {
+        self.items.as_ref().is_some_and(shared)
+    }
+
     /// The elements, by value: O(n) reference-count increments, never a deep copy.
     pub fn into_items(self) -> Vec<Value> {
         self.items().to_vec()
@@ -885,16 +906,28 @@ pub fn canonical_key_order(a: &str, b: &str) -> Ordering {
 
 // ------------------------------------------------------------------------------------------------ equality
 
-// Equality is on content (the canonical encoding is the identity), and costs O(the distinct pairs of shared payloads
-// compared), never O(weight): a comparison keeps the address pairs of containers, and of large texts, byte strings and
-// numbers, that it has proven equal, and skips them when they recur. An address is only ever a fast path: equal
-// addresses are the same payload, and a pair is recorded only after its contents compared equal, while both values
-// are borrowed (so neither address is freed or reused). Small scalars are compared outright: cheaper than the memo.
+// Equality is on content (the canonical encoding is the identity), and costs O(the distinct pairs of payloads compared),
+// never O(weight), with no memory beyond its stack when nothing in the values is shared.
+//
+// A payload is reached at more than one place in a value only through a payload with more than one owner: one with a
+// single owner is held by one parent, so it is reached once each time that parent is. A map's tree nodes are payloads on
+// the way to its entries, since an update shares every subtree it does not change. A comparison therefore tracks, on each
+// side, whether a payload on the path from its root down to the current one, that one included, has another owner
+// ([`Sharing`]). The root is reached once, so its own owners do not count. Only a pair shared on both sides can recur:
+// such pairs of containers, and of large texts, byte strings and numbers, are recorded once proven equal and skipped
+// when they recur, and every other pair is compared where it is met, which is the one time it is met. A value with
+// no shared part (as decoded from bytes) is walked once, and nothing is recorded. Owners outside the compared values
+// only make a pair look shared: they cost a record, never a result.
+//
+// An address is only ever a fast path: equal addresses are the same payload, and a pair is recorded only after its
+// contents compared equal, while both values are borrowed (so neither address is freed or reused, and each owner inside
+// them stays). Small scalars are compared outright: cheaper than the record.
 
 impl PartialEq for Value {
     fn eq(&self, other: &Self) -> bool {
         let mut c = Comparison::default();
-        c.value(self, other) && c.finish()
+        let first = c.seen.step(&mut c.open, self, other, At::Root);
+        c.run(first)
     }
 }
 
@@ -903,7 +936,8 @@ impl Eq for Value {}
 impl PartialEq for Array {
     fn eq(&self, other: &Self) -> bool {
         let mut c = Comparison::default();
-        c.array(self, other) && c.finish()
+        let first = c.seen.array(&mut c.open, self, other, At::Root);
+        c.run(first)
     }
 }
 
@@ -912,7 +946,8 @@ impl Eq for Array {}
 impl PartialEq for Map {
     fn eq(&self, other: &Self) -> bool {
         let mut c = Comparison::default();
-        c.map(self, other) && c.finish()
+        let first = c.seen.map(&mut c.open, self, other, At::Root);
+        c.run(first)
     }
 }
 
@@ -928,128 +963,288 @@ fn at<T>(item: &T) -> usize {
     core::ptr::from_ref(item).addr()
 }
 
+/// Whether a payload has another owner besides the one it is read through.
+fn shared<T: ?Sized>(payload: &Arc<T>) -> bool {
+    Arc::strong_count(payload) > 1
+}
+
+/// The kind of a recorded pair's payloads.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    Array,
+    Map,
+    Int,
+    Rational,
+    Text,
+    Bytes,
+}
+
 /// A kind of payload and the addresses of two of them.
-type Pair = (u8, usize, usize);
+type Pair = (Kind, usize, usize);
 
-const ARRAY: u8 = 0;
-const MAP: u8 = 1;
-const INT: u8 = 2;
-const RATIONAL: u8 = 3;
-const TEXT: u8 = 4;
-const BYTES: u8 = 5;
-
-/// The weight from which a text or byte string is memoised (bytes: one unit each).
+/// The weight from which a text or byte string is recorded (bytes: one unit each).
 const LARGE_STRING: u64 = 64;
-/// The weight from which a number is memoised (limbs: eight bytes each).
+/// The weight from which a number is recorded (limbs: eight bytes each).
 const LARGE_NUMBER: u64 = 8;
 
-/// Two containers whose elements are being compared, and the address pair to record once they are all equal.
-enum Frame<'a> {
-    Items { a: &'a [Value], b: &'a [Value], next: usize, pair: Pair },
-    Entries { a: Entries<'a>, b: Entries<'a>, pair: Pair },
+/// For each side of a comparison, whether a payload on the path from its root down to the current one, that one
+/// included and the root itself excluded, has another owner: whether the current payload may be reached again.
+#[derive(Clone, Copy)]
+struct Sharing {
+    a: bool,
+    b: bool,
 }
 
-/// One comparison, with an explicit stack (at most [`MAX_DEPTH`] frames) and the pairs proven equal so far.
+impl Sharing {
+    /// Further down, given whether each side's next payload on the path has another owner (read only while that side
+    /// is not already shared).
+    fn below(self, a: impl FnOnce() -> bool, b: impl FnOnce() -> bool) -> Self {
+        Self { a: self.a || a(), b: self.b || b() }
+    }
+
+    /// Whether the pair here can be reached again: only then is it recorded.
+    const fn recurs(self) -> bool {
+        self.a && self.b
+    }
+}
+
+/// Where a comparison meets a pair of payloads.
+#[derive(Clone, Copy)]
+enum At {
+    /// The comparison's root: reached once, whoever else owns it, so its owners are never read.
+    Root,
+    /// Below the root, under the sharing of the path down to the pair, the pair excluded.
+    Under(Sharing),
+}
+
+impl At {
+    /// The sharing at the pair met here, given whether each payload has another owner (read only when it can matter).
+    fn sharing(self, a: impl FnOnce() -> bool, b: impl FnOnce() -> bool) -> Sharing {
+        match self {
+            Self::Root => Sharing { a: false, b: false },
+            Self::Under(above) => above.below(a, b),
+        }
+    }
+}
+
+/// Two containers whose elements are being compared, their sides' [`Sharing`], and the address pair to record once they
+/// are all equal, if they can recur. A map pair's entries are read from the [`OpenEntries`] of each side, from the bases
+/// it was opened at.
+enum Frame<'a> {
+    Items { a: core::slice::Iter<'a, Value>, b: core::slice::Iter<'a, Value>, sharing: Sharing, record: Option<Pair> },
+    Entries { a: usize, b: usize, sharing: Sharing, record: Option<Pair> },
+}
+
+impl Frame<'_> {
+    const fn record(&self) -> Option<Pair> {
+        match self {
+            Self::Items { record, .. } | Self::Entries { record, .. } => *record,
+        }
+    }
+}
+
+/// What comparing a pair of values found.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// They differ.
+    Differ,
+    /// They are equal: scalars, the same payload, or a pair proven equal before.
+    Same,
+    /// Containers alike in kind, weight, depth and size, now open on the stack, their elements still to compare.
+    Opened,
+}
+
+impl Step {
+    const fn of(same: bool) -> Self {
+        if same { Self::Same } else { Self::Differ }
+    }
+}
+
+/// One comparison: an explicit stack of open container pairs (at most [`MAX_DEPTH`]), and the [`Seen`] state each step
+/// reads. A step pushes the frame it opens onto the stack itself: a frame returned to the caller to push was copied once
+/// more, which cost about as much as comparing a small pair.
 #[derive(Default)]
 struct Comparison<'a> {
-    stack: Vec<Frame<'a>>,
-    proven: BTreeSet<Pair>,
+    open: Vec<Frame<'a>>,
+    seen: Seen<'a>,
 }
 
-impl<'a> Comparison<'a> {
-    /// False when `a` and `b` differ; true when they are equal scalars, or containers now open on the stack.
-    fn value(&mut self, a: &'a Value, b: &'a Value) -> bool {
-        if a.weight() != b.weight() || a.depth() != b.depth() {
-            return false;
-        }
-        match (a, b) {
-            (Value::Null, Value::Null) => true,
-            (Value::Bool(x), Value::Bool(y)) => x == y,
-            (Value::Int(x), Value::Int(y)) => {
-                let pair = (INT, at(x.as_bigint()), at(y.as_bigint()));
-                self.scalar(pair, a.weight() >= LARGE_NUMBER, || x == y)
-            }
-            (Value::Rational(x), Value::Rational(y)) => {
-                let pair = (RATIONAL, at(x.numerator()), at(y.numerator()));
-                self.scalar(pair, a.weight() >= LARGE_NUMBER, || x == y)
-            }
-            (Value::Text(x), Value::Text(y)) => {
-                let pair = (TEXT, address(x.as_bytes()), address(y.as_bytes()));
-                self.scalar(pair, a.weight() >= LARGE_STRING, || x == y)
-            }
-            (Value::Bytes(x), Value::Bytes(y)) => {
-                self.scalar((BYTES, address(x), address(y)), a.weight() >= LARGE_STRING, || x == y)
-            }
-            (Value::Array(x), Value::Array(y)) => self.array(x, y),
-            (Value::Map(x), Value::Map(y)) => self.map(x, y),
-            _ => false,
+/// The pairs that can recur proven equal so far, and the pending entries of every open map pair, one stack per side.
+#[derive(Default)]
+struct Seen<'a> {
+    proven: BTreeSet<Pair>,
+    entries_a: OpenEntries<'a>,
+    entries_b: OpenEntries<'a>,
+}
+
+impl Comparison<'_> {
+    /// Whether the roots are equal, after `first`, their own step.
+    fn run(mut self, first: Step) -> bool {
+        match first {
+            Step::Differ => false,
+            Step::Same => true,
+            Step::Opened => self.finish(),
         }
     }
 
-    /// Two scalars of one kind: the same payload, a large pair already proven equal, or compared now (and a large
-    /// pair recorded when equal).
-    fn scalar(&mut self, pair: Pair, large: bool, equal: impl FnOnce() -> bool) -> bool {
-        if pair.1 == pair.2 || (large && self.proven.contains(&pair)) {
-            return true;
-        }
-        let same = equal();
-        if same && large {
-            self.proven.insert(pair);
-        }
-        same
-    }
-
-    fn array(&mut self, a: &'a Array, b: &'a Array) -> bool {
-        if a.weight != b.weight || a.depth != b.depth || a.len() != b.len() {
-            return false;
-        }
-        let pair = (ARRAY, a.address(), b.address());
-        if pair.1 != pair.2 && !self.proven.contains(&pair) {
-            self.stack.push(Frame::Items { a: a.items(), b: b.items(), next: 0, pair });
-        }
-        true
-    }
-
-    fn map(&mut self, a: &'a Map, b: &'a Map) -> bool {
-        if a.weight() != b.weight() || a.depth() != b.depth() || a.len() != b.len() {
-            return false;
-        }
-        let pair = (MAP, a.address(), b.address());
-        if pair.1 != pair.2 && !self.proven.contains(&pair) {
-            self.stack.push(Frame::Entries { a: a.entries(), b: b.entries(), pair });
-        }
-        true
-    }
-
-    /// Compares every open container to the end.
-    fn finish(mut self) -> bool {
+    /// Compares every open container to the end, the innermost first.
+    fn finish(&mut self) -> bool {
         loop {
-            let Some(frame) = self.stack.last_mut() else {
+            let Some(frame) = self.open.last_mut() else {
                 return true;
             };
-            let next: Option<(&'a Value, &'a Value, bool)> = match frame {
-                Frame::Items { a, b, next, .. } => {
-                    let (a, b): (&'a [Value], &'a [Value]) = (a, b);
-                    let i = *next;
-                    *next = i.saturating_add(1);
-                    a.get(i).zip(b.get(i)).map(|(x, y)| (x, y, true))
+            let next = match frame {
+                // small integers, the commonest elements, are compared here: their values are cached inline
+                Frame::Items { a, b, sharing, .. } => loop {
+                    let Some((x, y)) = a.next().zip(b.next()) else { break None };
+                    match (x, y) {
+                        (Value::Int(p), Value::Int(q)) if p.bit_length < 64 && q.bit_length < 64 => {
+                            if p.small != q.small {
+                                return false;
+                            }
+                        }
+                        _ => break Some((x, y, At::Under(*sharing))),
+                    }
+                },
+                // in-order entries: the trees' shapes may differ, their contents decide; a node on the way to an entry
+                // may be shared even where the map is not
+                Frame::Entries { a, b, sharing, .. } => {
+                    match (self.seen.entries_a.next(*a), self.seen.entries_b.next(*b)) {
+                        (Some((ka, x, na)), Some((kb, y, nb))) => {
+                            if ka != kb {
+                                return false;
+                            }
+                            Some((x, y, At::Under(sharing.below(|| na, || nb))))
+                        }
+                        (None, None) => None,
+                        // maps of one length end together
+                        (Some(_), None) | (None, Some(_)) => return false,
+                    }
                 }
-                // in-order entries: the trees' shapes may differ, their contents decide
-                Frame::Entries { a, b, .. } => a.next().zip(b.next()).map(|((ka, x), (kb, y))| (x, y, ka == kb)),
             };
-            match next {
-                Some((x, y, same_key)) => {
-                    if !same_key || !self.value(x, y) {
-                        return false;
-                    }
+            if let Some((x, y, place)) = next {
+                if self.seen.step(&mut self.open, x, y, place) == Step::Differ {
+                    return false;
                 }
-                None => {
-                    if let Some(Frame::Items { pair, .. } | Frame::Entries { pair, .. }) = self.stack.pop() {
-                        self.proven.insert(pair);
-                    }
+            } else {
+                if let Some(pair) = self.open.last().and_then(Frame::record) {
+                    self.seen.proven.insert(pair);
                 }
+                self.open.pop();
             }
         }
+    }
+}
+
+impl<'a> Seen<'a> {
+    /// One pair of values met at `place`: compared outright when scalars, or opened on `open` when containers alike in
+    /// shape.
+    fn step(&mut self, open: &mut Vec<Frame<'a>>, a: &'a Value, b: &'a Value, place: At) -> Step {
+        match (a, b) {
+            (Value::Array(x), Value::Array(y)) => self.array(open, x, y, place),
+            (Value::Map(x), Value::Map(y)) => self.map(open, x, y, place),
+            (Value::Int(x), Value::Int(y)) => {
+                if x.bit_length != y.bit_length {
+                    return Step::Differ;
+                }
+                let pair = (Kind::Int, at(x.as_bigint()), at(y.as_bigint()));
+                let sharing = || place.sharing(|| shared(&x.value), || shared(&y.value));
+                self.scalar(pair, x.weight() >= LARGE_NUMBER, sharing, || x == y)
+            }
+            (Value::Null, Value::Null) => Step::Same,
+            (Value::Bool(x), Value::Bool(y)) => Step::of(x == y),
+            (Value::Rational(x), Value::Rational(y)) => {
+                if x.weight() != y.weight() {
+                    return Step::Differ;
+                }
+                let pair = (Kind::Rational, at(x.numerator()), at(y.numerator()));
+                let sharing = || place.sharing(|| shared(&x.0), || shared(&y.0));
+                self.scalar(pair, x.weight() >= LARGE_NUMBER, sharing, || x == y)
+            }
+            (Value::Text(x), Value::Text(y)) => {
+                if x.len() != y.len() {
+                    return Step::Differ;
+                }
+                let pair = (Kind::Text, address(x.as_bytes()), address(y.as_bytes()));
+                let sharing = || place.sharing(|| shared(&x.text), || shared(&y.text));
+                self.scalar(pair, sized_weight(x.len()) >= LARGE_STRING, sharing, || x == y)
+            }
+            (Value::Bytes(x), Value::Bytes(y)) => {
+                if x.len() != y.len() {
+                    return Step::Differ;
+                }
+                let pair = (Kind::Bytes, address(x), address(y));
+                let sharing = || place.sharing(|| shared(x), || shared(y));
+                self.scalar(pair, sized_weight(x.len()) >= LARGE_STRING, sharing, || x == y)
+            }
+            _ => Step::Differ,
+        }
+    }
+
+    /// Two scalars of one kind and weight: the same payload, a large pair that can recur already proven equal, or
+    /// compared now (and such a pair recorded when equal). A small pair's sharing is never read.
+    fn scalar(
+        &mut self,
+        pair: Pair,
+        large: bool,
+        sharing: impl FnOnce() -> Sharing,
+        equal: impl FnOnce() -> bool,
+    ) -> Step {
+        if pair.1 == pair.2 {
+            return Step::Same;
+        }
+        let recurs = large && sharing().recurs();
+        if recurs && self.proven.contains(&pair) {
+            return Step::Same;
+        }
+        let same = equal();
+        if same && recurs {
+            self.proven.insert(pair);
+        }
+        Step::of(same)
+    }
+
+    /// Two arrays: unequal unless alike in weight, depth (both cached) and length; then the same storage, a pair that
+    /// can recur already proven equal, or opened.
+    fn array(&mut self, open: &mut Vec<Frame<'a>>, a: &'a Array, b: &'a Array, place: At) -> Step {
+        if a.weight != b.weight || a.depth != b.depth {
+            return Step::Differ;
+        }
+        let (x, y) = (a.items(), b.items());
+        if x.len() != y.len() {
+            return Step::Differ;
+        }
+        let pair = (Kind::Array, a.address(), b.address());
+        if pair.1 == pair.2 {
+            return Step::Same;
+        }
+        let sharing = place.sharing(|| a.shared(), || b.shared());
+        let record = sharing.recurs().then_some(pair);
+        if record.is_some_and(|pair| self.proven.contains(&pair)) {
+            return Step::Same;
+        }
+        open.push(Frame::Items { a: x.iter(), b: y.iter(), sharing, record });
+        Step::Opened
+    }
+
+    /// Two maps, as [`Seen::array`]: their lengths first (cached in the map), then weights and depths (cached in their
+    /// roots).
+    fn map(&mut self, open: &mut Vec<Frame<'a>>, a: &'a Map, b: &'a Map, place: At) -> Step {
+        if a.len() != b.len() || a.weight() != b.weight() || a.depth() != b.depth() {
+            return Step::Differ;
+        }
+        let pair = (Kind::Map, a.address(), b.address());
+        if pair.1 == pair.2 {
+            return Step::Same;
+        }
+        let sharing = place.sharing(|| a.shared(), || b.shared());
+        let record = sharing.recurs().then_some(pair);
+        if record.is_some_and(|pair| self.proven.contains(&pair)) {
+            return Step::Same;
+        }
+        let (a, b) = (self.entries_a.open(a), self.entries_b.open(b));
+        open.push(Frame::Entries { a, b, sharing, record });
+        Step::Opened
     }
 }
 
@@ -1443,5 +1638,138 @@ mod decimal_tests {
                 assert_eq!(Value::decimal(&n, scale).ok(), general, "{} / 10^{scale}", n.bits());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod equality_tests {
+    #![allow(clippy::unwrap_used, clippy::panic, clippy::arithmetic_side_effects, reason = "tests fail by panicking")]
+
+    use alloc::string::ToString;
+    use alloc::vec;
+
+    use super::{At, Comparison, Map, Step, Text, Value};
+
+    /// Whether `a` and `b` are equal, and how many pairs the comparison recorded.
+    fn compared(a: &Value, b: &Value) -> (bool, usize) {
+        let mut c = Comparison::default();
+        let equal = match c.seen.step(&mut c.open, a, b, At::Root) {
+            Step::Differ => false,
+            Step::Same => true,
+            Step::Opened => c.finish(),
+        };
+        (equal, c.seen.proven.len())
+    }
+
+    fn array(items: alloc::vec::Vec<Value>) -> Value {
+        Value::array(items).unwrap()
+    }
+
+    /// `[x, x]` nested `k` deep over `leaf`.
+    fn doubled(leaf: Value, k: usize) -> Value {
+        (0..k).fold(leaf, |v, _| array(vec![v.clone(), v]))
+    }
+
+    /// A binary tree of `depth` levels over copies of `leaf`, every node its own allocation.
+    fn tree(leaf: &dyn Fn() -> Value, depth: usize) -> Value {
+        if depth == 0 { leaf() } else { array(vec![tree(leaf, depth - 1), tree(leaf, depth - 1)]) }
+    }
+
+    /// `{k0: .., k1: ..}` over two subtrees, `depth` levels.
+    fn map_tree(leaf: &dyn Fn() -> Value, depth: usize) -> Value {
+        if depth == 0 {
+            leaf()
+        } else {
+            Value::map([("k0".to_string(), map_tree(leaf, depth - 1)), ("k1".to_string(), map_tree(leaf, depth - 1))])
+                .unwrap()
+        }
+    }
+
+    #[test]
+    fn nothing_unshared_is_recorded() {
+        let long = "x".repeat(100);
+        let leaves: [&dyn Fn() -> Value; 4] = [
+            &|| Value::int(7),
+            &|| Value::integer(num_bigint::BigInt::from(1) << 1000).unwrap(),
+            &|| Value::text(long.as_str()),
+            &|| Value::bytes(long.as_bytes()),
+        ];
+        for leaf in leaves {
+            let (a, b) = (tree(leaf, 8), tree(leaf, 8));
+            assert_eq!(compared(&a, &b), (true, 0), "unshared trees");
+            // the roots' other owners do not count: each root is reached once
+            let (a2, b2) = (a.clone(), b.clone());
+            assert_eq!(compared(&a2, &b2), (true, 0), "roots with other owners");
+            let (c, d) = (map_tree(leaf, 6), map_tree(leaf, 6));
+            assert_eq!(compared(&c, &d), (true, 0), "unshared map trees");
+        }
+        let other = array(vec![
+            tree(&|| Value::int(7), 7),
+            array(vec![tree(&|| Value::int(7), 6), {
+                let differs = tree(&|| Value::int(7), 6);
+                let Value::Array(x) = &differs else { panic!("an array") };
+                let mut items = x.items().to_vec();
+                items[1] = tree(&|| Value::int(8), 5);
+                array(items)
+            }]),
+        ]);
+        assert_eq!(compared(&tree(&|| Value::int(7), 8), &other), (false, 0), "differing in the last leaf");
+    }
+
+    #[test]
+    fn a_doubled_dag_records_one_pair_a_level_below_the_root() {
+        for k in [1usize, 2, 10, 60] {
+            let (a, b) = (doubled(Value::int(1), k), doubled(Value::int(1), k));
+            // the levels k - 1 down to 1 are arrays held twice on both sides; the root and the small leaves are not kept
+            assert_eq!(compared(&a, &b), (true, k - 1), "doubled {k}");
+            let long = || Value::text("y".repeat(64));
+            let (a, b) = (doubled(long(), k), doubled(long(), k));
+            assert_eq!(compared(&a, &b), (true, k), "doubled {k} over a large text: the leaf pair too");
+        }
+    }
+
+    /// `[[c, c], [c, c]]` with two distinct inner arrays: each held once, `c` held four times.
+    fn alternating(c: Value) -> Value {
+        array(vec![array(vec![c.clone(), c.clone()]), array(vec![c.clone(), c])])
+    }
+
+    #[test]
+    fn sharing_on_alternate_levels_of_each_side_is_still_recorded() {
+        // a: shared at even depths from 2, held once at odd ones; b the other way round, as [s, s] over the same
+        // construction one level shorter. Their payloads are never both multiply owned at one pair, so only the
+        // inherited sharing keeps this from 2^60 node pairs.
+        let levels = 30;
+        let leaf = Value::int(1);
+        let even = (0..levels).fold(leaf.clone(), |v, _| alternating(v));
+        let half = (0..levels - 1).fold(array(vec![leaf.clone(), leaf]), |v, _| alternating(v));
+        let odd = array(vec![half.clone(), half]);
+        assert_eq!(even.weight(), odd.weight(), "the same tree");
+        // depths 2 to 2 * levels - 1 hold two distinct pairs each, all reached under sharing on both sides
+        assert_eq!(compared(&even, &odd), (true, 4 * levels - 4));
+        assert_eq!(compared(&odd, &even), (true, 4 * levels - 4));
+        let half = (0..levels - 1).fold(array(vec![Value::int(1), Value::int(2)]), |v, _| alternating(v));
+        let differing = array(vec![half.clone(), half]);
+        assert!(!compared(&even, &differing).0, "a differing leaf");
+    }
+
+    /// `[{a: v, b: 0, c: 0}, {a: v, b: 0, c: 1}]`: the second map is the first updated, so they share the node that
+    /// holds `v`, and `v` has that node as its one owner.
+    fn through_a_shared_node(v: Value) -> Value {
+        let zero = Value::int(0);
+        let m = Map::new([("a".to_string(), v), ("b".to_string(), zero.clone()), ("c".to_string(), zero)]).unwrap();
+        let updated = m.updated(Text::from("c"), Value::int(1)).unwrap();
+        array(vec![Value::Map(m), Value::Map(updated)])
+    }
+
+    #[test]
+    fn a_map_node_shared_by_two_maps_is_recorded_under() {
+        let k = 60;
+        let (a, b) = ((0..k).fold(Value::int(5), |v, _| through_a_shared_node(v)), {
+            (0..k).fold(Value::int(5), |v, _| through_a_shared_node(v))
+        });
+        // below the top two maps, each level's array and two maps are reached through a shared node on both sides
+        assert_eq!(compared(&a, &b), (true, 3 * (k - 1)));
+        let c = (0..k).fold(Value::int(6), |v, _| through_a_shared_node(v));
+        assert!(!compared(&a, &c).0, "a differing leaf");
     }
 }
