@@ -1,5 +1,7 @@
 package xyz.kd5ujc.core.canonical
 
+import cats.Show
+
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.numerics.Ratio
 import xyz.kd5ujc.test.fixture
@@ -13,7 +15,10 @@ import weaver.scalacheck.{CheckConfig, Checkers}
 /**
  * [[CanonicalValue.same]] against the case classes' derived equality (`==`), which it replaces in the JLVM, and against
  * the canonical encoding, which is the identity of a value: on pairs built apart that are equal, that differ in a few
- * places, that share parts, and that differ in kind.
+ * places, that share parts, that differ in kind, and that were built through different paths. `same` tells containers
+ * apart by the weights and depths they cached when they were built, so every path that builds one must cache what the
+ * others do for an equal value; and it reads two maps' entries in step, so every [[KeyOrder]] must order them alike.
+ * Its stack is checked in [[SameStackSuite]].
  */
 object SameSuite extends SimpleIOSuite with Checkers {
 
@@ -102,14 +107,14 @@ object SameSuite extends SimpleIOSuite with Checkers {
   }
 
   pureTest("the changed pairs hold both outcomes, so the property above tests differences as well as equality") {
+    // a fixed seed, so the counts are exact: a change to the generator that shifts them shows here
     val sample = Gen.listOfN(2000, twins(4, 0.15)).apply(Gen.Parameters.default, Seed(20261211L)).getOrElse(Nil)
     val equal = sample.count { case (a, b) => a == b }
     val containers = sample.count { case (a, _) => a.depth > 0 }
     expect
       .same(2000, sample.size)
-      .and(expect(equal >= 400, s"only $equal of 2000 pairs are equal"))
-      .and(expect(equal <= 1600, s"$equal of 2000 pairs are equal"))
-      .and(expect(containers >= 400, s"only $containers of 2000 pairs hold a container"))
+      .and(expect.same(1427, equal))
+      .and(expect.same(823, containers))
   }
 
   /** `[acc, acc]` `n` times from `leaf`: a value of weight about 2^n held in n + 1 nodes. */
@@ -182,11 +187,180 @@ object SameSuite extends SimpleIOSuite with Checkers {
       .reduce(_ and _)
   }
 
-  pureTest("a chain as deep as a value may be compares on an ordinary stack") {
-    def chain(leaf: CanonicalValue) = (1 to CanonicalValue.MaxDepth).foldLeft(leaf)((v, _) => arr(v))
+  pureTest("containers whose weights saturate are told apart by their elements, not by the weights they cached") {
+    // weight about 3 * 2^64 in 65 nodes, past the most a weight holds; it is only ever compared with itself, one object
+    val d = doubled(64, arr(CInt(1)))
+    val wide = CanonicalGens.int(BigInt(2).pow(100))
+    val (one, other, oneAgain) = (arr(d, CInt(1)), arr(d, wide), arr(d, CInt(1)))
+    val ones = obj("d" -> d, "x" -> CInt(1))
+    val wides = obj("d" -> d, "x" -> wide)
+    // `updated` recounts a saturated weight rather than adjusting it
+    val updated = CanonicalValue.updated(ones, t("x"), wide).fixture
+    val pairs = List((one, other, false), (one, oneAgain, true), (ones, wides, false), (wides, updated, true), (ones, updated, false))
     expect
-      .same(true, CanonicalValue.same(chain(CInt(1)), chain(CInt(1))))
-      .and(expect.same(false, CanonicalValue.same(chain(CInt(1)), chain(CInt(2)))))
-      .and(expect.same(CanonicalValue.MaxDepth, chain(CInt(1)).depth))
+      .same(Weight.Max, d.weight)
+      .and(expect.same(List.fill(6)(Weight.Max), List(one, other, oneAgain, ones, wides, updated).map(_.weight)))
+      .and(expect.same(List(2L, 1L), List(wide.weight, CInt(1).weight)))
+      .and(pairs.map {
+        case (a, b, equal) =>
+          expect.same(equal, CanonicalValue.same(a, b)).and(expect.same(equal, CanonicalValue.same(b, a))).and(expect.same(equal, a == b))
+      }
+        .reduce(_ and _))
+  }
+
+  /** How a test builds an array again: through one of the paths that make one. */
+  private enum ArrayPath {
+
+    /** [[CanonicalValue.array]] of the elements as they are. */
+    case Built
+
+    /** Of a vector grown by appending each element, or by prepending each from the last: other trees beneath. */
+    case Appended, Prepended
+
+    /** Of a vector sliced out of a longer one, which keeps the longer one's tree. */
+    case Sliced
+
+    /** The decoder's own constructor. */
+    case Decoded
+  }
+
+  /** How a test builds a map again: through one of the paths that make one, each of which caches its weight its own way. */
+  private enum MapPath {
+
+    /** [[CanonicalValue.map]], which measures each key; in [[KeyOrder.Default]], or in a counting order. */
+    case Built, Counting
+
+    /** `textKeyed`, which takes each key's weight from its text; in [[KeyOrder.Default]], or in a counting order. */
+    case TextKeyed, CountingTextKeyed
+
+    /** The decoder's own constructor, which takes each key's weight from its text too. */
+    case Decoded
+
+    /** `updated` one entry at a time from the empty map, adding to the weight. */
+    case Updated
+
+    /** Built with an entry more, which `removed` then takes away, subtracting from the weight. */
+    case Removed
+
+    /** Every value replaced by `updated`, then put back: an entry's weight taken away and added at once. */
+    case Restored
+
+    /** `merged` from halves around the empty map, which measures every key again; or over a map of other values, in a counting order. */
+    case Merged, CountingMerged
+
+    /** `trustedMap`, for the library's own records, which measures every key again. */
+    case Trusted
+  }
+
+  private given Show[ArrayPath] = Show.fromToString
+
+  private def throughArray(path: ArrayPath, items: Vector[CanonicalValue]): CanonicalValue = path match {
+    case ArrayPath.Built     => CanonicalValue.array(items).fixture
+    case ArrayPath.Appended  => CanonicalValue.array(items.foldLeft(Vector.empty[CanonicalValue])(_ :+ _)).fixture
+    case ArrayPath.Prepended => CanonicalValue.array(items.foldRight(Vector.empty[CanonicalValue])(_ +: _)).fixture
+    case ArrayPath.Sliced =>
+      val pad = Vector.fill(70)(CNull: CanonicalValue)
+      CanonicalValue.array((pad ++ items ++ pad).slice(pad.size, pad.size + items.size)).fixture
+    case ArrayPath.Decoded => CanonicalValue.decodedArray(items)
+  }
+
+  /** A map of `entries`, whose keys are unique and whose values are not null, as a map's entries are. */
+  private def throughMap(path: MapPath, entries: Vector[(String, CanonicalValue)]): CanonicalValue = {
+    val texts = entries.map { case (k, v) => t(k) -> v }
+    def put(m: CMap, kvs: Vector[(CText, CanonicalValue)]): CMap = kvs.foldLeft(m) {
+      case (acc, (k, v)) => CanonicalValue.updated(acc, k, v).fixture
+    }
+    path match {
+      case MapPath.Built             => CanonicalValue.map(entries).fixture
+      case MapPath.Counting          => new CountingKeys().map(entries).fixture
+      case MapPath.TextKeyed         => CanonicalValue.textKeyed(texts).fixture
+      case MapPath.CountingTextKeyed => CanonicalValue.textKeyed(texts, new CountingKeys).fixture
+      case MapPath.Decoded           => CanonicalValue.decodedMap(texts, KeyOrder.Default)
+      case MapPath.Updated           => put(CanonicalValue.EmptyMap, texts)
+      case MapPath.Removed           =>
+        // a key longer than any of the map's, so none of them
+        val extra = t("~" * (entries.map(_._1.length).maxOption.getOrElse(0) + 1))
+        CanonicalValue.removed(obj((entries :+ (extra.value -> CInt(7)))*), extra)
+      case MapPath.Restored => put(put(obj(entries*), texts.map { case (k, _) => k -> CBytes(ByteVector.fill(9)(1)) }), texts)
+      case MapPath.Merged =>
+        val (l, r) = entries.splitAt(entries.size / 2)
+        CanonicalValue.merged(Vector(obj(l*), CanonicalValue.EmptyMap, obj(r*)))
+      case MapPath.CountingMerged =>
+        CanonicalValue.merged(Vector(obj(entries.map { case (k, _) => k -> CInt(0) }*), obj(entries*)), new CountingKeys)
+      case MapPath.Trusted => CanonicalValue.trustedMap(entries.toList)
+    }
+  }
+
+  /** `v` with every container built again, each through a path chosen at random: a value equal to `v`. */
+  private def rebuilt(v: CanonicalValue): Gen[CanonicalValue] = v match {
+    case CArray(items) =>
+      Gen
+        .zip(Gen.sequence[Vector[CanonicalValue], CanonicalValue](items.map(rebuilt)), Gen.oneOf(ArrayPath.values.toSeq))
+        .map { case (built, path) => throughArray(path, built) }
+    case CMap(entries) =>
+      val kvs = entries.toVector
+      Gen
+        .zip(Gen.sequence[Vector[CanonicalValue], CanonicalValue](kvs.map { case (_, x) => rebuilt(x) }), Gen.oneOf(MapPath.values.toSeq))
+        .map { case (built, path) => throughMap(path, kvs.map(_._1).zip(built)) }
+    case s: Scalar => Gen.const(s)
+  }
+
+  /**
+   * [[agrees]] for two values that may have been built through different paths, and, when they are equal, that they
+   * cached the same weight and depth: `same` reads those first and takes a difference in either for a difference.
+   */
+  private def across(a: CanonicalValue, b: CanonicalValue) =
+    agrees(a, b).and(
+      if (a == b) expect.same(a.weight, b.weight).and(expect.same(a.depth, b.depth))
+      else success
+    )
+
+  test("a value whose every container is built again through another path is the same value, and caches the same weight and depth") {
+    forall(CanonicalGens.value(4).flatMap(v => rebuilt(v).map(v -> _))) {
+      case (v, r) =>
+        val bytes = encoded(r)
+        val decoded = Cbor.decode(bytes).fixture
+        val decodedCounting = Cbor.decode(bytes, CanonicalValue.MaxDepth, new CountingKeys).fixture
+        val mapped = CanonicalValue.mapScalars(r)(identity)
+        expect(r == v, "a value built again is equal to it")
+          .and(across(v, r))
+          .and(across(r, decoded))
+          .and(across(v, decodedCounting))
+          .and(across(v, mapped))
+          .and(across(decoded, mapped))
+    }
+  }
+
+  test("a JSON value parsed from its rendering, in either order, is the same value as one built through other paths") {
+    forall(CanonicalGens.jsonValue(4).flatMap(v => rebuilt(v).map(v -> _))) {
+      case (v, r) =>
+        val text = CanonicalJson.render(r).fixture
+        val parsed = CanonicalJson.parse(text).fixture
+        val parsedCounting = CanonicalJson.parse(text, CanonicalJson.MaxScale, new CountingKeys).fixture
+        expect(parsed == v, "a value parsed from its rendering is equal to it")
+          .and(across(v, parsed))
+          .and(across(r, parsedCounting))
+          .and(across(parsed, parsedCounting))
+    }
+  }
+
+  test("pairs that differ in a few places, each built again through other paths, agree with the derived equality") {
+    forall(twins(4, 0.15).flatMap { case (a, b) => Gen.zip(rebuilt(a), rebuilt(b)).map { case (ra, rb) => (a, b, ra, rb) } }) {
+      case (a, b, ra, rb) => across(ra, rb).and(across(a, rb)).and(across(ra, b))
+    }
+  }
+
+  test("arrays of up to 300 integers built through any two paths are the same, and differ where one element does") {
+    val path = Gen.oneOf(ArrayPath.values.toSeq)
+    forall(Gen.zip(Gen.choose(0, 300), Gen.choose(0, 299), path, path)) {
+      case (n, at, p, q) =>
+        val ints = Vector.tabulate[CanonicalValue](n)(j => CInt(j.toLong))
+        val (a, b) = (throughArray(p, ints), throughArray(q, ints))
+        val changed = throughArray(q, if (at < n) ints.updated(at, CInt(-1)) else ints)
+        across(a, b)
+          .and(expect.same(true, CanonicalValue.same(a, b)))
+          .and(across(a, changed))
+          .and(expect.same(at >= n, CanonicalValue.same(a, changed)))
+    }
   }
 }
