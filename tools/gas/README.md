@@ -43,8 +43,14 @@ baseline's building of the trees on Rust locally (`==` 512 times at depths 14 an
 `false`. Its JVM jobs are indicative only, as walk-order's are (locally, at 64 evaluations each, in 4 rounds at the
 reference heap, every round of 6 of its 16 rows was rejected, nearly all for collections, and at 12 GiB of 1).
 `layout-result` encodes a binary tree of depth 17 built that way, in order and shuffled, as a result, beside the nested
-arrays `resultByte` was priced on; on the JVM the copying collector re-lays the tree, which survives from its one
-evaluation to its encodings, so only Rust's jobs time it shuffled.
+arrays `resultByte` was priced on. Neither backend gives converged evidence for it under the current protocol. On
+Rust, the reference's baseline after a nested row's batches rises above its clean level, so most processes accept no
+round of the four nested rows, the chains row `resultByte` was priced on among them (hosted run 49000598006: 13 of 16
+jobs refused, each row priced in 20 to 43 of 48 processes). The JVM prices every process but flags every row
+unconverged (its baselines disagree, or its clean level is above them), and its copying collector re-lays the tree,
+which survives from its one evaluation to its encodings, so it never encodes a shuffled layout. In that run, the
+highest reading of any process stayed under the charge on both backends: on Rust 0.83 of it for the level-built
+chains and 0.61 for the shuffled tree, on the JVM 0.96 for the chains and 0.20 for the tree.
 `shape.py --verify` checks that every suite's names are in an
 export, each once. Each suite case names the outcome its check must print (`shape.py --outcomes`): `ok`, or `false`
 for a comparison whose answer is false by design, as a needle's against its near-copies; `job.sh` and

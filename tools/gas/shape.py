@@ -267,9 +267,10 @@ SUITES = {
         *(('intersect', f'[x] in [y], {built(16, how)}, {LAYOUT_DEDUPLICATIONS} times') for how in Layout)),
     # one value encoded as a node returns it, laid out three ways: a binary tree of depth 17 a program builds a level at
     # a time, its children in order or shuffled, beside the nested arrays resultByte was priced on (1024 chains of 250,
-    # decoded and built a level at a time), after two flat rows that settle the process. Rust's jobs are the evidence:
-    # the JVM's copying collector re-lays the tree, which survives from its one evaluation to its encodings, in its own
-    # order
+    # decoded and built a level at a time), after two flat rows that settle the process. Neither backend converges on
+    # it under the current protocol: on Rust the reference's baseline after its nested rows rises above its clean
+    # level, so most processes accept no round of them; the JVM prices them but flags them unconverged, and its copying
+    # collector re-lays the tree, which survives from its one evaluation to its encodings, in its own order
     Suite.LAYOUT_RESULT: named('resultByte', Work.ENCODE_RESULT, tuple(f'encode result: {v}' for v in (
         '262,144 small integers', '262,144 nulls', '1024 chains of 250 nested arrays',
         '1024 chains of 250 nested arrays, built a level at a time',
