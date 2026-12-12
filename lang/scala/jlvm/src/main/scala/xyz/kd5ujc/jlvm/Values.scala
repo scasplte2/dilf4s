@@ -247,7 +247,8 @@ object Values {
       // no overflow: a weight past the ceiling is the ceiling, which budgets past the ceiling all the same
       Cbor
         .encodeWithin(v, v.weight.min(Cbor.MaxEncodedBytes) * Cbor.EncodingPerWeight)
-        // the encoding's own array, copied once if the encoder's is longer: the key reads it in place
+        // the key reads one whole array in place, so the encoding is copied out of the encoder's array, which is sized
+        // by the weight and is usually the longer
         .map(e => SortKey(rank, v, ByteVector.view(e.toArrayUnsafe)))
     v match {
       case CNull        => SortKey(0, v, ByteVector.empty).asRight
