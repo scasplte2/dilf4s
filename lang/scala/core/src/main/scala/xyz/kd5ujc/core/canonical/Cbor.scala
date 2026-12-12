@@ -211,7 +211,7 @@ object Cbor {
   private def element(f: Filling, v: CanonicalValue): Filling =
     v match {
       case a: CArray if a.values.size <= ReadByIndex => filledAt(f.head(4, a.values.size.toLong), a.values, 0)
-      case i: CInt if i.value.bitLength < 64         => filledLong(f, i.value.toLong)
+      case i: CInt if i.value.isValidLong            => filledLong(f, i.value.toLong)
       case _                                         => filled(f, v)
     }
 
@@ -416,11 +416,13 @@ object Cbor {
   }
 
   /**
-   * An integer, as [[integer]] writes it, its range told by its bit length (a field of the number, read without
-   * comparing it to another): below 64 bits it is a `Long`, and a magnitude below 2^64 has at most 64.
+   * An integer, as [[integer]] writes it. One held as a `Long` is told by `isValidLong`, a field test for it, small
+   * enough to compile into its caller whatever else the process has run (`bitLength` is not, once the process has met
+   * many kinds of value). A wider one, which `isValidLong` compares with `Long.MinValue` once, is ranged by its bit
+   * length: a magnitude below 2^64 has at most 64 bits.
    */
   private def filledInteger(f: Filling, n: BigInt): Filling =
-    if (n.bitLength < 64) filledLong(f, n.toLong)
+    if (n.isValidLong) filledLong(f, n.toLong)
     else if (n.signum >= 0) { if (n.bitLength == 64) f.head(0, n.toLong) else filledBignum(f, TagPositiveBignum, n) }
     else {
       val m = -1 - n
