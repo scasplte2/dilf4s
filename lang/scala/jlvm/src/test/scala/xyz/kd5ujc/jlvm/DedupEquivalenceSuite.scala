@@ -5,20 +5,22 @@ import java.nio.ByteBuffer
 import cats.Show
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue}
+import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue, Cbor}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.numerics.Ratio
 import xyz.kd5ujc.test.fixture
 
 import org.scalacheck.Gen
 import scodec.bits.ByteVector
-import weaver.SimpleIOSuite
 import weaver.scalacheck.{CheckConfig, Checkers}
+import weaver.{Expectations, SimpleIOSuite}
 
 /**
  * `unique` and `intersect` give what they gave before their keys were written by the encoder's own walk and read in
  * place. A key's bytes are the old key's: its payload's length, its kind, and its payload, a number's or collection's
- * being its canonical encoding (`Cbor.encode`). The index finds the first bit two keys differ at, and counts the
+ * being its canonical encoding (`Cbor.encode`). The key and `Cbor.encode` are written by the same walk, so that payload
+ * is also checked by the decoder, which accepts only a canonical encoding: it decodes, read back from the key, to the
+ * value. The index finds the first bit two keys differ at, and counts the
  * bytes it reads doing so, as the byte-at-a-time comparison did. And the operations keep first occurrences, and test
  * membership, by structural equality, on nested values: shared and built apart, maps and arrays, with duplicates and
  * near-copies, as deep as a value may be.
@@ -158,9 +160,18 @@ object DedupEquivalenceSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Right(CBool(ys.forall(xs.contains))), run(Op.Intersect, arr(ys), arr(xs))))
   }
 
+  /** A number's or collection's payload, read back from its key past the length and the kind, decodes to `v`. */
+  private def decodedPayload(v: CanonicalValue, key: Vector[Int]): Expectations =
+    v match {
+      case CInt(_) | CRational(_) | CArray(_) | CMap(_) =>
+        expect.same(Right(v), Cbor.decode(ByteVector(key.drop(9).map(_.toByte))))
+      case CNull | CBool(_) | CText(_) | CBytes(_) => success
+    }
+
   test("a key's bytes are the old key's: its length, its kind, and the encoding of a number or collection") {
     forall(value(4)) { v =>
-      expect.same(Right(oldKey(v)), Values.sortKey(v).map(k => bytesOf(k.radix)))
+      val key = Values.sortKey(v).map(k => bytesOf(k.radix))
+      expect.same(Right(oldKey(v)), key).and(key.fold(_ => success, decodedPayload(v, _)))
     }
   }
 
