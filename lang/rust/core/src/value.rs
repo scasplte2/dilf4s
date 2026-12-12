@@ -18,9 +18,9 @@
 //! - anything that expands a value ([`crate::cbor::encode`], [`crate::json::render_within`], hashing, commitments, decoding
 //!   into typed models) costs O(weight), not O(memory): bound the weight of a value not known to be small first, or
 //!   use the budgeted [`crate::cbor::encode_within`] and [`crate::cbor::encoded_len_within`];
-//! - equality never walks a part of weight 2^16 or more twice: it records such pairs once proven equal and skips them
-//!   when they recur, so it costs at most a walk of the expanded values, and a DAG at most O(2^16) per element of each
-//!   distinct such pair, whatever its weight;
+//! - equality never compares a pair of parts of weight 2^16 or more twice: it records such pairs once proven equal and
+//!   skips them when they recur, so it costs at most a walk of the expanded values, and a DAG at most O(2^16) per
+//!   element of each distinct such pair, whatever its weight;
 //! - [`fmt::Debug`] shows at most [`DEBUG_BUDGET`] units of weight and [`DEBUG_DEPTH`] levels, and elides the rest as `…`.
 //!
 //! Values decoded from bytes are trees, not shared, so their weight is bounded by their input: every canonical
@@ -116,7 +116,7 @@ pub(crate) fn bit_length(n: &BigInt) -> u64 {
 
 /// A canonical value.
 ///
-/// Cloning is O(1), comparing never walks a heavy shared part twice, and formatting is budgeted: see the [module
+/// Cloning is O(1), comparing never walks a pair of heavy parts twice, and formatting is budgeted: see the [module
 /// documentation](self). No walk of it recurses by its depth or size (see [`MAX_DEPTH`]).
 #[derive(Clone)]
 pub enum Value {
