@@ -58,14 +58,11 @@ object ValueCommitment {
    * names the limit as applied. A byte string's commitment is its bytes and the tag; any other value's body is budgeted
    * a byte short, for the tag.
    */
-  def bytesWithin(v: CanonicalValue, maxBytes: Long): Either[Cbor.TooLarge, ByteVector] = {
-    val limit = Cbor.budget(maxBytes)
-    val refused = Cbor.TooLarge(limit)
+  def bytesWithin(v: CanonicalValue, maxBytes: Long): Either[Cbor.TooLarge, ByteVector] =
     v match {
-      case CanonicalValue.CBytes(b) => Either.cond(b.size < limit, FlatBytes(ByteVector(BytesTag) ++ b), refused)
-      case other =>
-        if (limit == 0) Left(refused)
-        else Cbor.encodeAfter(CborTag.toInt, other, limit - 1).leftMap(_ => refused)
+      case CanonicalValue.CBytes(b) =>
+        val limit = Cbor.budget(maxBytes)
+        Either.cond(b.size < limit, FlatBytes(ByteVector(BytesTag) ++ b), Cbor.TooLarge(limit))
+      case other => Cbor.encodeAfter(CborTag.toInt, other, maxBytes)
     }
-  }
 }

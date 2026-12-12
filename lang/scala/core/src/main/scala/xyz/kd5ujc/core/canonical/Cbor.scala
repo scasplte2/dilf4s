@@ -113,11 +113,18 @@ object Cbor {
   }
 
   /**
-   * The byte `prefix`, then `value`'s encoding, if the encoding is at most `maxBytes` long, with the bounds and refusal
-   * of [[encodeWithin]], whose walk writes it: nothing is written, the prefix included, unless the whole encoding fits.
+   * The byte `prefix`, then `value`'s encoding, if the two are at most `maxBytes` long (as applied, [[budget]]), with the
+   * bounds of [[encodeWithin]], whose walk writes it: the encoding is budgeted a byte short, for the prefix, and past
+   * that, [[TooLarge]] with the limit as applied to the whole, before a byte is written, the prefix included. So the
+   * output never outgrows [[MaxEncodedBytes]].
    */
-  private[kd5ujc] def encodeAfter(prefix: Int, value: CanonicalValue, maxBytes: Long): Either[TooLarge, FlatBytes] =
-    fits(value, maxBytes).map(measured => filled(Filling.kept(1L + measured.getOrElse(firstArray(value))).byte(prefix), value).ended)
+  private[kd5ujc] def encodeAfter(prefix: Int, value: CanonicalValue, maxBytes: Long): Either[TooLarge, FlatBytes] = {
+    val max = budget(maxBytes)
+    fits(value, max - 1L).bimap(
+      _ => TooLarge(max),
+      measured => filled(Filling.kept(1L + measured.getOrElse(firstArray(value))).byte(prefix), value).ended
+    )
+  }
 
   /**
    * Whether `value`'s encoding is at most `maxBytes` long (as applied): from the weight alone when it is over the limit

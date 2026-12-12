@@ -24,7 +24,7 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
   private def absorbed(v: CanonicalValue, maxBytes: Long): Either[Cbor.TooLarge, Absorbed] =
     Cbor.sourceWithin(v, maxBytes).map(Absorbed.of(_, Hasher.Window))
 
-  /** The byte 0x01, then `v`'s encoding, within `maxBytes` (a value commitment's, merkle.md §2). */
+  /** The byte 0x01, then `v`'s encoding, the two within `maxBytes` (a value commitment's, merkle.md §2). */
   private def tagged(v: CanonicalValue, maxBytes: Long): Either[Cbor.TooLarge, ByteVector] = Cbor.encodeAfter(0x01, v, maxBytes)
 
   // every kind of node, a text past ASCII, a wide integer and a rational, a map with keys to sort
@@ -83,10 +83,10 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Left(Cbor.TooLarge(1000)), absorbed(long, 1000L)))
       .and(expect.same(Right(Absorbed(longBytes, Vector(512, 491))), absorbed(long, 1003L)))
       .and(expect.same(Left(Cbor.TooLarge(10)), absorbed(sample, 10L)))
-      .and(expect.same(Left(Cbor.TooLarge(4)), tagged(wide, 4L)))
-      .and(expect.same(Right(ByteVector(0x01, 0x1a, 0xff, 0xff, 0xff, 0xff)), tagged(wide, 5L)))
-      .and(expect.same(Left(Cbor.TooLarge(1002)), tagged(long, 1002L)))
-      .and(expect.same(Right(0x01.toByte +: longBytes), tagged(long, 1003L)))
+      .and(expect.same(Left(Cbor.TooLarge(5)), tagged(wide, 5L)))
+      .and(expect.same(Right(ByteVector(0x01, 0x1a, 0xff, 0xff, 0xff, 0xff)), tagged(wide, 6L)))
+      .and(expect.same(Left(Cbor.TooLarge(1003)), tagged(long, 1003L)))
+      .and(expect.same(Right(0x01.toByte +: longBytes), tagged(long, 1004L)))
   }
 
   pureTest("a host's lazy byte string of Long.MaxValue bytes weighs Long.MaxValue, and is refused before anything is written") {
@@ -110,7 +110,23 @@ object EncodeWithinSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Left(Cbor.TooLarge(1000)), tagged(trailing, 1000L)))
       .and(expect.same(Left(Cbor.TooLarge((length - 1).toInt)), absorbed(trailing, length - 1)))
       .and(expect.same(Right(Vector.fill(2048)(512) :+ 7), absorbed(trailing, length).map(_.calls)))
-      .and(expect.same(Right(1L + length), tagged(trailing, length).map(_.size)))
+      .and(expect.same(Left(Cbor.TooLarge(length.toInt)), tagged(trailing, length)))
+      .and(expect.same(Right(1L + length), tagged(trailing, length + 1).map(_.size)))
+  }
+
+  pureTest("a prefix counts against the limit: it and the encoding are refused together, with the limit as applied") {
+    // a lazy byte string whose encoding (a 5-byte head, then 2^31 - 14 bytes) is exactly the ceiling: it fits alone, but
+    // not after a prefix, and is refused before anything is allocated
+    val atCeiling = CBytes(ByteVector.low(Cbor.MaxEncodedBytes.toLong - 5))
+    expect
+      .same(Left(Cbor.TooLarge(0)), tagged(CNull, 0L))
+      .and(expect.same(Left(Cbor.TooLarge(1)), tagged(CNull, 1L)))
+      .and(expect.same(Right(ByteVector(0x01, 0xf6)), tagged(CNull, 2L)))
+      .and(expect.same(Right(ByteVector(0x01, 0xf6)), tagged(CNull, Long.MaxValue)))
+      .and(expect.same(Left(Cbor.TooLarge(0)), tagged(CNull, -1L)))
+      .and(expect.same(Right(Cbor.MaxEncodedBytes.toLong), Cbor.encodedLengthWithin(atCeiling, Cbor.MaxEncodedBytes)))
+      .and(expect.same(Left(Cbor.TooLarge(Cbor.MaxEncodedBytes)), tagged(atCeiling, Cbor.MaxEncodedBytes)))
+      .and(expect.same(Left(Cbor.TooLarge(Cbor.MaxEncodedBytes)), tagged(atCeiling, Long.MaxValue)))
   }
 
   /**

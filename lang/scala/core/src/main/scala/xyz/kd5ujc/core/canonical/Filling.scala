@@ -89,9 +89,11 @@ final private[canonical] class Filling[R] private (mode: Filling.Mode[R], curren
     }
 
   /**
-   * The state once `current` is full: kept, with a new array of at least `needed` bytes, as long as all before it (the
-   * writer has checked that the whole encoding fits within `Cbor.MaxEncodedBytes`, so no array outgrows the JVM's), or
-   * passed to the hash and written again from its start.
+   * The state once `current` is full: kept, with a new array of at least `needed` bytes, as long as all before it, or
+   * passed to the hash and written again from its start. Keeping needs the whole output within `Cbor.MaxEncodedBytes`,
+   * so no array outgrows the JVM's: `Cbor.encodeWithin` and `Cbor.encodeAfter` check it before writing (the latter
+   * counting its prefix), and `ByteSource.toByteVector`, unchecked, builds only this library's tests' sources, far
+   * within it. Past it the next array would be empty, and a write would never end.
    */
   private def next(needed: Long): Filling[R] = {
     val written = current.position
