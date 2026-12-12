@@ -216,9 +216,13 @@ SUITES = {
         ('unique', 'data [x, y], map trees {aa, b} of depth 14, unshared'),
         ('unique', '[x, y], {aa: acc, b: acc} x17, built twice'), ('unique', 'data [x, y], 256 4096-bit integers each')),
     # equal unshared trees laid out three ways: decoded from the data (a walk's own order), and built by a program a
-    # level at a time with each parent's children taken in order or in a shuffled order (no spatial locality). On the
-    # JVM the build's collections land in the baselines, which rejects the round: at the reference heap nearly every
-    # round, so a JVM job takes a larger one (12 GiB)
+    # level at a time with each parent's children taken in order or in a shuffled order (no spatial locality). Rust's
+    # jobs are the evidence; the JVM's are indicative only. Its trees must be built fresh in every evaluation (its
+    # copying collector re-lays whatever survives, data included, in its own order), so each baseline allocates what its
+    # program does, and the young collections land in the baselines in a share of rounds that more rounds do not lower:
+    # locally all 16 of 16 at the reference heap, and 10 or 11 of 16 at 12 GiB, so ratios.py flags the rows unconverged
+    # at any heap a runner has. A collection inside a program batch also copies the trees it finds in its own order, so
+    # the JVM's shuffled ratio may read low
     Suite.WALK_ORDER: evaluated(
         ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'), ('==', 'data binary trees of depth 17, unshared'),
         *(('==', f'binary trees of depth 17 built a level at a time, children taken {how}, compared 64 times')

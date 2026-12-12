@@ -28,8 +28,12 @@ weight; `ed25519` strict and ZIP-215 verification; `equality`, `membership` and 
 `unique` and `intersect` on nested values (`EqualityCases`: shared DAGs a program builds, unshared values decoded from
 the data, near-copies differing only in their last leaf, and the ownership patterns Rust's equality memo meets), each
 after two flat calibration rows that settle the process, and `walk-order` equal trees laid out in a walk's order or out
-of it (on the JVM the trees' build collects in the baselines, which rejects the round: at the reference heap nearly
-every round, so a JVM job takes a larger heap, 12 GiB). `shape.py --verify` checks that every suite's names are in an
+of it. Rust's walk-order jobs are its evidence; the JVM's are indicative only: its trees must be built fresh in every
+evaluation (the copying collector re-lays whatever survives in its own order), so its baselines allocate what its
+programs do, and their young collections reject a share of rounds that more rounds do not lower (locally all 16 of 16
+at the reference heap, 10 or 11 of 16 at 12 GiB): `ratios.py` flags the rows unconverged at any heap a runner has. A
+collection inside a program batch also re-lays the trees it copies, so the JVM's shuffled ratio may read low.
+`shape.py --verify` checks that every suite's names are in an
 export, each once. Each suite case names the outcome its check must print (`shape.py --outcomes`): `ok`, or `false`
 for a comparison whose answer is false by design, as a needle's against its near-copies; `job.sh` and
 `campaign.py --confirm` refuse any other.
@@ -42,9 +46,9 @@ program's value (evaluated once, before anything is timed) measured as the resul
 gas; any other work is charged its adjustment, schedule v2's charge for the difference between program and baseline at
 the one rate the case's group names, so a case's measured gas over its charge is that rate's multiple. Every case's work
 is run once before anything is timed, and refused with its typed cause if it does not complete. An evaluation whose
-baseline fails is refused too, with the baseline's error, by `check` and before `measure` times anything: its gas and time
-would be a partial evaluation's, netting out less than the program's work. Each run returns a
-number read from what it built (an evaluation's gas plus a digest of its value or its error's kind, a decoded value's
+baseline fails is refused too, with the baseline's error, by `check` and before `measure` times anything: its gas and
+time would be a partial evaluation's, netting out less than the program's work. Each run returns a number read from
+what it built (an evaluation's gas plus a digest of its value or its error's kind, a decoded value's
 digest, an encoding's length and last byte, a compiled program's digest), and consumes the artifact whole (the JVM reads
 its identity hash, which needs the object itself; Rust passes it through `black_box`). On the JVM a value's or program's
 digest reads one path down it that the run's number chooses in mixed radix (an array's element at the number modulo
