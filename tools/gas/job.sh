@@ -81,7 +81,8 @@ python3 "$here/shape.py" --outcomes "$shape" > "$out/expected-outcomes"
 
 # the check asserts the exact dedup outcome (first occurrences for unique, true for intersect) and that every other work
 # completes, and prints one row per case: its exact name, in order, a whole-number charge and the outcome its shape
-# expects (`ok`, or `false` for a comparison false by design): as many rows as cases, and as many expected outcomes
+# expects (`ok`, or `false` for a comparison false by design): as many rows as cases, and as many expected outcomes. A
+# case whose baseline fails is refused (FailedBaseline): the check exits nonzero, and no row is accepted after it
 checked() {
   awk -F '\t' 'FILENAME == ARGV[1] { name[FNR] = $1; n = FNR; next } FILENAME == ARGV[2] { outcome[FNR] = $1; m = FNR; next }
     NF != 3 || $1 != name[FNR] || $2 !~ /^-?[0-9]+$/ || $3 != outcome[FNR] { bad = 1 }
