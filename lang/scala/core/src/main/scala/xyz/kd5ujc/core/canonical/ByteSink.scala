@@ -78,12 +78,14 @@ object ByteSource {
 }
 
 /**
- * An encoding written in place, the sink state of `Cbor.encodeWithin`, local to one call: bytes go into `current` from
- * its start (its position counts them), and once it is full it is kept in `full` while a new array, as long as all the
- * bytes before it, takes over. So a byte costs neither an object nor a copy, and the bytes are copied at most once, when
- * there is more than one array. The caller has checked that the whole encoding fits within `Cbor.MaxEncodedBytes`, so
- * no array outgrows the JVM's. Every array is created here, written only through this state, and leaves only in
- * [[written]], once the writer is done with it.
+ * An encoding written in place, the state `Cbor.encodeWithin` writes into, local to one call: bytes go into `current`
+ * from its start (its position counts them), and once it is full it is kept in `full` while a new array, as long as all
+ * the bytes before it, takes over. So a byte costs neither an object nor a copy, and the bytes are copied at most once,
+ * when there is more than one array. The caller has checked that the whole encoding fits within `Cbor.MaxEncodedBytes`,
+ * so no array outgrows the JVM's. Every array is created here, written only through this state, and leaves only in
+ * [[written]], once the writer is done with it. The writer calls this class's own methods, never a [[ByteSink]]: no
+ * write here goes through a call site that other sinks share. A writer uses each state once, passing on the one a write
+ * returns.
  *
  * @param full
  *   the arrays already filled, every byte of each written, the latest first
@@ -98,11 +100,37 @@ final private[canonical] class Filling private (full: List[Array[Byte]], current
       this
     } else next(1L).byte(b)
 
+  /**
+   * A CBOR head: major type `major` and `argument`, read as an unsigned 64-bit number, in its shortest form (1, 2, 3, 5
+   * or 9 bytes, the argument big-endian), written at once when the array has room for the longest.
+   */
+  def head(major: Int, argument: Long): Filling = {
+    val mt = major << 5
+    if (current.remaining < 9) Filling.bigEndian(byte(mt | Filling.info(argument)), argument, Filling.argumentBytes(argument) - 1)
+    else {
+      if (below(argument, 24)) current.put((mt | argument.toInt).toByte)
+      else if (below(argument, 0x100)) current.put((mt | 24).toByte).put(argument.toByte)
+      else if (below(argument, 0x10000)) current.put((mt | 25).toByte).putShort(argument.toShort)
+      else if (below(argument, 1L << 32)) current.put((mt | 26).toByte).putInt(argument.toInt)
+      else current.put((mt | 27).toByte).putLong(argument)
+      this
+    }
+  }
+
+  private def below(argument: Long, bound: Long): Boolean = java.lang.Long.compareUnsigned(argument, bound) < 0
+
   /** As many of `b`'s bytes from `from` on as fit in `current`, and how many that is. */
   private def take(b: FlatBytes, from: Long): Int = {
     val n = math.min(b.size - from, current.remaining.toLong).toInt
     b.copyToArray(current.array, current.position, from, n)
     current.position(current.position + n)
+    n
+  }
+
+  /** As many of `a`'s bytes from `from` on as fit in `current`, and how many that is. */
+  private def take(a: Array[Byte], from: Int): Int = {
+    val n = math.min(a.length - from, current.remaining)
+    current.put(a, from, n)
     n
   }
 
@@ -141,6 +169,53 @@ private[canonical] object Filling {
     if (end < b.size) bytes(s.next(b.size - end), b, end) else s
   }
 
+  /** `a`'s bytes from `from` on, into as many arrays as they take. */
+  @tailrec
+  def array(s: Filling, a: Array[Byte], from: Int): Filling = {
+    val end = from + s.take(a, from)
+    if (end < a.length) array(s.next((a.length - end).toLong), a, end) else s
+  }
+
+  /**
+   * The UTF-8 of well-formed text (a surrogate pair is one code point of 4 bytes) from character `i` on, a character at
+   * a time: no copy of the text, and no array besides the encoding's.
+   */
+  @tailrec
+  def utf8(s: Filling, t: String, i: Int): Filling =
+    if (i >= t.length) s
+    else {
+      val c = t.charAt(i).toInt
+      if (c < 0x80) utf8(s.byte(c), t, i + 1)
+      else if (c < 0x800) utf8(s.byte(0xc0 | (c >> 6)).byte(0x80 | (c & 0x3f)), t, i + 1)
+      else if (Character.isHighSurrogate(t.charAt(i))) {
+        val cp = Character.toCodePoint(t.charAt(i), t.charAt(i + 1))
+        utf8(s.byte(0xf0 | (cp >> 18)).byte(0x80 | ((cp >> 12) & 0x3f)).byte(0x80 | ((cp >> 6) & 0x3f)).byte(0x80 | (cp & 0x3f)), t, i + 2)
+      } else utf8(s.byte(0xe0 | (c >> 12)).byte(0x80 | ((c >> 6) & 0x3f)).byte(0x80 | (c & 0x3f)), t, i + 1)
+    }
+
+  /** A head's additional information for `argument`: the argument itself below 24, else the width that follows. */
+  private def info(argument: Long): Int =
+    argumentBytes(argument) match {
+      case 0 => argument.toInt
+      case 1 => 24
+      case 2 => 25
+      case 4 => 26
+      case _ => 27
+    }
+
+  /** How many bytes follow a head's first for `argument`, read as an unsigned 64-bit number. */
+  private def argumentBytes(argument: Long): Int =
+    if (java.lang.Long.compareUnsigned(argument, 24) < 0) 0
+    else if (java.lang.Long.compareUnsigned(argument, 0x100) < 0) 1
+    else if (java.lang.Long.compareUnsigned(argument, 0x10000) < 0) 2
+    else if (java.lang.Long.compareUnsigned(argument, 1L << 32) < 0) 4
+    else 8
+
+  /** `argument`'s bytes from byte `byte` (0 the lowest) down, big-endian, a byte at a time. */
+  @tailrec
+  private def bigEndian(s: Filling, argument: Long, byte: Int): Filling =
+    if (byte < 0) s else bigEndian(s.byte(((argument >>> (8 * byte)) & 0xff).toInt), argument, byte - 1)
+
   /** The full arrays (the latest first), then `lastLength` bytes of `last`, end to end in one array of `length`. */
   private def joined(full: List[Array[Byte]], last: Array[Byte], lastLength: Int, length: Long): Array[Byte] = {
     val out = new Array[Byte](length.toInt)
@@ -157,9 +232,4 @@ private[canonical] object Filling {
         System.arraycopy(part, 0, out, end - part.length, part.length)
         copied(rest, out, end - part.length)
     }
-
-  implicit val sink: ByteSink[Filling] = new ByteSink[Filling] {
-    def byte(s:  Filling, b: Int): Filling = s.byte(b)
-    def bytes(s: Filling, b: FlatBytes): Filling = Filling.bytes(s, b, 0L)
-  }
 }

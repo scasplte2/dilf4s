@@ -84,10 +84,11 @@ object Cbor {
    * at once; between the two, its length is measured first ([[encodedLength]], O(weight)) and nothing is written
    * unless it fits. So the buffer never holds more than the limit, and a refusal allocates nothing. The bytes are
    * written in place ([[Filling]]) into one array of the length when it is known (measured, or a scalar's), or else of
-   * the weight and a little more, which only an encoding with many wide numbers outgrows.
+   * the weight and a little more, which only an encoding with many wide numbers outgrows. They are [[write]]'s bytes,
+   * written by [[filled]].
    */
   def encodeWithin(value: CanonicalValue, maxBytes: Long): Either[TooLarge, FlatBytes] =
-    fits(value, maxBytes).map(measured => write(value, Filling(measured.getOrElse(firstArray(value)))).written)
+    fits(value, maxBytes).map(measured => filled(Filling(measured.getOrElse(firstArray(value))), value).written)
 
   /** The first array [[encodeWithin]] writes into, unmeasured: a scalar's length, or a container's weight and some. */
   private def firstArray(value: CanonicalValue): Long =
@@ -162,6 +163,279 @@ object Cbor {
    * encoding any key: the walk holds a reference and a length per entry of each map open on the current path.
    */
   private def write[S](value: CanonicalValue, s: S)(implicit out: ByteSink[S]): S = walk(Root(value), 0, Nil, s)
+
+  /**
+   * [[write]]'s bytes, written into a [[Filling]] for [[encodeWithin]]: each write is a call on that one state, and each
+   * test a class test on the concrete value classes, so no call here is shared with the streamed walk ([[write]], whose
+   * sink may be a hash) or dispatches on the kinds of value or sink the process has met elsewhere. Its speed per byte
+   * does not depend on what else the process has encoded or hashed. Nothing is allocated per node but a map's entries
+   * as it reads them.
+   *
+   * Only a container descends, and a container's children are written by a tail-recursive loop, so the walk holds a few
+   * frames a level (two through an array of few elements, whose loop ([[filledAt]]) enters such an array itself
+   * ([[element]]), four through a map): at most [[CanonicalValue.MaxDepth]] levels, which every value is checked against
+   * when it is built. An explicit stack would allocate a frame for every container with children.
+   */
+  private def filled(f: Filling, v: CanonicalValue): Filling =
+    v match {
+      case a: CArray =>
+        val opened = f.head(4, a.values.size.toLong)
+        if (a.values.size <= ReadByIndex) filledAt(opened, a.values, 0) else filledFrom(opened, a.values.iterator)
+      case m: CMap => filledMap(f, m)
+      case CInt(n) => filledInteger(f, n)
+      case r: CRational =>
+        filledInteger(filledInteger(f.head(6, TagRational.toLong).head(4, 2L), r.value.numerator), r.value.denominator)
+      case t: CText  => Filling.utf8(f.head(3, t.weight - 1), t.value, 0) // a text weighs 1 plus its UTF-8 length
+      case CBytes(b) => Filling.bytes(f.head(2, b.size), b, 0L)
+      case CBool(b)  => f.byte(if (b) 0xf5 else 0xf4)
+      case CNull     => f.byte(0xf6)
+    }
+
+  /**
+   * The most elements an array is read by index: one flat array inside its `Vector`. A larger one is read by its
+   * iterator, which takes each leaf array in turn instead of descending the tree for every element.
+   */
+  final private val ReadByIndex = 32
+
+  /** An array's elements from position `i` on. */
+  @tailrec
+  private def filledAt(f: Filling, vs: Vector[CanonicalValue], i: Int): Filling =
+    if (i >= vs.size) f else filledAt(element(f, vs(i)), vs, i + 1)
+
+  /** The rest of an array's elements. */
+  @tailrec
+  private def filledFrom(f: Filling, vs: Iterator[CanonicalValue]): Filling =
+    if (!vs.hasNext) f else filledFrom(element(f, vs.next()), vs)
+
+  /** An array's element: the commonest, an array read by index and an integer within 64 bits, here; any other by [[filled]]. */
+  private def element(f: Filling, v: CanonicalValue): Filling =
+    v match {
+      case a: CArray if a.values.size <= ReadByIndex => filledAt(f.head(4, a.values.size.toLong), a.values, 0)
+      case i: CInt if i.value.bitLength < 64         => filledLong(f, i.value.toLong)
+      case _                                         => filled(f, v)
+    }
+
+  /**
+   * A map's head, then its entries in encoded-key order ([[keyBefore]]), each key measured once. One or two entries are
+   * read and put in order as they are written, and more are read into arrays in one pass, then written in the map's own
+   * order when that is encoded-key order (keys of one length, or of lengths that grow as the keys do) and otherwise
+   * in that order found in time linear in the map's weight ([[filledSorted]]). A map's keys are read before any of its
+   * values is written, so a map nested in another is written once whatever either's order.
+   */
+  private def filledMap(f: Filling, m: CMap): Filling = {
+    val n = m.entries.size
+    val opened = f.head(5, n.toLong)
+    if (n > 2) {
+      val read = Entries.read(m, n)
+      if (read.inEncodedOrder) filledEntries(opened, read, 0) else filledSorted(opened, read)
+    } else filledFew(opened, m.entries.iterator)
+  }
+
+  /** The one or two entries `entries` holds, or none, in encoded-key order. */
+  private def filledFew(f: Filling, entries: Iterator[(String, CanonicalValue)]): Filling =
+    if (!entries.hasNext) f
+    else {
+      val (k, v) = entries.next()
+      val kn = Utf16.utf8Length(k)
+      if (!entries.hasNext) filledEntry(f, k, kn, v)
+      else {
+        val (l, w) = entries.next()
+        val ln = Utf16.utf8Length(l)
+        if (keyBefore(k, kn, l, ln)) filledEntry(filledEntry(f, k, kn, v), l, ln, w)
+        else filledEntry(filledEntry(f, l, ln, w), k, kn, v)
+      }
+    }
+
+  /** One entry: its key's head and UTF-8, then its value. */
+  private def filledEntry(f: Filling, key: String, length: Long, value: CanonicalValue): Filling =
+    filled(Filling.utf8(f.head(3, length), key, 0), value)
+
+  /**
+   * A map's entries read into arrays, each key with its UTF-8 length, in the map's own order (its keys' UTF-16 order) or
+   * in code-point order.
+   *
+   * @param inCodePoints
+   *   whether the entries are known to be in code-point order of their keys, without comparing them
+   */
+  final private class Entries private (
+    val keys:         Array[String],
+    val values:       Array[CanonicalValue],
+    val lengths:      Array[Long],
+    val inCodePoints: Boolean
+  ) {
+
+    /**
+     * Whether the entries are in encoded-key order. Keys in code-point order, distinct, are when their lengths never
+     * fall ([[keyBefore]]), and are known to be from the lengths alone; others are compared each with the one before.
+     */
+    def inEncodedOrder: Boolean = if (inCodePoints) lengthsRise(1) else encodedFrom(1)
+
+    /** Whether the keys from position `i - 1` on are in code-point order, each compared with the one before. */
+    @tailrec
+    def inCodePointsFrom(i: Int): Boolean =
+      i >= keys.length || (codePointCompare(keys(i - 1), keys(i)) < 0 && inCodePointsFrom(i + 1))
+
+    @tailrec
+    private def lengthsRise(i: Int): Boolean = i >= lengths.length || (lengths(i - 1) <= lengths(i) && lengthsRise(i + 1))
+
+    @tailrec
+    private def encodedFrom(i: Int): Boolean =
+      i >= keys.length || (keyBefore(keys(i - 1), lengths(i - 1), keys(i), lengths(i)) && encodedFrom(i + 1))
+  }
+
+  private object Entries {
+
+    /**
+     * The `n` entries of `m`, its keys and values read in step, in its order: its keys' UTF-16 order, which is their
+     * code-point order unless a key holds a surrogate and a key a unit in U+E000..U+FFFF, the only units those orders
+     * rank apart. Keys all ASCII, as their lengths show, hold neither, and are not read again to know it.
+     */
+    def read(m: CMap, n: Int): Entries = {
+      val (keys, values, lengths) = (new Array[String](n), new Array[CanonicalValue](n), new Array[Long](n))
+      def orders = !(keys.exists(holds(_, 0xd800, 0xdfff, 0)) && keys.exists(holds(_, 0xe000, 0xffff, 0)))
+      @tailrec
+      def from(ks: Iterator[String], vs: Iterator[CanonicalValue], i: Int, ascii: Boolean): Entries =
+        if (i >= n) new Entries(keys, values, lengths, ascii || orders)
+        else {
+          val k = ks.next()
+          val length = Utf16.utf8Length(k)
+          keys(i) = k
+          values(i) = vs.next()
+          lengths(i) = length
+          from(ks, vs, i + 1, ascii && length == k.length)
+        }
+      from(m.entries.keysIterator, m.entries.valuesIterator, 0, ascii = true)
+    }
+
+    /** Entries in the order given, code-point order, each key measured. */
+    def of(entries: Vector[(String, CanonicalValue)]): Entries =
+      new Entries(
+        entries.map(_._1).toArray,
+        entries.map(_._2).toArray,
+        entries.map(e => Utf16.utf8Length(e._1)).toArray,
+        inCodePoints = true
+      )
+  }
+
+  /** Whether `s` holds a unit in `from..to` at position `i` or after it. */
+  @tailrec
+  private def holds(s: String, from: Int, to: Int, i: Int): Boolean =
+    i < s.length && ((s.charAt(i) >= from && s.charAt(i) <= to) || holds(s, from, to, i + 1))
+
+  /** The entries from position `i` on, in the order they are read. */
+  @tailrec
+  private def filledEntries(f: Filling, e: Entries, i: Int): Filling =
+    if (i >= e.keys.length) f else filledEntries(filledEntry(f, e.keys(i), e.lengths(i), e.values(i)), e, i + 1)
+
+  /**
+   * Entries in encoded-key order, read from a map whose own order is not that. The order is found in time linear in the
+   * map's weight, whatever the keys: code-point order first (the map's own unless a surrogate meets a unit in
+   * U+E000..U+FFFF at two neighbours' first difference, and otherwise [[CodePointOrder.sorted]]), then a stable sort by
+   * UTF-8 length ([[byLength]]), which keeps keys of one length in code-point order: [[keyBefore]]'s order.
+   */
+  private def filledSorted(f: Filling, read: Entries): Filling = {
+    val e =
+      if (read.inCodePoints || read.inCodePointsFrom(1)) read
+      else Entries.of(CodePointOrder.sorted(read.keys.toVector.zip(read.values.toVector)))
+    filledIndexed(f, e, byLength(e.lengths), 0)
+  }
+
+  /** The entries at the positions `order` holds from its position `i` on. */
+  @tailrec
+  private def filledIndexed(f: Filling, e: Entries, order: Array[Int], i: Int): Filling =
+    if (i >= order.length) f
+    else {
+      val at = order(i)
+      filledIndexed(filledEntry(f, e.keys(at), e.lengths(at), e.values(at)), e, order, i + 1)
+    }
+
+  /**
+   * The positions of `lengths`, stably sorted by length. A few are sorted by insertion; more by a least-significant-digit
+   * radix sort, a byte of the lengths a pass, as many passes as the longest has bytes (at most 4: a key is shorter than
+   * [[MaxEncodedBytes]]), each of which counts and places every position once. Either compares lengths only, never
+   * keys, and the radix sort is linear in the number of keys.
+   */
+  private def byLength(lengths: Array[Long]): Array[Int] = {
+    val order = Array.range(0, lengths.length)
+    if (lengths.length <= InsertionSorted) inserted(lengths, order, 1)
+    else {
+      val longest = longestOf(lengths, 0, 0L)
+      @tailrec
+      def passes(order: Array[Int], shift: Int): Array[Int] =
+        if (shift > 0 && (longest >>> shift) == 0L) order else passes(radixPass(lengths, order, shift), shift + 8)
+      passes(order, 0)
+    }
+  }
+
+  @tailrec
+  private def longestOf(lengths: Array[Long], i: Int, longest: Long): Long =
+    if (i >= lengths.length) longest else longestOf(lengths, i + 1, math.max(longest, lengths(i)))
+
+  /** The most keys [[byLength]] sorts by insertion. */
+  final private val InsertionSorted = 16
+
+  /** `order` with its positions from `i` on inserted, each after every earlier one whose length is no greater. */
+  @tailrec
+  private def inserted(lengths: Array[Long], order: Array[Int], i: Int): Array[Int] =
+    if (i >= order.length) order
+    else {
+      shifted(lengths, order, order(i), i)
+      inserted(lengths, order, i + 1)
+    }
+
+  /** Moves the positions before `j` whose lengths are greater than `at`'s one place on, and puts `at` before them. */
+  @tailrec
+  private def shifted(lengths: Array[Long], order: Array[Int], at: Int, j: Int): Unit =
+    if (j > 0 && lengths(order(j - 1)) > lengths(at)) {
+      order(j) = order(j - 1)
+      shifted(lengths, order, at, j - 1)
+    } else order(j) = at
+
+  /** `order` stably sorted by the byte of each length at `shift`: every position counted, then each placed in turn. */
+  private def radixPass(lengths: Array[Long], order: Array[Int], shift: Int): Array[Int] = {
+    def digit(i: Int): Int = ((lengths(i) >>> shift) & 0xff).toInt
+    // starts(d + 1) counts digit d, then starts(d) is where digit d's next position goes
+    val starts = new Array[Int](257)
+    @tailrec
+    def count(i: Int): Unit = if (i < order.length) { starts(digit(order(i)) + 1) += 1; count(i + 1) }
+    @tailrec
+    def sum(d: Int): Unit = if (d <= 256) { starts(d) += starts(d - 1); sum(d + 1) }
+    val out = new Array[Int](order.length)
+    @tailrec
+    def place(i: Int): Array[Int] =
+      if (i >= order.length) out
+      else {
+        val d = digit(order(i))
+        out(starts(d)) = order(i)
+        starts(d) += 1
+        place(i + 1)
+      }
+    count(0)
+    sum(1)
+    place(0)
+  }
+
+  /**
+   * An integer, as [[integer]] writes it, its range told by its bit length (a field of the number, read without
+   * comparing it to another): below 64 bits it is a `Long`, and a magnitude below 2^64 has at most 64.
+   */
+  private def filledInteger(f: Filling, n: BigInt): Filling =
+    if (n.bitLength < 64) filledLong(f, n.toLong)
+    else if (n.signum >= 0) { if (n.bitLength == 64) f.head(0, n.toLong) else filledBignum(f, TagPositiveBignum, n) }
+    else {
+      val m = -1 - n
+      if (m.bitLength <= 64) f.head(1, m.toLong) else filledBignum(f, TagNegativeBignum, m)
+    }
+
+  /** An integer within a `Long`: its head, of major type 0 for a nonnegative one and 1 for a negative one. */
+  private def filledLong(f: Filling, n: Long): Filling = if (n >= 0) f.head(0, n) else f.head(1, -1L - n)
+
+  /** A bignum, as [[bignum]] writes it: a positive magnitude's big-endian bytes, without the sign byte it may carry. */
+  private def filledBignum(f: Filling, tag: Int, magnitude: BigInt): Filling = {
+    val bytes = magnitude.toByteArray
+    val from = if (bytes(0) == 0) 1 else 0
+    Filling.array(f.head(6, tag.toLong).head(2, (bytes.length - from).toLong), bytes, from)
+  }
 
   /**
    * A container whose children the walks visit in order: an array, a map's entries (in encoded-key order to be written,
@@ -397,8 +671,10 @@ object Cbor {
    * their code points: a key's head grows with its length, so a shorter key sorts first; keys of one length have one
    * head, and their UTF-8 bytes order as their code points.
    */
-  private def keyBefore(a: (String, Long, CanonicalValue), b: (String, Long, CanonicalValue)): Boolean =
-    a._2 < b._2 || (a._2 == b._2 && codePointCompare(a._1, b._1) < 0)
+  private def keyBefore(a: (String, Long, CanonicalValue), b: (String, Long, CanonicalValue)): Boolean = keyBefore(a._1, a._2, b._1, b._2)
+
+  /** [[keyBefore]] of key `a`, of UTF-8 length `an`, and key `b`, of `bn`. */
+  private def keyBefore(a: String, an: Long, b: String, bn: Long): Boolean = an < bn || (an == bn && codePointCompare(a, b) < 0)
 
   /**
    * Code-point order of two strings, read as UTF-16 units: a surrogate (a code point past U+FFFF) sorts after every
@@ -408,9 +684,9 @@ object Cbor {
     def rank(c: Char): Int = if (c >= 0xe000) c - 0x800 else if (c >= 0xd800) c + 0x2000 else c.toInt
     @tailrec
     def go(i: Int): Int =
-      if (i >= a.length || i >= b.length) a.length.compare(b.length)
+      if (i >= a.length || i >= b.length) Integer.compare(a.length, b.length)
       else if (a.charAt(i) == b.charAt(i)) go(i + 1)
-      else rank(a.charAt(i)).compare(rank(b.charAt(i)))
+      else Integer.compare(rank(a.charAt(i)), rank(b.charAt(i)))
     go(0)
   }
 

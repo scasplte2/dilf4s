@@ -213,7 +213,7 @@ object MeteringSuite extends IOSuite {
   test("radix deduplication reads explicit keys without hashing or comparing payload objects") { _ =>
     val n = 8192
     val xs = Vector.tabulate(n)(i => new Opaque(i % (n / 2)))
-    def key(x: Opaque): RadixIndex.Key = RadixIndex.Key(2, 4L)(i => (x.n >>> ((3 - i.toInt) * 8)) & 255)
+    def key(x: Opaque): RadixIndex.Key = RadixIndex.Key.octets(2, Array.tabulate(4)(i => (x.n >>> ((3 - i) * 8)).toByte))
     val (index, reversed, work) = xs.foldLeft((RadixIndex.empty, List.empty[Int], RadixIndex.Work.Zero)) {
       case ((index, kept, work), x) =>
         val next = index.added(key(x))
