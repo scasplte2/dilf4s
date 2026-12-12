@@ -152,7 +152,8 @@ object Values {
 
   /**
    * Strict equality is structural equality of canonical values (`2.0` and `2` are the same number), walked by
-   * [[CanonicalValue.same]]: its cost per unit of weight does not depend on what else the process has compared.
+   * [[CanonicalValue.same]]. Unlike the derived equality, it goes through no equality call site shared with every other
+   * kind of value the process compares, whose profile those other comparisons decide.
    */
   def equal(a: CanonicalValue, b: CanonicalValue): Boolean = CanonicalValue.same(a, b)
 

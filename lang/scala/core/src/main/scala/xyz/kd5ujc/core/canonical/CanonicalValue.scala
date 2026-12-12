@@ -401,14 +401,17 @@ object CanonicalValue {
    * Whether `a` and `b` are the same value: the case classes' structural equality (`a == b`). Each pair is checked
    * cheapest first: one object, then for containers the weights, depths and sizes both values cached when they were
    * built (equal values have equal ones), then their elements in order, a map's entries in its keys' order (every
-   * [[KeyOrder]] orders keys alike). The first difference ends the walk, so it reads at most the smaller value's weight.
-   * Every test is on a concrete class and every size a field of one, and nothing calls `equals` on a value or the
-   * trait's members: no call here dispatches on the kinds of value the process has met elsewhere.
+   * [[KeyOrder]] compares keys as [[KeyOrder.Default]] does). The first difference ends the walk, so it reads at most
+   * the smaller value's weight. Every test is on a concrete class and every size a field of one, and nothing calls
+   * `equals` on a value or the trait's members: no call here dispatches on a value's kind at a call site that equality
+   * elsewhere in the process shares. Its leaves' own `equals` (of `BigInt`, `String` and bytes) and the collections'
+   * iterators are library code, which other callers run too.
    *
    * A container's elements are compared in a tail-recursive loop, and only a pair of containers descends, so the walk
-   * holds one frame of [[same]] and one of its loop per level of nesting: at most [[MaxDepth]] levels, fewer than the
-   * derived equality's five calls a level. An explicit stack would allocate a frame for every pair of containers, which
-   * costs about twice the walk itself.
+   * holds at most three frames a level of nesting ([[same]], [[sameItems]] and its loop for an array; [[same]] and its
+   * loop for a map), and a value has at most [[MaxDepth]] levels. The derived equality goes through more, the collection
+   * library's `equals` and `sameElements` among them, at every level. An explicit stack would allocate a frame for
+   * every pair of containers, which costs about twice the walk itself.
    */
   def same(a: CanonicalValue, b: CanonicalValue): Boolean =
     (a eq b) || (a match {

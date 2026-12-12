@@ -759,7 +759,7 @@ decoder enforces the range that the schema states with the limit.
 | `canonical-max-digit-bits` | 33220 | `lang/scala/circe-interop/src/main/scala/xyz/kd5ujc/core/circe/CanonicalCirce.scala:27`, the circe bridge's check before it converts a number held without its text | n/a: no circe bridge; numbers are read from text, digits first | n/a: the same |
 | `canonical-max-integer-bits` | 33219 | `lang/scala/core/m/canonical/CanonicalValue.scala:56` | `rs/core/src/value.rs:78` | `ts/core/src/value.ts:287` |
 | `canonical-max-rational-bits` | 33219 | `lang/scala/core/m/canonical/CanonicalValue.scala:47` | `rs/core/src/value.rs:71` | `ts/core/src/value.ts:415` |
-| `canonical-max-weight` | 2^63 − 1 | `lang/scala/core/m/canonical/CanonicalValue.scala:432` | `rs/core/src/value.rs:81` | `ts/core/src/value.ts:55` |
+| `canonical-max-weight` | 2^63 − 1 | `lang/scala/core/m/canonical/CanonicalValue.scala:533` | `rs/core/src/value.rs:81` | `ts/core/src/value.ts:55` |
 | `max-proof-weight` | 2^24 | `lang/scala/accumulators/m/ProofInput.scala:14` | `rs/proofs/src/lib.rs:32` | `ts/proofs/src/input.ts:11` |
 | `merkle-max-tree-index` | 2^63 − 1 | codec (`tree-index`, decoded at `lang/scala/accumulators/m/merkle/MerkleCodec.scala:72`) and `Long` positions | `rs/proofs/src/merkle.rs:18` | `ts/proofs/src/merkle.ts:38` |
 | `trie-max-fixed-key-bytes` | 1024 | `lang/scala/accumulators/m/trie/TrieModel.scala:27` | `rs/proofs/src/trie/mod.rs:55` | `ts/proofs/src/trie.ts:69` |
