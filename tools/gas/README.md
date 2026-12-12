@@ -37,9 +37,11 @@ collection inside a program batch also re-lays the trees it copies, so the JVM's
 building their arguments (the baseline builds them too): the brooms over a 65,535-byte text, compared 64 times, and the
 spine a list holds, 4096 times. `layout` applies walk-order's construction at depths 14 to 16 and to `in` (a needle
 against near-copies, its walk again for every copy), `unique` and `intersect` (which encode every element), each laid
-out in order and shuffled and its operation evaluated 64 times; its JVM jobs are indicative only, as walk-order's are
-(locally, in 4 rounds at the reference heap, every round of 6 of its 16 rows was rejected, nearly all for collections,
-and at 12 GiB of 1).
+out in order and shuffled. Each operation is evaluated as often as puts its net in order at 7 to 10 times its
+baseline's building of the trees on Rust locally (`==` 512 times at depths 14 and 15, 384 at 16; `in` 512, 256 and
+192 times against 1, 4 and 16 copies; `unique` and `intersect` 192), keeping the last value, so the `in` rows print
+`false`. Its JVM jobs are indicative only, as walk-order's are (locally, at 64 evaluations each, in 4 rounds at the
+reference heap, every round of 6 of its 16 rows was rejected, nearly all for collections, and at 12 GiB of 1).
 `layout-result` encodes a binary tree of depth 17 built that way, in order and shuffled, as a result, beside the nested
 arrays `resultByte` was priced on; on the JVM the copying collector re-lays the tree, which survives from its one
 evaluation to its encodings, so only Rust's jobs time it shuffled.

@@ -143,6 +143,12 @@ def built(depth, layout, what='binary trees'):
     return f'{what} of depth {depth} built a level at a time, children taken {layout.value}'
 
 
+# the layout suite's evaluations of each operation (`EqualityCases.layouts`): `==` by depth, `in` by its near-copies
+LAYOUT_COMPARISONS = ((14, 512), (15, 512), (16, 384))
+LAYOUT_MEMBERSHIPS = ((1, 512), (4, 256), (16, 192))
+LAYOUT_DEDUPLICATIONS = 192
+
+
 SUITES = {
     Suite.IO_DECODE: named('dataByte', Work.DECODE_DATA, (f'decode data: {v}' for v in ORDINARY))
     + named('programByte', Work.DECODE_PROGRAM, (f'decode program: {p}' for p in PROGRAMS)),
@@ -247,16 +253,18 @@ SUITES = {
         ('==', '64 brooms of 255 arrays over a 65,535-byte text, built twice, compared 64 times'),
         ('==', 'a spine of 250 arrays a list also holds, node by node, compared 4096 times')),
     # the walk-order layouts at depths 14 to 16 and under `in` (the needle's walk again for every near-copy), `unique`
-    # and `intersect` (an encoding of every element), each laid out in order and shuffled, its operation evaluated 64
-    # times over trees the baseline builds too. Rust's jobs are the evidence; the JVM's are indicative only, as
-    # walk-order's are: every evaluation builds its trees, and their young collections land in the baselines
+    # and `intersect` (an encoding of every element), each laid out in order and shuffled, its operation evaluated over
+    # trees the baseline builds too, as many times as puts its net in order at 7 to 10 times that baseline on Rust
+    # locally, its value the last evaluation's (so the `in` rows print false). Rust's jobs are the evidence; the JVM's
+    # are indicative only, as walk-order's are: every evaluation builds its trees, and their young collections land in
+    # the baselines
     Suite.LAYOUT: evaluated(
         ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
-        *(('==', f'{built(d, how)}, compared 64 times') for d in (14, 15, 16) for how in Layout),
-        *(('in', f'{built(14, how, "binary tree")}, against {copies(k)} differing in the last leaf, 64 times')
-          for k in (1, 4, 16) for how in Layout),
-        *(('unique', f'[x, y], {built(16, how)}, 64 times') for how in Layout),
-        *(('intersect', f'[x] in [y], {built(16, how)}, 64 times') for how in Layout)),
+        *(('==', f'{built(d, how)}, compared {n} times') for d, n in LAYOUT_COMPARISONS for how in Layout),
+        *(('in', f'{built(14, how, "binary tree")}, against {copies(k)} differing in the last leaf, {n} times',
+           Outcome.FALSE) for k, n in LAYOUT_MEMBERSHIPS for how in Layout),
+        *(('unique', f'[x, y], {built(16, how)}, {LAYOUT_DEDUPLICATIONS} times') for how in Layout),
+        *(('intersect', f'[x] in [y], {built(16, how)}, {LAYOUT_DEDUPLICATIONS} times') for how in Layout)),
     # one value encoded as a node returns it, laid out three ways: a binary tree of depth 17 a program builds a level at
     # a time, its children in order or shuffled, beside the nested arrays resultByte was priced on (1024 chains of 250,
     # decoded and built a level at a time), after two flat rows that settle the process. Rust's jobs are the evidence:
@@ -265,7 +273,7 @@ SUITES = {
     Suite.LAYOUT_RESULT: named('resultByte', Work.ENCODE_RESULT, tuple(f'encode result: {v}' for v in (
         '262,144 small integers', '262,144 nulls', '1024 chains of 250 nested arrays',
         '1024 chains of 250 nested arrays, built a level at a time',
-        *(f'a binary tree of depth 17 built a level at a time, children taken {how.value}' for how in Layout)))),
+        *(built(17, how, 'a binary tree') for how in Layout)))),
 }
 
 
@@ -492,8 +500,14 @@ def selftest():
     assert [e.case.group for e in SUITES[Suite.LAYOUT]] == ['==', '==='] + ['=='] * 6 + ['in'] * 6 + ['unique'] * 2 + \
         ['intersect'] * 2
     # each level-built row, shuffled, beside its counterpart, the same but for the order its children are taken in
-    for rows in ([e.case.name for e in SUITES[Suite.LAYOUT]][2:], results[4:]):
-        assert [n.replace(Layout.SHUFFLED.value, Layout.IN_ORDER.value) for n in rows[::2]] == rows[1::2], rows
+    twins = [[f'==: {built(d, how)}, compared {n} times' for how in Layout]
+             for d, n in ((14, 512), (15, 512), (16, 384))] + \
+        [[f'in: {built(14, how, "binary tree")}, against {copies(k)} differing in the last leaf, {n} times'
+          for how in Layout] for k, n in ((1, 512), (4, 256), (16, 192))] + \
+        [[f'{op}: {args}, {built(16, how)}, 192 times' for how in Layout]
+         for op, args in (('unique', '[x, y]'), ('intersect', '[x] in [y]'))]
+    assert [Layout.SHUFFLED, Layout.IN_ORDER] == list(Layout)
+    assert [e.case.name for e in SUITES[Suite.LAYOUT]][2:] == [n for twin in twins for n in twin], twins
     last = distinct[-1]
     assert last == Case('encode result: a binary tree of depth 17 built a level at a time, children taken in order',
                         'resultByte', Work.ENCODE_RESULT), last
@@ -523,7 +537,11 @@ def selftest():
                            'in: [acc, acc] x19 against 8 copies differing in the last leaf']
         + [f'in: [acc, acc] x18 against {copies(k)} differing in the last leaf' for k in SWEEP]
         + [f'in: data tree of depth 14 against {copies(k, "unshared ")} differing in the last leaf' for k in SWEEP],
-        Suite.DEDUP_NESTED: ['intersect: [x16] in 8 copies differing in the last leaf']}, falses
+        Suite.DEDUP_NESTED: ['intersect: [x16] in 8 copies differing in the last leaf'],
+        Suite.LAYOUT: [f'in: binary tree of depth 14 built a level at a time, children taken {how}, against {c} '
+                       f'differing in the last leaf, {n} times'
+                       for c, n in (('1 copy', 512), ('4 copies', 256), ('16 copies', 192))
+                       for how in ('in a shuffled order', 'in order')]}, falses
     assert all(e.case.work == Work.EVALUATE for s in Suite for e in SUITES[s] if e.outcome == Outcome.FALSE)
     assert [copies(k) for k in SWEEP] == ['1 copy', '2 copies', '4 copies', '8 copies', '16 copies']
     assert [o.value for o in outcomes(Named(Suite.DEDUP_NESTED))] == ['ok'] * 14 + ['false'] + ['ok'] * 5
