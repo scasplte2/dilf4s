@@ -270,7 +270,10 @@ object IoCases {
 
   /**
    * `encode result`: a program's value, measured and encoded as a node returns it, against `null`'s. Its encoded length
-   * is the value's, evaluated here as the harnesses evaluate it.
+   * is the value's, evaluated here as the harnesses evaluate it. Last, a binary tree of depth 17 a program builds a
+   * level at a time ([[EqualityCases.LevelBuilt]]), its children taken in order or shuffled: the same value (2^18
+   * bytes, about the chains'), laid out in an encoding's order or out of it. A JVM's copying collector re-lays a value
+   * that survives it, as this one does from its evaluation to its encodings, in its own order.
    */
   private def results(jlvm: Jlvm): List[GasCase] = {
     def result(name: String, program: String, data: CanonicalValue): GasCase = {
@@ -285,11 +288,18 @@ object IoCases {
       result("an integer doubled 18 times", doubled(18), get(CanonicalValue.map(Vector("a0" -> CInt(0)))))
     ) ++ ordinary.map {
       case (name, v) => result(name, """{"var":"a0"}""", get(CanonicalValue.map(Vector("a0" -> v))))
-    } :+ result(
+    } ++ (result(
       "1024 chains of 250 nested arrays, built a level at a time",
       levelByLevel,
       get(CanonicalValue.map(Vector("a0" -> a(Vector.fill(1024)(CInt(0))), "r" -> a(Vector.fill(250)(CInt(0))))))
-    )
+    ) :: EqualityCases.Layout.values.toList.map { layout =>
+      val tree = EqualityCases.LevelBuilt(17, layout)
+      result(
+        s"a binary tree of depth 17 built a level at a time, children taken ${layout.how}",
+        tree.build("lx").noSpaces,
+        get(CanonicalValue.map(Vector("lx" -> get(JsonSurface.parse(tree.lowest())), "levels" -> get(JsonSurface.parse(tree.levels)))))
+      )
+    })
   }
 
   def all(jlvm: Jlvm): List[GasCase] =

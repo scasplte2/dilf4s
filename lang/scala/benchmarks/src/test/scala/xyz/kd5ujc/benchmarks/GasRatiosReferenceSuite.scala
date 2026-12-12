@@ -35,17 +35,21 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       allowedCpus = Some(1)
     )
 
-  test("the export holds exactly 490 cases, and both nested results are 1024 chains of 250 arrays, 257,027 bytes") {
+  test("the export holds exactly 508 cases, both nested results are 1024 chains of 250 arrays, both trees [tree(17)]") {
     // 1024 chains in an array (a 3-byte head), each 250 one-element arrays around a zero: 251 one-byte heads. A result
     // case is charged its bytes past its baseline's, `null`'s one
     val chains = (ByteVector(0x99, 0x04, 0x00) +: Vector.fill(1024)(ByteVector.fill(250)(0x81) :+ 0.toByte)).reduce(_ ++ _)
+    // a binary tree of depth 17 over ones in a one-element array: a pair's head before each pair's halves, 2^18 bytes
+    val tree = ByteVector(0x81) ++ (1 to 17).foldLeft(ByteVector(0x01))((t, _) => ByteVector(0x82) ++ t ++ t)
     val nested = List(
-      "encode result: 1024 chains of 250 nested arrays",
-      "encode result: 1024 chains of 250 nested arrays, built a level at a time"
+      "encode result: 1024 chains of 250 nested arrays"                                                      -> chains,
+      "encode result: 1024 chains of 250 nested arrays, built a level at a time"                             -> chains,
+      "encode result: a binary tree of depth 17 built a level at a time, children taken in a shuffled order" -> tree,
+      "encode result: a binary tree of depth 17 built a level at a time, children taken in order"            -> tree
     )
     GasRatios.load.map {
       case (jlvm, cases) =>
-        val encoded = nested.map { n =>
+        val encoded = nested.map { (n, _) =>
           n -> cases.find(_.name == n).map { c =>
             // the value the case encodes, as the measurement prepares it
             val encoding = GasRatios.prepare(jlvm)(c).map(p => Option(p.program).collect { case Task.Result(v) => Cbor.encode(v) })
@@ -53,11 +57,12 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           }
         }
         expect
-          .same(490, cases.size)
-          .and(expect.same(257027L, chains.size))
+          .same(508, cases.size)
+          .and(expect.same((257027L, 262144L), (chains.size, tree.size)))
           .and(
             expect.same(
-              nested.map(_ -> Some((IoCharges.V2.result(chains.size - 1L).value, Work.EncodeResult, Right(Some(Right(chains)))))),
+              nested
+                .map((n, bytes) => n -> Some((IoCharges.V2.result(bytes.size - 1L).value, Work.EncodeResult, Right(Some(Right(bytes)))))),
               encoded
             )
           )

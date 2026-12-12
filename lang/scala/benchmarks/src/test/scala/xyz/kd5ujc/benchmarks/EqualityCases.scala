@@ -14,12 +14,14 @@ import GasCases.GasCase
  * values: the shapes behind their per-`Weight` rates (docs/specs/jlvm.md §7). Values a program builds share their parts
  * (DAGs whose expanded weight, which the charges count, is far beyond their memory); values decoded from the data share
  * nothing, so every node is walked; near-copies differ only in their last leaf, so every element is walked in full; and
- * trees built a level at a time lie in memory out of the order a walk visits them. Each case is plain text, as both
- * harnesses read it. A baseline evaluates the same bindings and the same argument reads, so a case times the operation
- * alone, and `adjust` is what the operation's arguments cost as the baseline's array expression (`literal + element × n`).
- * Where that array would be too deep a value or too heavy a result to return (a broom's arguments are 256 levels deep,
- * and 64 pairs of depth-17 trees weigh past the result-weight bound), the baseline returns `[!x, !y]` instead
- * ([[negated]]), and `adjust` adds the two `!`s: every baseline evaluates to a value, which both harnesses require.
+ * trees built a level at a time lie in memory in the order a walk visits them or out of it. Each case is plain text, as
+ * both harnesses read it. A baseline evaluates the same bindings and the same argument reads, so a case times the
+ * operation alone, and `adjust` is what the operation's arguments cost as the baseline's array expression (`literal +
+ * element × n`). Where that array would be too deep a value or too heavy a result to return (a broom's arguments are
+ * 256 levels deep, and 64 pairs of depth-17 trees weigh past the result-weight bound), the baseline returns each of the
+ * operation's `n` arguments negated instead ([[negated]]: `[!x, !y]` for two, `[![x, y]]` for `unique`'s one), and
+ * `adjust` adds the `n` `!`s ([[negatedCost]]): every baseline evaluates to a value, which both harnesses require. The
+ * level-built cases all take that form, at depths whose arguments would not need it too, so they share one shape.
  */
 object EqualityCases {
 
@@ -28,8 +30,11 @@ object EqualityCases {
   /** An array expression of `n` reads, which a baseline evaluates in place of an operation over `n` arguments. */
   private def array(n: Int): Long = schedule.literal.value + schedule.element.value * n
 
-  /** `[!x, !y]`'s cost besides its reads: a light value in place of `[x, y]`, which reads the same two bindings. */
-  private val negatedCost: Long = array(2) + 2 * schedule.cost(Op.Not).base.value
+  /**
+   * [[negated]]'s cost besides its `n` arguments: a light value in place of an operation over them, which evaluates the
+   * same argument expressions.
+   */
+  private def negatedCost(n: Int): Long = array(n) + n * schedule.cost(Op.Not).base.value
 
   // ---------------------------------------------------------------- programs, in the JSON surface
 
@@ -61,13 +66,13 @@ object EqualityCases {
 
   private val one = ints(1)
 
-  /** `[!$x, !$y]`: both bindings read, as `{op: [$x, $y]}` reads them, into two booleans. */
-  private val negated: Json = Json.arr(call("!", v("$x")), call("!", v("$y")))
+  /** `[!a, !b, ...]`: each argument evaluated, as `{op: [a, b, ...]}` evaluates it, into a boolean. */
+  private def negated(args: Json*): Json = Json.fromValues(args.map(call("!", _)))
 
   // ---------------------------------------------------------------- data, as JSON text
 
   /** A binary tree of depth `d` over `leaf`: decoded, every node is its own. */
-  private def tree(d: Int, leaf: String = "1"): String =
+  private[benchmarks] def tree(d: Int, leaf: String = "1"): String =
     if (d == 0) leaf
     else {
       val t = tree(d - 1, leaf)
@@ -75,7 +80,7 @@ object EqualityCases {
     }
 
   /** [[tree]] but its last leaf, `leaf`. */
-  private def nearTree(d: Int, leaf: String): String = if (d == 0) leaf else s"[${tree(d - 1)},${nearTree(d - 1, leaf)}]"
+  private[benchmarks] def nearTree(d: Int, leaf: String): String = if (d == 0) leaf else s"[${tree(d - 1)},${nearTree(d - 1, leaf)}]"
 
   /** A binary tree of depth `d` of two-key maps over `1`. */
   private def mapTree(d: Int, keys: (String, String) = ("a", "b")): String =
@@ -164,21 +169,36 @@ object EqualityCases {
       decoded("==: data map trees of depth 15, unshared", "==", obj("a0" -> mapTree(15), "a1" -> mapTree(15)))
     ) ++ held ++ walkOrder
 
+  /** `e` evaluated `m` times: `{map: [[0, ..., m - 1], e]}`, an array of its `m` values. */
+  private def repeated(m: Int)(e: Json): Json = call("map", numbers(m), e)
+
   /**
    * Ownership patterns Rust's equality memo is sensitive to (docs/specs/jlvm.md §7 holds the charge; the memo is Rust's
    * implementation): values wrapped while the data still holds them, map trees updated while held, brooms (255 or 240
    * arrays, each holding the next, over one payload) at its record bound and over light trees, and a spine every node
-   * of which a list also holds, compared 64 times (one comparison is too little to time against building it).
+   * of which a list also holds. Where one comparison is too little to time against building its arguments (the
+   * baseline builds them too), the case compares them many times: the brooms over a text 64 times (one comparison nets
+   * about 2 ms against 14 to 18 ms of building), and the spine 4096 times (one nets 5 to 10 µs against about 1 ms).
    */
   private lazy val held: List[GasCase] = {
     val m = 64
     def updated(path: String) = call("setKey", v(path), "z".asJson, Json.fromInt(1))
     def brooms(levels: Int, over: String) =
       call("map", numbers(m), call("reduce", numbers(levels), Json.arr(v("$accumulator")), v(over)))
-    def broomsOf(name: String, levels: Int, sides: (String, String), data: String) = {
+    // compared once, or `comparisons` times, which the name then says
+    def broomsOf(name: String, levels: Int, sides: (String, String), data: String, comparisons: Option[Int] = None) = {
       val read = List(sides._1 -> v(sides._1), sides._2 -> v(sides._2))
       val built = List("x" -> brooms(levels, "$" + sides._1), "y" -> brooms(levels, "$" + sides._2))
-      evaluate(name, "==", let(read, let(built, call("==", v("$x"), v("$y")))), let(read, let(built, negated)), data, negatedCost)
+      def compared(e: Json) = let(read, let(built, comparisons.fold(e)(repeated(_)(e))))
+      val (x, y) = (v("$x"), v("$y"))
+      evaluate(
+        name + comparisons.fold("")(n => s", compared $n times"),
+        "==",
+        compared(call("==", x, y)),
+        compared(negated(x, y)),
+        data,
+        comparisons.getOrElse(1) * negatedCost(2)
+      )
     }
     val own = 16
     def ownBrooms(side: String) =
@@ -186,7 +206,8 @@ object EqualityCases {
     val spines = 250
     val step = Json.obj("n" -> Json.arr(v("$accumulator.n"), Json.fromInt(1)), "h" -> Json.arr(v("$accumulator.n"), v("$accumulator.h")))
     val spine = call("reduce", numbers(spines), step, Json.obj("n" -> one, "h" -> Json.arr()))
-    def times(body: Json) = let(twice(spine), call("map", numbers(m), body))
+    val spineComparisons = 4096
+    def times(body: Json) = let(twice(spine), repeated(spineComparisons)(body))
     List(
       evaluate(
         "==: data [a0] and [a1], binary trees of depth 17 the data still holds",
@@ -209,7 +230,8 @@ object EqualityCases {
         s"==: $m brooms of 255 arrays over a 65,535-byte text, built twice",
         255,
         ("p", "q"),
-        obj("p" -> text("h" * 65535), "q" -> text("h" * 65535))
+        obj("p" -> text("h" * 65535), "q" -> text("h" * 65535)),
+        Some(m)
       ),
       // a tree of 65,535 units is too light to record, so each broom walks it in full
       broomsOf(
@@ -222,17 +244,17 @@ object EqualityCases {
         s"==: $own brooms of 240 arrays over their own trees of depth 15 from the data, built twice",
         "==",
         let(List("x" -> ownBrooms("t"), "y" -> ownBrooms("u")), call("==", v("$x"), v("$y"))),
-        let(List("x" -> ownBrooms("t"), "y" -> ownBrooms("u")), negated),
+        let(List("x" -> ownBrooms("t"), "y" -> ownBrooms("u")), negated(v("$x"), v("$y"))),
         obj((0 until own).map(i => s"t$i" -> tree(15)) ++ (0 until own).map(i => s"u$i" -> tree(15))*),
-        negatedCost
+        negatedCost(2)
       ),
       evaluate(
-        s"==: a spine of $spines arrays a list also holds, node by node, compared $m times",
+        s"==: a spine of $spines arrays a list also holds, node by node, compared $spineComparisons times",
         "==",
         times(call("==", v("$x.n"), v("$y.n"))),
         times(Json.arr(v("$x.n"), v("$y.n"))),
         "null",
-        m * array(2)
+        spineComparisons * array(2)
       )
     )
   }
@@ -252,39 +274,157 @@ object EqualityCases {
   }
 
   /**
-   * Two binary trees of depth `depth` a program builds a level at a time, compared `m` times. The data holds each tree's
-   * lowest level of `[1, 1]` arrays (decoded in order) and, for each level above, its parents' children as paths into the
-   * level below (`$accumulator.<i>`); `reduce` builds each level by a `map` over them. With the children taken in order,
-   * siblings lie side by side and each level in order. Taken in a shuffled order, every parent's children lie at random
-   * places in the level below: a walk meets nodes in an order unrelated to where they lie, with no spatial locality, as
-   * memory reused out of order can leave a value of any origin. The trees are built in the baseline too, so the case times
-   * the comparisons alone; 64 of them, so they outweigh the collections building them leaves in a JVM baseline (tens of
-   * milliseconds, which at 16 comparisons put its two baselines more than 5% of the net apart).
+   * How a program building a tree a level at a time ([[LevelBuilt]]) takes each parent's children from the level below:
+   * in order, so siblings lie side by side and each level in order, or in a fixed shuffled order, so every parent's
+   * children lie at random places in the level below. `how` names the order in a case's name.
    */
-  private lazy val walkOrder: List[GasCase] = {
-    val (depth, m) = (17, 64)
-    def levels(order: Int => Vector[Int]): String =
+  private[benchmarks] enum Layout(val how: String) {
+    case Shuffled extends Layout("in a shuffled order")
+    case InOrder extends Layout("in order")
+
+    /** A level of `n` nodes as its parents take them, two to a parent: indices into it. */
+    def order(n: Int): Vector[Int] = this match {
+      case Shuffled => shuffled(n, 0x2545f4914f6cdd1dL + n)
+      case InOrder  => Vector.range(0, n)
+    }
+  }
+
+  /** Each parent of a level `[[i, j], ...]` (paths into the level below) as `[child i, child j]`. */
+  private val levelBody: Json =
+    call("map", v("$current"), Json.arr(Json.obj("var" -> v("$current.0")), Json.obj("var" -> v("$current.1"))))
+
+  /**
+   * A binary tree of depth `depth` a program builds a level at a time: `[tree(depth)]`, the root in the last level's
+   * one-element array. The data holds its lowest level of `[1, 1]` arrays (decoded in order) and, for each level above,
+   * its parents' children as paths into the level below (`$accumulator.<i>`), in `layout`'s order; `reduce` builds each
+   * level by a `map` over them. In order, a walk meets the nodes in the order they lie. In a shuffled order, it meets
+   * them in an order unrelated to where they lie, with no spatial locality, as memory reused out of order can leave a
+   * value of any origin. Trees of one depth and layout share `levels`; each is built from a lowest level of its own.
+   */
+  private[benchmarks] final case class LevelBuilt(depth: Int, layout: Layout) {
+
+    /** Level `level`'s parents' children, two to a parent, as indices into the level below. */
+    private def children(level: Int): Vector[Int] = layout.order(1 << (level + 1))
+
+    /** The data's `levels`: each level above the lowest, from the one just above it to the root's. */
+    def levels: String =
       list((depth - 2 to 0 by -1).map { level =>
-        val children = order(1 << (level + 1))
-        list((0 until (1 << level)).map(p => list(List(children(2 * p), children(2 * p + 1)).map(i => text(s"$$accumulator.$i")))))
+        val c = children(level)
+        list((0 until (1 << level)).map(p => list(List(c(2 * p), c(2 * p + 1)).map(i => text(s"$$accumulator.$i")))))
       })
-    val lowest = list(Vector.fill(1 << (depth - 1))("[1,1]"))
-    val body = call("map", v("$current"), Json.arr(Json.obj("var" -> v("$current.0")), Json.obj("var" -> v("$current.1"))))
-    val built = List("x" -> call("reduce", v("levels"), body, v("lx")), "y" -> call("reduce", v("levels"), body, v("ly")))
-    def times(e: Json) = let(built, call("map", numbers(m), e))
-    List(
-      ("in a shuffled order", (n: Int) => shuffled(n, 0x2545f4914f6cdd1dL + n)),
-      ("in order", (n: Int) => Vector.range(0, n))
-    ).map {
-      case (how, order) =>
-        evaluate(
-          s"==: binary trees of depth $depth built a level at a time, children taken $how, compared $m times",
-          "==",
-          times(call("==", v("$x"), v("$y"))),
-          times(negated),
-          obj("lx" -> lowest, "ly" -> lowest, "levels" -> levels(order)),
-          m * negatedCost
+
+    /** Where the last leaf a walk meets lies in the lowest level: each parent's second child's, from the root down. */
+    lazy val last: Int = (0 to depth - 2).foldLeft(0)((p, level) => children(level)(2 * p + 1))
+
+    /** The lowest level: `[1, 1]` arrays, but `lastLeaf` where the last leaf a walk meets lies. */
+    def lowest(lastLeaf: String = "[1,1]"): String = list(Vector.fill(1 << (depth - 1))("[1,1]").updated(last, lastLeaf))
+
+    /** The tree, built from the lowest level the data holds at `from`. */
+    def build(from: String): Json = call("reduce", v("levels"), levelBody, v(from))
+  }
+
+  /**
+   * How a level-built case evaluates its operation `times` times over trees built once. [[Kept]] maps over them and
+   * returns every value: the walk-order pair's 64 comparisons, as calibrated. [[Last]] folds over them and returns the
+   * last value alone, so the case's value is light whatever the operation returns (128 of `unique`'s `[x]` at depth 16
+   * would weigh past the 2^24 bound), and is the operation's own: `check` prints `in`'s `false` on both harnesses.
+   */
+  private enum Repeated(val times: Int) {
+    case Kept(n: Int) extends Repeated(n)
+    case Last(n: Int) extends Repeated(n)
+
+    def apply(e: Json): Json = this match {
+      case Kept(n) => repeated(n)(e)
+      case Last(n) => call("reduce", numbers(n), e, Json.Null)
+    }
+  }
+
+  /**
+   * `{op: [args]}` against [[negated]] on level-built trees, evaluated as `each` says over the trees `built` once: the
+   * baseline builds them too, so the case times the operations alone, and evaluates them often enough to outweigh that
+   * building. ratios.py rejects a round whose two baselines differ by more than 5% of the case's net (its program less
+   * its lower baseline), so a net near its baseline fails it as the held rows did. 64 walk-order comparisons outweigh
+   * the collections building the trees leaves in a JVM baseline (tens of milliseconds, which at 16 put the baselines
+   * more than that apart).
+   */
+  private def overLevelBuilt(name: String, op: String, built: List[(String, Json)], data: String, each: Repeated, args: Json*): GasCase = {
+    def evaluated(e: Json) = let(built, each(e))
+    evaluate(name, op, evaluated(call(op, args*)), evaluated(negated(args*)), data, each.times * negatedCost(args.size))
+  }
+
+  /** Two level-built trees of depth `depth`, `x` and `y`, from lowest levels of their own, and the data they read. */
+  private def pair(depth: Int, layout: Layout): (List[(String, Json)], String) = {
+    val t = LevelBuilt(depth, layout)
+    (List("x" -> t.build("lx"), "y" -> t.build("ly")), obj("lx" -> t.lowest(), "ly" -> t.lowest(), "levels" -> t.levels))
+  }
+
+  /** `x == y`, two equal level-built trees of depth `depth`, compared as `each` says. */
+  private def comparedTrees(depth: Int, layout: Layout, each: Repeated): GasCase = {
+    val (built, data) = pair(depth, layout)
+    overLevelBuilt(
+      s"==: binary trees of depth $depth built a level at a time, children taken ${layout.how}, compared ${each.times} times",
+      "==",
+      built,
+      data,
+      each,
+      v("$x"),
+      v("$y")
+    )
+  }
+
+  /** Two equal binary trees of depth 17, laid out in a walk's order or out of it ([[LevelBuilt]]). */
+  private lazy val walkOrder: List[GasCase] = Layout.values.toList.map(comparedTrees(17, _, Repeated.Kept(64)))
+
+  /**
+   * The walk-order layouts at other sizes and under other walks: `==` at depths 14 to 16, so the effect of the layout
+   * shows against how much of the trees a cache holds; `in`, a needle against near-copies differing only in the last
+   * leaf a walk meets (the needle's walk again for every copy, unlike `==`'s one); `unique` and `intersect`, which encode
+   * every element to key it; each laid out in order and shuffled, so the layout's effect is isolated. Every tree is
+   * built from a lowest level of its own, so none shares a part with another, as the data's unshared trees do. Each case
+   * evaluates its operation as often as puts its net, in order, at 7 to 10 times its baseline's building of the trees on
+   * Rust locally: at 64 evaluations, depth 14's in-order net was about its baseline. Its value is the last evaluation's.
+   */
+  private lazy val layouts: List[GasCase] = {
+    // unique's and intersect's evaluations, each over both trees
+    val (sides, deduplications) = (Layout.values.toList, 192)
+    List(14 -> 512, 15 -> 512, 16 -> 384).flatMap((d, n) => sides.map(comparedTrees(d, _, Repeated.Last(n)))) ++
+    List(1 -> 512, 4 -> 256, 16 -> 192).flatMap { (k, n) =>
+      sides.map { layout =>
+        val t = LevelBuilt(14, layout)
+        val haystack = (1 to k).map(i => s"c$i")
+        overLevelBuilt(
+          s"in: binary tree of depth ${t.depth} built a level at a time, children taken ${layout.how}, against ${copies(k)} " +
+          s"differing in the last leaf, $n times",
+          "in",
+          ("x" -> t.build("lx")) :: haystack.map(c => c -> t.build(s"l$c")).toList,
+          obj((("lx" -> t.lowest()) +: haystack.map(c => s"l$c" -> t.lowest("[1,2]")) :+ ("levels" -> t.levels))*),
+          Repeated.Last(n),
+          v("$x"),
+          Json.fromValues(haystack.map(c => v("$" + c)))
         )
+      }
+    } ++ sides.map { layout =>
+      val (built, data) = pair(16, layout)
+      overLevelBuilt(
+        s"unique: [x, y], binary trees of depth 16 built a level at a time, children taken ${layout.how}, $deduplications times",
+        "unique",
+        built,
+        data,
+        Repeated.Last(deduplications),
+        Json.arr(v("$x"), v("$y"))
+      )
+    } ++ sides.map { layout =>
+      val (built, data) = pair(16, layout)
+      overLevelBuilt(
+        s"intersect: [x] in [y], binary trees of depth 16 built a level at a time, children taken ${layout.how}, " +
+        s"$deduplications times",
+        "intersect",
+        built,
+        data,
+        Repeated.Last(deduplications),
+        Json.arr(v("$x")),
+        Json.arr(v("$y"))
+      )
     }
   }
 
@@ -379,5 +519,5 @@ object EqualityCases {
     )
   }
 
-  lazy val all: List[GasCase] = equality ++ membership ++ deduplication
+  lazy val all: List[GasCase] = equality ++ membership ++ deduplication ++ layouts
 }

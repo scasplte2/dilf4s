@@ -3,11 +3,12 @@ package xyz.kd5ujc.benchmarks
 import cats.effect.IO
 import cats.syntax.all._
 
-import xyz.kd5ujc.core.canonical.CanonicalValue
-import xyz.kd5ujc.jlvm.{Jlvm, JsonSurface}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue}
+import xyz.kd5ujc.jlvm.{Compiled, Jlvm, JlvmError, JsonSurface, Parser}
 
 import weaver.SimpleIOSuite
 
+import EqualityCases.{Layout, LevelBuilt}
 import GasCases.{GasCase, Work}
 import GasRatios.{Shown, Task}
 
@@ -15,7 +16,11 @@ object EqualityCasesSuite extends SimpleIOSuite {
 
   /**
    * Each case's name, group, adjustment, charge and outcome, as `check` prints them (and `gas_ratios.rs` alike): the
-   * near-copies' comparisons are false by design, as `tools/gas/shape.py`'s suites expect.
+   * near-copies' comparisons are false by design, as `tools/gas/shape.py`'s suites expect. An outcome tells `false`
+   * from any other value, so a case whose value is an array of comparisons (the walk-order pair's 64) shows `ok`
+   * whatever they gave; a level-built layout case's value is its last evaluation's, so its `in` rows show `false` on
+   * both harnesses. The level-built test below pins every one of those values exactly on the JVM alone: Rust's `check`
+   * shows only `ok`, `false` or an error's kind.
    */
   private val expected: List[(String, String, Long, Long, Shown)] = {
     import Shown.{False, Ok}
@@ -35,10 +40,10 @@ object EqualityCasesSuite extends SimpleIOSuite {
       ("==: data map trees of depth 15, unshared", "==", 32L, 393256L, Ok),
       ("==: data [a0] and [a1], binary trees of depth 17 the data still holds", "==", 32L, 524338L, Ok),
       ("==: data map trees of depth 15, each given a new key while the data holds it", "==", 32L, 393262L, Ok),
-      ("==: 64 brooms of 255 arrays over a 65,535-byte text, built twice", "==", 82L, 8421300L, Ok),
+      ("==: 64 brooms of 255 arrays over a 65,535-byte text, built twice, compared 64 times", "==", 5248L, 538963200L, Ok),
       ("==: 64 brooms of 240 arrays over one tree of depth 15 per side, built twice", "==", 82L, 8419252L, Ok),
       ("==: 16 brooms of 240 arrays over their own trees of depth 15 from the data, built twice", "==", 82L, 2104852L, Ok),
-      ("==: a spine of 250 arrays a list also holds, node by node, compared 64 times", "==", 2048L, 67456L, Ok),
+      ("==: a spine of 250 arrays a list also holds, node by node, compared 4096 times", "==", 131072L, 4317184L, Ok),
       (
         "==: binary trees of depth 17 built a level at a time, children taken in a shuffled order, compared 64 times",
         "==",
@@ -76,7 +81,119 @@ object EqualityCasesSuite extends SimpleIOSuite {
       ("unique: data [x, y], maps of 16,384 keys of 1-3 characters, unshared", "unique", 0L, 313296L, Ok),
       ("unique: data [x, y], map trees {aa, b} of depth 14, unshared", "unique", 0L, 460212L, Ok),
       ("unique: [x, y], {aa: acc, b: acc} x17, built twice", "unique", 21L, 4195764L, Ok),
-      ("unique: data [x, y], 256 4096-bit integers each", "unique", 0L, 68048L, Ok)
+      ("unique: data [x, y], 256 4096-bit integers each", "unique", 0L, 68048L, Ok),
+      (
+        "==: binary trees of depth 14 built a level at a time, children taken in a shuffled order, compared 512 times",
+        "==",
+        41984L,
+        33580032L,
+        Ok
+      ),
+      (
+        "==: binary trees of depth 14 built a level at a time, children taken in order, compared 512 times",
+        "==",
+        41984L,
+        33580032L,
+        Ok
+      ),
+      (
+        "==: binary trees of depth 15 built a level at a time, children taken in a shuffled order, compared 512 times",
+        "==",
+        41984L,
+        67134464L,
+        Ok
+      ),
+      (
+        "==: binary trees of depth 15 built a level at a time, children taken in order, compared 512 times",
+        "==",
+        41984L,
+        67134464L,
+        Ok
+      ),
+      (
+        "==: binary trees of depth 16 built a level at a time, children taken in a shuffled order, compared 384 times",
+        "==",
+        31488L,
+        100682496L,
+        Ok
+      ),
+      (
+        "==: binary trees of depth 16 built a level at a time, children taken in order, compared 384 times",
+        "==",
+        31488L,
+        100682496L,
+        Ok
+      ),
+      (
+        "in: binary tree of depth 14 built a level at a time, children taken in a shuffled order, against 1 copy differing in the last leaf, 512 times",
+        "in",
+        41984L,
+        33591808L,
+        False
+      ),
+      (
+        "in: binary tree of depth 14 built a level at a time, children taken in order, against 1 copy differing in the last leaf, 512 times",
+        "in",
+        41984L,
+        33591808L,
+        False
+      ),
+      (
+        "in: binary tree of depth 14 built a level at a time, children taken in a shuffled order, against 4 copies differing in the last leaf, 256 times",
+        "in",
+        20992L,
+        41962496L,
+        False
+      ),
+      (
+        "in: binary tree of depth 14 built a level at a time, children taken in order, against 4 copies differing in the last leaf, 256 times",
+        "in",
+        20992L,
+        41962496L,
+        False
+      ),
+      (
+        "in: binary tree of depth 14 built a level at a time, children taken in a shuffled order, against 16 copies differing in the last leaf, 192 times",
+        "in",
+        15744L,
+        106971648L,
+        False
+      ),
+      (
+        "in: binary tree of depth 14 built a level at a time, children taken in order, against 16 copies differing in the last leaf, 192 times",
+        "in",
+        15744L,
+        106971648L,
+        False
+      ),
+      (
+        "unique: [x, y], binary trees of depth 16 built a level at a time, children taken in a shuffled order, 192 times",
+        "unique",
+        8832L,
+        100948224L,
+        Ok
+      ),
+      (
+        "unique: [x, y], binary trees of depth 16 built a level at a time, children taken in order, 192 times",
+        "unique",
+        8832L,
+        100948224L,
+        Ok
+      ),
+      (
+        "intersect: [x] in [y], binary trees of depth 16 built a level at a time, children taken in a shuffled order, 192 times",
+        "intersect",
+        15744L,
+        100851072L,
+        Ok
+      ),
+      (
+        "intersect: [x] in [y], binary trees of depth 16 built a level at a time, children taken in order, 192 times",
+        "intersect",
+        15744L,
+        100851072L,
+        Ok
+      )
     )
   }
 
@@ -100,23 +217,84 @@ object EqualityCasesSuite extends SimpleIOSuite {
         }
         .map { (baselines, got) =>
           expect
-            .same(51, EqualityCases.all.size)
+            .same(67, EqualityCases.all.size)
             .and(expect.same(EqualityCases.all.map(_.name -> Some(Shown.Ok)), baselines))
             .and(expect.same(Right(expected), got))
             // each an evaluation of the operation it names, over plain data: no deduplication recipe
-            .and(expect.same(List.fill(51)(Work.Evaluate), EqualityCases.all.map(_.work)))
+            .and(expect.same(List.fill(67)(Work.Evaluate), EqualityCases.all.map(_.work)))
             .and(expect.same(Nil, EqualityCases.all.filter(c => DedupInputs.isRecipe(c.data)).map(_.name)))
         }
     }
   }
 
-  pureTest("each walk-order case's own levels: each a permutation of the level below, siblings side by side only in order") {
-    val (shuffled, inOrder) = (
-      "==: binary trees of depth 17 built a level at a time, children taken in a shuffled order, compared 64 times",
-      "==: binary trees of depth 17 built a level at a time, children taken in order, compared 64 times"
+  /** A depth's level-built trees, laid out `how`, as a case's name says: [[EqualityCases.LevelBuilt]]. */
+  private def built(d: Int, how: Layout, what: String = "binary trees"): String =
+    s"$what of depth $d built a level at a time, children taken ${how.how}"
+
+  private type Outcome = Either[JlvmError | CanonicalError, CanonicalValue]
+
+  /** `[tree]`'s value, as the data's parser gives it: what a level-built tree's last level holds. */
+  private def wrapped(tree: String): Outcome = JsonSurface.parse(s"[$tree]")
+
+  /**
+   * Each level-built evaluation case laid out `how`: its name, its trees' depth, each lowest level its data holds and
+   * the tree that level builds, and the case's value. The walk-order pair keeps its 64 comparisons; every other case
+   * keeps its last evaluation's value, after the number of evaluations its name gives.
+   */
+  private def levelBuilt(how: Layout): List[(String, Int, List[(String, String)], Outcome)] = {
+    def array(n: Int, v: Outcome): Outcome = v.flatMap(x => CanonicalValue.array(Vector.fill(n)(x)))
+    val (yes, no) = (Right(CanonicalValue.CBool(true)), Right(CanonicalValue.CBool(false)))
+    val (equal, near) = (EqualityCases.tree(_: Int), EqualityCases.nearTree(_: Int, "2"))
+    def pair(d: Int) = List("lx" -> equal(d), "ly" -> equal(d))
+    (s"==: ${built(17, how)}, compared 64 times", 17, pair(17), array(64, yes)) ::
+    List(14 -> 512, 15 -> 512, 16 -> 384).map((d, n) => (s"==: ${built(d, how)}, compared $n times", d, pair(d), yes)) ++
+    List((1, "1 copy", 512), (4, "4 copies", 256), (16, "16 copies", 192)).map { (k, copies, n) =>
+      (
+        s"in: ${built(14, how, "binary tree")}, against $copies differing in the last leaf, $n times",
+        14,
+        ("lx" -> equal(14)) :: (1 to k).toList.map(i => s"lc$i" -> near(14)),
+        no
+      )
+    } ++ List(
+      (s"unique: [x, y], ${built(16, how)}, 192 times", 16, pair(16), array(1, wrapped(equal(16)))),
+      (s"intersect: [x] in [y], ${built(16, how)}, 192 times", 16, pair(16), yes)
     )
+  }
+
+  test("each level-built case: its trees the data's, wrapped once, its near-copies differing in the last leaf alone, its value exact") {
+    // per case: the tree each lowest level of its data builds, and its program's value; or the data's refusal
+    type Evaluated = Option[Either[JlvmError, (List[(String, Outcome)], Outcome)]]
+    val byName = EqualityCases.all.map(c => c.name -> c).toMap
+    Jlvm.load[IO].map { jlvm =>
+      def run(program: String, data: CanonicalValue): Outcome =
+        Parser.parse(program).flatMap(Compiled(_)).flatMap(p => jlvm.evaluate(p, data, Map.empty, GasRatios.unlimited).result)
+      val all =
+        Layout.values.toList.flatMap(how => levelBuilt(how).map((name, d, lowest, value) => (name, LevelBuilt(d, how), lowest, value)))
+      val got: List[(String, Evaluated)] = all.map {
+        case (name, tree, lowest, _) =>
+          name -> byName.get(name).map { c =>
+            JsonSurface
+              .parse(c.data)
+              .map(data => (lowest.map((from, _) => from -> run(tree.build(from).noSpaces, data)), run(c.program, data)))
+          }
+      }
+      val wanted: List[(String, Evaluated)] = all.map {
+        case (name, _, lowest, value) => name -> Some(Right((lowest.map((from, t) => from -> wrapped(t)), value)))
+      }
+      expect.same(18, all.size).and(expect.same(wanted, got))
+    }
+  }
+
+  test(
+    "each level-built case's own levels, from its data: in order exactly, shuffled with exactly these adjacencies, its last leaf exactly there"
+  ) {
+    // every level-built case: the evaluations and the two encoded trees, by name, with its trees' depth and layout
+    val all: List[(String, Int, Layout)] = Layout.values.toList.flatMap { how =>
+      (levelBuilt(how).map((name, d, _, _) => name -> d) :+ (s"encode result: ${built(17, how, "a binary tree")}" -> 17))
+        .map((name, d) => (name, d, how))
+    }
     val prefix = "$accumulator."
-    // each level's children, from 2^16 down to 2, as indices into the level below: the paths its parents hold
+    // each level's children, from the lowest level's parents' up to the root's, as indices into the level below
     def levels(c: GasCase): Option[List[Vector[Int]]] =
       JsonSurface
         .parse(c.data)
@@ -141,16 +319,34 @@ object EqualityCasesSuite extends SimpleIOSuite {
             }
           case _ => None
         }
-    val byName = EqualityCases.all.map(c => c.name -> c).toMap
-    val (s, o) = (byName.get(shuffled).flatMap(levels), byName.get(inOrder).flatMap(levels))
-    val sizes = (16 to 1 by -1).toList.map(1 << _)
     // how many of a level's sibling pairs are adjacent in the level below
     def adjacent(children: Vector[Int]) = (0 until children.size / 2).count(p => (children(2 * p) - children(2 * p + 1)).abs == 1)
-    expect
-      .same(Some(sizes.map(Vector.range(0, _))), s.map(_.map(_.sorted)))
-      .and(expect.same(Some(sizes.map(Vector.range(0, _))), o))
-      .and(expect.same(Some(List(2, 2, 2, 0, 1, 1, 1, 0, 1, 1, 1, 2, 1, 2, 0, 1)), s.map(_.map(adjacent))))
-      .and(expect.same(Some(18), s.map(_.map(adjacent).sum)))
-      .and(expect.same(Some(65535), o.map(_.map(adjacent).sum)))
+    // where in the lowest level the last leaf a walk meets lies: each parent's second child's, from the root down
+    def lastLeaf(ls: List[Vector[Int]]): Option[Int] =
+      ls.reverse.foldLeft(Option(0))((p, children) => p.flatMap(i => children.lift(2 * i + 1)))
+    def observed(ls: List[Vector[Int]], how: Layout) = how match {
+      case Layout.InOrder  => Left(ls)
+      case Layout.Shuffled => Right(ls.map(adjacent))
+    }
+    val shuffledLast = List(14 -> 3132, 15 -> 10036, 16 -> 7246, 17 -> 44094).toMap
+    GasRatios.load.map {
+      case (_, cases) =>
+        val byName = cases.map(c => c.name -> c).toMap
+        val got = all.map {
+          case (name, d, how) =>
+            name -> byName.get(name).flatMap(levels).map(ls => (ls.map(_.sorted), observed(ls, how), lastLeaf(ls), LevelBuilt(d, how).last))
+        }
+        val wanted = all.map {
+          case (name, d, how) =>
+            // the levels from 2^(d-1) children down to the root's 2, each a permutation of the level below
+            val ranges = (d - 1 to 1 by -1).toList.map(i => Vector.range(0, 1 << i))
+            val (layout, last) = how match {
+              case Layout.InOrder  => (Left(ranges), Some((1 << (d - 1)) - 1))
+              case Layout.Shuffled => (Right(List(2, 2, 2, 0, 1, 1, 1, 0, 1, 1, 1, 2, 1, 2, 0, 1).takeRight(d - 1)), shuffledLast.get(d))
+            }
+            name -> last.map(l => (ranges, layout, Some(l), l))
+        }
+        expect.same(20, all.size).and(expect.same(wanted, got))
+    }
   }
 }
