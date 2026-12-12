@@ -271,6 +271,26 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       .and(expect.same(Right(GasRatios.WarmUp.Mixed), GasRatios.WarmUp.parse("mixed")))
       .and(expect.same(Left(GasRatios.Error.WarmUpArgument(Preview.of("Mixed"))), GasRatios.WarmUp.parse("Mixed")))
       .and(expect.same(Left(GasRatios.Error.WarmUpArgument(Preview.of(""))), GasRatios.WarmUp.parse("")))
+      .and(expect.same(List("chosen", "mixed"), GasRatios.WarmUp.values.toList.map(_.label)))
+      .and(
+        expect.same(GasRatios.WarmUp.values.toList.map(Right(_)), GasRatios.WarmUp.values.toList.map(w => GasRatios.WarmUp.parse(w.label)))
+      )
+  }
+
+  pureTest("a mixed warm-up runs each other case once by name, a cases file's own where both name it, before the last") {
+    // (name, where it comes from): GasCases' own, or the cases file standing in for them
+    val gasCases = List("anchor" -> "GasCases", "a" -> "GasCases", "b" -> "GasCases", "chosen" -> "GasCases", "c" -> "GasCases")
+    val file = List("anchor" -> "file", "reference" -> "file", "b" -> "file", "x" -> "file", "chosen" -> "file")
+    val last = Set("anchor", "reference", "chosen")
+    val fromFile = GasRatios.WarmUp.mixed(gasCases, file, last)(_._1)
+    val fromGasCases = GasRatios.WarmUp.mixed(Nil, gasCases, Set("anchor", "a", "chosen"))(_._1)
+    expect
+      .same(List("a" -> "GasCases", "c" -> "GasCases", "b" -> "file", "x" -> "file"), fromFile)
+      .and(expect.same(List("b" -> "GasCases", "c" -> "GasCases"), fromGasCases))
+      // with the last, every case either names is warmed, and none twice
+      .and(expect.same((gasCases ++ file).map(_._1).toSet, fromFile.map(_._1).toSet ++ last))
+      .and(expect.same(fromFile.size + last.size, (fromFile.map(_._1) ++ last).distinct.size))
+      .and(expect.same(Nil, GasRatios.WarmUp.mixed(Nil, file, file.map(_._1).toSet)(_._1)))
   }
 
   /** The rate an input or result case's group names, by its work (IoCases' groups); an evaluation is charged its gas. */

@@ -637,17 +637,27 @@ object GasRatios extends IOApp {
     }
 
   /**
-   * What runs before the timed rounds. `Chosen`: the anchor, the reference and the chosen cases. `Mixed`: every case of
-   * [[GasCases]] and of the cases file first, then those, so the rounds meet the profile of a node that has run every
-   * operation: a call site shared by many value kinds can compile differently once it has seen them all.
+   * What runs before the timed rounds. `Chosen`: the anchor, the reference and the chosen cases. `Mixed`: every other
+   * case of [[GasCases]] and of the cases file first, once each, then those, so the rounds meet the profile of a node
+   * that has run every operation: a call site shared by many value kinds can compile differently once it has seen them
+   * all. Its label is both its argument to `measure` and its name in the output.
    */
-  enum WarmUp { case Chosen, Mixed }
+  enum WarmUp(val label: String) {
+    case Chosen extends WarmUp("chosen")
+    case Mixed extends WarmUp("mixed")
+  }
 
   object WarmUp {
-    def parse(text: String): Either[Error, WarmUp] = text match {
-      case "chosen" => Right(Chosen)
-      case "mixed"  => Right(Mixed)
-      case other    => Left(Error.WarmUpArgument(Preview.of(other)))
+    def parse(text: String): Either[Error, WarmUp] = values.find(_.label == text).toRight(Error.WarmUpArgument(Preview.of(text)))
+
+    /**
+     * The cases a mixed warm-up runs before the units and the chosen cases, whose names are `last`, each name once:
+     * `gasCases` (GasCases' own, when a cases file stands in for them; none otherwise) but those `cases` also names,
+     * then `cases`, leaving out those named in `last`, which run after them.
+     */
+    def mixed[A](gasCases: List[A], cases: List[A], last: Set[String])(name: A => String): List[A] = {
+      val held = cases.map(name).toSet
+      (gasCases.filterNot(c => held(name(c))) ++ cases).filterNot(c => last(name(c)))
     }
   }
 
@@ -709,7 +719,8 @@ object GasRatios extends IOApp {
           heap          <- rest.drop(3).headOption.fold(Reference.Heap.asRight[Error])(Heap.parse).leftMap(Failure(_)).liftTo[IO]
           warmUp        <- rest.drop(4).headOption.fold(WarmUp.Chosen.asRight[Error])(WarmUp.parse).leftMap(Failure(_)).liftTo[IO]
           configuration <- Reference.check(heap).flatMap(_.leftMap(Reference.Rejected(_)).liftTo[IO])
-          loaded        <- rest.drop(2).headOption.filter(_.nonEmpty).fold(load)(readCases)
+          path = rest.drop(2).headOption.filter(_.nonEmpty)
+          loaded <- path.fold(load)(readCases)
           (jlvm, cases) = loaded
           prepared <- IO.fromEither(cases.traverse(prepare(jlvm)).leftMap(Failure(_)))
           units <- (prepared match {
@@ -718,16 +729,24 @@ object GasRatios extends IOApp {
           }).liftTo[IO]
           (anchor, reference) = units
           chosen = prepared.zipWithIndex.drop(2).filter { case (c, _) => filter.forall(_.findFirstIn(c.c.name).isDefined) }
+          last = (anchor :: reference :: chosen.map(_._1)).map(_.c.name).toSet
           mix <- warmUp match {
             case WarmUp.Chosen => IO.pure(List.empty[Prepared])
-            case WarmUp.Mixed =>
-              load.flatMap { case (_, all) => IO.fromEither(all.traverse(prepare(jlvm)).leftMap(Failure(_))) }.map(_ ++ prepared.drop(2))
+            case WarmUp.Mixed  =>
+              // GasCases' own cases are built again only when a cases file stood in for them, and only those it does not
+              // name are prepared: the cases measured are prepared already
+              path
+                .fold(IO.pure(List.empty[GasCase]))(_ => load.map(_._2))
+                .map(gasCases =>
+                  WarmUp.mixed(gasCases.map(_.asLeft[Prepared]), prepared.map(_.asRight[GasCase]), last)(_.fold(_.name, _.c.name))
+                )
+                .flatMap(cs => IO.fromEither(cs.traverse(_.fold(prepare(jlvm), _.asRight[Error])).leftMap(Failure(_))))
           }
           _ <- IO.println(
             s"# backend JVM ${System.getProperty("java.version")}; ${chosen.size} cases; $rounds rounds; probe $ProbeSteps steps"
           )
           _ <- IO.println(s"# configuration ${configuration.label}")
-          _ <- IO.println(s"# warm-up ${warmUp.toString.toLowerCase}; ${mix.size} mixed cases first")
+          _ <- IO.println(s"# warm-up ${warmUp.label}; ${mix.size} mixed cases first")
           _ <- IO.println(
             f"# protocol $Protocol; target $Target%.0f ns; $CleanBatches clean baselines per unit after $ProbeWarmup probes before each case's rounds; program, baseline, baseline per occurrence; no settle, collections counted per batch"
           )
@@ -752,7 +771,8 @@ object GasRatios extends IOApp {
           }
         } yield ExitCode.Success
       case _ =>
-        IO.println("usage: GasRatios export <file> | check [cases] | measure [rounds] [regex] [cases] [heap GiB] [chosen|mixed]")
-          .as(ExitCode.Error)
+        IO.println(
+          s"usage: GasRatios export <file> | check [cases] | measure [rounds] [regex] [cases] [heap GiB] [${WarmUp.values.map(_.label).mkString("|")}]"
+        ).as(ExitCode.Error)
     }
 }
