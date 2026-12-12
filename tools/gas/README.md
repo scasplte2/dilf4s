@@ -44,10 +44,11 @@ baseline's building of the trees on Rust locally (`==` 512 times at depths 14 an
 reference heap, every round of 6 of its 16 rows was rejected, nearly all for collections, and at 12 GiB of 1).
 `layout-result` encodes a binary tree of depth 17 built that way, in order and shuffled, as a result, beside the nested
 arrays `resultByte` was priced on. Neither backend gives converged evidence for it under the current protocol. On
-Rust, the reference's baseline after a nested row's batches rises above its clean level, so most processes accept no
-round of the four nested rows, the chains row `resultByte` was priced on among them (hosted run 49000598006: 13 of 16
-jobs refused, each row priced in 20 to 43 of 48 processes). The JVM prices every process but flags every row
-unconverged (its baselines disagree, or its clean level is above them), and its copying collector re-lays the tree,
+Rust, the reference's baseline after a nested row's batches rises above its clean level, so 5 to 28 of 48 processes
+accept no round of a nested row, more than half of them for the two chains rows `resultByte` was priced on (hosted run
+49000598006: 13 of 16 jobs refused, each row priced in 20 to 43 of 48 processes). The JVM prices every process but
+flags every row unconverged (most because their baselines disagree or their clean level is above them, the in-order
+tree for its spread between processes), and its copying collector re-lays the tree,
 which survives from its one evaluation to its encodings, so it never encodes a shuffled layout. In that run, the
 highest reading of any process stayed under the charge on both backends: on Rust 0.83 of it for the level-built
 chains and 0.61 for the shuffled tree, on the JVM 0.96 for the chains and 0.20 for the tree.
