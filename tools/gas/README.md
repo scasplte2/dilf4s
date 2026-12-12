@@ -24,8 +24,15 @@ input, and `suite:<name>` a fixed list of named cases of the export, timed one a
 shapes behind schedule v2's campaign prices and its input and result rates (docs/specs/jlvm.md §7). `io-decode`, `io-parse`, `io-rational`,
 `io-exponent` and `io-result` time a node's work on an evaluation's inputs and result (`IoCases`); `extrema`, `frames`
 and `map-bound` the `min`/`max` accumulator, the frame search of a plain path inside callbacks and `map`'s running
-weight; `ed25519` strict and ZIP-215 verification. `shape.py --verify` checks that every suite's names are in an export,
-each once.
+weight; `ed25519` strict and ZIP-215 verification; `equality`, `membership` and `dedup-nested` `==`/`!=`/`===`, `in`,
+`unique` and `intersect` on nested values (`EqualityCases`: shared DAGs a program builds, unshared values decoded from
+the data, near-copies differing only in their last leaf, and the ownership patterns Rust's equality memo meets), each
+after two flat calibration rows that settle the process, and `walk-order` equal trees laid out in a walk's order or out
+of it (on the JVM the trees' build collects in the baselines, which rejects the round: at the reference heap nearly
+every round, so a JVM job takes a larger heap, 12 GiB). `shape.py --verify` checks that every suite's names are in an
+export, each once. Each suite case names the outcome its check must print (`shape.py --outcomes`): `ok`, or `false`
+for a comparison whose answer is false by design, as a needle's against its near-copies; `job.sh` and
+`campaign.py --confirm` refuse any other.
 
 A case's seventh field names the work it times (`GasCases.Work`): an evaluation (`evaluate`), or a node's work on an
 input or a result: a program's text parsed and compiled (`parse-program`), its canonical form decoded and compiled

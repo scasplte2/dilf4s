@@ -36,7 +36,7 @@ import re
 import sys
 import tempfile
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # its sibling modules, also under python -I
 import plan  # noqa: E402
@@ -70,6 +70,7 @@ class Unconfirmed(enum.Enum):
     BACKEND = 'backend'
     ROUNDS = 'rounds'
     CASES = 'cases'
+    OUTCOME = 'outcome'  # a case whose check printed another outcome than its shape expects of it
     CHARGE = 'charge'
     NAME = 'name'  # a process number not written canonically (`jvm-01.tsv`): an alias, never a process of its own
 
@@ -292,7 +293,8 @@ ENGINES = {plan.Backend.JVM: ratios.Engine.JVM, plan.Backend.RUST: ratios.Engine
 
 @dataclass(frozen=True)
 class Checked:
-    """A case as its job's check vouched for it: its identity and adjustment from `cases.tsv`, its charge from the check."""
+    """A case as its job's check vouched for it: its identity and adjustment from `cases.tsv`, its charge and outcome from
+    the check."""
     case: shapes.Case
     adjust: int
     charge: int
@@ -309,18 +311,25 @@ def case_line(line):
 
 
 def check_rows(j):
-    """The check's exact rows, one `Checked` per case of `cases.tsv` in order, or None unless the check exited 0 with
-    exactly one `ok` row per case, in its order, and every case line is well formed."""
+    """The check's exact rows, one `Checked` per case of `cases.tsv` in order, each case with the outcome its row printed,
+    or None unless the check exited 0 with exactly one row per case, in its order, each an outcome (`ok` or `false`; an
+    evaluation's error is none a job vouches for), and every case line is well formed."""
     log, cases = os.path.join(j.path, f'{j.backend.value}-check.log'), os.path.join(j.path, 'cases.tsv')
     if j.statuses.get(CHECK, (1, 0))[0] != 0 or not os.path.exists(log) or not os.path.exists(cases):
         return None
     named = [case_line(line) for line in open(cases).read().splitlines()]
     rows = [line.split('\t') for line in open(log).read().splitlines()]
+    outcomes = {o.value: o for o in shapes.Outcome}
     if None in named or len(rows) != len(named) or any(
-            len(f) != 3 or f[0] != c.name or f[2] != 'ok' or not re.fullmatch(r'-?[0-9]{1,19}', f[1])
+            len(f) != 3 or f[0] != c.name or f[2] not in outcomes or not re.fullmatch(r'-?[0-9]{1,19}', f[1])
             for f, (c, _) in zip(rows, named)):
         return None
-    return [Checked(c, adjust, int(f[1])) for f, (c, adjust) in zip(rows, named)]
+    return [Checked(replace(c, outcome=outcomes[f[2]]), adjust, int(f[1])) for f, (c, adjust) in zip(rows, named)]
+
+
+def identity(case):
+    """What a cases file shows of a case: its name, group and work."""
+    return case.name, case.group, case.work
 
 
 def reference_label(heap):
@@ -349,9 +358,12 @@ def refusal(j, path, protocols=(ratios.PROTOCOL,)):
     if number not in j.snapshots:
         return NotConfirmed(path, Unconfirmed.STEAL)
     # the units, then exactly the shape's cases in its order, each with its name, group and work, as the job's check ran
-    # them: from the shape (its plan), never from the job's own files
-    if [c.case for c in checked] != [shapes.ANCHOR, shapes.REFERENCE] + j.shape.expected():
+    # them, and each with the outcome the shape expects of it: from the shape (its plan), never from the job's own files
+    expected = [shapes.ANCHOR, shapes.REFERENCE] + j.shape.expected()
+    if [identity(c.case) for c in checked] != [identity(c) for c in expected]:
         return NotConfirmed(path, Unconfirmed.CASES)
+    if [c.case.outcome for c in checked] != [c.outcome for c in expected]:
+        return NotConfirmed(path, Unconfirmed.OUTCOME)
     # work other than an evaluation is charged its adjustment exactly, and that is a charge: schedule v2's rate on at
     # least one unit, never zero or less
     if any(c.adjust <= 0 or c.charge != c.adjust for c in checked if c.case.work != shapes.Work.EVALUATE):
@@ -588,7 +600,7 @@ def selftest():
                  + f'C\t2\t{case}\tunique\t6000\t1\t512\n' + ratios.clean_rows(2) + ''.join(rnd_rows))
 
     def write(d, spec=spec, statuses=(('jvm-check', 0), ('check-exact', 0), ('jvm-1', 0)), check=(6000, 1000, 6000),
-              anchor=6000, extra=(), cases=((case, 'unique'),), work='evaluate', adjust=0):
+              anchor=6000, extra=(), cases=((case, 'unique'),), work='evaluate', adjust=0, outcomes=None):
         os.makedirs(d)
         named = ((shapes.ANCHOR.name, 'anchor', 'evaluate', 0), (shapes.REFERENCE.name, 'reference', 'evaluate', 0)) + \
             tuple((n, g, work, adjust) for n, g in cases)
@@ -598,7 +610,7 @@ def selftest():
             'stat.tsv': 'label\tcpu\tuser\tnice\tsystem\tidle\tiowait\tirq\tsoftirq\tsteal\n'
                         'before-1\tcpu0\t1\t0\t1\t10\t0\t0\t0\t0\nafter-1\tcpu0\t2\t0\t2\t20\t0\t0\t0\t1\n',
             'cases.tsv': ''.join(f'{n}\t{g}\t{a}\tp\tb\tnull\t{w}\n' for n, g, w, a in named),
-            'jvm-check.log': ''.join(f'{n}\t{c}\tok\n' for (n, _, _, _), c in zip(named, check)),
+            'jvm-check.log': ''.join(f'{n}\t{c}\t{o}\n' for (n, _, _, _), c, o in zip(named, check, outcomes or ['ok'] * len(named))),
             'jvm-1.tsv': good_text.replace('# anchor 6000', f'# anchor {anchor}'),
         }
         files.update(extra)
@@ -625,6 +637,9 @@ def selftest():
              Unconfirmed.CHECK_FAILED),
             (dict(anchor=600000), Unconfirmed.CHARGE),
             (dict(check=(6000, 1000, 6001)), Unconfirmed.CHARGE),
+            # unique gives its first occurrences, never false; an error is no outcome
+            (dict(outcomes=('ok', 'ok', 'false')), Unconfirmed.OUTCOME),
+            (dict(outcomes=('ok', 'ok', 'error Limit')), Unconfirmed.CHECK_FAILED),
             (dict(spec=dict(spec, processes=0)), Unconfirmed.UNPLANNED),
             # a case grouped otherwise than its job's operation, in the check's cases and the raw file alike
             (dict(cases=((case, 'intersect'),), extra={'jvm-1.tsv': good_text.replace('\tunique\t6000', '\tintersect\t6000')}),
@@ -760,6 +775,20 @@ def selftest():
                                       Unconfirmed.CASES),
                                      ('io-work', dict(last_work='parse-program'), Unconfirmed.CASES)]:
             j = io_job(name, **kwargs)
+            got = refusal(j, os.path.join(j.path, 'jvm-1.tsv'))
+            assert got == (None if reason is None else NotConfirmed(os.path.join(j.path, 'jvm-1.tsv'), reason)), (name, got)
+        # a suite whose cases answer false by design: each case's outcome is its suite's, exactly
+        member = dict(spec, shape='suite:membership', id='004-measure-jvm-suite-membership-h4-j1')
+        members = [c.name for c in shapes.SUITES[shapes.Suite.MEMBERSHIP]]
+        wanted = tuple(c.outcome.value for c in shapes.SUITES[shapes.Suite.MEMBERSHIP])
+        assert wanted == ('false', 'false', 'ok', 'ok', 'ok') + ('false',) * 11, wanted
+        for name, outcomes, reason in [('member', wanted, None),
+                                       ('member-ok', ('ok',) * len(members), Unconfirmed.OUTCOME),
+                                       ('member-false', wanted[:2] + ('false',) + wanted[3:], Unconfirmed.OUTCOME),
+                                       ('member-error', wanted[:-1] + ('error Limit',), Unconfirmed.CHECK_FAILED)]:
+            j = job(write(os.path.join(root, name), spec=member, check=(6000, 1000) + (6000,) * len(members),
+                          cases=tuple((n, 'in') for n in members), outcomes=('ok', 'ok') + outcomes,
+                          extra={'jvm-1.tsv': suite_text(members, 'in')}), {member['id']: member})
             got = refusal(j, os.path.join(j.path, 'jvm-1.tsv'))
             assert got == (None if reason is None else NotConfirmed(os.path.join(j.path, 'jvm-1.tsv'), reason)), (name, got)
         with contextlib.redirect_stdout(io.StringIO()) as printed:

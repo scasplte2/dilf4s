@@ -916,6 +916,7 @@ object GasCases {
         name = ReferenceName,
         group = "reference"
       ) :: (nodes ++ logic ++ arithmetic ++ spreads ++ extrema ++ textOps ++ arrays ++ callbacks ++ mapBounds ++ maps ++
-      lookups ++ frames ++ bytesOps ++ signatures(secp, bls) ++ vrf ++ sg ++ z ++ merkle ++ tries ++ listings ++ trieChains ++ io)
+      lookups ++ frames ++ bytesOps ++ signatures(secp, bls) ++ vrf ++ sg ++ z ++ merkle ++ tries ++ listings ++ trieChains ++ io ++
+      EqualityCases.all)
     }
 }

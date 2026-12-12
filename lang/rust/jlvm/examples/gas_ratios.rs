@@ -967,6 +967,7 @@ mod tests {
         let charge = charge.parse::<i64>().ok();
         match (outcome.split_once(':'), charge) {
             (None, Some(c)) if outcome == "ok" => Some(Expected::Checked(Shown::Ok, c)),
+            (None, Some(c)) if outcome == "false" => Some(Expected::Checked(Shown::False, c)),
             (Some(("error", k)), Some(c)) => kind(k).map(|k| Expected::Checked(Shown::Failed(k), c)),
             (Some(("refused", rest)), Some(c)) => match rest.split_once(':') {
                 Some(("canonical", cause)) => {
@@ -1026,7 +1027,7 @@ mod tests {
                 (f.next().unwrap_or_default(), f.next().unwrap_or_default(), f.next().unwrap_or_default().to_owned())
             })
             .collect();
-        assert_eq!(rows.len(), 24);
+        assert_eq!(rows.len(), 26);
         for (out, charge, line) in rows {
             let want = expected(out, charge, line.split('\t').next().unwrap_or_default());
             assert!(want.is_some(), "unreadable outcome {out} {charge}");

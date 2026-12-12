@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One calibration job: one shape (a token, shape.py: a deduplication input or a suite of named cases), one backend, on
 # one machine, from a bundle (bundle.sh). It records the machine (environment.txt, cpu-model, libc), checks the shape's
-# exact outcome, and then either measures `processes` processes (measure) or stops there (capacity: whether the JVM
+# exact outcomes, and then either measures `processes` processes (measure) or stops there (capacity: whether the JVM
 # evaluates the shape in its heap at all). Each command's exit
 # status and wall time go to status.tsv, the pinned CPU's /proc/stat line before and after each process to stat.tsv,
 # and the JVM's collections to *.gc. A process that fails or times out keeps its output as *.incomplete: it is evidence,
@@ -76,13 +76,15 @@ run() {
 }
 
 python3 "$here/shape.py" "$bundle/all-cases.tsv" "$out/cases.tsv" "$shape"
+python3 "$here/shape.py" --outcomes "$shape" > "$out/outcomes"
 
 # the check asserts the exact dedup outcome (first occurrences for unique, true for intersect) and that every other work
-# completes, and prints one row per case: its exact name, in order, a whole-number charge and `ok`
+# completes, and prints one row per case: its exact name, in order, a whole-number charge and the outcome its shape
+# expects (`ok`, or `false` for a comparison false by design)
 checked() {
-  awk -F '\t' 'NR == FNR { name[FNR] = $1; n = FNR; next }
-    NF != 3 || $1 != name[FNR] || $2 !~ /^-?[0-9]+$/ || $3 != "ok" { bad = 1 }
-    END { exit bad || FNR != n }' "$out/cases.tsv" "$1"
+  awk -F '\t' 'FILENAME == ARGV[1] { name[FNR] = $1; n = FNR; next } FILENAME == ARGV[2] { outcome[FNR] = $1; next }
+    NF != 3 || $1 != name[FNR] || $2 !~ /^-?[0-9]+$/ || $3 != outcome[FNR] { bad = 1 }
+    END { exit bad || FNR != n }' "$out/cases.tsv" "$out/outcomes" "$1"
 }
 jvm_check() {
   run jvm-check "$check_timeout" "$out/jvm-check.log" "$out/jvm-check.err" \

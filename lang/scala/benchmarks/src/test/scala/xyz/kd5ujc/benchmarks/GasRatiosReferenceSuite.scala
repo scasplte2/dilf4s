@@ -35,7 +35,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       allowedCpus = Some(1)
     )
 
-  test("the export holds exactly 439 cases, and both nested results are 1024 chains of 250 arrays, 257,027 bytes") {
+  test("the export holds exactly 490 cases, and both nested results are 1024 chains of 250 arrays, 257,027 bytes") {
     // 1024 chains in an array (a 3-byte head), each 250 one-element arrays around a zero: 251 one-byte heads. A result
     // case is charged its bytes past its baseline's, `null`'s one
     val chains = (ByteVector(0x99, 0x04, 0x00) +: Vector.fill(1024)(ByteVector.fill(250)(0x81) :+ 0.toByte)).reduce(_ ++ _)
@@ -53,7 +53,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           }
         }
         expect
-          .same(439, cases.size)
+          .same(490, cases.size)
           .and(expect.same(257027L, chains.size))
           .and(
             expect.same(
@@ -480,6 +480,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   private def expected(outcome: String, charge: String, name: String): Option[Expected] =
     (outcome.split(":", 3).toList, charge.toLongOption) match {
       case (List("ok"), Some(c))          => Some(Expected.Checked(GasRatios.Shown.Ok, c))
+      case (List("false"), Some(c))       => Some(Expected.Checked(GasRatios.Shown.False, c))
       case (List("error", kind), Some(c)) => JlvmErrorKind.fromWire(kind).map(k => Expected.Checked(GasRatios.Shown.Failed(k), c))
       case (List("refused", "canonical", cause), Some(c)) => canonical(cause).map(Expected.RefusedCanonical(name, _, c))
       case (List("refused", "jlvm", kind), Some(c))       => JlvmErrorKind.fromWire(kind).map(Expected.RefusedJlvm(name, _, c))
@@ -534,7 +535,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           outcome(jlvm, fields.mkString("\t")).map(got => (fields.headOption, expected(out, charge, fields.headOption.getOrElse("")), got))
         case other => IO.pure((other.headOption, None, None))
       }.map { results =>
-        results.foldLeft(expect.same(24, results.size)) {
+        results.foldLeft(expect.same(26, results.size)) {
           case (acc, (name, want, got)) => acc.and(expect(want.isDefined, s"$name: unreadable outcome")).and(expect.same(want, got))
         }
       }

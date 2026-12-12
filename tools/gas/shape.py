@@ -6,9 +6,11 @@ A shape is written as a token. `dedup:<kind>:<count>:<order>:<op>` is one unique
 is a compact recipe both harnesses generate (`DedupInputs`): the baseline is one `a0` lookup, and `repeated` unique
 looks up `a2` (its exact first occurrences) instead. `suite:<name>` is a fixed list of named cases of the export
 (`SUITES`), each by its exact name, timed one after another in each process, in that order: every name must occur in
-the export exactly once.
+the export exactly once. Each case names the outcome its job's check must print for it (`--outcomes`, one line per line
+of the cases file): `ok`, or `false` for a case whose answer is false by design (a comparison with a near-copy).
 
-usage: shape.py <all cases> <out cases> <shape> | shape.py --verify <all cases> | shape.py --selftest
+usage: shape.py <all cases> <out cases> <shape> | shape.py --outcomes <shape> | shape.py --verify <all cases> |
+  shape.py --selftest
 """
 import enum
 import json
@@ -46,6 +48,10 @@ class Suite(enum.Enum):
     FRAMES = 'frames'
     MAP_BOUND = 'map-bound'
     ED25519 = 'ed25519'
+    EQUALITY = 'equality'
+    MEMBERSHIP = 'membership'
+    DEDUP_NESTED = 'dedup-nested'
+    WALK_ORDER = 'walk-order'
 
 
 class Work(enum.Enum):
@@ -58,13 +64,22 @@ class Work(enum.Enum):
     ENCODE_RESULT = 'encode-result'
 
 
+class Outcome(enum.Enum):
+    """What a case's evaluation gives, as both harnesses' `check` prints it (`GasRatios.Shown`): any value but false, or
+    false. A comparison that finds its difference only in the last leaf walks every element in full and answers false;
+    an error never times the work a case names, so no case expects one."""
+    OK = 'ok'
+    FALSE = 'false'
+
+
 @dataclass(frozen=True)
 class Case:
     """A case's identity in a cases file: its exact name, its group (an operation, or the rate it is charged at) and its
-    work."""
+    work; and the outcome its job's check must print for it."""
     name: str
     group: str
     work: Work
+    outcome: Outcome = Outcome.OK
 
 
 # the export's first two cases, the units every case is timed against (GasCases.AnchorName, GasCases.ReferenceName)
@@ -85,6 +100,19 @@ GROUND = 'a ground challenge (99 Euclidean steps)'
 
 def named(group, work, names):
     return tuple(Case(n, group, work) for n in names)
+
+
+def evaluated(*cases):
+    """Evaluation cases, each `(group, description)` or `(group, description, outcome)`: named `<group>: <description>`."""
+    return tuple(Case(f'{c[0]}: {c[1]}', c[0], Work.EVALUATE, *c[2:]) for c in cases)
+
+
+# a needle against k near-copies (each equal to it but its last leaf): every element walked in full, and no match
+SWEEP = (1, 2, 4, 8, 16)
+
+
+def copies(k, adjective=''):
+    return f'1 {adjective}copy' if k == 1 else f'{k} {adjective}copies'
 
 
 SUITES = {
@@ -129,6 +157,58 @@ SUITES = {
                                                   'map: 1000 bodies returning an integer', 'map: 4000 elements, a literal body')),
     Suite.ED25519: tuple(Case(f'{op}: {what}', op, Work.EVALUATE) for op in ('ed25519_verify_strict', 'ed25519_verify')
                          for what in ('18-byte message', '64000-byte message', GROUND)),
+    # A suite's first two cases settle the process (a JVM's probe is slower over them while it compiles): the
+    # calibration's flat rows, timed elsewhere too.
+    # Structural equality on nested values (EqualityCases): R7's DAGs and the shapes that do the most work per gas,
+    # values decoded from the data (unshared), and the ownership patterns Rust's memo is sensitive to
+    Suite.EQUALITY: evaluated(
+        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        *(('==', f'[acc, acc] x{d} from [1], built twice') for d in (12, 20, 21)),
+        ('!=', '[acc, acc] x20 from [1], built twice', Outcome.FALSE), ('===', '[acc, acc] x20 from [1], built twice'),
+        ('==', '[acc, acc] x20 against one differing in the last leaf', Outcome.FALSE),
+        ('==', '[acc x16] x5 from [1], built twice'), ('==', '[acc, acc] x20 from [[]], built twice'),
+        ('==', '[acc, acc] x20 from a literal one-text array, built twice'), ('==', '{a: acc, b: acc} x19 from [1], built twice'),
+        ('==', 'data binary trees of depth 17, unshared'), ('==', 'data maps of 16,384 short keys, unshared'),
+        ('==', 'data map trees of depth 15, unshared'),
+        ('==', 'data [a0] and [a1], binary trees of depth 17 the data still holds'),
+        ('==', 'data map trees of depth 15, each given a new key while the data holds it'),
+        ('==', '64 brooms of 255 arrays over a 65,535-byte text, built twice'),
+        ('==', '64 brooms of 240 arrays over one tree of depth 15 per side, built twice'),
+        ('==', '16 brooms of 240 arrays over their own trees of depth 15 from the data, built twice'),
+        ('==', 'a spine of 250 arrays a list also holds, node by node, compared 64 times')),
+    # array membership: R7's `x in [y]`, and a needle against 1 to 16 near-copies from a program (shared parts) and from
+    # the data (unshared), whose charge is (k + 1)/k a node pair
+    Suite.MEMBERSHIP: evaluated(
+        ('in', 'array membership, 8000', Outcome.FALSE), ('in', 'substring, size 64000', Outcome.FALSE),
+        *(('in', f'[acc, acc] x{d} in [it, built again]') for d in (12, 20, 21)),
+        ('in', '[acc, acc] x19 against 8 copies differing in the last leaf', Outcome.FALSE),
+        *(('in', f'[acc, acc] x18 against {copies(k)} differing in the last leaf', Outcome.FALSE) for k in SWEEP),
+        *(('in', f'data tree of depth 14 against {copies(k, "unshared ")} differing in the last leaf', Outcome.FALSE)
+          for k in SWEEP)),
+    # unique and intersect key each element by its canonical encoding: nested values built by a program (shared parts)
+    # and decoded from the data
+    Suite.DEDUP_NESTED: evaluated(
+        ('unique', 'size 8000'), ('intersect', 'size 4000, twice'),
+        ('unique', '[x, y], [acc, acc] x18, built twice'), ('intersect', '[x] in [y], [acc, acc] x18, built twice'),
+        ('unique', 'data [x, y], binary trees of depth 16, unshared'),
+        ('intersect', 'data [x] in [y], binary trees of depth 16, unshared'),
+        ('unique', '[x, y], {a: acc, b: acc} x17, built twice'), ('unique', 'data [x, y], map trees of depth 14, unshared'),
+        ('unique', '[x, y], [acc x16] x5, built twice'), ('unique', '[x, y], [acc, acc] x18 from [[]], built twice'),
+        ('unique', '[x, y], [acc, acc] x17 from a one-text array, built twice'),
+        ('unique', 'x16 and 8 copies differing in the last leaf'),
+        ('intersect', '[x16] in 8 copies differing in the last leaf', Outcome.FALSE),
+        ('unique', 'data tree d13 and 8 unshared copies differing in the last leaf'),
+        ('unique', 'data [x, y], maps of 16,384 keys of 1-3 characters, unshared'),
+        ('unique', 'data [x, y], map trees {aa, b} of depth 14, unshared'),
+        ('unique', '[x, y], {aa: acc, b: acc} x17, built twice'), ('unique', 'data [x, y], 256 4096-bit integers each')),
+    # equal unshared trees laid out three ways: decoded from the data (a walk's own order), and built by a program a
+    # level at a time with each parent's children taken in order or in a shuffled order (no spatial locality). On the
+    # JVM the build's collections land in the baselines, which rejects the round: at the reference heap nearly every
+    # round, so a JVM job takes a larger one (12 GiB)
+    Suite.WALK_ORDER: evaluated(
+        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'), ('==', 'data binary trees of depth 17, unshared'),
+        *(('==', f'binary trees of depth 17 built a level at a time, children taken {how}, compared 64 times')
+          for how in ('in order', 'in a shuffled order'))),
 }
 
 
@@ -244,12 +324,13 @@ def row(shape):
                       'evaluate'])
 
 
-def identity(line):
-    """A case line's identity: its name, group and work (the first, second and seventh of its seven fields), or None
-    for a line that is not seven fields or names no work."""
+def identity(line, outcome=Outcome.OK):
+    """A case line's identity: its name, group and work (the first, second and seventh of its seven fields), as a case
+    expecting `outcome` (a line does not show its outcome; its check prints it), or None for a line that is not seven
+    fields or names no work."""
     f = line.split('\t')
     try:
-        return Case(f[0], f[1], Work(f[6])) if len(f) == 7 else None
+        return Case(f[0], f[1], Work(f[6]), outcome) if len(f) == 7 else None
     except ValueError:
         return None
 
@@ -280,9 +361,15 @@ def lines(all_cases, shape):
             raise RepeatedCase(case.name[:64])
         if case.name not in by_name:
             raise MissingCase(case.name[:64])
-        if identity(by_name[case.name]) != case:
+        if identity(by_name[case.name], case.outcome) != case:
             raise MismatchedCase(case.name[:64])
     return units + [by_name[c.name] for c in expected]
+
+
+def outcomes(shape):
+    """The outcome the check must print for each line of the shape's cases file: the anchor's, the reference's, then
+    each case's."""
+    return [c.outcome for c in [ANCHOR, REFERENCE] + shape.expected()]
 
 
 def verify(all_cases):
@@ -320,15 +407,26 @@ def selftest():
         '{"intersect":[{"var":"a0"},{"var":"a1"}]}', '{"var":"a0"}']
     def line(c):
         return f'{c.name}\t{c.group}\t0\tp\tb\tnull\t{c.work.value}'
-    export = [line(ANCHOR), line(REFERENCE)] + [line(c) for s in Suite for c in SUITES[s]]
+    # each case once, though a suite may share one with another (the depth-17 data trees: equality, walk-order)
+    distinct = list({c.name: c for s in Suite for c in SUITES[s]}.values())
+    export = [line(ANCHOR), line(REFERENCE)] + [line(c) for c in distinct]
     verify(export)
     assert lines(export, Named(Suite.MAP_BOUND)) == export[:2] + [line(c) for c in SUITES[Suite.MAP_BOUND]]
     assert lines(export, parse('dedup:int:5:permuted:unique')) == export[:2] + [row(parse('dedup:int:5:permuted:unique'))]
-    last = SUITES[Suite.ED25519][-1]
-    refused = [(export[:-1], MissingCase(last.name)), (export + export[-1:], RepeatedCase(last.name)),
-               (export[:-1] + [line(Case(last.name, 'ed25519_verify_strict', last.work))], MismatchedCase(last.name)),
-               (export[:-1] + [line(Case(last.name, last.group, Work.DECODE_DATA))], MismatchedCase(last.name)),
-               (export[:-1] + [line(last).rsplit('\t', 1)[0]], MismatchedCase(last.name)),
+    # a case expecting false resolves to its line as any other: the line holds no outcome, the check prints it
+    assert lines(export, Named(Suite.MEMBERSHIP)) == export[:2] + [line(c) for c in SUITES[Suite.MEMBERSHIP]]
+    assert [s for s in Suite for c in SUITES[s] if c.name == 'in: array membership, 8000'] == [Suite.MEMBERSHIP]
+    assert [s for s in Suite for c in SUITES[s] if c.name == '==: data binary trees of depth 17, unshared'] == [
+        Suite.EQUALITY, Suite.WALK_ORDER]
+    last = distinct[-1]
+    assert last == Case('==: binary trees of depth 17 built a level at a time, children taken in a shuffled order, '
+                        'compared 64 times', '==', Work.EVALUATE), last
+    # a refusal previews a name in its first 64 characters
+    named = last.name[:64]
+    refused = [(export[:-1], MissingCase(named)), (export + export[-1:], RepeatedCase(named)),
+               (export[:-1] + [line(Case(last.name, '!=', last.work))], MismatchedCase(named)),
+               (export[:-1] + [line(Case(last.name, last.group, Work.DECODE_DATA))], MismatchedCase(named)),
+               (export[:-1] + [line(last).rsplit('\t', 1)[0]], MismatchedCase(named)),
                (export[1:], MismatchedCase(ANCHOR.name)), ([export[1], export[0]] + export[2:], MismatchedCase(ANCHOR.name)),
                (export[:1], MismatchedCase(REFERENCE.name))]
     for broken, expected in refused:
@@ -338,8 +436,23 @@ def selftest():
             assert error == expected, f'{error!r} != {expected!r}'
         else:
             raise AssertionError(f'expected {expected!r}')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6], [len(SUITES[s]) for s in Suite]
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5], [len(SUITES[s]) for s in Suite]
     assert all(len({c.name for c in SUITES[s]}) == len(SUITES[s]) for s in Suite)
+    # the cases whose answer is false by design, each an evaluation (other work prints ok once it completes)
+    falses = {s: [c.name for c in SUITES[s] if c.outcome == Outcome.FALSE] for s in Suite}
+    assert falses == {s: [] for s in Suite} | {
+        Suite.EQUALITY: ['!=: [acc, acc] x20 from [1], built twice', '==: [acc, acc] x20 against one differing in the last leaf'],
+        Suite.MEMBERSHIP: ['in: array membership, 8000', 'in: substring, size 64000',
+                           'in: [acc, acc] x19 against 8 copies differing in the last leaf']
+        + [f'in: [acc, acc] x18 against {copies(k)} differing in the last leaf' for k in SWEEP]
+        + [f'in: data tree of depth 14 against {copies(k, "unshared ")} differing in the last leaf' for k in SWEEP],
+        Suite.DEDUP_NESTED: ['intersect: [x16] in 8 copies differing in the last leaf']}, falses
+    assert all(c.work == Work.EVALUATE for s in Suite for c in SUITES[s] if c.outcome == Outcome.FALSE)
+    assert [copies(k) for k in SWEEP] == ['1 copy', '2 copies', '4 copies', '8 copies', '16 copies']
+    assert [o.value for o in outcomes(Named(Suite.DEDUP_NESTED))] == ['ok'] * 14 + ['false'] + ['ok'] * 5
+    assert outcomes(parse('dedup:int:5:permuted:intersect')) == [Outcome.OK] * 3
+    assert identity(line(last)) == last and identity(line(last), Outcome.FALSE) == Case(last.name, '==', Work.EVALUATE,
+                                                                                       Outcome.FALSE)
     assert [c.work for c in SUITES[Suite.IO_EXPONENT]] == [Work.PARSE_PROGRAM] * 5 + [Work.PARSE_DATA]
     assert Dedup(Kind.INT, 5, Order.PERMUTED, Operation.INTERSECT).expected() == [
         Case('dedup/int-5-permuted-intersect', 'intersect', Work.EVALUATE)]
@@ -351,6 +464,9 @@ def main(args):
         selftest()
         return
     try:
+        if len(args) == 2 and args[0] == '--outcomes':
+            print(''.join(o.value + '\n' for o in outcomes(parse(args[1]))), end='')
+            return
         if len(args) == 2 and args[0] == '--verify':
             with open(args[1]) as f:
                 verify(f.read().splitlines())
