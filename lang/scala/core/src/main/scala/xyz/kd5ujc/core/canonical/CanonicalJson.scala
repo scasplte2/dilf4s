@@ -395,8 +395,8 @@ object CanonicalJson {
   private def budget(maxBytes: Long): Int = maxBytes.max(0L).min(MaxRenderBytes).toInt
 
   /**
-   * Where rendered text goes, as a state `S` threaded through every write, as [[ByteSink]] is for bytes: the renderer
-   * uses each state once, passing on the one a write returns, so a sink may append in place.
+   * Where rendered text goes, as a state `S` threaded through every write: the renderer uses each state once, passing
+   * on the one a write returns, so a sink may append in place.
    */
   private[canonical] trait TextSink[S] {
 

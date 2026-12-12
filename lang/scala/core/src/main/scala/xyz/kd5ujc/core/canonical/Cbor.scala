@@ -84,13 +84,13 @@ object Cbor {
    * O(min(weight, `maxBytes`)): a value's encoding is never shorter than its weight, so a weight over the limit is
    * refused in O(1); a weight within `1 / `[[EncodingPerWeight]] of it cannot encode past it, so the value is written
    * at once; between the two, its length is measured first ([[encodedLength]], O(weight)) and nothing is written
-   * unless it fits. So the buffer never holds more than the limit, and a refusal allocates nothing. The bytes are
-   * written in place ([[Filling]]) into one array of the length when it is known (measured, or a scalar's), or else of
-   * the weight and a little more, which only an encoding with many wide numbers outgrows. They are [[write]]'s bytes,
-   * written by [[filled]].
+   * unless it fits. So the buffer never holds more than the limit, and a refusal allocates no buffer. The bytes are
+   * kept by [[filled]], the one walk every encoding is written by, in place ([[Filling]]): into one array of the length
+   * when it is known (measured, or a scalar's), or else of the weight and a little more, which only an encoding with
+   * many wide numbers outgrows.
    */
   def encodeWithin(value: CanonicalValue, maxBytes: Long): Either[TooLarge, FlatBytes] =
-    fits(value, maxBytes).map(measured => filled(Filling(measured.getOrElse(firstArray(value))), value).written)
+    fits(value, maxBytes).map(measured => filled(Filling.kept(measured.getOrElse(firstArray(value))), value).ended)
 
   /** The first array [[encodeWithin]] writes into, unmeasured: a scalar's length, or a container's weight and some. */
   private def firstArray(value: CanonicalValue): Long =
@@ -113,11 +113,11 @@ object Cbor {
   }
 
   /**
-   * [[encodeWithin]] into any sink, made only once the whole encoding fits: nothing is written, the sink's own prefix
-   * included, unless it does.
+   * The byte `prefix`, then `value`'s encoding, if the encoding is at most `maxBytes` long, with the bounds and refusal
+   * of [[encodeWithin]], whose walk writes it: nothing is written, the prefix included, unless the whole encoding fits.
    */
-  private[kd5ujc] def encodeInto[S](value: CanonicalValue, maxBytes: Long, s: => S)(implicit sink: ByteSink[S]): Either[TooLarge, S] =
-    fits(value, maxBytes).map(_ => write(value, s))
+  private[kd5ujc] def encodeAfter(prefix: Int, value: CanonicalValue, maxBytes: Long): Either[TooLarge, FlatBytes] =
+    fits(value, maxBytes).map(measured => filled(Filling.kept(1L + measured.getOrElse(firstArray(value))).byte(prefix), value).ended)
 
   /**
    * Whether `value`'s encoding is at most `maxBytes` long (as applied): from the weight alone when it is over the limit
@@ -134,8 +134,8 @@ object Cbor {
 
   /**
    * The encoding of `value`, not yet built: [[sourceWithin]] at [[MaxEncodedBytes]], the ceiling [[encode]] builds
-   * within, so a hash and a buffer refuse the same values. Into a hash it is hashed as it is written, and never held
-   * whole (`Hasher.digestOf`).
+   * within, so a hash and a buffer refuse the same values. Into a hash it is absorbed as [[filled]] writes it, a window
+   * at a time, and never held whole (`Hasher.digestOf`).
    */
   def source(value: CanonicalValue): Either[TooLarge, ByteSource] = sourceWithin(value, MaxEncodedBytes)
 
@@ -144,38 +144,25 @@ object Cbor {
    * before the source exists, so a refused value is never hashed, not even in part.
    */
   def sourceWithin(value: CanonicalValue, maxBytes: Long): Either[TooLarge, ByteSource] =
-    fits(value, maxBytes).map(_ => recordSource(value))
+    fits(value, maxBytes).map(_ => ByteSource.encoding(value))
 
   /**
    * The encoding of one of this library's own fixed-shape records (a trie node: a segment of at most the longest key's
    * bits and three digests), whose length its shape bounds far within [[MaxEncodedBytes]]: never a caller's value,
    * which goes through [[source]].
    */
-  private[kd5ujc] def recordSource(value: CanonicalValue): ByteSource =
-    ByteSource.of(new ByteSource.Piece {
-      def writeTo[S](s: S)(implicit sink: ByteSink[S]): S = write(value, s)
-    })
+  private[kd5ujc] def recordSource(value: CanonicalValue): ByteSource = ByteSource.encoding(value)
 
   /**
-   * The streamed encoder, for sources, hashes and [[encodeInto]]: an explicit stack of the containers still open on the
-   * current path instead of the JVM's, writing each node's head before its children ([[encodeWithin]] writes the same
-   * bytes by its own walk, [[filled]]). What it writes itself is at most a head (9 bytes) at a time; a byte string
-   * goes to the sink as it is, a text or map key in UTF-8 windows of at most [[TextWindow]] characters, and a bignum's
-   * magnitude whole (a copy of that one integer, which the value holds whole). A map's entries are sorted into
-   * encoded-key order when it is opened, from each key's UTF-8 length and its code points ([[keyBefore]]), without
-   * encoding any key: the walk holds a reference and a length per entry of each map open on the current path.
-   */
-  private def write[S](value: CanonicalValue, s: S)(implicit out: ByteSink[S]): S = walk(Root(value), 0, Nil, s)
-
-  /**
-   * [[write]]'s bytes, written into a [[Filling]] for [[encodeWithin]]: each write is a call on that one state, and each
-   * test a class test on the concrete value classes, so no call here is shared with the streamed walk ([[write]], whose
-   * sink may be a hash) or dispatches on the kinds of value or sink the process has met elsewhere. Its speed per byte
-   * does not depend on what else the process has encoded or hashed. It allocates no frame per node. What it does
-   * allocate: an iterator for an array of more than [[ReadByIndex]] elements, an iterator and a pair per entry for a map
-   * of one or two entries, the arrays [[Entries.read]] fills for a larger map, and for one it puts in order
-   * [[byLength]]'s (and a sorted copy of the entries when their UTF-16 order is not their code points'), a bignum's
-   * magnitude bytes, and the next array when the encoding outgrows one.
+   * The canonical encoding of `v`, written into `f`: the one walk every encoding is written by, whether its bytes are
+   * kept ([[encodeWithin]]) or absorbed into a hash ([[source]]), as `f`'s mode says. Each write is a call on that one
+   * final class, and each test a class test on the concrete value classes, so no call here dispatches on the kinds of
+   * value or of mode the process has met elsewhere: its speed per byte does not depend on what else the process has
+   * encoded or hashed. It allocates no frame per node. What it does allocate: an iterator for an array of more than
+   * [[ReadByIndex]] elements, an iterator and a pair per entry for a map of one or two entries, the arrays
+   * [[Entries.read]] fills for a larger map, and for one it puts in order [[byLength]]'s (and a sorted copy of the
+   * entries when their UTF-16 order is not their code points'), a bignum's magnitude bytes, and what [[Filling]] takes
+   * when an array fills.
    *
    * Only a container descends, and a container's children are written by a tail-recursive loop, so the walk holds two
    * to five frames a level: two through an array of at most [[ReadByIndex]] elements, whose loop ([[filledAt]]) enters
@@ -183,10 +170,10 @@ object Cbor {
    * through a map of up to two entries or one already in encoded-key order; five, the most, through a larger map put in
    * order ([[filled]], [[filledMap]], [[filledSorted]], [[filledIndexed]], [[filledEntry]]). That is at most
    * [[CanonicalValue.MaxDepth]] levels, which every value is checked against when it is built (conformance.md §4);
-   * `EncodeWithinStackSuite` encodes each way at the bound on half a normal stack. An explicit stack would allocate a
-   * frame for every container with children.
+   * `EncodeWithinStackSuite` writes each way at the bound, in each mode, on half a normal stack. An explicit stack would
+   * allocate a frame for every container with children.
    */
-  private def filled(f: Filling, v: CanonicalValue): Filling =
+  private[canonical] def filled[R](f: Filling[R], v: CanonicalValue): Filling[R] =
     v match {
       case a: CArray =>
         val opened = f.head(4, a.values.size.toLong)
@@ -209,16 +196,16 @@ object Cbor {
 
   /** An array's elements from position `i` on. */
   @tailrec
-  private def filledAt(f: Filling, vs: Vector[CanonicalValue], i: Int): Filling =
+  private def filledAt[R](f: Filling[R], vs: Vector[CanonicalValue], i: Int): Filling[R] =
     if (i >= vs.size) f else filledAt(element(f, vs(i)), vs, i + 1)
 
   /** The rest of an array's elements. */
   @tailrec
-  private def filledFrom(f: Filling, vs: Iterator[CanonicalValue]): Filling =
+  private def filledFrom[R](f: Filling[R], vs: Iterator[CanonicalValue]): Filling[R] =
     if (!vs.hasNext) f else filledFrom(element(f, vs.next()), vs)
 
   /** An array's element: the commonest, an array read by index and an integer within 64 bits, here; any other by [[filled]]. */
-  private def element(f: Filling, v: CanonicalValue): Filling =
+  private def element[R](f: Filling[R], v: CanonicalValue): Filling[R] =
     v match {
       case a: CArray if a.values.size <= ReadByIndex => filledAt(f.head(4, a.values.size.toLong), a.values, 0)
       case i: CInt if i.value.isValidLong            => filledLong(f, i.value.toLong)
@@ -232,7 +219,7 @@ object Cbor {
    * in that order found in time linear in the map's weight ([[filledSorted]]). A map's keys are read before any of its
    * values is written, so a map nested in another is written once whatever either's order.
    */
-  private def filledMap(f: Filling, m: CMap): Filling = {
+  private def filledMap[R](f: Filling[R], m: CMap): Filling[R] = {
     val n = m.entries.size
     val opened = f.head(5, n.toLong)
     if (n > 2) {
@@ -242,7 +229,7 @@ object Cbor {
   }
 
   /** The one or two entries `entries` holds, or none, in encoded-key order. */
-  private def filledFew(f: Filling, entries: Iterator[(String, CanonicalValue)]): Filling =
+  private def filledFew[R](f: Filling[R], entries: Iterator[(String, CanonicalValue)]): Filling[R] =
     if (!entries.hasNext) f
     else {
       val (k, v) = entries.next()
@@ -257,7 +244,7 @@ object Cbor {
     }
 
   /** One entry: its key's head and UTF-8, then its value. */
-  private def filledEntry(f: Filling, key: String, length: Long, value: CanonicalValue): Filling =
+  private def filledEntry[R](f: Filling[R], key: String, length: Long, value: CanonicalValue): Filling[R] =
     filled(Filling.utf8(f.head(3, length), key, 0), value)
 
   /**
@@ -334,7 +321,7 @@ object Cbor {
 
   /** The entries from position `i` on, in the order they are read. */
   @tailrec
-  private def filledEntries(f: Filling, e: Entries, i: Int): Filling =
+  private def filledEntries[R](f: Filling[R], e: Entries, i: Int): Filling[R] =
     if (i >= e.keys.length) f else filledEntries(filledEntry(f, e.keys(i), e.lengths(i), e.values(i)), e, i + 1)
 
   /**
@@ -343,7 +330,7 @@ object Cbor {
    * U+E000..U+FFFF at two neighbours' first difference, and otherwise [[CodePointOrder.sorted]]), then a stable sort by
    * UTF-8 length ([[byLength]]), which keeps keys of one length in code-point order: [[keyBefore]]'s order.
    */
-  private def filledSorted(f: Filling, read: Entries): Filling = {
+  private def filledSorted[R](f: Filling[R], read: Entries): Filling[R] = {
     val e =
       if (read.inCodePoints || read.inCodePointsFrom(1)) read
       else Entries.of(CodePointOrder.sorted(read.keys.toVector.zip(read.values.toVector)))
@@ -352,7 +339,7 @@ object Cbor {
 
   /** The entries at the positions `order` holds from its position `i` on. */
   @tailrec
-  private def filledIndexed(f: Filling, e: Entries, order: Array[Int], i: Int): Filling =
+  private def filledIndexed[R](f: Filling[R], e: Entries, order: Array[Int], i: Int): Filling[R] =
     if (i >= order.length) f
     else {
       val at = order(i)
@@ -426,12 +413,14 @@ object Cbor {
   }
 
   /**
-   * An integer, as [[integer]] writes it. One held as a `Long` is told by `isValidLong`, a field test for it, small
-   * enough to compile into its caller whatever else the process has run (`bitLength` is not, once the process has met
-   * many kinds of value). A wider one, which `isValidLong` compares with `Long.MinValue` once, is ranged by its bit
-   * length: a magnitude below 2^64 has at most 64 bits.
+   * An integer: its head, of major type 0 for a nonnegative one and 1 for a negative one, if its magnitude is below
+   * 2^64, and otherwise a bignum ([[filledBignum]]). One held as a `Long` is told by `isValidLong`, a field test for
+   * it, small enough to compile into its caller whatever else the process has run (`bitLength` is not, once the process
+   * has met many kinds of value). A wider one, which `isValidLong` compares with `Long.MinValue` once, is ranged by its
+   * bit length: a magnitude below 2^64 has at most 64 bits. A head's argument is read as an unsigned 64-bit number, so
+   * `BigInt.toLong` of a magnitude below 2^64 keeps exactly its bits.
    */
-  private def filledInteger(f: Filling, n: BigInt): Filling =
+  private def filledInteger[R](f: Filling[R], n: BigInt): Filling[R] =
     if (n.isValidLong) filledLong(f, n.toLong)
     else if (n.signum >= 0) { if (n.bitLength == 64) f.head(0, n.toLong) else filledBignum(f, TagPositiveBignum, n) }
     else {
@@ -440,108 +429,35 @@ object Cbor {
     }
 
   /** An integer within a `Long`: its head, of major type 0 for a nonnegative one and 1 for a negative one. */
-  private def filledLong(f: Filling, n: Long): Filling = if (n >= 0) f.head(0, n) else f.head(1, -1L - n)
+  private def filledLong[R](f: Filling[R], n: Long): Filling[R] = if (n >= 0) f.head(0, n) else f.head(1, -1L - n)
 
-  /** A bignum, as [[bignum]] writes it: a positive magnitude's big-endian bytes, without the sign byte it may carry. */
-  private def filledBignum(f: Filling, tag: Int, magnitude: BigInt): Filling = {
+  /** A bignum: its tag, then a positive magnitude's big-endian bytes as a byte string, without the sign byte it may carry. */
+  private def filledBignum[R](f: Filling[R], tag: Int, magnitude: BigInt): Filling[R] = {
     val bytes = magnitude.toByteArray
     val from = if (bytes(0) == 0) 1 else 0
     Filling.array(f.head(6, tag.toLong).head(2, (bytes.length - from).toLong), bytes, from)
   }
 
   /**
-   * A container whose children the walks visit in order: an array, a map's entries (in encoded-key order to be written,
-   * in any order to be measured), or the value a walk starts from, as the only child of a container that writes nothing.
+   * A container whose children [[measured]] visits: an array, a map's values, or the value it starts from, as the only
+   * child of a container that has no bytes of its own.
    */
-  private type Container = Root | CArray | Sorted | Values
+  private type Container = Root | CArray | Values
   final private case class Root(value: CanonicalValue)
-  final private case class Sorted(entries: Vector[(String, Long, CanonicalValue)])
   final private case class Values(values: Vector[CanonicalValue])
-
-  /**
-   * A container open on the path above the one being walked, and its next child. A container is kept only while it has
-   * a child left: the walk enters its last child in its place, so a chain of one-element arrays holds no frame, and a
-   * scalar or an empty array or map, which has no children, is written where it is met.
-   */
-  final private case class Open(container: Container, next: Int)
 
   private def size(c: Container): Int =
     c match {
-      case a: CArray       => a.values.size
-      case Sorted(entries) => entries.size
-      case Values(values)  => values.size
-      case Root(_)         => 1
+      case a: CArray      => a.values.size
+      case Values(values) => values.size
+      case Root(_)        => 1
     }
 
   private def child(c: Container, i: Int): CanonicalValue =
     c match {
-      case a: CArray       => a.values(i)
-      case Sorted(entries) => entries(i)._3
-      case Values(values)  => values(i)
-      case Root(value)     => value
-    }
-
-  /** The containers above `c`'s child `i` once that child is entered: `c` only if a child follows it. */
-  private def above(c: Container, i: Int, outer: List[Open]): List[Open] =
-    if (i + 1 < size(c)) Open(c, i + 1) :: outer else outer
-
-  /** A map's entries in encoded-key order, each with its key's UTF-8 length ([[keyBefore]]). */
-  private def sorted(m: CMap): Sorted =
-    Sorted(m.entries.toVector.map { case (k, v) => (k, Utf16.utf8Length(k), v) }.sortWith(keyBefore))
-
-  /**
-   * Writes child `next` of `c` (its key first, in a map) and everything after it, depth first, then what `outer` still
-   * holds. The child's head is written as it is met; an array or map with children is entered in place of `c` when it
-   * is `c`'s last child, and otherwise above `c`'s next child.
-   */
-  @tailrec
-  private def walk[S](c: Container, next: Int, outer: List[Open], s: S)(implicit out: ByteSink[S]): S =
-    if (next >= size(c)) outer match {
-      case Nil                 => s
-      case Open(up, i) :: rest => walk(up, i, rest, s)
-    }
-    else {
-      val keyed = c match {
-        case Sorted(entries) => entries(next) match { case (key, length, _) => utf8(head(s, 3, length), key, 0) }
-        case _               => s
-      }
-      child(c, next) match {
-        case a: CArray if a.values.isEmpty => walk(c, next + 1, outer, out.byte(keyed, 0x80)) // []
-        case m: CMap if m.entries.isEmpty  => walk(c, next + 1, outer, out.byte(keyed, 0xa0)) // {}
-        case a: CArray                     => walk(a, 0, above(c, next, outer), head(keyed, 4, a.values.size.toLong))
-        case m: CMap =>
-          val entries = sorted(m)
-          walk(entries, 0, above(c, next, outer), head(keyed, 5, entries.entries.size.toLong))
-        case scalar: CanonicalValue.Scalar => walk(c, next + 1, outer, writeScalar(keyed, scalar))
-      }
-    }
-
-  private def writeScalar[S](s: S, v: CanonicalValue.Scalar)(implicit out: ByteSink[S]): S =
-    v match {
-      case CBool(false) => out.byte(s, 0xf4)
-      case CBool(true)  => out.byte(s, 0xf5)
-      case CInt(n)      => integer(s, n)
-      case r: CRational =>
-        integer(integer(head(head(s, 6, TagRational.toLong), 4, 2L), r.value.numerator), r.value.denominator)
-      case t: CText  => utf8(head(s, 3, t.weight - 1), t.value, 0) // a text weighs 1 plus its UTF-8 length
-      case CBytes(b) => out.bytes(head(s, 2, b.size), b)
-      case CNull     => out.byte(s, 0xf6)
-    }
-
-  /** The longest run of a text's characters converted to UTF-8 at once: a text's own bytes are never copied whole. */
-  private[kd5ujc] val TextWindow: Int = 4096
-
-  /** Where the window from `from` ends in a text of `length` characters: never past it, and no `Int` overflow near 2^31. */
-  private[canonical] def windowEnd(length: Int, from: Int): Int = from + math.min(TextWindow, length - from)
-
-  /** `t`'s UTF-8 from character `from`, a window at a time; a window never ends between the halves of a surrogate pair. */
-  @tailrec
-  private def utf8[S](s: S, t: String, from: Int)(implicit out: ByteSink[S]): S =
-    if (from >= t.length) s
-    else {
-      val end = windowEnd(t.length, from)
-      val cut = if (end < t.length && Character.isHighSurrogate(t.charAt(end - 1))) end - 1 else end
-      utf8(out.bytes(s, FlatBytes.view(t.substring(from, cut).getBytes(UTF_8))), t, cut)
+      case a: CArray      => a.values(i)
+      case Values(values) => values(i)
+      case Root(value)    => value
     }
 
   /**
@@ -670,7 +586,7 @@ object Cbor {
    */
   private[canonical] def arrayFits(n: Long): Boolean = n <= MaxEncodedBytes - headLength(n)
 
-  /** The length of [[head]]'s output, for `0 <= argument < 2^63`. */
+  /** The length of a head's encoding ([[Filling.head]]), for `0 <= argument < 2^63`. */
   private def headLength(argument: Long): Long =
     if (argument < 24) 1L
     else if (argument < 0x100) 2L
@@ -679,13 +595,10 @@ object Cbor {
     else 9L
 
   /**
-   * Whether entry `a`'s encoded key sorts before `b`'s, bytewise (RFC 8949 §4.2.1), from their UTF-8 lengths alone and
-   * their code points: a key's head grows with its length, so a shorter key sorts first; keys of one length have one
-   * head, and their UTF-8 bytes order as their code points.
+   * Whether key `a`, of UTF-8 length `an`, encodes before key `b`, of `bn`, bytewise (RFC 8949 §4.2.1), from their
+   * UTF-8 lengths alone and their code points: a key's head grows with its length, so a shorter key sorts first; keys
+   * of one length have one head, and their UTF-8 bytes order as their code points.
    */
-  private def keyBefore(a: (String, Long, CanonicalValue), b: (String, Long, CanonicalValue)): Boolean = keyBefore(a._1, a._2, b._1, b._2)
-
-  /** [[keyBefore]] of key `a`, of UTF-8 length `an`, and key `b`, of `bn`. */
   private def keyBefore(a: String, an: Long, b: String, bn: Long): Boolean = an < bn || (an == bn && codePointCompare(a, b) < 0)
 
   /**
@@ -700,34 +613,6 @@ object Cbor {
       else if (a.charAt(i) == b.charAt(i)) go(i + 1)
       else Integer.compare(rank(a.charAt(i)), rank(b.charAt(i)))
     go(0)
-  }
-
-  private def integer[S](s: S, n: BigInt)(implicit out: ByteSink[S]): S =
-    if (n.signum >= 0) { if (n < TwoTo64) head(s, 0, n.toLong) else bignum(s, TagPositiveBignum, n) }
-    else {
-      val m = -1 - n
-      if (m < TwoTo64) head(s, 1, m.toLong) else bignum(s, TagNegativeBignum, m)
-    }
-
-  private def bignum[S](s: S, tag: Int, magnitude: BigInt)(implicit out: ByteSink[S]): S = {
-    val bytes = FlatBytes(ByteVector.view(magnitude.toByteArray).dropWhile(_ == 0))
-    out.bytes(head(head(s, 6, tag.toLong), 2, bytes.size), bytes)
-  }
-
-  /**
-   * Shortest-form initial byte plus argument, the argument read as an unsigned 64-bit number: `BigInt.toLong` of an
-   * argument below 2^64 keeps exactly its bits.
-   */
-  private def head[S](s: S, major: Int, argument: Long)(implicit out: ByteSink[S]): S = {
-    val mt = major << 5
-    def below(bound: Long): Boolean = java.lang.Long.compareUnsigned(argument, bound) < 0
-    @tailrec
-    def bigEndian(s: S, byte: Int): S = if (byte < 0) s else bigEndian(out.byte(s, ((argument >>> (8 * byte)) & 0xff).toInt), byte - 1)
-    if (below(24)) out.byte(s, mt | argument.toInt)
-    else if (below(0x100)) bigEndian(out.byte(s, mt | 24), 0)
-    else if (below(0x10000)) bigEndian(out.byte(s, mt | 25), 1)
-    else if (below(1L << 32)) bigEndian(out.byte(s, mt | 26), 3)
-    else bigEndian(out.byte(s, mt | 27), 7)
   }
 
   /** Unsigned bytewise lexicographic order (RFC 8949 §4.2.1). */

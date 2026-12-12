@@ -5,7 +5,7 @@ import java.nio.ByteBuffer
 import cats.Show
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{BufferedCbor, CanonicalGens, CanonicalValue}
+import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue}
 import xyz.kd5ujc.jlvm.JlvmError._
 import xyz.kd5ujc.numerics.Ratio
 import xyz.kd5ujc.test.fixture
@@ -18,7 +18,7 @@ import weaver.scalacheck.{CheckConfig, Checkers}
 /**
  * `unique` and `intersect` give what they gave before their keys were written by the encoder's own walk and read in
  * place. A key's bytes are the old key's: its payload's length, its kind, and its payload, a number's or collection's
- * encoding being the old encoder's (`BufferedCbor`). The index finds the first bit two keys differ at, and counts the
+ * being its canonical encoding (`Cbor.encode`). The index finds the first bit two keys differ at, and counts the
  * bytes it reads doing so, as the byte-at-a-time comparison did. And the operations keep first occurrences, and test
  * membership, by structural equality, on nested values: shared and built apart, maps and arrays, with duplicates and
  * near-copies, as deep as a value may be.
@@ -43,12 +43,12 @@ object DedupEquivalenceSuite extends SimpleIOSuite with Checkers {
     val (kind, payload) = v match {
       case CNull        => (0, Vector.empty[Int])
       case CBool(b)     => (1, Vector(if (b) 1 else 0))
-      case CInt(_)      => (2, BufferedCbor.encode(v).toArray.toVector.map(_ & 255))
-      case CRational(_) => (3, BufferedCbor.encode(v).toArray.toVector.map(_ & 255))
+      case CInt(_)      => (2, CanonicalGens.encoded(v).toArray.toVector.map(_ & 255))
+      case CRational(_) => (3, CanonicalGens.encoded(v).toArray.toVector.map(_ & 255))
       case CText(s)     => (4, s.toVector.flatMap(c => Vector(c >>> 8, c & 255)))
       case CBytes(b)    => (5, b.toArray.toVector.map(_ & 255))
-      case CArray(_)    => (6, BufferedCbor.encode(v).toArray.toVector.map(_ & 255))
-      case CMap(_)      => (7, BufferedCbor.encode(v).toArray.toVector.map(_ & 255))
+      case CArray(_)    => (6, CanonicalGens.encoded(v).toArray.toVector.map(_ & 255))
+      case CMap(_)      => (7, CanonicalGens.encoded(v).toArray.toVector.map(_ & 255))
     }
     ByteBuffer.allocate(8).putLong(payload.size.toLong).array.toVector.map(_ & 255) ++ (kind +: payload)
   }
@@ -158,7 +158,7 @@ object DedupEquivalenceSuite extends SimpleIOSuite with Checkers {
       .and(expect.same(Right(CBool(ys.forall(xs.contains))), run(Op.Intersect, arr(ys), arr(xs))))
   }
 
-  test("a key's bytes are the old key's: its length, its kind, and the old encoder's bytes for numbers and collections") {
+  test("a key's bytes are the old key's: its length, its kind, and the encoding of a number or collection") {
     forall(value(4)) { v =>
       expect.same(Right(oldKey(v)), Values.sortKey(v).map(k => bytesOf(k.radix)))
     }

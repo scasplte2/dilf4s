@@ -31,9 +31,9 @@ object BloomFilterSuite extends SimpleIOSuite with Checkers {
     }
   }
 
-  test("a value streamed into the hash sets the bits of its buffered encoding") {
+  test("a value absorbed into the hash sets the bits of its encoding's bytes") {
     forall(xyz.kd5ujc.core.canonical.CanonicalGens.value(3)) { v =>
-      val bytes = xyz.kd5ujc.core.canonical.BufferedCbor.encode(v)
+      val bytes = xyz.kd5ujc.core.canonical.CanonicalGens.encoded(v)
       val f = BloomFilter.empty[Sha256](p)
       expect.same(Right(f.add(bytes)), f.addValue(v)).and(expect.same(Right(true), f.add(bytes).containsValue(v)))
     }

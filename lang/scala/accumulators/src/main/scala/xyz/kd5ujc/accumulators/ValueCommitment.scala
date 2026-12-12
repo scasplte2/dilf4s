@@ -2,7 +2,7 @@ package xyz.kd5ujc.accumulators
 
 import cats.syntax.bifunctor._
 
-import xyz.kd5ujc.core.canonical.{ByteSink, ByteSource, CanonicalValue, Cbor, FlatBytes}
+import xyz.kd5ujc.core.canonical.{ByteSource, CanonicalValue, Cbor, FlatBytes}
 
 import scodec.bits.ByteVector
 
@@ -65,7 +65,7 @@ object ValueCommitment {
       case CanonicalValue.CBytes(b) => Either.cond(b.size < limit, FlatBytes(ByteVector(BytesTag) ++ b), refused)
       case other =>
         if (limit == 0) Left(refused)
-        else Cbor.encodeInto(other, limit - 1, ByteSink.emptyBuffer :+ CborTag).bimap(_ => refused, FlatBytes(_))
+        else Cbor.encodeAfter(CborTag.toInt, other, limit - 1).leftMap(_ => refused)
     }
   }
 }

@@ -3,6 +3,7 @@ package xyz.kd5ujc.core.canonical
 import scala.annotation.tailrec
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.core.hash.{Digest, Hasher, Sha256}
 import xyz.kd5ujc.numerics.Ratio
 import xyz.kd5ujc.test.fixture
 import xyz.kd5ujc.test.stack.StackProbe
@@ -10,13 +11,14 @@ import xyz.kd5ujc.test.stack.StackProbe
 import weaver.SimpleIOSuite
 
 /**
- * `Cbor.encodeWithin` writes a value by a walk that takes two to five frames a level, which the depth bound keeps within
- * half a normal stack before anything has compiled: values as deep as a value may be, through every way the walk enters
- * a container (an array read by index and one read by its iterator; maps of one and two entries; maps of three in
+ * `Cbor`'s one walk takes two to five frames a level, which the depth bound keeps within half a normal stack before
+ * anything has compiled, in each of its modes: values as deep as a value may be, through every way the walk enters a
+ * container (an array read by index and one read by its iterator; maps of one and two entries; maps of three in
  * encoded-key order, out of it by length, and with a surrogate and a unit in U+E000..U+FFFF, whose UTF-16 order is not
- * their code points'), encode on the probe's stack to the old encoder's bytes, and a level more is refused when the
- * value is built. Every container on the path down holds exactly the entries its way names: a map drops a null value,
- * so none is used.
+ * their code points'), are kept (`encodeWithin`), absorbed into a hash (`Hasher.digestOf` of `Cbor.source`) and
+ * counted (`encodedLength`) on the probe's stack; the kept bytes decode back to the value, and the digest and the count
+ * are theirs. A level more is refused when the value is built. Every container on the path down holds exactly the
+ * entries its way names: a map drops a null value, so none is used.
  */
 object EncodeWithinStackSuite extends SimpleIOSuite {
 
@@ -60,13 +62,33 @@ object EncodeWithinStackSuite extends SimpleIOSuite {
   private def nested(level: CanonicalValue => CanonicalValue, levels: Int): CanonicalValue =
     (1 to levels).foldLeft[CanonicalValue](CBytes(scodec.bits.ByteVector(1, 2, 3)))((v, _) => level(v))
 
-  test("a value as deep as the bound encodes on half a normal stack through every way into a container") {
+  /** What each mode gives for a value at the bound: its bytes kept, its digest absorbed, and its length counted. */
+  final private case class Modes(kept: Either[Cbor.TooLarge, FlatBytes], absorbed: Either[Cbor.TooLarge, Digest[Sha256]], counted: Long)
+
+  test("a value as deep as the bound is kept, absorbed and counted on half a normal stack through every way into a container") {
     val deepest = levels.map { case (name, level) => (name, nested(level, CanonicalValue.MaxDepth)) }
-    val expected = deepest.map { case (name, v) => (name, v.depth, Right(BufferedCbor.encode(v))) }
-    StackProbe.fits("the bound")(deepest.map { case (name, v) => (name, v.depth, Cbor.encodeWithin(v, Cbor.MaxEncodedBytes)) }) { encoded =>
+    StackProbe.fits("the bound")(deepest.map {
+      case (name, v) =>
+        (name, Modes(Cbor.encodeWithin(v, Cbor.MaxEncodedBytes), Cbor.source(v).map(Hasher.sha256.digestOf), Cbor.encodedLength(v)))
+    }) { written =>
+      val found = written.map {
+        case (name, m) =>
+          val bytes = m.kept.fixture
+          (name, Cbor.decode(bytes), m.absorbed, m.counted)
+      }
+      val expected = deepest.zip(written).map {
+        case ((name, v), (_, m)) =>
+          val bytes = m.kept.fixture
+          (
+            name,
+            Right(v): Either[CanonicalError, CanonicalValue],
+            Right(Hasher.sha256.digest(bytes)): Either[Cbor.TooLarge, Digest[Sha256]],
+            bytes.size
+          )
+      }
       expect
-        .same(expected, encoded)
-        .and(expect.same(List.fill(levels.size)(CanonicalValue.MaxDepth), encoded.map(_._2)))
+        .same(expected, found)
+        .and(expect.same(List.fill(levels.size)(CanonicalValue.MaxDepth), deepest.map(_._2.depth)))
         .and(expect.same(levels.map(_._1).zip(counts), deepest.map { case (name, v) => (name, countsDown(v, Nil)) }))
     }
   }
