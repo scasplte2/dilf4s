@@ -26,7 +26,7 @@ impl Work {
 }
 
 // A byte position and an offset avoid overflowing a machine-sized bit index.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Bit {
     byte: usize,
     offset: u32,
@@ -246,10 +246,10 @@ mod tests {
         for a in &keys {
             for b in &keys {
                 let bytes = differing(&Unrun(a), &Unrun(b));
-                assert!(differing(a, b) == bytes, "runs from byte 9");
+                assert_eq!(differing(a, b), bytes, "runs from byte 9");
                 for (from, to) in [(0, a.len()), (3, a.len()), (12, a.len()), (9, 10), (a.len(), a.len())] {
-                    assert!(differing(&Shifted(a, from, to), b) == bytes, "a run of bytes {from} to {to}");
-                    assert!(differing(b, &Shifted(a, from, to)) == bytes, "the other way round");
+                    assert_eq!(differing(&Shifted(a, from, to), b), bytes, "a run of bytes {from} to {to}");
+                    assert_eq!(differing(b, &Shifted(a, from, to)), bytes, "the other way round");
                 }
                 compared += 1;
             }

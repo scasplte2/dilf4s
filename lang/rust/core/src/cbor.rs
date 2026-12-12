@@ -862,7 +862,10 @@ mod tests {
     use num_bigint::BigInt;
     use num_traits::One;
 
-    use super::{MAX_INTEGER_BITS, MAX_RATIONAL_BITS, Rational, TooLarge, Value, decode, decode_with, encode, within};
+    use super::{
+        MAX_INTEGER_BITS, MAX_RATIONAL_BITS, Rational, TooLarge, Value, decode, decode_with, encode, within,
+        write_integer, write_small,
+    };
     use crate::error::{CanonicalError, NonCanonicalReason};
     use crate::value::{IntegerTooWide, MAX_DEPTH, NumberError, bit_length};
 
@@ -934,6 +937,41 @@ mod tests {
         );
         let at_bound = rational(&(&edge - BigInt::one()), &BigInt::from(2u8));
         assert_eq!(decode(&encode(&at_bound).unwrap()), Ok(at_bound));
+    }
+
+    /// An integer that fits an `i64` is written from its cached value, exactly as the general writer writes it: at every
+    /// head width, either side of each width's edge, and at both ends of the range. Past them the general writer takes
+    /// over, and the edges' encodings are exactly these bytes, whichever way the integer was built.
+    #[test]
+    fn integers_are_written_alike_either_side_of_the_cache() {
+        let edges = [0i64, 23, 24, 255, 256, 65_535, 65_536, 4_294_967_295, 4_294_967_296, i64::MAX];
+        let near: Vec<i64> = edges
+            .iter()
+            .flat_map(|e| [*e, e.saturating_sub(1), e.saturating_add(1)])
+            .flat_map(|n| [n, n.saturating_neg(), n.saturating_neg().saturating_sub(1)])
+            .collect();
+        assert_eq!(near.len(), 90);
+        assert!(near.contains(&i64::MIN), "the least i64");
+        for n in near {
+            let (mut small, mut general) = (Vec::new(), Vec::new());
+            let (Ok(()), Ok(())) = (write_small(&mut small, n), write_integer(&mut general, &BigInt::from(n)));
+            assert_eq!(small, general, "{n}");
+        }
+        let max = [0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+        let over = [0x80, 0, 0, 0, 0, 0, 0, 0];
+        for (n, initial, argument) in [
+            (BigInt::from(i64::MAX), 0x1b, max),
+            (BigInt::from(i64::MIN), 0x3b, max),
+            (BigInt::from(i64::MAX) + 1, 0x1b, over),
+            (BigInt::from(i64::MIN) - 1, 0x3b, over),
+        ] {
+            let expected: Vec<u8> = core::iter::once(initial).chain(argument).collect();
+            assert_eq!(encode(&Value::integer(n.clone()).unwrap()).unwrap(), expected, "{n}");
+            assert_eq!(encode(&decode(&expected).unwrap()).unwrap(), expected, "{n} decoded");
+            if let Ok(small) = i64::try_from(&n) {
+                assert_eq!(encode(&Value::int(small)).unwrap(), expected, "{n} from a primitive");
+            }
+        }
     }
 
     /// The bound is the widest bit length whose every integer has at most `MAX_DIGITS` digits: `2^b < 10^digits`.
