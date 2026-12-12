@@ -35,7 +35,14 @@ at the reference heap, 10 or 11 of 16 at 12 GiB): `ratios.py` flags the rows unc
 collection inside a program batch also re-lays the trees it copies, so the JVM's shuffled ratio may read low.
 `held-repeated` times two of the equality suite's held rows alone, whose one comparison was too little to time against
 building their arguments (the baseline builds them too): the brooms over a 65,535-byte text, compared 64 times, and the
-spine a list holds, 4096 times.
+spine a list holds, 4096 times. `layout` applies walk-order's construction at depths 14 to 16 and to `in` (a needle
+against near-copies, its walk again for every copy), `unique` and `intersect` (which encode every element), each laid
+out in order and shuffled and its operation evaluated 64 times; its JVM jobs are indicative only, as walk-order's are
+(locally, in 4 rounds at the reference heap, every round of 6 of its 16 rows was rejected, nearly all for collections,
+and at 12 GiB of 1).
+`layout-result` encodes a binary tree of depth 17 built that way, in order and shuffled, as a result, beside the nested
+arrays `resultByte` was priced on; on the JVM the copying collector re-lays the tree, which survives from its one
+evaluation to its encodings, so only Rust's jobs time it shuffled.
 `shape.py --verify` checks that every suite's names are in an
 export, each once. Each suite case names the outcome its check must print (`shape.py --outcomes`): `ok`, or `false`
 for a comparison whose answer is false by design, as a needle's against its near-copies; `job.sh` and

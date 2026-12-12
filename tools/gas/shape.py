@@ -53,6 +53,8 @@ class Suite(enum.Enum):
     DEDUP_NESTED = 'dedup-nested'
     WALK_ORDER = 'walk-order'
     HELD_REPEATED = 'held-repeated'
+    LAYOUT = 'layout'
+    LAYOUT_RESULT = 'layout-result'
 
 
 class Work(enum.Enum):
@@ -128,6 +130,17 @@ SWEEP = (1, 2, 4, 8, 16)
 
 def copies(k, adjective=''):
     return f'1 {adjective}copy' if k == 1 else f'{k} {adjective}copies'
+
+
+class Layout(enum.Enum):
+    """How a program building a tree a level at a time takes each parent's children from the level below
+    (`EqualityCases.Layout`), as a case's name gives it."""
+    SHUFFLED = 'in a shuffled order'
+    IN_ORDER = 'in order'
+
+
+def built(depth, layout, what='binary trees'):
+    return f'{what} of depth {depth} built a level at a time, children taken {layout.value}'
 
 
 SUITES = {
@@ -226,14 +239,33 @@ SUITES = {
     # the JVM's shuffled ratio may read low
     Suite.WALK_ORDER: evaluated(
         ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'), ('==', 'data binary trees of depth 17, unshared'),
-        *(('==', f'binary trees of depth 17 built a level at a time, children taken {how}, compared 64 times')
-          for how in ('in order', 'in a shuffled order'))),
+        *(('==', f'{built(17, how)}, compared 64 times') for how in (Layout.IN_ORDER, Layout.SHUFFLED))),
     # the two held rows whose one comparison is too little to time against building their arguments, which the
     # baseline builds too: each now compares them many times
     Suite.HELD_REPEATED: evaluated(
         ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
         ('==', '64 brooms of 255 arrays over a 65,535-byte text, built twice, compared 64 times'),
         ('==', 'a spine of 250 arrays a list also holds, node by node, compared 4096 times')),
+    # the walk-order layouts at depths 14 to 16 and under `in` (the needle's walk again for every near-copy), `unique`
+    # and `intersect` (an encoding of every element), each laid out in order and shuffled, its operation evaluated 64
+    # times over trees the baseline builds too. Rust's jobs are the evidence; the JVM's are indicative only, as
+    # walk-order's are: every evaluation builds its trees, and their young collections land in the baselines
+    Suite.LAYOUT: evaluated(
+        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        *(('==', f'{built(d, how)}, compared 64 times') for d in (14, 15, 16) for how in Layout),
+        *(('in', f'{built(14, how, "binary tree")}, against {copies(k)} differing in the last leaf, 64 times')
+          for k in (1, 4, 16) for how in Layout),
+        *(('unique', f'[x, y], {built(16, how)}, 64 times') for how in Layout),
+        *(('intersect', f'[x] in [y], {built(16, how)}, 64 times') for how in Layout)),
+    # one value encoded as a node returns it, laid out three ways: a binary tree of depth 17 a program builds a level at
+    # a time, its children in order or shuffled, beside the nested arrays resultByte was priced on (1024 chains of 250,
+    # decoded and built a level at a time), after two flat rows that settle the process. Rust's jobs are the evidence:
+    # the JVM's copying collector re-lays the tree, which survives from its one evaluation to its encodings, in its own
+    # order
+    Suite.LAYOUT_RESULT: named('resultByte', Work.ENCODE_RESULT, tuple(f'encode result: {v}' for v in (
+        '262,144 small integers', '262,144 nulls', '1024 chains of 250 nested arrays',
+        '1024 chains of 250 nested arrays, built a level at a time',
+        *(f'a binary tree of depth 17 built a level at a time, children taken {how.value}' for how in Layout)))),
 }
 
 
@@ -443,15 +475,28 @@ def selftest():
     assert [s for s in Suite for e in SUITES[s] if e.case.name == 'in: array membership, 8000'] == [Suite.MEMBERSHIP]
     assert [s for s in Suite for e in SUITES[s] if e.case.name == '==: data binary trees of depth 17, unshared'] == [
         Suite.EQUALITY, Suite.WALK_ORDER]
-    # the held rows timed again alone
+    # the held rows timed again alone, and the nested results resultByte was priced on, beside the level-built trees
     held = [e.case.name for e in SUITES[Suite.HELD_REPEATED]][2:]
     assert held == ['==: 64 brooms of 255 arrays over a 65,535-byte text, built twice, compared 64 times',
                     '==: a spine of 250 arrays a list also holds, node by node, compared 4096 times'], held
     assert [[s for s in Suite for e in SUITES[s] if e.case.name == n] for n in held] == [
         [Suite.EQUALITY, Suite.HELD_REPEATED]] * 2
+    results = [e.case.name for e in SUITES[Suite.LAYOUT_RESULT]]
+    assert results == [f'encode result: {v}' for v in (
+        '262,144 small integers', '262,144 nulls', '1024 chains of 250 nested arrays',
+        '1024 chains of 250 nested arrays, built a level at a time',
+        'a binary tree of depth 17 built a level at a time, children taken in a shuffled order',
+        'a binary tree of depth 17 built a level at a time, children taken in order')], results
+    assert [[s for s in Suite for e in SUITES[s] if e.case.name == n] for n in results] == [
+        [Suite.IO_RESULT, Suite.LAYOUT_RESULT]] * 4 + [[Suite.LAYOUT_RESULT]] * 2
+    assert [e.case.group for e in SUITES[Suite.LAYOUT]] == ['==', '==='] + ['=='] * 6 + ['in'] * 6 + ['unique'] * 2 + \
+        ['intersect'] * 2
+    # each level-built row, shuffled, beside its counterpart, the same but for the order its children are taken in
+    for rows in ([e.case.name for e in SUITES[Suite.LAYOUT]][2:], results[4:]):
+        assert [n.replace(Layout.SHUFFLED.value, Layout.IN_ORDER.value) for n in rows[::2]] == rows[1::2], rows
     last = distinct[-1]
-    assert last == Case('==: binary trees of depth 17 built a level at a time, children taken in a shuffled order, '
-                        'compared 64 times', '==', Work.EVALUATE), last
+    assert last == Case('encode result: a binary tree of depth 17 built a level at a time, children taken in order',
+                        'resultByte', Work.ENCODE_RESULT), last
     # a refusal previews a name in its first 64 characters
     named = last.name[:64]
     refused = [(export[:-1], MissingCase(named)), (export + export[-1:], RepeatedCase(named)),
@@ -467,7 +512,8 @@ def selftest():
             assert error == expected, f'{error!r} != {expected!r}'
         else:
             raise AssertionError(f'expected {expected!r}')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4], [len(SUITES[s]) for s in Suite]
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6], [
+        len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)
     # the cases whose answer is false by design, each an evaluation (other work prints ok once it completes)
     falses = {s: [e.case.name for e in SUITES[s] if e.outcome == Outcome.FALSE] for s in Suite}
