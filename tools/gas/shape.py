@@ -52,6 +52,7 @@ class Suite(enum.Enum):
     MEMBERSHIP = 'membership'
     DEDUP_NESTED = 'dedup-nested'
     WALK_ORDER = 'walk-order'
+    HELD_REPEATED = 'held-repeated'
 
 
 class Work(enum.Enum):
@@ -186,10 +187,10 @@ SUITES = {
         ('==', 'data map trees of depth 15, unshared'),
         ('==', 'data [a0] and [a1], binary trees of depth 17 the data still holds'),
         ('==', 'data map trees of depth 15, each given a new key while the data holds it'),
-        ('==', '64 brooms of 255 arrays over a 65,535-byte text, built twice'),
+        ('==', '64 brooms of 255 arrays over a 65,535-byte text, built twice, compared 64 times'),
         ('==', '64 brooms of 240 arrays over one tree of depth 15 per side, built twice'),
         ('==', '16 brooms of 240 arrays over their own trees of depth 15 from the data, built twice'),
-        ('==', 'a spine of 250 arrays a list also holds, node by node, compared 64 times')),
+        ('==', 'a spine of 250 arrays a list also holds, node by node, compared 4096 times')),
     # array membership: R7's `x in [y]`, and a needle against 1 to 16 near-copies from a program (shared parts) and from
     # the data (unshared), whose charge is (k + 1)/k a node pair
     Suite.MEMBERSHIP: evaluated(
@@ -227,6 +228,12 @@ SUITES = {
         ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'), ('==', 'data binary trees of depth 17, unshared'),
         *(('==', f'binary trees of depth 17 built a level at a time, children taken {how}, compared 64 times')
           for how in ('in order', 'in a shuffled order'))),
+    # the two held rows whose one comparison is too little to time against building their arguments, which the
+    # baseline builds too: each now compares them many times
+    Suite.HELD_REPEATED: evaluated(
+        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        ('==', '64 brooms of 255 arrays over a 65,535-byte text, built twice, compared 64 times'),
+        ('==', 'a spine of 250 arrays a list also holds, node by node, compared 4096 times')),
 }
 
 
@@ -436,6 +443,12 @@ def selftest():
     assert [s for s in Suite for e in SUITES[s] if e.case.name == 'in: array membership, 8000'] == [Suite.MEMBERSHIP]
     assert [s for s in Suite for e in SUITES[s] if e.case.name == '==: data binary trees of depth 17, unshared'] == [
         Suite.EQUALITY, Suite.WALK_ORDER]
+    # the held rows timed again alone
+    held = [e.case.name for e in SUITES[Suite.HELD_REPEATED]][2:]
+    assert held == ['==: 64 brooms of 255 arrays over a 65,535-byte text, built twice, compared 64 times',
+                    '==: a spine of 250 arrays a list also holds, node by node, compared 4096 times'], held
+    assert [[s for s in Suite for e in SUITES[s] if e.case.name == n] for n in held] == [
+        [Suite.EQUALITY, Suite.HELD_REPEATED]] * 2
     last = distinct[-1]
     assert last == Case('==: binary trees of depth 17 built a level at a time, children taken in a shuffled order, '
                         'compared 64 times', '==', Work.EVALUATE), last
@@ -454,7 +467,7 @@ def selftest():
             assert error == expected, f'{error!r} != {expected!r}'
         else:
             raise AssertionError(f'expected {expected!r}')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5], [len(SUITES[s]) for s in Suite]
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4], [len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)
     # the cases whose answer is false by design, each an evaluation (other work prints ok once it completes)
     falses = {s: [e.case.name for e in SUITES[s] if e.outcome == Outcome.FALSE] for s in Suite}

@@ -28,8 +28,11 @@ object EqualityCases {
   /** An array expression of `n` reads, which a baseline evaluates in place of an operation over `n` arguments. */
   private def array(n: Int): Long = schedule.literal.value + schedule.element.value * n
 
-  /** `[!x, !y]`'s cost besides its reads: a light value in place of `[x, y]`, which reads the same two bindings. */
-  private val negatedCost: Long = array(2) + 2 * schedule.cost(Op.Not).base.value
+  /**
+   * [[negated]]'s cost besides its `n` arguments: a light value in place of an operation over them, which evaluates the
+   * same argument expressions.
+   */
+  private def negatedCost(n: Int): Long = array(n) + n * schedule.cost(Op.Not).base.value
 
   // ---------------------------------------------------------------- programs, in the JSON surface
 
@@ -61,8 +64,8 @@ object EqualityCases {
 
   private val one = ints(1)
 
-  /** `[!$x, !$y]`: both bindings read, as `{op: [$x, $y]}` reads them, into two booleans. */
-  private val negated: Json = Json.arr(call("!", v("$x")), call("!", v("$y")))
+  /** `[!a, !b, ...]`: each argument evaluated, as `{op: [a, b, ...]}` evaluates it, into a boolean. */
+  private def negated(args: Json*): Json = Json.fromValues(args.map(call("!", _)))
 
   // ---------------------------------------------------------------- data, as JSON text
 
@@ -164,21 +167,29 @@ object EqualityCases {
       decoded("==: data map trees of depth 15, unshared", "==", obj("a0" -> mapTree(15), "a1" -> mapTree(15)))
     ) ++ held ++ walkOrder
 
+  /** `e` evaluated `m` times: `{map: [[0, ..., m - 1], e]}`, an array of its `m` values. */
+  private def repeated(m: Int)(e: Json): Json = call("map", numbers(m), e)
+
   /**
    * Ownership patterns Rust's equality memo is sensitive to (docs/specs/jlvm.md §7 holds the charge; the memo is Rust's
    * implementation): values wrapped while the data still holds them, map trees updated while held, brooms (255 or 240
    * arrays, each holding the next, over one payload) at its record bound and over light trees, and a spine every node
-   * of which a list also holds, compared 64 times (one comparison is too little to time against building it).
+   * of which a list also holds. Where one comparison is too little to time against building its arguments (the
+   * baseline builds them too), the case compares them many times: the brooms over a text 64 times (one comparison nets
+   * about 2 ms against 14 to 18 ms of building), and the spine 4096 times (one nets 5 to 10 µs against about 1 ms).
    */
   private lazy val held: List[GasCase] = {
     val m = 64
     def updated(path: String) = call("setKey", v(path), "z".asJson, Json.fromInt(1))
     def brooms(levels: Int, over: String) =
       call("map", numbers(m), call("reduce", numbers(levels), Json.arr(v("$accumulator")), v(over)))
-    def broomsOf(name: String, levels: Int, sides: (String, String), data: String) = {
+    // compared once, or `times` times
+    def broomsOf(name: String, levels: Int, sides: (String, String), data: String, times: Option[Int] = None) = {
       val read = List(sides._1 -> v(sides._1), sides._2 -> v(sides._2))
       val built = List("x" -> brooms(levels, "$" + sides._1), "y" -> brooms(levels, "$" + sides._2))
-      evaluate(name, "==", let(read, let(built, call("==", v("$x"), v("$y")))), let(read, let(built, negated)), data, negatedCost)
+      def compared(e: Json) = let(read, let(built, times.fold(e)(repeated(_)(e))))
+      val (x, y) = (v("$x"), v("$y"))
+      evaluate(name, "==", compared(call("==", x, y)), compared(negated(x, y)), data, times.getOrElse(1) * negatedCost(2))
     }
     val own = 16
     def ownBrooms(side: String) =
@@ -186,7 +197,8 @@ object EqualityCases {
     val spines = 250
     val step = Json.obj("n" -> Json.arr(v("$accumulator.n"), Json.fromInt(1)), "h" -> Json.arr(v("$accumulator.n"), v("$accumulator.h")))
     val spine = call("reduce", numbers(spines), step, Json.obj("n" -> one, "h" -> Json.arr()))
-    def times(body: Json) = let(twice(spine), call("map", numbers(m), body))
+    val spineComparisons = 4096
+    def times(body: Json) = let(twice(spine), repeated(spineComparisons)(body))
     List(
       evaluate(
         "==: data [a0] and [a1], binary trees of depth 17 the data still holds",
@@ -206,10 +218,11 @@ object EqualityCases {
       ),
       // a text of 2^16 - 1 bytes is the lightest payload the memo records, so every array above it is recorded too
       broomsOf(
-        s"==: $m brooms of 255 arrays over a 65,535-byte text, built twice",
+        s"==: $m brooms of 255 arrays over a 65,535-byte text, built twice, compared $m times",
         255,
         ("p", "q"),
-        obj("p" -> text("h" * 65535), "q" -> text("h" * 65535))
+        obj("p" -> text("h" * 65535), "q" -> text("h" * 65535)),
+        Some(m)
       ),
       // a tree of 65,535 units is too light to record, so each broom walks it in full
       broomsOf(
@@ -222,17 +235,17 @@ object EqualityCases {
         s"==: $own brooms of 240 arrays over their own trees of depth 15 from the data, built twice",
         "==",
         let(List("x" -> ownBrooms("t"), "y" -> ownBrooms("u")), call("==", v("$x"), v("$y"))),
-        let(List("x" -> ownBrooms("t"), "y" -> ownBrooms("u")), negated),
+        let(List("x" -> ownBrooms("t"), "y" -> ownBrooms("u")), negated(v("$x"), v("$y"))),
         obj((0 until own).map(i => s"t$i" -> tree(15)) ++ (0 until own).map(i => s"u$i" -> tree(15))*),
-        negatedCost
+        negatedCost(2)
       ),
       evaluate(
-        s"==: a spine of $spines arrays a list also holds, node by node, compared $m times",
+        s"==: a spine of $spines arrays a list also holds, node by node, compared $spineComparisons times",
         "==",
         times(call("==", v("$x.n"), v("$y.n"))),
         times(Json.arr(v("$x.n"), v("$y.n"))),
         "null",
-        m * array(2)
+        spineComparisons * array(2)
       )
     )
   }
@@ -281,9 +294,9 @@ object EqualityCases {
           s"==: binary trees of depth $depth built a level at a time, children taken $how, compared $m times",
           "==",
           times(call("==", v("$x"), v("$y"))),
-          times(negated),
+          times(negated(v("$x"), v("$y"))),
           obj("lx" -> lowest, "ly" -> lowest, "levels" -> levels(order)),
-          m * negatedCost
+          m * negatedCost(2)
         )
     }
   }

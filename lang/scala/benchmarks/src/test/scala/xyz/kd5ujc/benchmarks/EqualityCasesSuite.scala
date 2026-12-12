@@ -35,10 +35,10 @@ object EqualityCasesSuite extends SimpleIOSuite {
       ("==: data map trees of depth 15, unshared", "==", 32L, 393256L, Ok),
       ("==: data [a0] and [a1], binary trees of depth 17 the data still holds", "==", 32L, 524338L, Ok),
       ("==: data map trees of depth 15, each given a new key while the data holds it", "==", 32L, 393262L, Ok),
-      ("==: 64 brooms of 255 arrays over a 65,535-byte text, built twice", "==", 82L, 8421300L, Ok),
+      ("==: 64 brooms of 255 arrays over a 65,535-byte text, built twice, compared 64 times", "==", 5248L, 538963200L, Ok),
       ("==: 64 brooms of 240 arrays over one tree of depth 15 per side, built twice", "==", 82L, 8419252L, Ok),
       ("==: 16 brooms of 240 arrays over their own trees of depth 15 from the data, built twice", "==", 82L, 2104852L, Ok),
-      ("==: a spine of 250 arrays a list also holds, node by node, compared 64 times", "==", 2048L, 67456L, Ok),
+      ("==: a spine of 250 arrays a list also holds, node by node, compared 4096 times", "==", 131072L, 4317184L, Ok),
       (
         "==: binary trees of depth 17 built a level at a time, children taken in a shuffled order, compared 64 times",
         "==",

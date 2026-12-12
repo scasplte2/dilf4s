@@ -33,6 +33,9 @@ evaluation (the copying collector re-lays whatever survives in its own order), s
 programs do, and their young collections reject a share of rounds that more rounds do not lower (locally all 16 of 16
 at the reference heap, 10 or 11 of 16 at 12 GiB): `ratios.py` flags the rows unconverged at any heap a runner has. A
 collection inside a program batch also re-lays the trees it copies, so the JVM's shuffled ratio may read low.
+`held-repeated` times two of the equality suite's held rows alone, whose one comparison was too little to time against
+building their arguments (the baseline builds them too): the brooms over a 65,535-byte text, compared 64 times, and the
+spine a list holds, 4096 times.
 `shape.py --verify` checks that every suite's names are in an
 export, each once. Each suite case names the outcome its check must print (`shape.py --outcomes`): `ok`, or `false`
 for a comparison whose answer is false by design, as a needle's against its near-copies; `job.sh` and
