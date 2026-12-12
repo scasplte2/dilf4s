@@ -70,8 +70,10 @@ object Cbor {
   /**
    * The canonical encoding of `value`: [[encodeWithin]] at [[MaxEncodedBytes]]. Every value has exactly one, but a
    * value built with shared parts (`[x, x]` nested `k` deep weighs about `2^k`) can encode to far more than it
-   * occupies: past the ceiling, that is [[TooLarge]], from the weight alone when the weight is over. Stack-safe for any
-   * nesting depth. The result is flat: one array ([[FlatBytes]]), so reading or slicing it never walks a rope.
+   * occupies: past the ceiling, that is [[TooLarge]], from the weight alone when the weight is over. The walk recurses
+   * at most [[CanonicalValue.MaxDepth]] levels, the depth every value is checked against when it is built
+   * (conformance.md §4), two to five frames a level ([[filled]]): within half a normal thread stack at the bound. The
+   * result is flat: one array ([[FlatBytes]]), so reading or slicing it never walks a rope.
    */
   def encode(value: CanonicalValue): Either[TooLarge, FlatBytes] = encodeWithin(value, MaxEncodedBytes)
 
@@ -155,8 +157,9 @@ object Cbor {
     })
 
   /**
-   * The one encoder: an explicit stack of the containers still open on the current path instead of the JVM's, writing
-   * each node's head before its children. What it writes itself is at most a head (9 bytes) at a time; a byte string
+   * The streamed encoder, for sources, hashes and [[encodeInto]]: an explicit stack of the containers still open on the
+   * current path instead of the JVM's, writing each node's head before its children ([[encodeWithin]] writes the same
+   * bytes by its own walk, [[filled]]). What it writes itself is at most a head (9 bytes) at a time; a byte string
    * goes to the sink as it is, a text or map key in UTF-8 windows of at most [[TextWindow]] characters, and a bignum's
    * magnitude whole (a copy of that one integer, which the value holds whole). A map's entries are sorted into
    * encoded-key order when it is opened, from each key's UTF-8 length and its code points ([[keyBefore]]), without
@@ -168,13 +171,20 @@ object Cbor {
    * [[write]]'s bytes, written into a [[Filling]] for [[encodeWithin]]: each write is a call on that one state, and each
    * test a class test on the concrete value classes, so no call here is shared with the streamed walk ([[write]], whose
    * sink may be a hash) or dispatches on the kinds of value or sink the process has met elsewhere. Its speed per byte
-   * does not depend on what else the process has encoded or hashed. Nothing is allocated per node but a map's entries
-   * as it reads them.
+   * does not depend on what else the process has encoded or hashed. It allocates no frame per node. What it does
+   * allocate: an iterator for an array of more than [[ReadByIndex]] elements, an iterator and a pair per entry for a map
+   * of one or two entries, the arrays [[Entries.read]] fills for a larger map, and for one it puts in order
+   * [[byLength]]'s (and a sorted copy of the entries when their UTF-16 order is not their code points'), a bignum's
+   * magnitude bytes, and the next array when the encoding outgrows one.
    *
-   * Only a container descends, and a container's children are written by a tail-recursive loop, so the walk holds a few
-   * frames a level (two through an array of few elements, whose loop ([[filledAt]]) enters such an array itself
-   * ([[element]]), four through a map): at most [[CanonicalValue.MaxDepth]] levels, which every value is checked against
-   * when it is built. An explicit stack would allocate a frame for every container with children.
+   * Only a container descends, and a container's children are written by a tail-recursive loop, so the walk holds two
+   * to five frames a level: two through an array of at most [[ReadByIndex]] elements, whose loop ([[filledAt]]) enters
+   * such an array itself ([[element]]); three through a larger one ([[element]], [[filled]], [[filledFrom]]); four
+   * through a map of up to two entries or one already in encoded-key order; five, the most, through a larger map put in
+   * order ([[filled]], [[filledMap]], [[filledSorted]], [[filledIndexed]], [[filledEntry]]). That is at most
+   * [[CanonicalValue.MaxDepth]] levels, which every value is checked against when it is built (conformance.md §4);
+   * `EncodeWithinStackSuite` encodes each way at the bound on half a normal stack. An explicit stack would allocate a
+   * frame for every container with children.
    */
   private def filled(f: Filling, v: CanonicalValue): Filling =
     v match {

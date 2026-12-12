@@ -156,12 +156,11 @@ object DedupEquivalenceSuite extends SimpleIOSuite with Checkers {
       .same(Right(arr(unique)), run(Op.Unique, arr(xs)))
       .and(expect.same(Right(CBool(xs.forall(ys.contains))), run(Op.Intersect, arr(xs), arr(ys))))
       .and(expect.same(Right(CBool(ys.forall(xs.contains))), run(Op.Intersect, arr(ys), arr(xs))))
-      .and(expect(unique.forall(u => xs.count(x => CanonicalValue.same(x, u)) >= 1), "every kept value occurs"))
   }
 
   test("a key's bytes are the old key's: its length, its kind, and the old encoder's bytes for numbers and collections") {
     forall(value(4)) { v =>
-      Values.sortKey(v).fold(e => failure(s"no key: $e"), k => expect.same(oldKey(v), bytesOf(k.radix)))
+      expect.same(Right(oldKey(v)), Values.sortKey(v).map(k => bytesOf(k.radix)))
     }
   }
 

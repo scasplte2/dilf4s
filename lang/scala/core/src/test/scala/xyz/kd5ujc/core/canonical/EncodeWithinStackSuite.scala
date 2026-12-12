@@ -1,5 +1,7 @@
 package xyz.kd5ujc.core.canonical
 
+import scala.annotation.tailrec
+
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.numerics.Ratio
 import xyz.kd5ujc.test.fixture
@@ -8,11 +10,13 @@ import xyz.kd5ujc.test.stack.StackProbe
 import weaver.SimpleIOSuite
 
 /**
- * `Cbor.encodeWithin` writes a value by a walk that takes a few frames a level, which the depth bound keeps within half
- * a normal stack before anything has compiled: values as deep as a value may be, through every way the walk enters a
- * container (an array read by index and one read by its iterator, maps of one, two and more entries, in encoded-key
- * order and out of it), encode on the probe's stack to the old encoder's bytes, and a level more is refused when the
- * value is built.
+ * `Cbor.encodeWithin` writes a value by a walk that takes two to five frames a level, which the depth bound keeps within
+ * half a normal stack before anything has compiled: values as deep as a value may be, through every way the walk enters
+ * a container (an array read by index and one read by its iterator; maps of one and two entries; maps of three in
+ * encoded-key order, out of it by length, and with a surrogate and a unit in U+E000..U+FFFF, whose UTF-16 order is not
+ * their code points'), encode on the probe's stack to the old encoder's bytes, and a level more is refused when the
+ * value is built. Every container on the path down holds exactly the entries its way names: a map drops a null value,
+ * so none is used.
  */
 object EncodeWithinStackSuite extends SimpleIOSuite {
 
@@ -27,12 +31,30 @@ object EncodeWithinStackSuite extends SimpleIOSuite {
     "arrays of 40 elements, the deepest last" -> (v => arr(Vector.fill(39)(CInt(7L)) :+ v)),
     "maps of one entry"                       -> (v => obj(List("k" -> v))),
     "maps of two entries out of order"        -> (v => obj(List("aa" -> v, "b" -> wide))),
-    "maps of three entries in order"          -> (v => obj(List("a" -> CNull, "b" -> v, "c" -> True))),
+    "maps of three entries in order"          -> (v => obj(List("a" -> CInt(0L), "b" -> v, "c" -> True))),
     "maps of three entries out of order"      -> (v => obj(List("aa" -> v, "b" -> wide, "c" -> CInt(-1L)))),
-    "arrays and maps of three entries in turn" -> (v =>
-      if (v.depth % 2 == 0) arr(Vector(v, wide)) else obj(List("\ud83d\ude00" -> v, "\ue000a" -> CNull, "b" -> CInt(1L)))
+    "arrays of two and maps of three entries, a surrogate meeting U+E000, in turn" -> (v =>
+      if (v.depth % 2 == 0) arr(Vector(v, wide)) else obj(List("\ud83d\ude00" -> v, "\ue000a" -> CInt(0L), "b" -> CInt(1L)))
     )
   )
+
+  /** How many children each container on the path down holds, from the top, for each way in `levels`, in its order. */
+  private val counts: List[List[Int]] = List(1, 40, 1, 2, 3, 3).map(List.fill(CanonicalValue.MaxDepth)(_)) :+
+    List.tabulate(CanonicalValue.MaxDepth)(i => if (i % 2 == 0) 3 else 2)
+
+  /** The number of children of each container from `v` down to its deepest scalar, after those in `above`. */
+  @tailrec
+  private def countsDown(v: CanonicalValue, above: List[Int]): List[Int] = {
+    val children = v match {
+      case CArray(vs) => vs
+      case CMap(es)   => es.values
+      case _          => Vector.empty
+    }
+    children.find(_.depth == v.depth - 1) match {
+      case Some(deepest) => countsDown(deepest, children.size :: above)
+      case None          => above.reverse
+    }
+  }
 
   /** `levels` containers of one way around a byte string. */
   private def nested(level: CanonicalValue => CanonicalValue, levels: Int): CanonicalValue =
@@ -45,6 +67,7 @@ object EncodeWithinStackSuite extends SimpleIOSuite {
       expect
         .same(expected, encoded)
         .and(expect.same(List.fill(levels.size)(CanonicalValue.MaxDepth), encoded.map(_._2)))
+        .and(expect.same(levels.map(_._1).zip(counts), deepest.map { case (name, v) => (name, countsDown(v, Nil)) }))
     }
   }
 
