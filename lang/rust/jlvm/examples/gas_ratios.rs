@@ -194,6 +194,8 @@ enum UsageError {
     UnexpectedDedup(Box<Mismatch>),
     // boxed: a canonical refusal holding a typed decode path is large
     Refused(String, Box<Refusal>),
+    // boxed, as a refusal's JLVM error is
+    FailedBaseline(String, Box<JlvmError>),
     ChargeRange(String),
     Native(CryptoFailure),
 }
@@ -473,23 +475,29 @@ impl Bench {
         }
     }
 
-    /// Both of a case's tasks completed once, before any is timed (`GasRatios.preflight`): a refused task would time its
-    /// refusal.
+    /// Both of a case's tasks completed once, and its charge taken, before any is timed (`GasRatios.preflight`): a
+    /// refused task would time its refusal, and a failed baseline ([`UsageError::FailedBaseline`]) a partial evaluation.
     fn preflight(&self, c: &Case) -> Result<(), UsageError> {
         self.perform(c, &c.program)
             .and_then(|_| self.perform(c, &c.baseline))
-            .map(|_| ())
-            .map_err(|e| UsageError::Refused(c.name.clone(), Box::new(e)))
+            .map_err(|e| UsageError::Refused(c.name.clone(), Box::new(e)))?;
+        self.charged(c).map(|_| ())
     }
 
     /// An evaluation's charge is its gas used net of its baseline's, plus the adjustment; any other work's is the
-    /// adjustment. Outside 64 signed bits it is [`UsageError::ChargeRange`] (`GasRatios.Prepared.charged`).
+    /// adjustment. A baseline that fails is [`UsageError::FailedBaseline`], with its error: its gas is a partial
+    /// evaluation's, so the net would charge, and its time would leave in the case's, the work after the point it failed
+    /// at. Outside 64 signed bits the charge is [`UsageError::ChargeRange`] (`GasRatios.Prepared.charged` refuses both
+    /// alike).
     fn charged(&self, c: &Case) -> Result<i64, UsageError> {
         match (&c.program, &c.baseline) {
             (Task::Evaluation(p), Task::Evaluation(q)) => {
-                let gas =
-                    |e| i128::from(self.jlvm.evaluate_compiled(e, &c.data, &self.env, &self.config).gas_used.value());
-                let total = gas(p) - gas(q) + i128::from(c.adjust);
+                let base = self.jlvm.evaluate_compiled(q, &c.data, &self.env, &self.config);
+                if let Err(e) = base.result {
+                    return Err(UsageError::FailedBaseline(c.name.clone(), Box::new(e)));
+                }
+                let gas = self.jlvm.evaluate_compiled(p, &c.data, &self.env, &self.config).gas_used.value();
+                let total = i128::from(gas) - i128::from(base.gas_used.value()) + i128::from(c.adjust);
                 i64::try_from(total).map_err(|_| UsageError::ChargeRange(c.name.clone()))
             }
             _ => Ok(c.adjust),
@@ -567,7 +575,8 @@ impl Bench {
 
 /// What `check` prints for a case (`GasRatios.checked`): an evaluation's outcome (`ok`, `false` or its error kind), held
 /// to a deduplication recipe's exact expectation; any other work's `ok`, once its program's and its baseline's work
-/// both complete. Work that is refused fails the check with its typed cause.
+/// both complete. Work that is refused fails the check with its typed cause. `check` then takes the case's charge,
+/// which refuses an evaluation whose baseline fails ([`Bench::charged`]).
 /// A case's outcome as `check` prints it (`GasRatios.Shown`): `ok`, `false`, or an evaluation's error kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shown {
@@ -710,7 +719,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use dilf4s_core::error::JsonSyntaxReason;
-    use dilf4s_jlvm::{JlvmErrorKind, LimitReason, MAX_SIZE, MalformedReason, Site};
+    use dilf4s_jlvm::{ArithmeticReason, JlvmErrorKind, LimitReason, MAX_SIZE, MalformedReason, Site};
 
     use super::*;
 
@@ -844,6 +853,14 @@ mod tests {
         let c = prepared(&b, "e\t/\t0\t{\"/\":[1,0]}\t1\tnull\tevaluate");
         assert!(matches!(checked(&b, &c), Ok(Shown::Failed(JlvmErrorKind::Arithmetic))));
         assert_eq!(Shown::Failed(JlvmErrorKind::Arithmetic).render(), "error Arithmetic");
+        // a baseline that fails is refused with its whole error, by the charge `check` takes and by the preflight, though
+        // its program evaluates (the shared fixture's `refused:baseline:Arithmetic` line)
+        let c = prepared(&b, "b\t/\t0\t1\t{\"/\":[1,0]}\tnull\tevaluate");
+        let division = JlvmError::Arithmetic { op: Site::JlvmOp(Op::Div), reason: ArithmeticReason::DivisionByZero };
+        assert!(matches!(checked(&b, &c), Ok(Shown::Ok)));
+        assert!(matches!(b.charged(&c), Err(UsageError::FailedBaseline(name, e)) if name == "b" && *e == division));
+        assert!(matches!(b.preflight(&c), Err(UsageError::FailedBaseline(name, e)) if name == "b" && *e == division));
+        assert!(matches!(check(&b, &[c]), Err(UsageError::FailedBaseline(name, e)) if name == "b" && *e == division));
     }
 
     #[test]
@@ -929,6 +946,7 @@ mod tests {
         Checked(Shown, i64),
         RefusedCanonical(String, CanonicalError, i64),
         RefusedJlvm(String, JlvmErrorKind, i64),
+        RefusedBaseline(String, JlvmErrorKind),
         Invalid(Reason),
     }
 
@@ -976,6 +994,10 @@ mod tests {
                 Some(("jlvm", k)) => kind(k).map(|k| Expected::RefusedJlvm(name.to_owned(), k, c)),
                 _ => None,
             },
+            (Some(("refused", rest)), None) => match rest.split_once(':') {
+                Some(("baseline", k)) => kind(k).map(|k| Expected::RefusedBaseline(name.to_owned(), k)),
+                _ => None,
+            },
             (Some(("invalid", r)), None) => reason(r).map(Expected::Invalid),
             _ => None,
         }
@@ -1001,18 +1023,17 @@ mod tests {
     fn outcome(b: &Bench, line: &str) -> Option<Expected> {
         match case(b, line) {
             Err(e) => Some(Expected::Invalid(refusal(&e))),
-            Ok(c) => {
-                let charge = b.charged(&c).ok()?;
-                match checked(b, &c) {
-                    Ok(shown) => Some(Expected::Checked(shown, charge)),
-                    Err(UsageError::Refused(name, r)) => match *r {
-                        Refusal::Jlvm(e) => Some(Expected::RefusedJlvm(name, e.kind(), charge)),
-                        Refusal::Canonical(e) => Some(Expected::RefusedCanonical(name, e, charge)),
-                        Refusal::TooLarge(_) => None,
-                    },
-                    Err(_) => None,
-                }
-            }
+            // as `check` takes them: the outcome, then the charge
+            Ok(c) => match (checked(b, &c), b.charged(&c)) {
+                (Ok(shown), Ok(charge)) => Some(Expected::Checked(shown, charge)),
+                (Err(UsageError::Refused(name, r)), Ok(charge)) => match *r {
+                    Refusal::Jlvm(e) => Some(Expected::RefusedJlvm(name, e.kind(), charge)),
+                    Refusal::Canonical(e) => Some(Expected::RefusedCanonical(name, e, charge)),
+                    Refusal::TooLarge(_) => None,
+                },
+                (Ok(_), Err(UsageError::FailedBaseline(name, e))) => Some(Expected::RefusedBaseline(name, e.kind())),
+                _ => None,
+            },
         }
     }
 
@@ -1027,7 +1048,7 @@ mod tests {
                 (f.next().unwrap_or_default(), f.next().unwrap_or_default(), f.next().unwrap_or_default().to_owned())
             })
             .collect();
-        assert_eq!(rows.len(), 26);
+        assert_eq!(rows.len(), 27);
         for (out, charge, line) in rows {
             let want = expected(out, charge, line.split('\t').next().unwrap_or_default());
             assert!(want.is_some(), "unreadable outcome {out} {charge}");

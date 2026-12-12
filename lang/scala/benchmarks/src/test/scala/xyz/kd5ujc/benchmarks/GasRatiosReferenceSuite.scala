@@ -414,8 +414,12 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           .leftMap(GasRatios.Failure(_))
           .liftTo[IO]
           .flatMap(GasRatios.checked(jlvm, _))
-          .attempt
-      ).mapN { (ok, refused, failed, malformed) =>
+          .attempt,
+        prepare(GasCase("b", "/", "1", "{\"/\":[1,0]}", "null", 0L)).leftMap(GasRatios.Failure(_)).liftTo[IO].flatMap { p =>
+          GasRatios.checked(jlvm, p).map((_, p.charged(jlvm), GasRatios.preflight(jlvm, p)))
+        }
+      ).mapN { (ok, refused, failed, malformed, baseline) =>
+        val division = GasRatios.Error.FailedBaseline("b", JlvmError.Arithmetic(Op.Div, ArithmeticReason.DivisionByZero))
         expect
           .same(GasRatios.Shown.Ok, ok)
           .and(expect.same(Left(GasRatios.Failure(GasRatios.Error.Refused("io", CanonicalError.TrailingBytes(1L)))), refused))
@@ -435,6 +439,9 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
               malformed
             )
           )
+          // a baseline that fails is refused with its whole error, by the charge `check` takes and by the preflight,
+          // though its program evaluates (the shared fixture's `refused:baseline:Arithmetic` line)
+          .and(expect.same((GasRatios.Shown.Ok, Left(division), Left(division)), baseline))
       }
     }
   }
@@ -451,6 +458,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     case Checked(shown: GasRatios.Shown, charge: Long)
     case RefusedCanonical(name: String, cause: CanonicalError, charge: Long)
     case RefusedJlvm(name: String, kind: JlvmErrorKind, charge: Long)
+    case RefusedBaseline(name: String, kind: JlvmErrorKind)
     case Invalid(reason: Reason)
   }
 
@@ -484,6 +492,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       case (List("error", kind), Some(c)) => JlvmErrorKind.fromWire(kind).map(k => Expected.Checked(GasRatios.Shown.Failed(k), c))
       case (List("refused", "canonical", cause), Some(c)) => canonical(cause).map(Expected.RefusedCanonical(name, _, c))
       case (List("refused", "jlvm", kind), Some(c))       => JlvmErrorKind.fromWire(kind).map(Expected.RefusedJlvm(name, _, c))
+      case (List("refused", "baseline", kind), None)      => JlvmErrorKind.fromWire(kind).map(Expected.RefusedBaseline(name, _))
       case (List("invalid", reason), None)                => reasons.get(reason).map(Expected.Invalid(_))
       case _                                              => None
     }
@@ -501,9 +510,9 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     case GasRatios.Error.UnusedData(_, _, _)  => Some(Reason.UnusedData)
     case GasRatios.Error.RecipeWork(_, _)     => Some(Reason.RecipeWork)
     case GasRatios.Error.Unevaluated(_, _)    => Some(Reason.Unevaluated)
-    case GasRatios.Error.Refused(_, _) | GasRatios.Error.ChargeRange(_) | GasRatios.Error.UnexpectedDedup(_, _, _) |
-        GasRatios.Error.HeapArgument(_) | GasRatios.Error.RoundsArgument(_) | GasRatios.Error.WarmUpArgument(_) |
-        GasRatios.Error.MissingUnits(_) | GasRatios.Error.DuplicateNames(_) =>
+    case GasRatios.Error.Refused(_, _) | GasRatios.Error.FailedBaseline(_, _) | GasRatios.Error.ChargeRange(_) |
+        GasRatios.Error.UnexpectedDedup(_, _, _) | GasRatios.Error.HeapArgument(_) | GasRatios.Error.RoundsArgument(_) |
+        GasRatios.Error.WarmUpArgument(_) | GasRatios.Error.MissingUnits(_) | GasRatios.Error.DuplicateNames(_) =>
       None
   }
 
@@ -511,19 +520,19 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   private def outcome(jlvm: Jlvm, line: String): IO[Option[Expected]] =
     GasRatios.parseCase(line).flatMap(GasRatios.prepare(jlvm)) match {
       case Left(e) => IO.pure(reason(e).map(Expected.Invalid(_)))
+      // as `check` takes them: the outcome, then the charge
       case Right(p) =>
-        p.charged(jlvm)
-          .toOption
-          .traverse { charge =>
-            GasRatios.checked(jlvm, p).attempt.map {
-              case Right(shown)                                                         => Some(Expected.Checked(shown, charge))
-              case Left(GasRatios.Failure(GasRatios.Error.Refused(name, e: JlvmError))) => Some(Expected.RefusedJlvm(name, e.kind, charge))
-              case Left(GasRatios.Failure(GasRatios.Error.Refused(name, e: CanonicalError))) =>
-                Some(Expected.RefusedCanonical(name, e, charge))
-              case Left(_) => None
-            }
+        GasRatios.checked(jlvm, p).attempt.map { shown =>
+          (shown, p.charged(jlvm)) match {
+            case (Right(shown), Right(charge)) => Some(Expected.Checked(shown, charge))
+            case (Left(GasRatios.Failure(GasRatios.Error.Refused(name, e: JlvmError))), Right(charge)) =>
+              Some(Expected.RefusedJlvm(name, e.kind, charge))
+            case (Left(GasRatios.Failure(GasRatios.Error.Refused(name, e: CanonicalError))), Right(charge)) =>
+              Some(Expected.RefusedCanonical(name, e, charge))
+            case (Right(_), Left(GasRatios.Error.FailedBaseline(name, e))) => Some(Expected.RefusedBaseline(name, e.kind))
+            case _                                                         => None
           }
-          .map(_.flatten)
+        }
     }
 
   test("both harnesses read tools/gas/harness-cases.tsv alike: every line's exact outcome and charge") {
@@ -535,7 +544,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           outcome(jlvm, fields.mkString("\t")).map(got => (fields.headOption, expected(out, charge, fields.headOption.getOrElse("")), got))
         case other => IO.pure((other.headOption, None, None))
       }.map { results =>
-        results.foldLeft(expect.same(26, results.size)) {
+        results.foldLeft(expect.same(27, results.size)) {
           case (acc, (name, want, got)) => acc.and(expect(want.isDefined, s"$name: unreadable outcome")).and(expect.same(want, got))
         }
       }

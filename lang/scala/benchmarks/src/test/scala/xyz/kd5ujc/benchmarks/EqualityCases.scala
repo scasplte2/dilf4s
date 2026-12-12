@@ -2,7 +2,7 @@ package xyz.kd5ujc.benchmarks
 
 import scala.annotation.tailrec
 
-import xyz.kd5ujc.jlvm.GasSchedule
+import xyz.kd5ujc.jlvm.{GasSchedule, Op}
 
 import io.circe.Json
 import io.circe.syntax._
@@ -17,6 +17,9 @@ import GasCases.GasCase
  * trees built a level at a time lie in memory out of the order a walk visits them. Each case is plain text, as both
  * harnesses read it. A baseline evaluates the same bindings and the same argument reads, so a case times the operation
  * alone, and `adjust` is what the operation's arguments cost as the baseline's array expression (`literal + element × n`).
+ * Where that array would be too deep a value or too heavy a result to return (a broom's arguments are 256 levels deep,
+ * and 64 pairs of depth-17 trees weigh past the result-weight bound), the baseline returns `[!x, !y]` instead
+ * ([[negated]]), and `adjust` adds the two `!`s: every baseline evaluates to a value, which both harnesses require.
  */
 object EqualityCases {
 
@@ -24,6 +27,9 @@ object EqualityCases {
 
   /** An array expression of `n` reads, which a baseline evaluates in place of an operation over `n` arguments. */
   private def array(n: Int): Long = schedule.literal.value + schedule.element.value * n
+
+  /** `[!x, !y]`'s cost besides its reads: a light value in place of `[x, y]`, which reads the same two bindings. */
+  private val negatedCost: Long = array(2) + 2 * schedule.cost(Op.Not).base.value
 
   // ---------------------------------------------------------------- programs, in the JSON surface
 
@@ -54,6 +60,9 @@ object EqualityCases {
   }
 
   private val one = ints(1)
+
+  /** `[!$x, !$y]`: both bindings read, as `{op: [$x, $y]}` reads them, into two booleans. */
+  private val negated: Json = Json.arr(call("!", v("$x")), call("!", v("$y")))
 
   // ---------------------------------------------------------------- data, as JSON text
 
@@ -169,14 +178,7 @@ object EqualityCases {
     def broomsOf(name: String, levels: Int, sides: (String, String), data: String) = {
       val read = List(sides._1 -> v(sides._1), sides._2 -> v(sides._2))
       val built = List("x" -> brooms(levels, "$" + sides._1), "y" -> brooms(levels, "$" + sides._2))
-      evaluate(
-        name,
-        "==",
-        let(read, let(built, call("==", v("$x"), v("$y")))),
-        let(read, let(built, Json.arr(v("$x"), v("$y")))),
-        data,
-        array(2)
-      )
+      evaluate(name, "==", let(read, let(built, call("==", v("$x"), v("$y")))), let(read, let(built, negated)), data, negatedCost)
     }
     val own = 16
     def ownBrooms(side: String) =
@@ -220,9 +222,9 @@ object EqualityCases {
         s"==: $own brooms of 240 arrays over their own trees of depth 15 from the data, built twice",
         "==",
         let(List("x" -> ownBrooms("t"), "y" -> ownBrooms("u")), call("==", v("$x"), v("$y"))),
-        let(List("x" -> ownBrooms("t"), "y" -> ownBrooms("u")), Json.arr(v("$x"), v("$y"))),
+        let(List("x" -> ownBrooms("t"), "y" -> ownBrooms("u")), negated),
         obj((0 until own).map(i => s"t$i" -> tree(15)) ++ (0 until own).map(i => s"u$i" -> tree(15))*),
-        array(2)
+        negatedCost
       ),
       evaluate(
         s"==: a spine of $spines arrays a list also holds, node by node, compared $m times",
@@ -236,7 +238,7 @@ object EqualityCases {
   }
 
   /** A fixed permutation of `0 until n` (Fisher-Yates over a xorshift64 generator from `seed`). */
-  private[benchmarks] def shuffled(n: Int, seed: Long): Vector[Int] = {
+  private def shuffled(n: Int, seed: Long): Vector[Int] = {
     @tailrec def go(i: Int, state: Long, xs: Vector[Int]): Vector[Int] =
       if (i <= 0) xs
       else {
@@ -279,9 +281,9 @@ object EqualityCases {
           s"==: binary trees of depth $depth built a level at a time, children taken $how, compared $m times",
           "==",
           times(call("==", v("$x"), v("$y"))),
-          times(Json.arr(v("$x"), v("$y"))),
+          times(negated),
           obj("lx" -> lowest, "ly" -> lowest, "levels" -> levels(order)),
-          m * array(2)
+          m * negatedCost
         )
     }
   }

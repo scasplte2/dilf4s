@@ -2,8 +2,9 @@
 # outcome, the charge `check` prints (or -), then a cases-file line's seven fields. Outcomes: `ok`; `false`, an
 # evaluation whose value is false (a suite's case may expect it); `error:<kind>`, an evaluation's error kind as check
 # prints it; `refused:canonical:<variant>:<payload>` or `refused:jlvm:<kind>`, work that does not complete, refused
-# under the line's name; `invalid:<reason>`, a line refused before anything runs. Each harness parses them into its own
-# closed types and builds the refusals it names.
+# under the line's name; `refused:baseline:<kind>` (charge -), an evaluation whose baseline fails with that error kind,
+# refused under the line's name and never charged; `invalid:<reason>`, a line refused before anything runs. Each harness
+# parses them into its own closed types and builds the refusals it names.
 ok	17	io	programByte	17	[1,2]	1	null	parse-program
 ok	17	io	programByte	17	a26465787072a16361727282a1636c697401a1636c697402646a6c766d01	a26465787072a1636c697401646a6c766d01	null	decode-program
 ok	17	io	dataByte	17	A0	80	null	decode-data
@@ -19,6 +20,8 @@ false	87	n	in	32	{"in":[{"var":"a0"},{"var":"a1"}]}	[{"var":"a0"},{"var":"a1"}]	
 ok	3627	u	unique	0	{"unique":[{"var":"a0"}]}	{"var":"a0"}	dedup:int:5:ascending	evaluate
 refused:canonical:TrailingBytes:1	17	io	dataByte	17	80	0000	null	decode-data
 refused:jlvm:Malformed	17	io	programByte	17	{	1	null	parse-program
+# a baseline that fails: its gas and time would be a partial evaluation's, whatever its program does
+refused:baseline:Arithmetic	-	b	/	0	1	{"/":[1,0]}	null	evaluate
 invalid:adjust	-	n	g	x	1	1	null	evaluate
 invalid:work	-	n	g	0	1	1	null	encode
 invalid:unused-data	-	io	dataByte	17	[1]	[]	{}	parse-data

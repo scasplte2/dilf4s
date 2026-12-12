@@ -3,12 +3,13 @@ package xyz.kd5ujc.benchmarks
 import cats.effect.IO
 import cats.syntax.all._
 
-import xyz.kd5ujc.jlvm.Jlvm
+import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.jlvm.{Jlvm, JsonSurface}
 
 import weaver.SimpleIOSuite
 
-import GasCases.Work
-import GasRatios.Shown
+import GasCases.{GasCase, Work}
+import GasRatios.{Shown, Task}
 
 object EqualityCasesSuite extends SimpleIOSuite {
 
@@ -34,18 +35,18 @@ object EqualityCasesSuite extends SimpleIOSuite {
       ("==: data map trees of depth 15, unshared", "==", 32L, 393256L, Ok),
       ("==: data [a0] and [a1], binary trees of depth 17 the data still holds", "==", 32L, 524338L, Ok),
       ("==: data map trees of depth 15, each given a new key while the data holds it", "==", 32L, 393262L, Ok),
-      ("==: 64 brooms of 255 arrays over a 65,535-byte text, built twice", "==", 32L, 8421300L, Ok),
-      ("==: 64 brooms of 240 arrays over one tree of depth 15 per side, built twice", "==", 32L, 8419252L, Ok),
-      ("==: 16 brooms of 240 arrays over their own trees of depth 15 from the data, built twice", "==", 32L, 2104852L, Ok),
+      ("==: 64 brooms of 255 arrays over a 65,535-byte text, built twice", "==", 82L, 8421300L, Ok),
+      ("==: 64 brooms of 240 arrays over one tree of depth 15 per side, built twice", "==", 82L, 8419252L, Ok),
+      ("==: 16 brooms of 240 arrays over their own trees of depth 15 from the data, built twice", "==", 82L, 2104852L, Ok),
       ("==: a spine of 250 arrays a list also holds, node by node, compared 64 times", "==", 2048L, 67456L, Ok),
       (
         "==: binary trees of depth 17 built a level at a time, children taken in a shuffled order, compared 64 times",
         "==",
-        2048L,
-        33563968L,
+        5248L,
+        33557632L,
         Ok
       ),
-      ("==: binary trees of depth 17 built a level at a time, children taken in order, compared 64 times", "==", 2048L, 33563968L, Ok),
+      ("==: binary trees of depth 17 built a level at a time, children taken in order, compared 64 times", "==", 5248L, 33557632L, Ok),
       ("in: [acc, acc] x12 in [it, built again]", "in", 32L, 24648L, Ok),
       ("in: [acc, acc] x20 in [it, built again]", "in", 32L, 6291528L, Ok),
       ("in: [acc, acc] x21 in [it, built again]", "in", 32L, 12582984L, Ok),
@@ -81,33 +82,75 @@ object EqualityCasesSuite extends SimpleIOSuite {
 
   test("each equality, membership and deduplication case: exactly these, in order, each charged and checked exactly") {
     Jlvm.load[IO].flatMap { jlvm =>
-      EqualityCases.all.traverse { c =>
-        GasRatios
-          .prepare(jlvm)(c)
-          .flatMap(p => p.charged(jlvm).map(p -> _))
-          .leftMap(GasRatios.Failure(_))
-          .liftTo[IO]
-          .flatMap { case (p, charge) => GasRatios.checked(jlvm, p).map((c.name, c.group, c.adjust, charge, _)) }
-      }.map { got =>
-        expect
-          .same(51, EqualityCases.all.size)
-          .and(expect.same(expected, got))
-          // each an evaluation of the operation it names, over plain data: no deduplication recipe
-          .and(expect.same(List.fill(51)(Work.Evaluate), EqualityCases.all.map(_.work)))
-          .and(expect.same(Nil, EqualityCases.all.filter(c => DedupInputs.isRecipe(c.data)).map(_.name)))
-      }
+      EqualityCases.all
+        .traverse(GasRatios.prepare(jlvm))
+        .leftMap(GasRatios.Failure(_))
+        .liftTo[IO]
+        .flatMap { prepared =>
+          // every baseline evaluates to a value: a failed one's gas and time would be a partial evaluation's
+          val baselines = prepared.map { p =>
+            p.c.name -> (p.baseline match {
+              case Task.Evaluation(b, data) => Some(Shown.of(jlvm.evaluate(b, data, Map.empty, GasRatios.unlimited).result))
+              case _                        => None
+            })
+          }
+          prepared
+            .traverse(p => GasRatios.checked(jlvm, p).map(shown => p.charged(jlvm).map((p.c.name, p.c.group, p.c.adjust, _, shown))))
+            .map(rows => (baselines, rows.sequence))
+        }
+        .map { (baselines, got) =>
+          expect
+            .same(51, EqualityCases.all.size)
+            .and(expect.same(EqualityCases.all.map(_.name -> Some(Shown.Ok)), baselines))
+            .and(expect.same(Right(expected), got))
+            // each an evaluation of the operation it names, over plain data: no deduplication recipe
+            .and(expect.same(List.fill(51)(Work.Evaluate), EqualityCases.all.map(_.work)))
+            .and(expect.same(Nil, EqualityCases.all.filter(c => DedupInputs.isRecipe(c.data)).map(_.name)))
+        }
     }
   }
 
-  pureTest("a shuffled level is a permutation of the level below, whose sibling pairs almost never lie side by side") {
-    // each level's children, 2 to 2^16 of them, in the walk-order case's seeds: how many of its sibling pairs are
-    // adjacent in the level below, against all of them in order
-    val sizes = (1 to 16).toList.map(1 << _)
-    def adjacent(order: Vector[Int]) = (0 until order.size / 2).count(p => (order(2 * p) - order(2 * p + 1)).abs == 1)
-    val orders = sizes.map(n => EqualityCases.shuffled(n, 0x2545f4914f6cdd1dL + n))
+  pureTest("each walk-order case's own levels: each a permutation of the level below, siblings side by side only in order") {
+    val (shuffled, inOrder) = (
+      "==: binary trees of depth 17 built a level at a time, children taken in a shuffled order, compared 64 times",
+      "==: binary trees of depth 17 built a level at a time, children taken in order, compared 64 times"
+    )
+    val prefix = "$accumulator."
+    // each level's children, from 2^16 down to 2, as indices into the level below: the paths its parents hold
+    def levels(c: GasCase): Option[List[Vector[Int]]] =
+      JsonSurface
+        .parse(c.data)
+        .toOption
+        .flatMap {
+          case m: CanonicalValue.CMap => m.entries.get("levels")
+          case _                      => None
+        }
+        .flatMap {
+          case CanonicalValue.CArray(ls) =>
+            ls.toList.traverse {
+              case CanonicalValue.CArray(parents) =>
+                parents.flatTraverse {
+                  case CanonicalValue.CArray(children) =>
+                    children.traverse {
+                      case CanonicalValue.CText(path) if path.startsWith(prefix) => path.drop(prefix.length).toIntOption
+                      case _                                                     => None
+                    }
+                  case _ => None
+                }
+              case _ => None
+            }
+          case _ => None
+        }
+    val byName = EqualityCases.all.map(c => c.name -> c).toMap
+    val (s, o) = (byName.get(shuffled).flatMap(levels), byName.get(inOrder).flatMap(levels))
+    val sizes = (16 to 1 by -1).toList.map(1 << _)
+    // how many of a level's sibling pairs are adjacent in the level below
+    def adjacent(children: Vector[Int]) = (0 until children.size / 2).count(p => (children(2 * p) - children(2 * p + 1)).abs == 1)
     expect
-      .same(sizes.map(Vector.range(0, _)), orders.map(_.sorted))
-      .and(expect.same(List(1, 0, 2, 1, 2, 1, 1, 1, 0, 1, 1, 1, 0, 2, 2, 2), orders.map(adjacent)))
-      .and(expect.same(sizes.map(_ / 2), sizes.map(n => adjacent(Vector.range(0, n)))))
+      .same(Some(sizes.map(Vector.range(0, _))), s.map(_.map(_.sorted)))
+      .and(expect.same(Some(sizes.map(Vector.range(0, _))), o))
+      .and(expect.same(Some(List(2, 2, 2, 0, 1, 1, 1, 0, 1, 1, 1, 2, 1, 2, 0, 1)), s.map(_.map(adjacent))))
+      .and(expect.same(Some(18), s.map(_.map(adjacent).sum)))
+      .and(expect.same(Some(65535), o.map(_.map(adjacent).sum)))
   }
 }

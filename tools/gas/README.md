@@ -41,7 +41,9 @@ program's value (evaluated once, before anything is timed) measured as the resul
 (`encode-result`). The program and baseline fields hold that input, in hex for an encoding. An evaluation is charged its
 gas; any other work is charged its adjustment, schedule v2's charge for the difference between program and baseline at
 the one rate the case's group names, so a case's measured gas over its charge is that rate's multiple. Every case's work
-is run once before anything is timed, and refused with its typed cause if it does not complete. Each run returns a
+is run once before anything is timed, and refused with its typed cause if it does not complete. An evaluation whose
+baseline fails is refused too, with the baseline's error, by `check` and before `measure` times anything: its gas and time
+would be a partial evaluation's, netting out less than the program's work. Each run returns a
 number read from what it built (an evaluation's gas plus a digest of its value or its error's kind, a decoded value's
 digest, an encoding's length and last byte, a compiled program's digest), and consumes the artifact whole (the JVM reads
 its identity hash, which needs the object itself; Rust passes it through `black_box`). On the JVM a value's or program's
