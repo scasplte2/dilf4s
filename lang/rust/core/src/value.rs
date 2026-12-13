@@ -84,13 +84,19 @@ pub const MAX_INTEGER_BITS: u64 = crate::generated::limits::CANONICAL_MAX_INTEGE
 pub const MAX_WEIGHT: u64 = crate::generated::limits::CANONICAL_MAX_WEIGHT;
 
 /// `a + b`, saturating at [`MAX_WEIGHT`].
-pub(crate) fn add_weight(a: u64, b: u64) -> u64 {
-    a.saturating_add(b).min(MAX_WEIGHT)
+pub(crate) const fn add_weight(a: u64, b: u64) -> u64 {
+    let sum = a.saturating_add(b);
+    if sum < MAX_WEIGHT { sum } else { MAX_WEIGHT }
 }
 
 /// An integer's weight, from its bit length: `1 + bits / 64` (see [`Value::weight`]).
-pub(crate) fn int_weight(bits: u64) -> u64 {
+pub(crate) const fn int_weight(bits: u64) -> u64 {
     add_weight(1, bits / 64)
+}
+
+/// A rational's weight, from its parts' bit lengths: `2 + n / 64 + d / 64` (see [`Value::weight`]).
+pub(crate) const fn rational_weight(numerator_bits: u64, denominator_bits: u64) -> u64 {
+    add_weight(add_weight(2, numerator_bits / 64), denominator_bits / 64)
 }
 
 /// One node plus `len` units (bytes of text or of a byte string).
@@ -479,7 +485,7 @@ impl Int {
 
     /// `1 + bitLength / 64` (see [`Value::weight`]): at most 520, within [`MAX_INTEGER_BITS`].
     pub const fn weight(&self) -> u64 {
-        (self.bit_length / 64).saturating_add(1)
+        int_weight(self.bit_length)
     }
 
     /// Java's `BigInteger.bitLength` (the Scala reference's): the bits of the minimal two's-complement form without
@@ -754,7 +760,7 @@ impl Rational {
     fn checked(numerator: BigInt, denominator: BigInt) -> Option<Self> {
         let (numerator_bits, denominator_bits) = (bit_length(&numerator), bit_length(&denominator));
         let within = numerator_bits <= MAX_RATIONAL_BITS && denominator_bits <= MAX_RATIONAL_BITS;
-        let weight = add_weight(add_weight(2, numerator_bits / 64), denominator_bits / 64);
+        let weight = rational_weight(numerator_bits, denominator_bits);
         within
             .then(|| Self(Arc::new(RationalParts { numerator, denominator, numerator_bits, denominator_bits, weight })))
     }
@@ -962,10 +968,8 @@ fn address<T>(items: &[T]) -> usize {
 const HEAVY: u64 = 1 << 16;
 
 // the widest integer weighs 520, the widest rational 1040
-const _: () = assert!(
-    MAX_INTEGER_BITS.saturating_div(64).saturating_add(1) < HEAVY
-        && MAX_RATIONAL_BITS.saturating_div(64).saturating_mul(2).saturating_add(2) < HEAVY
-);
+const _: () =
+    assert!(int_weight(MAX_INTEGER_BITS) < HEAVY && rational_weight(MAX_RATIONAL_BITS, MAX_RATIONAL_BITS) < HEAVY);
 
 /// The kind of a recorded pair's payloads: the kinds that can be heavy.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1026,6 +1030,9 @@ struct Seen<'a> {
     proven: BTreeSet<Pair>,
     entries_a: OpenEntries<'a>,
     entries_b: OpenEntries<'a>,
+    /// Lookups of `proven`, which the tests hold to the bound above.
+    #[cfg(test)]
+    lookups: usize,
 }
 
 impl Comparison<'_> {
@@ -1114,6 +1121,17 @@ impl<'a> Seen<'a> {
         }
     }
 
+    /// Whether `record`, a heavy pair (a light one is `None`), was proven equal before: the one lookup of `proven`.
+    fn proven_before(&mut self, record: Option<Pair>) -> bool {
+        record.is_some_and(|pair| {
+            #[cfg(test)]
+            {
+                self.lookups = self.lookups.saturating_add(1);
+            }
+            self.proven.contains(&pair)
+        })
+    }
+
     /// Two strings of one kind and length: the same payload, a heavy pair already proven equal, or compared now (and a
     /// heavy pair recorded when equal).
     fn scalar(&mut self, pair: Pair, weight: u64, equal: impl FnOnce() -> bool) -> Step {
@@ -1121,7 +1139,7 @@ impl<'a> Seen<'a> {
             return Step::Same;
         }
         let heavy = weight >= HEAVY;
-        if heavy && self.proven.contains(&pair) {
+        if self.proven_before(heavy.then_some(pair)) {
             return Step::Same;
         }
         let same = equal();
@@ -1146,7 +1164,7 @@ impl<'a> Seen<'a> {
             return Step::Same;
         }
         let record = (a.weight >= HEAVY).then_some(pair);
-        if record.is_some_and(|pair| self.proven.contains(&pair)) {
+        if self.proven_before(record) {
             return Step::Same;
         }
         open.push(Frame::Items { a: x.iter(), b: y.iter(), record });
@@ -1165,7 +1183,7 @@ impl<'a> Seen<'a> {
             return Step::Same;
         }
         let record = (weight >= HEAVY).then_some(pair);
-        if record.is_some_and(|pair| self.proven.contains(&pair)) {
+        if self.proven_before(record) {
             return Step::Same;
         }
         let (a, b) = (self.entries_a.open(a), self.entries_b.open(b));
@@ -1578,7 +1596,7 @@ mod equality_tests {
     use super::{Comparison, HEAVY, MAX_DEPTH, Map, Step, Text, Value};
 
     /// Whether `a` and `b` are equal, and how many pairs the comparison recorded, checked against the bound: at most
-    /// `MAX_DEPTH + 1` records per `HEAVY` units of the first value's weight.
+    /// `MAX_DEPTH + 1` records, and as many lookups, per `HEAVY` units of the first value's weight.
     fn compared(a: &Value, b: &Value) -> (bool, usize) {
         let mut c = Comparison::default();
         let equal = match c.seen.step(&mut c.open, a, b) {
@@ -1589,6 +1607,8 @@ mod equality_tests {
         let records = c.seen.proven.len();
         let bound = u128::from(a.weight()) * (u128::try_from(MAX_DEPTH).unwrap() + 1);
         assert!(u128::try_from(records).unwrap() * u128::from(HEAVY) <= bound, "{records} records over the bound");
+        let lookups = c.seen.lookups;
+        assert!(u128::try_from(lookups).unwrap() * u128::from(HEAVY) <= bound, "{lookups} lookups over the bound");
         (equal, records)
     }
 
