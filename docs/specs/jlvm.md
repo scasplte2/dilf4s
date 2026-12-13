@@ -1117,13 +1117,15 @@ arrays within the bound: at 2^23 integers the
 same follow-up measured about 1,770 an element for `unique`, which is why the bound refuses such arrays instead of
 pricing them.
 
-**Walks.** `==`, `!=`, `===`, `!==` and `in` compare trees node by node, and `unique` and `intersect` encode each
-collection element's key, which visits every node too. A node's cost depends on where the node lies: a tree a program
+**Walks.** `==`, `!=`, `===`, `!==` and `in` compare trees node by node, `unique` and `intersect` encode each
+collection element's key, which visits every node too, and `merkle_verify` and the trie verifications stream a claim's
+encoding into its commitment's hash. A node's cost depends on where the node lies: a tree a program
 builds a level at a time, each parent's children taken from the level below in a shuffled order, walks several times
 slower than the same tree laid out in order, likely because it misses the cache at most nodes (the runners expose no
 cache counters to confirm it). The charge sees the weight, not the layout, so these rates are priced at the
 slowest layout measured (`EqualityCases`' level-built trees, the `layout` suite: depths 14 to 16, in order and
-shuffled), at the highest process of every hosted run of those cases, the JVM being the higher backend:
+shuffled; for the proof operations, the `layout-proofs` suite: one depth-16 tree, committed 192 times), at the highest
+process of every hosted run of those cases, the JVM being the higher backend:
 - `==`, `!=`, `===`, `!==`: 12 per unit of weight (from 1). Two depth-16 trees, shuffled, measured at most 11.83 times
   their charge at 1 (run 49000598006) and 9.05 (run 49011356928), so 0.99 and 0.75 of the charge at 12; in order,
   4.53 and 3.63 at 1;
@@ -1131,7 +1133,11 @@ shuffled), at the highest process of every hosted run of those cases, the JVM be
   17.54 and 15.54 at 1, so 0.97 and 0.86 at 18; in order, 8.63 and 7.43 at 1;
 - `unique` and `intersect`: 24 per unit of weight (from 2). Two depth-16 trees, shuffled: `intersect` 11.60 and 8.44
   times the charge at 2, so 0.97 and 0.70 at 24; `unique` 9.62 and 8.92, so 0.80 and 0.74. `unique`'s own readings
-  give 20; it takes `intersect`'s rate, as both key each element by the same encoding. In order, at most 4.88 at 2.
+  give 20; it takes `intersect`'s rate, as both key each element by the same encoding. In order, at most 4.88 at 2;
+- `merkle_verify`: 13 per unit of weight (from 8). Leaf 2 of 16, a depth-16 tree, shuffled, 1.58 and 1.25 times the
+  charge at 8 (runs 49142701645 and 49142701786), so 0.97 and 0.77 at 13; in order, 1.00 at 8. The RFC 6962 profile's
+  byte leaves pay the same rate. The trie verifications commit the same claim within their rates: at most 0.95 for
+  `trie_verify` (15), 0.80 for `trie_prefix_verify` and 0.87 for `trie_range_verify` (17).
 
 The JVM processes ran with a 12 GiB heap, not the reference configuration's 4 GiB (at 4 GiB, building those trees
 collects inside the baselines). None of the processes behind these rates converged, so their readings are
@@ -1236,7 +1242,7 @@ Schedule v2. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `bn254_pairing` | 135000 | 470 per `Weight` |  |
 | `schnorr_verify` | 5000 | 450 per `Weight` | argument 1: 1 per `Weight` |
 | `sigma_verify` | 5000 | 450 per `Weight` | argument 2: 1 per `Weight` |
-| `merkle_verify` | 1000 | 8 per `Weight` |  |
+| `merkle_verify` | 1000 | 13 per `Weight` |  |
 | `merkle_consistency_verify` | 500 | 8 per `Weight` |  |
 | `trie_verify` | 500 | 15 per `Weight` |  |
 | `trie_prefix_verify` | 20000 | 17 per `Weight` |  |

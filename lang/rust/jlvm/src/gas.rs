@@ -467,7 +467,8 @@ const fn v2(op: Op) -> OpCost {
         // the message is only hashed: it pays the hashing rate, not the curve rate
         Op::SchnorrVerify => c(5000, 450, Weight).at(1, 1, Weight),
         Op::SigmaVerify => c(5000, 450, Weight).at(2, 1, Weight),
-        Op::MerkleVerify => c(1000, 8, Weight),
+        // a tagged leaf's commitment walks the claim's encoding, priced at its slowest layout (jlvm.md §7, "Walks")
+        Op::MerkleVerify => c(1000, 13, Weight),
         Op::MerkleConsistencyVerify => c(500, 8, Weight),
         Op::TrieVerify => c(500, 15, Weight),
         Op::TriePrefixVerify => c(20000, 17, Weight),

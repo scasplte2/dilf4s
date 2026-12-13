@@ -382,7 +382,8 @@ object GasSchedule {
       SchnorrVerify -> c(5000, 450, Weight).at(1, 1, Weight),
       SigmaVerify   -> c(5000, 450, Weight).at(2, 1, Weight),
       // the listing checks are linear in the proof's weight and their bounds: priced from listings of 16 to 2048 entries
-      MerkleVerify            -> c(1000, 8, Weight),
+      // a tagged leaf's commitment walks the claim's encoding, priced at its slowest layout (jlvm.md §7, "Walks")
+      MerkleVerify            -> c(1000, 13, Weight),
       MerkleConsistencyVerify -> c(500, 8, Weight),
       TrieVerify              -> c(500, 15, Weight),
       TriePrefixVerify        -> c(20000, 17, Weight),

@@ -235,7 +235,8 @@ const V2: Readonly<Record<JlvmOp, OpCost>> = {
   // the message is only hashed: it pays the hashing rate, not the curve rate
   schnorr_verify: at(c(5000, 450, "Weight"), 1, 1, "Weight"),
   sigma_verify: at(c(5000, 450, "Weight"), 2, 1, "Weight"),
-  merkle_verify: c(1000, 8, "Weight"),
+  // a tagged leaf's commitment walks the claim's encoding, priced at its slowest layout (jlvm.md §7, "Walks")
+  merkle_verify: c(1000, 13, "Weight"),
   merkle_consistency_verify: c(500, 8, "Weight"),
   trie_verify: c(500, 15, "Weight"),
   trie_prefix_verify: c(20000, 17, "Weight"),

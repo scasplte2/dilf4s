@@ -198,7 +198,7 @@ object EqualityCasesSuite extends SimpleIOSuite {
         "merkle_verify: leaf 2 of 16, a binary tree of depth 16 built a level at a time, children taken in a shuffled order, 192 times",
         "merkle_verify",
         22656L,
-        201821184L,
+        327839424L,
         Ok
       ),
       (
@@ -226,7 +226,7 @@ object EqualityCasesSuite extends SimpleIOSuite {
         "merkle_verify: leaf 2 of 16, a binary tree of depth 16 built a level at a time, children taken in order, 192 times",
         "merkle_verify",
         22656L,
-        201821184L,
+        327839424L,
         Ok
       ),
       (

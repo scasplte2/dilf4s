@@ -10926,7 +10926,7 @@
         "json" : "{\"effects\":[{\"amount\":400,\"kind\":\"transfer\",\"to\":\"acct3\"}],\"state\":{\"claimed\":{\"3\":true},\"head\":{\"root\":\"0xe5940e14060359abd0aa459897849a66da94dc118438f48f0aa029a89fe59f09\",\"size\":5}}}",
         "cbor" : "a2657374617465a26468656164a264726f6f745820e5940e14060359abd0aa459897849a66da94dc118438f48f0aa029a89fe59f096473697a650567636c61696d6564a16133f5676566666563747381a362746f656163637433646b696e64687472616e7366657266616d6f756e74190190"
       },
-      "gasUsed" : 163093,
+      "gasUsed" : 163958,
       "warnings" : [
       ]
     },
@@ -10938,7 +10938,7 @@
         "json" : "{\"reject\":\"not in the distribution\"}",
         "cbor" : "a16672656a656374776e6f7420696e2074686520646973747269627574696f6e"
       },
-      "gasUsed" : 160259,
+      "gasUsed" : 161124,
       "warnings" : [
       ]
     },
@@ -64837,7 +64837,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 7836,
+      "gasUsed" : 7841,
       "warnings" : [
       ]
     },
@@ -64861,7 +64861,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 8326,
+      "gasUsed" : 8331,
       "warnings" : [
       ]
     },
@@ -64885,7 +64885,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 8130,
+      "gasUsed" : 8135,
       "warnings" : [
       ]
     },
@@ -64909,7 +64909,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 8236,
+      "gasUsed" : 8246,
       "warnings" : [
       ]
     },
@@ -64933,7 +64933,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 8293,
+      "gasUsed" : 8308,
       "warnings" : [
       ]
     },
@@ -64957,7 +64957,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 8383,
+      "gasUsed" : 8393,
       "warnings" : [
       ]
     },
@@ -64981,7 +64981,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 8342,
+      "gasUsed" : 8357,
       "warnings" : [
       ]
     },
@@ -65005,7 +65005,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 8448,
+      "gasUsed" : 8468,
       "warnings" : [
       ]
     },
@@ -65029,7 +65029,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 10622,
+      "gasUsed" : 10632,
       "warnings" : [
       ]
     },
@@ -65053,7 +65053,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 11651,
+      "gasUsed" : 11661,
       "warnings" : [
       ]
     },
@@ -65077,7 +65077,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 11259,
+      "gasUsed" : 11269,
       "warnings" : [
       ]
     },
@@ -65101,7 +65101,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 11471,
+      "gasUsed" : 11491,
       "warnings" : [
       ]
     },
@@ -65125,7 +65125,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 11585,
+      "gasUsed" : 11615,
       "warnings" : [
       ]
     },
@@ -65149,7 +65149,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 11765,
+      "gasUsed" : 11785,
       "warnings" : [
       ]
     },
@@ -65173,7 +65173,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 11683,
+      "gasUsed" : 11713,
       "warnings" : [
       ]
     },
@@ -65197,7 +65197,7 @@
           "op" : "merkle_verify"
         }
       },
-      "gasUsed" : 11895,
+      "gasUsed" : 11935,
       "warnings" : [
       ]
     },
@@ -65219,7 +65219,7 @@
           }
         }
       },
-      "gasUsed" : 13408,
+      "gasUsed" : 13423,
       "warnings" : [
       ]
     },
@@ -65241,7 +65241,7 @@
           }
         }
       },
-      "gasUsed" : 14976,
+      "gasUsed" : 14991,
       "warnings" : [
       ]
     },
@@ -65263,7 +65263,7 @@
           }
         }
       },
-      "gasUsed" : 14388,
+      "gasUsed" : 14403,
       "warnings" : [
       ]
     },
@@ -65285,7 +65285,7 @@
           }
         }
       },
-      "gasUsed" : 14706,
+      "gasUsed" : 14736,
       "warnings" : [
       ]
     },
@@ -65307,7 +65307,7 @@
           }
         }
       },
-      "gasUsed" : 14877,
+      "gasUsed" : 14922,
       "warnings" : [
       ]
     },
@@ -65329,7 +65329,7 @@
           }
         }
       },
-      "gasUsed" : 15147,
+      "gasUsed" : 15177,
       "warnings" : [
       ]
     },
@@ -65351,7 +65351,7 @@
           }
         }
       },
-      "gasUsed" : 15024,
+      "gasUsed" : 15069,
       "warnings" : [
       ]
     },
@@ -65373,7 +65373,7 @@
           }
         }
       },
-      "gasUsed" : 15342,
+      "gasUsed" : 15402,
       "warnings" : [
       ]
     },
@@ -68748,7 +68748,7 @@
         "json" : "true",
         "cbor" : "f5"
       },
-      "gasUsed" : 31644,
+      "gasUsed" : 32474,
       "warnings" : [
       ]
     },
@@ -68760,7 +68760,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 31750,
+      "gasUsed" : 32585,
       "warnings" : [
       ]
     },
@@ -68772,7 +68772,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 31644,
+      "gasUsed" : 32474,
       "warnings" : [
       ]
     },
@@ -69394,7 +69394,7 @@
         "json" : "false",
         "cbor" : "f4"
       },
-      "gasUsed" : 134239332,
+      "gasUsed" : 218125497,
       "warnings" : [
       ]
     },
@@ -69448,7 +69448,7 @@
           }
         }
       },
-      "gasUsed" : 134239569,
+      "gasUsed" : 218125899,
       "warnings" : [
       ]
     },
@@ -69981,7 +69981,7 @@
           }
         }
       },
-      "gasUsed" : 134241020,
+      "gasUsed" : 218127430,
       "warnings" : [
       ]
     },
@@ -70106,7 +70106,7 @@
           }
         }
       },
-      "gasUsed" : 134237587,
+      "gasUsed" : 218123842,
       "warnings" : [
       ]
     },
@@ -74978,7 +74978,7 @@
           }
         }
       },
-      "gasUsed" : 27702,
+      "gasUsed" : 27967,
       "warnings" : [
       ]
     },
@@ -75302,7 +75302,7 @@
           }
         }
       },
-      "gasUsed" : 27302,
+      "gasUsed" : 27577,
       "warnings" : [
       ]
     },
