@@ -55,6 +55,17 @@ class Suite(enum.Enum):
     HELD_REPEATED = 'held-repeated'
     LAYOUT = 'layout'
     LAYOUT_RESULT = 'layout-result'
+    PROOFS = 'proofs'
+
+
+class Proof(enum.Enum):
+    """A proof-verification operation, as a case's group names it: the proofs suite holds every case of each that the
+    export holds (`verify`)."""
+    MERKLE = 'merkle_verify'
+    MERKLE_CONSISTENCY = 'merkle_consistency_verify'
+    TRIE = 'trie_verify'
+    TRIE_PREFIX = 'trie_prefix_verify'
+    TRIE_RANGE = 'trie_range_verify'
 
 
 class Work(enum.Enum):
@@ -147,6 +158,14 @@ def built(depth, layout, what='binary trees'):
 LAYOUT_COMPARISONS = ((14, 512), (15, 512), (16, 384))
 LAYOUT_MEMBERSHIPS = ((1, 512), (4, 256), (16, 192))
 LAYOUT_DEDUPLICATIONS = 192
+
+# the proof cases' shapes (`GasCases.merkle`, `tries`, `listings`, `trieChains`): Merkle trees' leaf counts, the widths
+# of 16 keys that share all but their last two bytes, the entries of tries under 32-byte keys, and chains of `n`
+# branches every `step` bytes along one key
+MERKLE_LEAVES = (16, 65536)
+TRIE_WIDTHS = (32, 1024, 16384, 65535)
+TRIE_LISTINGS = (64, 512, 2048)
+TRIE_CHAINS = ((64, 16), (2048, 16), (256, 255))
 
 
 SUITES = {
@@ -276,6 +295,20 @@ SUITES = {
         '262,144 small integers', '262,144 nulls', '1024 chains of 250 nested arrays',
         '1024 chains of 250 nested arrays, built a level at a time',
         *(built(17, how, 'a binary tree') for how in Layout)))),
+    # every case of the proof-verification operations, in the export's order, after the two flat rows that settle the
+    # process: Merkle inclusion and consistency, a present key and the 16 entries under a prefix and in a range by key
+    # width, the whole trie by the empty prefix and its middle half by a range, and chains of branches along one key
+    Suite.PROOFS: evaluated(
+        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        *(c for n in MERKLE_LEAVES for c in ((Proof.MERKLE.value, f'leaf 2 of {n}'),
+                                             (Proof.MERKLE_CONSISTENCY.value, f'{n // 2 + 1} to {n}'))),
+        *(c for w in TRIE_WIDTHS for c in ((Proof.TRIE.value, f'present, {w}-byte keys'),
+                                           (Proof.TRIE_PREFIX.value, f'16 entries, {w}-byte keys'),
+                                           (Proof.TRIE_RANGE.value, f'16 entries, {w}-byte keys'))),
+        *(c for n in TRIE_LISTINGS for c in (
+            (Proof.TRIE_PREFIX.value, f'all {n} entries, 32-byte keys'),
+            (Proof.TRIE_RANGE.value, f'the middle {n // 2} of {n} entries, 32-byte keys'))),
+        *((Proof.TRIE.value, f'present, a chain of {n} branches every {step} bytes') for n, step in TRIE_CHAINS)),
 }
 
 
@@ -315,6 +348,12 @@ class MismatchedCase(ShapeError):
 @dataclass
 class RepeatedCase(ShapeError):
     """A name the export, or a suite, holds more than once."""
+    name: str
+
+
+@dataclass
+class UncoveredCase(ShapeError):
+    """A case of a proof-verification operation the export holds and the proofs suite does not name."""
     name: str
 
 
@@ -440,9 +479,14 @@ def outcomes(shape):
 
 
 def verify(all_cases):
-    """Every suite resolves in this export."""
+    """Every suite resolves in this export, and the proofs suite names every case the export holds of a
+    proof-verification operation."""
     for suite in Suite:
         lines(all_cases, Named(suite))
+    proofs, held = {p.value: p for p in Proof}, {e.case.name for e in SUITES[Suite.PROOFS]}
+    for case in map(identity, all_cases[2:]):
+        if case is not None and proofs.get(case.group) is not None and case.name not in held:
+            raise UncoveredCase(case.name[:64])
 
 
 def selftest():
@@ -510,9 +554,43 @@ def selftest():
          for op, args in (('unique', '[x, y]'), ('intersect', '[x] in [y]'))]
     assert [Layout.SHUFFLED, Layout.IN_ORDER] == list(Layout)
     assert [e.case.name for e in SUITES[Suite.LAYOUT]][2:] == [n for twin in twins for n in twin], twins
+    # every case of the proof-verification operations, by its exact name, in the export's order, after the two flat
+    # rows other suites share
+    proofs = [e.case.name for e in SUITES[Suite.PROOFS]]
+    assert proofs == [
+        '==: equal 8000-int arrays', '===: equal 8000-int arrays',
+        'merkle_verify: leaf 2 of 16', 'merkle_consistency_verify: 9 to 16',
+        'merkle_verify: leaf 2 of 65536', 'merkle_consistency_verify: 32769 to 65536',
+        'trie_verify: present, 32-byte keys', 'trie_prefix_verify: 16 entries, 32-byte keys',
+        'trie_range_verify: 16 entries, 32-byte keys',
+        'trie_verify: present, 1024-byte keys', 'trie_prefix_verify: 16 entries, 1024-byte keys',
+        'trie_range_verify: 16 entries, 1024-byte keys',
+        'trie_verify: present, 16384-byte keys', 'trie_prefix_verify: 16 entries, 16384-byte keys',
+        'trie_range_verify: 16 entries, 16384-byte keys',
+        'trie_verify: present, 65535-byte keys', 'trie_prefix_verify: 16 entries, 65535-byte keys',
+        'trie_range_verify: 16 entries, 65535-byte keys',
+        'trie_prefix_verify: all 64 entries, 32-byte keys',
+        'trie_range_verify: the middle 32 of 64 entries, 32-byte keys',
+        'trie_prefix_verify: all 512 entries, 32-byte keys',
+        'trie_range_verify: the middle 256 of 512 entries, 32-byte keys',
+        'trie_prefix_verify: all 2048 entries, 32-byte keys',
+        'trie_range_verify: the middle 1024 of 2048 entries, 32-byte keys',
+        'trie_verify: present, a chain of 64 branches every 16 bytes',
+        'trie_verify: present, a chain of 2048 branches every 16 bytes',
+        'trie_verify: present, a chain of 256 branches every 255 bytes'], proofs
+    assert [[s for s in Suite for e in SUITES[s] if e.case.name == n] for n in proofs] == [
+        [Suite.EQUALITY, Suite.WALK_ORDER, Suite.HELD_REPEATED, Suite.LAYOUT, Suite.PROOFS]] * 2 + [[Suite.PROOFS]] * 25
+    assert {p: [e.case.group for e in SUITES[Suite.PROOFS]].count(p.value) for p in Proof} == {
+        Proof.MERKLE: 2, Proof.MERKLE_CONSISTENCY: 2, Proof.TRIE: 7, Proof.TRIE_PREFIX: 7, Proof.TRIE_RANGE: 7}
+    assert outcomes(Named(Suite.PROOFS)) == [Outcome.OK] * 29
     last = distinct[-1]
-    assert last == Case('encode result: a binary tree of depth 17 built a level at a time, children taken in order',
-                        'resultByte', Work.ENCODE_RESULT), last
+    assert last == Case('trie_verify: present, a chain of 256 branches every 255 bytes', 'trie_verify',
+                        Work.EVALUATE), last
+    # a case of a proof-verification operation the suite does not name, whatever its place, refuses the export; a case
+    # of another operation does not
+    stray = Case('trie_range_verify: the middle 4096 of 8192 entries, 32-byte keys, from the data', 'trie_range_verify',
+                 Work.EVALUATE)
+    verify(export + [line(Case('sha256: 8 bytes', 'sha256', Work.EVALUATE))])
     # a refusal previews a name in its first 64 characters
     named = last.name[:64]
     refused = [(export[:-1], MissingCase(named)), (export + export[-1:], RepeatedCase(named)),
@@ -520,7 +598,11 @@ def selftest():
                (export[:-1] + [line(Case(last.name, last.group, Work.DECODE_DATA))], MismatchedCase(named)),
                (export[:-1] + [line(last).rsplit('\t', 1)[0]], MismatchedCase(named)),
                (export[1:], MismatchedCase(ANCHOR.name)), ([export[1], export[0]] + export[2:], MismatchedCase(ANCHOR.name)),
-               (export[:1], MismatchedCase(REFERENCE.name))]
+               (export[:1], MismatchedCase(REFERENCE.name)),
+               (export + [line(stray)], UncoveredCase(stray.name[:64])),
+               (export[:2] + [line(stray)] + export[2:], UncoveredCase(stray.name[:64])),
+               (export + [line(Case('merkle_verify: leaf 2 of 4', 'merkle_verify', Work.EVALUATE))],
+                UncoveredCase('merkle_verify: leaf 2 of 4'))]
     for broken, expected in refused:
         try:
             verify(broken)
@@ -528,7 +610,7 @@ def selftest():
             assert error == expected, f'{error!r} != {expected!r}'
         else:
             raise AssertionError(f'expected {expected!r}')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6], [
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 27], [
         len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)
     # the cases whose answer is false by design, each an evaluation (other work prints ok once it completes)
