@@ -150,10 +150,14 @@ reversed and permuted inputs, and separately assess duplicate-heavy inputs befor
 `.github/workflows/gas-calibration.yml` runs a campaign when a branch named `calibration/<name>` is pushed, and never
 otherwise. `plan.py` expands that branch's `campaign.json` into independent jobs: `measure` groups (backends × kinds ×
 counts × orders × operations, `jobs` runner VMs each, `processes` processes of `rounds` rounds, JVM `heap` GiB),
-`suites` groups (backends × suites, with the same fields) and `capacity` groups (one JVM check per operation and heap). One job builds the bundle (`bundle.sh`: classpath, Rust
-harness, exported cases, commit), so every job times the same binaries; each measuring job runs `job.sh` and uploads
-its directory (a measuring job fails when its check, every process, its analysis or `campaign.py --confirm` fails; a
-capacity job's failed check is its result); the summary job runs `campaign.py` over all of them and the plan, so a job without an artifact is
+`suites` groups (backends × suites, with the same fields) and `capacity` groups (one JVM check per operation and heap).
+A measuring group's `pricing` is `required` (the default: confirmation needs a price for every case in every planned
+process) or `indicative`, for runs outside the reference configuration such as the JVM's layout cases at 12 GiB: there
+a case with no accepted round in a process is listed in `confirm.tsv` as excused, and the job still confirms; a missing
+or refused process file never is. One job builds the bundle (`bundle.sh`: classpath, Rust harness, exported cases,
+commit), so every job times the same binaries; each measuring job runs `job.sh` and uploads its directory (a measuring
+job fails when its check, every process, its analysis or `campaign.py --confirm` fails; a capacity job's failed check
+is its result); the summary job runs `campaign.py` over all of them and the plan, so a job without an artifact is
 listed as missing rather than left out. `campaign.py` prices a process only when its job vouches for it: a planned
 process that exited 0 after an exact check, with the job's backend, rounds, case and checked charges, the full JVM
 configuration for its heap, and protocol `gross 3` (`--gross-2` and `--gross-1` admit files of the earlier

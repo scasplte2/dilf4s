@@ -84,6 +84,7 @@ jobs:
       - run: chmod +x "$RUNNER_TEMP/bundle/gas_ratios"
       - env:
           JOB_ID: ${{ matrix.id }}
+          PRICING: ${{ matrix.pricing }}
           CHECK_TIMEOUT: 2400
           PROCESSES: ${{ matrix.processes }}
         run: |

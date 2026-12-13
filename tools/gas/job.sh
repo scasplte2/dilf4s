@@ -13,7 +13,8 @@
 #
 # usage: tools/gas/job.sh <bundle> <out> <measure|capacity> <jvm|rust> <shape> <rounds> <processes> <heap GiB>
 #   CPU=<n> pins (default: the last CPU this process may run on); PROCESS_TIMEOUT and CHECK_TIMEOUT bound each command
-#   (seconds); JOB_ID names the job in job.json (default: the out directory's name).
+#   (seconds); JOB_ID names the job in job.json (default: the out directory's name); PRICING (required or indicative,
+#   plan.py's `Pricing`; default required) is what its confirmation holds the processes to, recorded in job.json.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [[ $# -eq 8 ]] || { sed -n 's/^# usage: //p' "$0" >&2; exit 2; }
@@ -28,6 +29,11 @@ case "$mode/$backend" in
   *) echo "unknown mode/backend $mode/$backend" >&2; exit 2 ;;
 esac
 cpu=${CPU:-$(python3 -c 'import os; print(max(os.sched_getaffinity(0)))')}
+pricing=${PRICING:-required}
+case "$pricing" in
+  required|indicative) ;;
+  *) echo "unknown pricing $pricing" >&2; exit 2 ;;
+esac
 process_timeout=${PROCESS_TIMEOUT:-18000}
 check_timeout=${CHECK_TIMEOUT:-2400}
 [[ ! -e $out ]] || { echo "$out exists: a job writes a fresh directory, so no earlier run's files are priced" >&2; exit 2; }
@@ -53,11 +59,12 @@ measure_args=("$rounds" '' "$out/cases.tsv" "$heap")
 } > "$out/environment.txt" 2>&1
 awk -F': ' -v c="$cpu" '/^processor/ { p = $2 } /^model name/ && p == c { print $2; exit }' /proc/cpuinfo > "$out/cpu-model"
 getconf GNU_LIBC_VERSION > "$out/libc"
-python3 - "$out/job.json" "${JOB_ID:-$(basename "$out")}" "$mode" "$backend" "$shape" "$rounds" "$processes" "$heap" <<'JOB'
+python3 - "$out/job.json" "${JOB_ID:-$(basename "$out")}" "$mode" "$backend" "$shape" "$rounds" "$processes" "$heap" \
+  "$pricing" <<'JOB'
 import json, sys
-path, id, mode, backend, shape, rounds, processes, heap = sys.argv[1:]
-json.dump(dict(id=id, mode=mode, backend=backend, shape=shape, rounds=int(rounds), processes=int(processes), heap=int(heap)),
-          open(path, 'w'))
+path, id, mode, backend, shape, rounds, processes, heap, pricing = sys.argv[1:]
+json.dump(dict(id=id, mode=mode, backend=backend, shape=shape, rounds=int(rounds), processes=int(processes), heap=int(heap),
+               pricing=pricing), open(path, 'w'))
 JOB
 printf 'label\tstatus\tseconds\n' > "$out/status.tsv"
 printf 'label\tcpu\tuser\tnice\tsystem\tidle\tiowait\tirq\tsoftirq\tsteal\n' > "$out/stat.tsv"

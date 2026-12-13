@@ -155,6 +155,7 @@ class Job:
     heap: int
     rounds: int
     processes: int
+    pricing: plan.Pricing
     cpu: str
     libc: str
     statuses: dict  # Label -> (exit status, seconds)
@@ -215,7 +216,12 @@ def steal(job_dir, cpu_label):
             frozenset(p for (after_phase, p, cpu) in rows if after_phase and cpu == cpu_label and (False, p, cpu) in rows))
 
 
-PLANNED = ('mode', 'backend', 'rounds', 'processes', 'heap')
+PLANNED = ('mode', 'backend', 'rounds', 'processes', 'heap', 'pricing')
+
+
+def recorded_pricing(spec):
+    """A job.json's pricing: an earlier job.sh recorded none, and its jobs were all held to every price."""
+    return spec.get('pricing', plan.Pricing.REQUIRED.value)
 
 
 def recorded_shape(spec):
@@ -238,17 +244,20 @@ def job(job_dir, planned=None):
             raise MalformedRecord(name, 'job.json', 1)
         shape = recorded_shape(spec)
         if planned is not None and (spec.get('id') not in planned or
-                                    any(spec.get(k) != planned[spec['id']][k] for k in PLANNED) or
+                                    any((recorded_pricing(spec) if k == 'pricing' else spec.get(k)) !=
+                                        planned[spec['id']].get(k, plan.Pricing.REQUIRED.value if k == 'pricing' else None)
+                                        for k in PLANNED) or
                                     shape != shapes.parse(planned[spec['id']]['shape'])):
             raise MalformedRecord(name, 'job.json', 1)
         mode, backend = plan.Mode(spec['mode']), plan.Backend(spec['backend'])
         heap, job_id, rounds, processes = int(spec['heap']), str(spec['id']), int(spec['rounds']), int(spec['processes'])
+        pricing = plan.Pricing(recorded_pricing(spec))
     except (KeyError, ValueError, TypeError, AttributeError, shapes.ShapeError) as error:
         raise MalformedRecord(name, 'job.json', 1) from error
     pinned = re.search(r' cpu=(\d+)', read(job_dir, 'environment.txt'))
     if not pinned:
         raise MalformedRecord(name, 'environment.txt', 2)
-    return Job(job_dir, job_id, mode, backend, shape, heap, rounds, processes, read(job_dir, 'cpu-model').strip(),
+    return Job(job_dir, job_id, mode, backend, shape, heap, rounds, processes, pricing, read(job_dir, 'cpu-model').strip(),
                read(job_dir, 'libc').strip(), statuses(job_dir, backend), *steal(job_dir, f'cpu{pinned.group(1)}'))
 
 
@@ -562,9 +571,10 @@ class Unpriced(enum.Enum):
 
 def confirm(job_dir):
     """One job's confirmation: 0 when every planned process has a complete, vouched-for file with a price for each of
-    its cases, else 1, with each process that does not and why."""
+    its cases, else 1, with each process that does not and why. An indicative job's cases with no accepted round are
+    listed as excused, and confirm it all the same; its missing and refused files do not."""
     j = job(job_dir)
-    problems = []
+    problems, excused = [], []
     for i in range(1, j.processes + 1):
         path = os.path.join(j.path, f'{j.backend.value}-{i}.tsv')
         if not os.path.exists(path):
@@ -573,10 +583,17 @@ def confirm(job_dir):
             problems.append((path, e))
         else:
             results = ratios.process(path)[1]
-            problems += [(f'{path}\t{name}', Unpriced.NO_ACCEPTED_ROUND) for i, name, _ in labelled(j.shape)
-                         if results[i]['ratio'] is None]
+            unpriced = [(f'{path}\t{name}', Unpriced.NO_ACCEPTED_ROUND) for i, name, _ in labelled(j.shape)
+                        if results[i]['ratio'] is None]
+            match j.pricing:
+                case plan.Pricing.REQUIRED:
+                    problems += unpriced
+                case plan.Pricing.INDICATIVE:
+                    excused += unpriced
     for where, what in problems:
         print(f'{where}\t{what!r}')
+    for where, what in excused:
+        print(f'{where}\t{what!r}\t{plan.Pricing.INDICATIVE.value}')
     return 1 if problems or j.processes < 1 else 0
 
 
@@ -796,6 +813,27 @@ def selftest():
             assert confirm(suite_job('suite-unpriced', suite_text(broken=(1,))).path) == 1
         assert printed.getvalue().endswith(f'jvm-1.tsv\t{names[1]}\t<Unpriced.NO_ACCEPTED_ROUND: \'no-accepted-round\'>\n'), \
             printed.getvalue()
+        # an indicative job excuses that case, and lists it; it does not excuse a planned process with no file
+        loose = dict(suite, pricing='indicative')
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            assert confirm(suite_job('suite-indicative', suite_text(broken=(1,)), spec=loose).path) == 0
+        assert printed.getvalue() == (f'{os.path.join(root, "suite-indicative", "jvm-1.tsv")}\t{names[1]}'
+                                      f'\t<Unpriced.NO_ACCEPTED_ROUND: \'no-accepted-round\'>\tindicative\n'), printed.getvalue()
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            assert confirm(suite_job('suite-indicative-half', spec=dict(loose, processes=2)).path) == 1
+        assert printed.getvalue() == (f'{os.path.join(root, "suite-indicative-half", "jvm-2.tsv")}'
+                                      f'\t<Unpriced.NO_FILE: \'no-file\'>\n'), printed.getvalue()
+        # a recorded pricing must be the planned one; an earlier job.json without one was held to every price
+        unplanned = suite_job('suite-unplanned-pricing', spec=loose).path
+        try:
+            job(unplanned, {suite['id']: suite})
+        except MalformedRecord as error:
+            assert error == MalformedRecord('suite-unplanned-pricing', 'job.json', 1), error
+        else:
+            raise AssertionError('a pricing other than the planned one must be refused')
+        assert job(write(os.path.join(root, 'suite-unrecorded'), spec=suite, check=(6000, 1000) + (6000,) * len(names),
+                         cases=tuple((n, 'map') for n in names), extra={'jvm-1.tsv': suite_text(names, 'map')}),
+                   {suite['id']: dict(suite, pricing='required')}).pricing == plan.Pricing.REQUIRED
         # a measuring job whose check exhausts the heap is a capacity result, and its process is never priced
         for d in os.listdir(root):
             shutil.rmtree(os.path.join(root, d))
