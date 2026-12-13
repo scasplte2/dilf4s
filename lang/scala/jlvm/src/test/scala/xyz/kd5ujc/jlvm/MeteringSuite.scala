@@ -345,8 +345,8 @@ object MeteringSuite extends IOSuite {
         .and(expect(iw.bytes > uw.bytes && iw.bytes <= 28L * bytes + n, s"intersect byte reads ${iw.bytes} for $bytes key bytes"))
         .and(expect(uw.branches <= 16L * bytes + n, s"unique branch visits ${uw.branches}"))
         .and(expect(iw.branches <= 24L * bytes + 2L * n, s"intersect branch visits ${iw.branches}"))
-        // intersect keys both arrays, past the default limit at its weight rate
-        .and(expect.same(Right(arr(values)), eval(jlvm, program("""{"unique": {"var": "xs"}}"""), data, 1L << 25).result))
+        // unique within the default limit; intersect keys both arrays, past it at its weight rate
+        .and(expect.same(Right(arr(values)), eval(jlvm, program("""{"unique": {"var": "xs"}}"""), data).result))
         .and(expect.same(Right(True), eval(jlvm, program("""{"intersect": [{"var": "xs"}, {"var": "xs"}]}"""), data, 1L << 25).result))
     )
   }
@@ -356,14 +356,15 @@ object MeteringSuite extends IOSuite {
     val other = obj("xs" -> arr(control(13).map(t)))
     val unique = program("""{"unique": {"var": "xs"}}""")
     val intersect = program("""{"intersect": [{"var": "xs"}, {"var": "xs"}]}""")
-    // intersect keys both arrays of 2^13 strings, past the default limit at its weight rate
-    def run(p: Program, data: CanonicalValue) = eval(jlvm, p, data, 1L << 25)
+    // unique within the default limit; intersect keys both arrays of 2^13 strings, past it at its weight rate
+    def run(p:     Program, data: CanonicalValue) = eval(jlvm, p, data)
+    def limited(p: Program, data: CanonicalValue) = eval(jlvm, p, data, 1L << 25)
     IO(
       expect
         .same(Right(arr(colliding(13).map(t))), run(unique, same).result)
-        .and(expect.same(Right(True), run(intersect, same).result))
+        .and(expect.same(Right(True), limited(intersect, same).result))
         .and(expect.same(run(unique, other).gasUsed, run(unique, same).gasUsed))
-        .and(expect.same(run(intersect, other).gasUsed, run(intersect, same).gasUsed))
+        .and(expect.same(limited(intersect, other).gasUsed, limited(intersect, same).gasUsed))
     )
   }
 

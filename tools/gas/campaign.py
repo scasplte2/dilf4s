@@ -823,6 +823,13 @@ def selftest():
             assert confirm(suite_job('suite-indicative-half', spec=dict(loose, processes=2)).path) == 1
         assert printed.getvalue() == (f'{os.path.join(root, "suite-indicative-half", "jvm-2.tsv")}'
                                       f'\t<Unpriced.NO_FILE: \'no-file\'>\n'), printed.getvalue()
+        # nor a present file that is refused: its cases out of the planned order
+        refused = suite_job('suite-indicative-refused', suite_text(order=(1, 0, 2)), spec=loose).path
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            assert confirm(refused) == 1
+        refused_file = os.path.join(refused, 'jvm-1.tsv')
+        assert printed.getvalue() == f'{refused_file}\t{NotConfirmed(refused_file, Unconfirmed.CASES)!r}\n', \
+            printed.getvalue()
         # a recorded pricing must be the planned one, and one it names; an earlier job.json without one was held to
         # every price, so it matches a plan of required jobs and no other
         def written(name, spec):
@@ -840,6 +847,15 @@ def selftest():
                 raise AssertionError(f'{name}: a pricing other than the planned one must be refused')
         assert job(unrecorded, {suite['id']: dict(suite, pricing='required')}).pricing == plan.Pricing.REQUIRED
         assert job(unrecorded, {suite['id']: suite}).pricing == plan.Pricing.REQUIRED
+        # with no plan to compare (--confirm), a pricing it does not name is refused, its cause kept
+        alone = written('suite-unknown-alone', dict(suite, pricing='optional'))
+        try:
+            confirm(alone)
+        except MalformedRecord as error:
+            assert error == MalformedRecord('suite-unknown-alone', 'job.json', 1), error
+            assert isinstance(error.__cause__, ValueError), repr(error.__cause__)
+        else:
+            raise AssertionError('an unknown pricing must be refused without a plan')
         # a measuring job whose check exhausts the heap is a capacity result, and its process is never priced
         for d in os.listdir(root):
             shutil.rmtree(os.path.join(root, d))

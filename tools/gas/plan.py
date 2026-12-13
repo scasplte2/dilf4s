@@ -169,9 +169,9 @@ def parsed(i, group, g):
             raise InvalidField(i, 'pricing')
         return Parsed(group, dedup_count(i, g), [Backend.JVM], 1, 0, 0, heaps, image, Pricing.REQUIRED)
     rounds, processes, per = positive(i, g, 'rounds', 1001), positive(i, g, 'processes', 20), positive(i, g, 'jobs', 64)
-    heap, image = positive(i, g, 'heap', 64), runner(i, g)
+    heap, image, priced = positive(i, g, 'heap', 64), runner(i, g), pricing(i, g)
     count = dedup_count(i, g) if group == Group.MEASURE else len(values(i, g, 'suites', Suite))
-    return Parsed(group, count, values(i, g, 'backends', Backend), per, rounds, processes, [heap], image, pricing(i, g))
+    return Parsed(group, count, values(i, g, 'backends', Backend), per, rounds, processes, [heap], image, priced)
 
 
 def matrix(plan):
@@ -242,6 +242,9 @@ def selftest():
         (dict(measure=[dict(group, runner='macos-latest')]), InvalidField(0, 'runner')),
         (dict(measure=[dict(group, pricing='optional')]), InvalidField(0, 'pricing')),
         (dict(suites=[dict(named, pricing=None)]), InvalidField(0, 'pricing')),
+        # a scalar field is refused before the group's collections are read
+        (dict(suites=[dict(named, pricing='optional', suites=[None])]), InvalidField(0, 'pricing')),
+        (dict(measure=[dict(group, pricing='optional', kinds=[None])]), InvalidField(0, 'pricing')),
         (dict(capacity=[dict(kinds=['int'], counts=[5], orders=['permuted'], ops=['unique'], heaps=[4],
                              pricing='indicative')]), InvalidField(0, 'pricing')),
         (dict(measure=[group], capacity=[dict(kinds=['int'], counts=[5], orders=['permuted'], ops=['unique'], heaps=[])]),

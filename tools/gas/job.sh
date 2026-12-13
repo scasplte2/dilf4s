@@ -30,8 +30,10 @@ case "$mode/$backend" in
 esac
 cpu=${CPU:-$(python3 -c 'import os; print(max(os.sched_getaffinity(0)))')}
 pricing=${PRICING:-required}
-case "$pricing" in
-  required|indicative) ;;
+# a capacity job prices nothing, so it is never indicative (plan.py refuses the field on a capacity group)
+case "$measuring/$pricing" in
+  1/required|1/indicative|0/required) ;;
+  0/indicative) echo "a capacity job takes no pricing" >&2; exit 2 ;;
   *) echo "unknown pricing $pricing" >&2; exit 2 ;;
 esac
 process_timeout=${PROCESS_TIMEOUT:-18000}

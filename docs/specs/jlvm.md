@@ -792,15 +792,17 @@ by `GasRatios export`), through the evaluator on the direct driver:
   CPU with `-Xms4g -Xmx4g -XX:+UseSerialGC -XX:+AlwaysPreTouch` (`GasRatios.Reference`; `tools/gas/calibrate.sh`
   runs the calibration). Before it measures, `GasRatios measure` checks the settings in effect, whatever flags set
   them: Java 21, the HotSpot heap sizes, pre-touch and collector, no `ActiveProcessorCount`, and a CPU affinity of
-  exactly one CPU. It refuses any other configuration and names this one in its output. A capacity measurement may
-  declare another fixed heap, which its output then names instead; such a run is not the reference configuration. The serial collector runs
-  every collection on the measuring core, inside the round of the allocation that caused it, so collection is paid
-  by the work that allocated and no collector thread competes with a round. The heap is fixed and touched in full at
-  start, so it never resizes and no round meets a first-touch page fault. 4 GiB holds the calibration's live set
-  (about 1.4 GiB after each young collection: maps of 2^20 entries, texts of 64,000 units) in the old generation
-  with room, so no full collection runs while rounds are timed. Rust runs the release build, pinned to one CPU. A
-  node that runs the JVM otherwise (another collector, a smaller heap, collector threads sharing its cores) is
-  outside this guarantee: its costs can differ in either direction, and it must measure its own.
+  exactly one CPU. It refuses any other configuration and names this one in its output. A run may declare another
+  fixed heap, which its output then names instead; such a run is not the reference configuration. A capacity
+  measurement does so to find the heap a size needs; a measuring run does so where collections at 4 GiB land inside
+  its baselines (the level-built trees of "Walks"), and its readings are indicative ("Changing a rate", rule 1). The
+  serial collector runs every collection on the measuring core, inside the round of the allocation that caused it, so
+  collection is paid by the work that allocated and no collector thread competes with a round. The heap is fixed and
+  touched in full at start, so it never resizes and no round meets a first-touch page fault. 4 GiB holds the
+  calibration's live set (about 1.4 GiB after each young collection: maps of 2^20 entries, texts of 64,000 units) in the
+  old generation with room, so no full collection runs while rounds are timed. Rust runs the release build, pinned to
+  one CPU. A node that runs the JVM otherwise (another collector, a smaller heap, collector threads sharing its cores)
+  is outside this guarantee: its costs can differ in either direction, and it must measure its own.
 - **Statistics.** A case's ratio in a process is the median over its rounds, with a bootstrap 95% interval, cross-
   checked against `case/reference × reference/anchor`. The JVM runs ten processes and Rust three, more where a
   price-setting case's processes are more than 5% apart. A process's heap and code layout move an operation by up to
@@ -818,16 +820,19 @@ by `GasRatios export`), through the evaluator on the direct driver:
   ordinary inputs may lie much further below. A per-unit rate of 1 is the floor for work that grows with its input.
 - **Changing a rate.** A program's gas budget is set against the rates in force, so rates move only on this evidence,
   by these rules:
-  1. A rate is raised only when hosted runs show a case above its charge: a converged process, or, on a backend whose
-     processes cannot converge on the case (as the JVM's did not on the level-built trees that priced the walks,
-     whose collections land in the baselines), processes above the charge in two independent runs.
+  1. A rate is raised when, and only when, hosted runs show a case more than 5% above its charge, the tolerance within
+     which a case converges: a converged process, or, on a backend whose processes cannot converge on the case (as
+     the JVM's did not on the level-built trees that priced the walks, whose collections land in the baselines),
+     processes that far above it in two independent runs. Within 5% the rate stays, as `dataByte`'s does (below).
   2. Every operation whose work walks a value's tree node by node keeps cases among `tools/gas/shape.py`'s suites
      whose trees lie scattered in memory ("Walks" below): a charge sees a value's weight, never where its nodes lie.
      Operations that share one walk share its cases: `!=`, `===` and `!==` evaluate `==`'s. An operation whose rate is
      at least ten times the slowest walk measured per unit of weight is exempt: `sigma_verify` walks its proposition
-     at 450 a unit, against at most 26.2 for any walk measured (`resultByte`'s chains).
-  3. A raise covers the highest reading of the case in every hosted run of it, at whatever heap it ran, converged or
-     not, rounded up: not only the latest run's.
+     at 450 a unit, against about 26 for the slowest walk measured on the code in force (`resultByte`'s chains, each
+     node one unit of weight and one byte).
+  3. A raise covers the highest reading of the case in every hosted run of it on the code it prices, at whatever heap
+     it ran, converged or not, rounded up: not only the latest run's. A run of code since replaced prices nothing
+     (`resultByte`'s readings of 2026-12-02 predate its encoder's rewrite of 2026-12-05).
   4. A rate is lowered only deliberately, several at once from one campaign, never as a side effect of a run. A lower
      rate breaks no program; a raised one breaks budgets set under the old one, so a raise goes to the highest reading
      (rule 3) and a lowering stops above it.
@@ -1071,8 +1076,9 @@ the spread between VMs.
 `dataByte` was measured in the same runs. On the new tree its highest process is 51.21 a byte, converged (EPYC 9V45, a
 map of 46,656 short keys parsed), and the rule gives 52; on the tree before, the highest is 50.25 (Xeon 6973P-C, 262,144
 empty texts decoded, unconverged) and the highest converged 49.75 (the map of short keys, EPYC 9V45). `dataByte` stays
-49, about 4% below the slowest model measured: a known undercharge, accepted. It also stayed 49 after the re-run of
-2026-12-03 (run 47014930836), whose 49.12 rounded up to 50; this undercharge is larger.
+49, about 4% below the slowest model measured: a known undercharge, within the 5% at which a rate stays ("Changing a
+rate", rule 1). It also stayed 49 after the re-run of 2026-12-03 (run 47014930836), whose 49.12 rounded up to 50; this
+undercharge is larger.
 
 <!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
 
@@ -1109,9 +1115,10 @@ same follow-up measured about 1,770 an element for `unique`, which is why the bo
 pricing them.
 
 **Walks.** `==`, `!=`, `===`, `!==` and `in` compare trees node by node, and `unique` and `intersect` encode each
-collection element's key, which visits every node too. A node's cost is a memory access, and depends on where the node
-lies: a tree a program builds a level at a time, each parent's children taken from the level below in a shuffled order,
-misses the cache at nearly every node. The charge sees the weight, not the layout, so these rates are priced at the
+collection element's key, which visits every node too. A node's cost depends on where the node lies: a tree a program
+builds a level at a time, each parent's children taken from the level below in a shuffled order, walks several times
+slower than the same tree laid out in order, likely because it misses the cache at most nodes (the runners expose no
+cache counters to confirm it). The charge sees the weight, not the layout, so these rates are priced at the
 slowest layout measured (`EqualityCases`' level-built trees, the `layout` suite: depths 14 to 16, in order and
 shuffled), at the highest process of every hosted run of those cases, the JVM being the higher backend:
 - `==`, `!=`, `===`, `!==`: 12 per unit of weight (from 1). Two depth-16 trees, shuffled, measured at most 11.83 times

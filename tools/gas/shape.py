@@ -166,9 +166,9 @@ LAYOUT_DEDUPLICATIONS = 192
 MERKLE_LEAVES = (16, 65536)
 TRIE_WIDTHS = (32, 1024, 16384, 65535)
 # the layout-proofs suite's claims (`EqualityCases.commitments`): what each operation commits, and its evaluations
-LAYOUT_COMMITMENTS = (('merkle_verify', 'leaf 2 of 16,'), ('trie_verify', 'present, 32-byte keys, its value'),
-                      ('trie_prefix_verify', '1 entry, 32-byte keys, its value'),
-                      ('trie_range_verify', '1 entry, 32-byte keys, its value'))
+LAYOUT_COMMITMENTS = ((Proof.MERKLE, 'leaf 2 of 16,'), (Proof.TRIE, 'present, 32-byte keys, its value'),
+                      (Proof.TRIE_PREFIX, '1 entry, 32-byte keys, its value'),
+                      (Proof.TRIE_RANGE, '1 entry, 32-byte keys, its value'))
 LAYOUT_COMMITTED = 192
 TRIE_LISTINGS = (64, 512, 2048)
 TRIE_CHAINS = ((64, 16), (2048, 16), (256, 255))
@@ -306,7 +306,7 @@ SUITES = {
     # its hash, the walk the result encoding takes. Indicative on the JVM, as the layout suite is
     Suite.LAYOUT_PROOFS: evaluated(
         ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
-        *((op, f'{what} {built(16, how, "a binary tree")}, {LAYOUT_COMMITTED} times')
+        *((op.value, f'{what} {built(16, how, "a binary tree")}, {LAYOUT_COMMITTED} times')
           for how in Layout for op, what in LAYOUT_COMMITMENTS)),
     # every case of the proof-verification operations, in the export's order, after the two flat rows that settle the
     # process: Merkle inclusion and consistency, a present key and the 16 entries under a prefix and in a range by key
