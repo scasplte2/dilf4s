@@ -755,8 +755,9 @@ A versioned trie (`versioned-trie.md`) is verified with these same trie ops. Its
 
 **What gas pays for.** Gas meters the work a validating node does to execute a program, on every supported node backend:
 the JVM (the reference, the primary server backend) and Rust (`lang/rust/jlvm`). Prover, SP1-guest and client costs play
-no part. Every charge is at least the work's cost on the **slowest** backend, so no backend is underpaid and no
-operation is cheaper than its work (a denial-of-service vector).
+no part. Every charge is at least the work's cost on the **slowest** backend, within the 5% of measurement tolerance at
+which a rate stays (§7, "Changing a rate"), so no backend is materially underpaid and no operation is cheaper than its
+work (a denial-of-service vector).
 
 **The anchor.** `secp256k1_verify` of an 18-byte message is the unit everything is priced against: its own charge
 (`7200 + weight`, 7,318 gas) is what it costs on each backend. Every other charge is the work's time **as a ratio to
@@ -815,21 +816,23 @@ by `GasRatios export`), through the evaluator on the direct driver:
   cross-check agrees within 5%.
 - **Pricing.** A base and per-unit rates are fitted to cases at small and large sizes and at adversarial shapes (keys
   sharing long prefixes, deep maps, trees whose nodes lie scattered in memory, worst-case substring searches, long trie
-  keys, ground VRF counters), so that each charge is at least the measured cost. Where even an operation's slowest case
-  lies far below its charge, the charge is lowered to within about 2× of that case ("Changing a rate", rule 4);
-  ordinary inputs may lie much further below. A per-unit rate of 1 is the floor for work that grows with its input.
+  keys, ground VRF counters), so that each charge is at least the measured cost, within the 5% at which a rate stays
+  ("Changing a rate", rule 1). Where even an operation's slowest case lies far below its charge, the charge is lowered
+  to within about 2× of that case ("Changing a rate", rule 4); ordinary inputs may lie much further below. A per-unit
+  rate of 1 is the floor for work that grows with its input.
 - **Changing a rate.** A program's gas budget is set against the rates in force, so rates move only on this evidence,
   by these rules:
-  1. A rate is raised when, and only when, hosted runs show a case more than 5% above its charge, the tolerance within
-     which a case converges: a converged process, or, on a backend whose processes cannot converge on the case (as
-     the JVM's did not on the level-built trees that priced the walks, whose collections land in the baselines),
-     processes that far above it in two independent runs. Within 5% the rate stays, as `dataByte`'s does (below).
+  1. From 2026-12-13, a rate is raised when, and only when, hosted runs show a case more than 5% above its charge, the
+     tolerance within which a case converges: a converged process, or, on a backend whose processes cannot converge on
+     the case (as the JVM's did not on the level-built trees that priced the walks, whose collections land in the
+     baselines), processes that far above it in two independent runs. Within 5% the rate stays, as `dataByte`'s does
+     (below). Rates set before then stand as recorded (`ed25519_verify_strict`'s base rose on a reading 3.6% above).
   2. Every operation whose work walks a value's tree node by node keeps cases among `tools/gas/shape.py`'s suites
      whose trees lie scattered in memory ("Walks" below): a charge sees a value's weight, never where its nodes lie.
      Operations that share one walk share its cases: `!=`, `===` and `!==` evaluate `==`'s. An operation whose rate is
      at least ten times the slowest walk measured per unit of weight is exempt: `sigma_verify` walks its proposition
-     at 450 a unit, against about 26 for the slowest walk measured on the code in force (`resultByte`'s chains, each
-     node one unit of weight and one byte).
+     at 450 a unit, against about 26 for the slowest walk measured on the code in force (`resultByte`'s chains of
+     nested arrays around a zero, about a byte a unit of weight).
   3. A raise covers the highest reading of the case in every hosted run of it on the code it prices, at whatever heap
      it ran, converged or not, rounded up: not only the latest run's. A run of code since replaced prices nothing
      (`resultByte`'s readings of 2026-12-02 predate its encoder's rewrite of 2026-12-05).
@@ -1074,11 +1077,11 @@ removed the slowdown that walking Scala's generated models on stacks of their ow
 the spread between VMs.
 
 `dataByte` was measured in the same runs. On the new tree its highest process is 51.21 a byte, converged (EPYC 9V45, a
-map of 46,656 short keys parsed), and the rule gives 52; on the tree before, the highest is 50.25 (Xeon 6973P-C, 262,144
+map of 46,656 short keys parsed), which rounds up to 52; on the tree before, the highest is 50.25 (Xeon 6973P-C, 262,144
 empty texts decoded, unconverged) and the highest converged 49.75 (the map of short keys, EPYC 9V45). `dataByte` stays
-49, about 4% below the slowest model measured: a known undercharge, within the 5% at which a rate stays ("Changing a
-rate", rule 1). It also stayed 49 after the re-run of 2026-12-03 (run 47014930836), whose 49.12 rounded up to 50; this
-undercharge is larger.
+49, about 4% below the slowest model measured (51.21 is 4.5% above 49): a known undercharge, within the 5% at which a
+rate stays ("Changing a rate", rule 1). It also stayed 49 after the re-run of 2026-12-03 (run 47014930836), whose 49.12
+rounded up to 50; this undercharge is larger.
 
 <!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
 

@@ -161,12 +161,12 @@ def parsed(i, group, g):
     """A group read into closed types, its scalar fields first; its shapes are built only once the whole plan's job
     count is known to be within MAX_JOBS (`matrix`)."""
     if group == Group.CAPACITY:
+        if 'pricing' in g:
+            raise InvalidField(i, 'pricing')
         image, heaps = runner(i, g), g.get('heaps')
         if not isinstance(heaps, list) or not heaps or any(
                 not isinstance(h, int) or isinstance(h, bool) or not 0 < h <= 64 for h in heaps):
             raise InvalidField(i, 'heaps')
-        if 'pricing' in g:
-            raise InvalidField(i, 'pricing')
         return Parsed(group, dedup_count(i, g), [Backend.JVM], 1, 0, 0, heaps, image, Pricing.REQUIRED)
     rounds, processes, per = positive(i, g, 'rounds', 1001), positive(i, g, 'processes', 20), positive(i, g, 'jobs', 64)
     heap, image, priced = positive(i, g, 'heap', 64), runner(i, g), pricing(i, g)
@@ -246,6 +246,8 @@ def selftest():
         (dict(suites=[dict(named, pricing='optional', suites=[None])]), InvalidField(0, 'pricing')),
         (dict(measure=[dict(group, pricing='optional', kinds=[None])]), InvalidField(0, 'pricing')),
         (dict(capacity=[dict(kinds=['int'], counts=[5], orders=['permuted'], ops=['unique'], heaps=[4],
+                             pricing='indicative')]), InvalidField(0, 'pricing')),
+        (dict(capacity=[dict(kinds=['int'], counts=[5], orders=['permuted'], ops=['unique'], heaps=[None],
                              pricing='indicative')]), InvalidField(0, 'pricing')),
         (dict(measure=[group], capacity=[dict(kinds=['int'], counts=[5], orders=['permuted'], ops=['unique'], heaps=[])]),
          InvalidField(1, 'heaps')),
