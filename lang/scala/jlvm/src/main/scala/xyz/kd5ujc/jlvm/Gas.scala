@@ -268,17 +268,18 @@ object GasSchedule {
   val V2: GasSchedule = GasSchedule(
     version = 2,
     ops = scala.collection.immutable.Map(
-      If       -> c(20),
-      And      -> c(15),
-      Or       -> c(15),
-      Not      -> c(25),
-      Truthy   -> c(25),
-      Default  -> c(15),
-      Let      -> c(30),
-      Eq       -> c(50, 1, Weight),
-      Ne       -> c(50, 1, Weight),
-      StrictEq -> c(50, 1, Weight),
-      StrictNe -> c(50, 1, Weight),
+      If      -> c(20),
+      And     -> c(15),
+      Or      -> c(15),
+      Not     -> c(25),
+      Truthy  -> c(25),
+      Default -> c(15),
+      Let     -> c(30),
+      // a structural walk, priced at its slowest memory layout: a tree whose nodes lie scattered (jlvm.md §7, "Walks")
+      Eq       -> c(50, 12, Weight),
+      Ne       -> c(50, 12, Weight),
+      StrictEq -> c(50, 12, Weight),
+      StrictNe -> c(50, 12, Weight),
       Lt       -> c(65, 1, Weight).plus(14, RationalWeight),
       Le       -> c(65, 1, Weight).plus(14, RationalWeight),
       Gt       -> c(65, 1, Weight).plus(14, RationalWeight),
@@ -307,14 +308,15 @@ object GasSchedule {
       Find   -> c(40, 8, Elements),
       Count  -> c(45, 2, Elements),
       Merge  -> c(210, 8, Weight).mergingMaps(12, 2),
-      In     -> c(70, 1, Weight).plus(1, Elements),
+      // the needle walked against each element, at the slowest layout (jlvm.md §7, "Walks")
+      In -> c(70, 18, Weight).plus(1, Elements),
       // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
       // keys' bytes); both arrays for intersect. The cost per element grows with the array's size, so each array holds
       // at most 2^22 elements (Values.MaxDedupElements) and the rate covers that bound: the highest JVM process at 2^22
       // permuted integers (the calibration's dedup follow-up, 2026-12-03), unique 710.1 and intersect 461.9 an element,
-      // rounded up
-      Intersect -> c(50, 462, Elements).plus(2, Weight),
-      Unique    -> c(60, 711, Elements).plus(2, Weight),
+      // rounded up; the weight rate covers the keys of trees at their slowest layout (jlvm.md §7, "Walks")
+      Intersect -> c(50, 462, Elements).plus(24, Weight),
+      Unique    -> c(60, 711, Elements).plus(24, Weight),
       Slice     -> c(120, 7, Elements),
       Reverse   -> c(55, 12, Elements),
       Flatten   -> c(70, 7, Weight),

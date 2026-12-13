@@ -125,16 +125,18 @@ describe("metering", { timeout: 120_000 }, () => {
   });
 
   it("unique and intersect cost the same for colliding strings", () => {
+    // intersect keys both arrays of 2^13 strings, past the default limit at its weight rate
+    const limited = (program: string, data: V): Outcome => evalLimit(program, data, 2 ** 25);
     const same = arr(colliding(13).map(t));
     const other = arr(control(13).map(t));
     const unique = '{"unique": {"var": "xs"}}';
     const intersect = '{"intersect": [{"var": "xs"}, {"var": "xs"}]}';
-    const u = evaluated(unique, obj([["xs", same]]));
+    const u = limited(unique, obj([["xs", same]]));
     expect(Value.equals(valueOf(u), same)).toBe(true);
-    expect(u.gasUsed).toBe(evaluated(unique, obj([["xs", other]])).gasUsed);
-    const i = evaluated(intersect, obj([["xs", same]]));
+    expect(u.gasUsed).toBe(limited(unique, obj([["xs", other]])).gasUsed);
+    const i = limited(intersect, obj([["xs", same]]));
     expect(Value.equals(valueOf(i), json("true"))).toBe(true);
-    expect(i.gasUsed).toBe(evaluated(intersect, obj([["xs", other]])).gasUsed);
+    expect(i.gasUsed).toBe(limited(intersect, obj([["xs", other]])).gasUsed);
   });
 
   it("an array past the dedup bound is refused from its length, before any element is keyed", () => {

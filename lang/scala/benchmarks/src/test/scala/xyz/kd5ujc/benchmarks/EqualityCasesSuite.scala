@@ -25,173 +25,229 @@ object EqualityCasesSuite extends SimpleIOSuite {
   private val expected: List[(String, String, Long, Long, Shown)] = {
     import Shown.{False, Ok}
     List(
-      ("==: [acc, acc] x12 from [1], built twice", "==", 32L, 24624L, Ok),
-      ("==: [acc, acc] x20 from [1], built twice", "==", 32L, 6291504L, Ok),
-      ("==: [acc, acc] x21 from [1], built twice", "==", 32L, 12582960L, Ok),
-      ("!=: [acc, acc] x20 from [1], built twice", "!=", 32L, 6291504L, False),
-      ("===: [acc, acc] x20 from [1], built twice", "===", 32L, 6291504L, Ok),
-      ("==: [acc, acc] x20 against one differing in the last leaf", "==", 32L, 6291504L, False),
-      ("==: [acc x16] x5 from [1], built twice", "==", 32L, 4334164L, Ok),
-      ("==: [acc, acc] x20 from [[]], built twice", "==", 32L, 6291504L, Ok),
-      ("==: [acc, acc] x20 from a literal one-text array, built twice", "==", 32L, 8388656L, Ok),
-      ("==: {a: acc, b: acc} x19 from [1], built twice", "==", 32L, 7340072L, Ok),
-      ("==: data binary trees of depth 17, unshared", "==", 32L, 524336L, Ok),
-      ("==: data maps of 16,384 short keys, unshared", "==", 32L, 155956L, Ok),
-      ("==: data map trees of depth 15, unshared", "==", 32L, 393256L, Ok),
-      ("==: data [a0] and [a1], binary trees of depth 17 the data still holds", "==", 32L, 524338L, Ok),
-      ("==: data map trees of depth 15, each given a new key while the data holds it", "==", 32L, 393262L, Ok),
-      ("==: 64 brooms of 255 arrays over a 65,535-byte text, built twice, compared 64 times", "==", 5248L, 538963200L, Ok),
-      ("==: 64 brooms of 240 arrays over one tree of depth 15 per side, built twice", "==", 82L, 8419252L, Ok),
-      ("==: 16 brooms of 240 arrays over their own trees of depth 15 from the data, built twice", "==", 82L, 2104852L, Ok),
-      ("==: a spine of 250 arrays a list also holds, node by node, compared 4096 times", "==", 131072L, 4317184L, Ok),
+      ("==: [acc, acc] x12 from [1], built twice", "==", 32L, 294938L, Ok),
+      ("==: [acc, acc] x20 from [1], built twice", "==", 32L, 75497498L, Ok),
+      ("==: [acc, acc] x21 from [1], built twice", "==", 32L, 150994970L, Ok),
+      ("!=: [acc, acc] x20 from [1], built twice", "!=", 32L, 75497498L, False),
+      ("===: [acc, acc] x20 from [1], built twice", "===", 32L, 75497498L, Ok),
+      ("==: [acc, acc] x20 against one differing in the last leaf", "==", 32L, 75497498L, False),
+      ("==: [acc x16] x5 from [1], built twice", "==", 32L, 52009418L, Ok),
+      ("==: [acc, acc] x20 from [[]], built twice", "==", 32L, 75497498L, Ok),
+      ("==: [acc, acc] x20 from a literal one-text array, built twice", "==", 32L, 100663322L, Ok),
+      ("==: {a: acc, b: acc} x19 from [1], built twice", "==", 32L, 88080314L, Ok),
+      ("==: data binary trees of depth 17, unshared", "==", 32L, 6291482L, Ok),
+      ("==: data maps of 16,384 short keys, unshared", "==", 32L, 1870922L, Ok),
+      ("==: data map trees of depth 15, unshared", "==", 32L, 4718522L, Ok),
+      ("==: data [a0] and [a1], binary trees of depth 17 the data still holds", "==", 32L, 6291506L, Ok),
+      ("==: data map trees of depth 15, each given a new key while the data holds it", "==", 32L, 4718594L, Ok),
+      ("==: 64 brooms of 255 arrays over a 65,535-byte text, built twice, compared 64 times", "==", 5248L, 6467523200L, Ok),
+      ("==: 64 brooms of 240 arrays over one tree of depth 15 per side, built twice", "==", 82L, 101030474L, Ok),
+      ("==: 16 brooms of 240 arrays over their own trees of depth 15 from the data, built twice", "==", 82L, 25257674L, Ok),
+      ("==: a spine of 250 arrays a list also holds, node by node, compared 4096 times", "==", 131072L, 49553408L, Ok),
       (
         "==: binary trees of depth 17 built a level at a time, children taken in a shuffled order, compared 64 times",
         "==",
         5248L,
-        33557632L,
+        402656384L,
         Ok
       ),
-      ("==: binary trees of depth 17 built a level at a time, children taken in order, compared 64 times", "==", 5248L, 33557632L, Ok),
-      ("in: [acc, acc] x12 in [it, built again]", "in", 32L, 24648L, Ok),
-      ("in: [acc, acc] x20 in [it, built again]", "in", 32L, 6291528L, Ok),
-      ("in: [acc, acc] x21 in [it, built again]", "in", 32L, 12582984L, Ok),
-      ("in: [acc, acc] x19 against 8 copies differing in the last leaf", "in", 32L, 14155848L, False),
-      ("in: [acc, acc] x18 against 1 copy differing in the last leaf", "in", 32L, 1572936L, False),
-      ("in: [acc, acc] x18 against 2 copies differing in the last leaf", "in", 32L, 2359368L, False),
-      ("in: [acc, acc] x18 against 4 copies differing in the last leaf", "in", 32L, 3932232L, False),
-      ("in: [acc, acc] x18 against 8 copies differing in the last leaf", "in", 32L, 7077960L, False),
-      ("in: [acc, acc] x18 against 16 copies differing in the last leaf", "in", 32L, 13369416L, False),
-      ("in: data tree of depth 14 against 1 unshared copy differing in the last leaf", "in", 32L, 65608L, False),
-      ("in: data tree of depth 14 against 2 unshared copies differing in the last leaf", "in", 32L, 98376L, False),
-      ("in: data tree of depth 14 against 4 unshared copies differing in the last leaf", "in", 32L, 163912L, False),
-      ("in: data tree of depth 14 against 8 unshared copies differing in the last leaf", "in", 32L, 294984L, False),
-      ("in: data tree of depth 14 against 16 unshared copies differing in the last leaf", "in", 32L, 557128L, False),
-      ("unique: [x, y], [acc, acc] x18, built twice", "unique", 21L, 3147208L, Ok),
-      ("intersect: [x] in [y], [acc, acc] x18, built twice", "intersect", 32L, 3146702L, Ok),
-      ("unique: data [x, y], binary trees of depth 16, unshared", "unique", 0L, 525768L, Ok),
-      ("intersect: data [x] in [y], binary trees of depth 16, unshared", "intersect", 32L, 525262L, Ok),
-      ("unique: [x, y], {a: acc, b: acc} x17, built twice", "unique", 21L, 3671480L, Ok),
-      ("unique: data [x, y], map trees of depth 14, unshared", "unique", 0L, 394680L, Ok),
-      ("unique: [x, y], [acc x16] x5, built twice", "unique", 21L, 8669712L, Ok),
-      ("unique: [x, y], [acc, acc] x18 from [[]], built twice", "unique", 21L, 3147208L, Ok),
-      ("unique: [x, y], [acc, acc] x17 from a one-text array, built twice", "unique", 21L, 2098632L, Ok),
-      ("unique: x16 and 8 copies differing in the last leaf", "unique", 21L, 3545387L, Ok),
-      ("intersect: [x16] in 8 copies differing in the last leaf", "intersect", 32L, 3543138L, False),
-      ("unique: data tree d13 and 8 unshared copies differing in the last leaf", "unique", 0L, 301355L, Ok),
-      ("unique: data [x, y], maps of 16,384 keys of 1-3 characters, unshared", "unique", 0L, 313296L, Ok),
-      ("unique: data [x, y], map trees {aa, b} of depth 14, unshared", "unique", 0L, 460212L, Ok),
-      ("unique: [x, y], {aa: acc, b: acc} x17, built twice", "unique", 21L, 4195764L, Ok),
-      ("unique: data [x, y], 256 4096-bit integers each", "unique", 0L, 68048L, Ok),
+      ("==: binary trees of depth 17 built a level at a time, children taken in order, compared 64 times", "==", 5248L, 402656384L, Ok),
+      ("in: [acc, acc] x12 in [it, built again]", "in", 32L, 442423L, Ok),
+      ("in: [acc, acc] x20 in [it, built again]", "in", 32L, 113246263L, Ok),
+      ("in: [acc, acc] x21 in [it, built again]", "in", 32L, 226492471L, Ok),
+      ("in: [acc, acc] x19 against 8 copies differing in the last leaf", "in", 32L, 254803904L, False),
+      ("in: [acc, acc] x18 against 1 copy differing in the last leaf", "in", 32L, 28311607L, False),
+      ("in: [acc, acc] x18 against 2 copies differing in the last leaf", "in", 32L, 42467366L, False),
+      ("in: [acc, acc] x18 against 4 copies differing in the last leaf", "in", 32L, 70778884L, False),
+      ("in: [acc, acc] x18 against 8 copies differing in the last leaf", "in", 32L, 127401920L, False),
+      ("in: [acc, acc] x18 against 16 copies differing in the last leaf", "in", 32L, 240647992L, False),
+      ("in: data tree of depth 14 against 1 unshared copy differing in the last leaf", "in", 32L, 1179703L, False),
+      ("in: data tree of depth 14 against 2 unshared copies differing in the last leaf", "in", 32L, 1769510L, False),
+      ("in: data tree of depth 14 against 4 unshared copies differing in the last leaf", "in", 32L, 2949124L, False),
+      ("in: data tree of depth 14 against 8 unshared copies differing in the last leaf", "in", 32L, 5308352L, False),
+      ("in: data tree of depth 14 against 16 unshared copies differing in the last leaf", "in", 32L, 10026808L, False),
+      ("unique: [x, y], [acc, acc] x18, built twice", "unique", 21L, 37750194L, Ok),
+      ("intersect: [x] in [y], [acc, acc] x18, built twice", "intersect", 32L, 37749710L, Ok),
+      ("unique: data [x, y], binary trees of depth 16, unshared", "unique", 0L, 6292914L, Ok),
+      ("intersect: data [x] in [y], binary trees of depth 16, unshared", "intersect", 32L, 6292430L, Ok),
+      ("unique: [x, y], {a: acc, b: acc} x17, built twice", "unique", 21L, 44041458L, Ok),
+      ("unique: data [x, y], map trees of depth 14, unshared", "unique", 0L, 4719858L, Ok),
+      ("unique: [x, y], [acc x16] x5, built twice", "unique", 21L, 104020242L, Ok),
+      ("unique: [x, y], [acc, acc] x18 from [[]], built twice", "unique", 21L, 37750194L, Ok),
+      ("unique: [x, y], [acc, acc] x17 from a one-text array, built twice", "unique", 21L, 25167282L, Ok),
+      ("unique: x16 and 8 copies differing in the last leaf", "unique", 21L, 42473595L, Ok),
+      ("intersect: [x16] in 8 copies differing in the last leaf", "intersect", 32L, 42471368L, False),
+      ("unique: data tree d13 and 8 unshared copies differing in the last leaf", "unique", 0L, 3545211L, Ok),
+      ("unique: data [x, y], maps of 16,384 keys of 1-3 characters, unshared", "unique", 0L, 3743250L, Ok),
+      ("unique: data [x, y], map trees {aa, b} of depth 14, unshared", "unique", 0L, 5506242L, Ok),
+      ("unique: [x, y], {aa: acc, b: acc} x17, built twice", "unique", 21L, 50332866L, Ok),
+      ("unique: data [x, y], 256 4096-bit integers each", "unique", 0L, 800274L, Ok),
       (
         "==: binary trees of depth 14 built a level at a time, children taken in a shuffled order, compared 512 times",
         "==",
         41984L,
-        33580032L,
+        402678784L,
         Ok
       ),
       (
         "==: binary trees of depth 14 built a level at a time, children taken in order, compared 512 times",
         "==",
         41984L,
-        33580032L,
+        402678784L,
         Ok
       ),
       (
         "==: binary trees of depth 15 built a level at a time, children taken in a shuffled order, compared 512 times",
         "==",
         41984L,
-        67134464L,
+        805331968L,
         Ok
       ),
       (
         "==: binary trees of depth 15 built a level at a time, children taken in order, compared 512 times",
         "==",
         41984L,
-        67134464L,
+        805331968L,
         Ok
       ),
       (
         "==: binary trees of depth 16 built a level at a time, children taken in a shuffled order, compared 384 times",
         "==",
         31488L,
-        100682496L,
+        1207978752L,
         Ok
       ),
       (
         "==: binary trees of depth 16 built a level at a time, children taken in order, compared 384 times",
         "==",
         31488L,
-        100682496L,
+        1207978752L,
         Ok
       ),
       (
         "in: binary tree of depth 14 built a level at a time, children taken in a shuffled order, against 1 copy differing in the last leaf, 512 times",
         "in",
         41984L,
-        33591808L,
+        604025856L,
         False
       ),
       (
         "in: binary tree of depth 14 built a level at a time, children taken in order, against 1 copy differing in the last leaf, 512 times",
         "in",
         41984L,
-        33591808L,
+        604025856L,
         False
       ),
       (
         "in: binary tree of depth 14 built a level at a time, children taken in a shuffled order, against 4 copies differing in the last leaf, 256 times",
         "in",
         20992L,
-        41962496L,
+        754998528L,
         False
       ),
       (
         "in: binary tree of depth 14 built a level at a time, children taken in order, against 4 copies differing in the last leaf, 256 times",
         "in",
         20992L,
-        41962496L,
+        754998528L,
         False
       ),
       (
         "in: binary tree of depth 14 built a level at a time, children taken in a shuffled order, against 16 copies differing in the last leaf, 192 times",
         "in",
         15744L,
-        106971648L,
+        1925205696L,
         False
       ),
       (
         "in: binary tree of depth 14 built a level at a time, children taken in order, against 16 copies differing in the last leaf, 192 times",
         "in",
         15744L,
-        106971648L,
+        1925205696L,
         False
       ),
       (
         "unique: [x, y], binary trees of depth 16 built a level at a time, children taken in a shuffled order, 192 times",
         "unique",
         8832L,
-        100948224L,
+        1208248704L,
         Ok
       ),
       (
         "unique: [x, y], binary trees of depth 16 built a level at a time, children taken in order, 192 times",
         "unique",
         8832L,
-        100948224L,
+        1208248704L,
         Ok
       ),
       (
         "intersect: [x] in [y], binary trees of depth 16 built a level at a time, children taken in a shuffled order, 192 times",
         "intersect",
         15744L,
-        100851072L,
+        1208155776L,
         Ok
       ),
       (
         "intersect: [x] in [y], binary trees of depth 16 built a level at a time, children taken in order, 192 times",
         "intersect",
         15744L,
-        100851072L,
+        1208155776L,
+        Ok
+      ),
+      (
+        "merkle_verify: leaf 2 of 16, a binary tree of depth 16 built a level at a time, children taken in a shuffled order, 192 times",
+        "merkle_verify",
+        22656L,
+        201821184L,
+        Ok
+      ),
+      (
+        "trie_verify: present, 32-byte keys, its value a binary tree of depth 16 built a level at a time, children taken in a shuffled order, 192 times",
+        "trie_verify",
+        36480L,
+        378738240L,
+        Ok
+      ),
+      (
+        "trie_prefix_verify: 1 entry, 32-byte keys, its value a binary tree of depth 16 built a level at a time, children taken in a shuffled order, 192 times",
+        "trie_prefix_verify",
+        36480L,
+        433082112L,
+        Ok
+      ),
+      (
+        "trie_range_verify: 1 entry, 32-byte keys, its value a binary tree of depth 16 built a level at a time, children taken in a shuffled order, 192 times",
+        "trie_range_verify",
+        43392L,
+        433483584L,
+        Ok
+      ),
+      (
+        "merkle_verify: leaf 2 of 16, a binary tree of depth 16 built a level at a time, children taken in order, 192 times",
+        "merkle_verify",
+        22656L,
+        201821184L,
+        Ok
+      ),
+      (
+        "trie_verify: present, 32-byte keys, its value a binary tree of depth 16 built a level at a time, children taken in order, 192 times",
+        "trie_verify",
+        36480L,
+        378738240L,
+        Ok
+      ),
+      (
+        "trie_prefix_verify: 1 entry, 32-byte keys, its value a binary tree of depth 16 built a level at a time, children taken in order, 192 times",
+        "trie_prefix_verify",
+        36480L,
+        433082112L,
+        Ok
+      ),
+      (
+        "trie_range_verify: 1 entry, 32-byte keys, its value a binary tree of depth 16 built a level at a time, children taken in order, 192 times",
+        "trie_range_verify",
+        43392L,
+        433483584L,
         Ok
       )
     )
@@ -217,11 +273,11 @@ object EqualityCasesSuite extends SimpleIOSuite {
         }
         .map { (baselines, got) =>
           expect
-            .same(67, EqualityCases.all.size)
+            .same(75, EqualityCases.all.size)
             .and(expect.same(EqualityCases.all.map(_.name -> Some(Shown.Ok)), baselines))
             .and(expect.same(Right(expected), got))
             // each an evaluation of the operation it names, over plain data: no deduplication recipe
-            .and(expect.same(List.fill(67)(Work.Evaluate), EqualityCases.all.map(_.work)))
+            .and(expect.same(List.fill(75)(Work.Evaluate), EqualityCases.all.map(_.work)))
             .and(expect.same(Nil, EqualityCases.all.filter(c => DedupInputs.isRecipe(c.data)).map(_.name)))
         }
     }
@@ -258,7 +314,12 @@ object EqualityCasesSuite extends SimpleIOSuite {
     } ++ List(
       (s"unique: [x, y], ${built(16, how)}, 192 times", 16, pair(16), array(1, wrapped(equal(16)))),
       (s"intersect: [x] in [y], ${built(16, how)}, 192 times", 16, pair(16), yes)
-    )
+    ) ++ List(
+      "merkle_verify: leaf 2 of 16,",
+      "trie_verify: present, 32-byte keys, its value",
+      "trie_prefix_verify: 1 entry, 32-byte keys, its value",
+      "trie_range_verify: 1 entry, 32-byte keys, its value"
+    ).map(what => (s"$what ${built(16, how, "a binary tree")}, 192 times", 16, List("lx" -> equal(16)), yes))
   }
 
   test("each level-built case: its trees the data's, wrapped once, its near-copies differing in the last leaf alone, its value exact") {
@@ -281,7 +342,7 @@ object EqualityCasesSuite extends SimpleIOSuite {
       val wanted: List[(String, Evaluated)] = all.map {
         case (name, _, lowest, value) => name -> Some(Right((lowest.map((from, t) => from -> wrapped(t)), value)))
       }
-      expect.same(18, all.size).and(expect.same(wanted, got))
+      expect.same(26, all.size).and(expect.same(wanted, got))
     }
   }
 
@@ -346,7 +407,7 @@ object EqualityCasesSuite extends SimpleIOSuite {
             }
             name -> last.map(l => (ranges, layout, Some(l), l))
         }
-        expect.same(20, all.size).and(expect.same(wanted, got))
+        expect.same(28, all.size).and(expect.same(wanted, got))
     }
   }
 }

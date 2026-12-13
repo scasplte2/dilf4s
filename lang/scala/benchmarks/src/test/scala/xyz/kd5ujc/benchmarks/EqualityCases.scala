@@ -2,10 +2,17 @@ package xyz.kd5ujc.benchmarks
 
 import scala.annotation.tailrec
 
-import xyz.kd5ujc.jlvm.{GasSchedule, Op}
+import xyz.kd5ujc.accumulators.ValueCommitment
+import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleTree}
+import xyz.kd5ujc.accumulators.trie.{KeyMode, Trie, TrieHashing, TrieProofs}
+import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.core.canonical.CanonicalValue.CBytes
+import xyz.kd5ujc.core.hash.{Hasher, Sha256}
+import xyz.kd5ujc.jlvm.{GasSchedule, JsonSurface, Op}
 
 import io.circe.Json
 import io.circe.syntax._
+import scodec.bits.ByteVector
 
 import GasCases.GasCase
 
@@ -519,5 +526,90 @@ object EqualityCases {
     )
   }
 
-  lazy val all: List[GasCase] = equality ++ membership ++ deduplication ++ layouts
+  // ---------------------------------------------------------------- commitments of level-built trees
+
+  private def fixture[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
+  private def rendered(value:                          CanonicalValue): String = fixture(JsonSurface.render(value))
+  private def hashed(value:                            CanonicalValue) = TrieHashing[Sha256].valueOf(fixture(ValueCommitment.source(value)))
+
+  /**
+   * `merkle_verify`, `trie_verify`, `trie_prefix_verify` and `trie_range_verify` committing a level-built tree of depth
+   * 16 ([[LevelBuilt]]), laid out in order and shuffled: each streams the claim's ValueCommitment encoding into its hash,
+   * the walk the result encoding takes, under a proof of that tree which verifies. The Merkle tree has 16 leaves, the
+   * tree its third; the trie 16 entries under 32-byte keys from hashing, the tree the value of the sixth in key order,
+   * which the prefix (its whole key) and the range (to the seventh) list alone. Evaluated 192 times, as `unique`'s and
+   * `intersect`'s layout rows encode trees of that depth; each case's value is its last evaluation's, `true`.
+   */
+  private lazy val commitments: List[GasCase] = {
+    val (depth, n) = (16, 192)
+    val claim = fixture(JsonSurface.parse(s"[${tree(depth)}]"))
+    val merkle = fixture(
+      MerkleTree.fromLeaves[Sha256, CanonicalValue](List.tabulate(16)(i => if (i == 2) claim else CBytes(ByteVector.fromInt(i))))
+    )
+    val head = fixture(CanonicalValue.map(Vector("root" -> CBytes(merkle.root.bytes), "size" -> fixture(CanonicalValue.int(16)))))
+    val inclusion = fixture(merkle.inclusionProof(2L).flatMap(MerkleCodec.encodeInclusion(_)))
+    val keys = List.tabulate(16)(i => Hasher[Sha256].digest(ByteVector.fromInt(i)).bytes).sortBy(_.toHex)
+    val (key, next) = (keys(5), keys(6))
+    val trie = fixture(
+      Trie.fromEntries[Sha256](
+        fixture(KeyMode.variable(65535)),
+        keys.zipWithIndex.map((k, i) => k -> (if (k == key) hashed(claim) else hashed(CBytes(ByteVector.fromInt(i)))))
+      )
+    )
+    val present = fixture(trie.prove(List(key)).flatMap(TrieProofs.encode(_)))
+    val prefixed = fixture(trie.prove(Nil, List(key)).flatMap(TrieProofs.encode(_)))
+    val ranged = fixture(trie.prove(Nil, Nil, List(key -> Some(next))).flatMap(TrieProofs.encode(_)))
+    val entries = Json.arr(Json.arr(v("key"), v("$x")))
+    Layout.values.toList.flatMap { layout =>
+      val t = LevelBuilt(depth, layout)
+      val built = List("x" -> t.build("lx"))
+      def data(fields: (String, CanonicalValue)*) =
+        obj((List("lx" -> t.lowest(), "levels" -> t.levels) ++ fields.map((k, value) => k -> rendered(value)))*)
+      val trieData = data(
+        "mode"     -> fixture(CanonicalValue.map(Vector("variable" -> fixture(CanonicalValue.int(65535))))),
+        "root"     -> CBytes(trie.root.bytes),
+        "key"      -> CBytes(key),
+        "next"     -> CBytes(next),
+        "present"  -> present,
+        "prefixed" -> prefixed,
+        "ranged"   -> ranged
+      )
+      def committed(op: Op, what: String, data: String, args: Json*) =
+        overLevelBuilt(
+          s"${op.wire}: $what a binary tree of depth $depth built a level at a time, children taken ${layout.how}, $n times",
+          op.wire,
+          built,
+          data,
+          Repeated.Last(n),
+          args*
+        )
+      List(
+        committed(Op.MerkleVerify, "leaf 2 of 16,", data("head" -> head, "proof" -> inclusion), v("head"), v("$x"), v("proof")),
+        committed(Op.TrieVerify, "present, 32-byte keys, its value", trieData, v("mode"), v("root"), v("key"), v("$x"), v("present")),
+        committed(
+          Op.TriePrefixVerify,
+          "1 entry, 32-byte keys, its value",
+          trieData,
+          v("mode"),
+          v("root"),
+          v("key"),
+          entries,
+          v("prefixed")
+        ),
+        committed(
+          Op.TrieRangeVerify,
+          "1 entry, 32-byte keys, its value",
+          trieData,
+          v("mode"),
+          v("root"),
+          v("key"),
+          v("next"),
+          entries,
+          v("ranged")
+        )
+      )
+    }
+  }
+
+  lazy val all: List[GasCase] = equality ++ membership ++ deduplication ++ layouts ++ commitments
 }

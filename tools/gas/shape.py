@@ -55,12 +55,13 @@ class Suite(enum.Enum):
     HELD_REPEATED = 'held-repeated'
     LAYOUT = 'layout'
     LAYOUT_RESULT = 'layout-result'
+    LAYOUT_PROOFS = 'layout-proofs'
     PROOFS = 'proofs'
 
 
 class Proof(enum.Enum):
-    """A Merkle or trie verification operation, as a case's group names it: the proofs suite holds every case of each
-    that the export holds (`verify`). `pmt_verify`, the Poseidon Merkle tree's, is not one of them."""
+    """A Merkle or trie verification operation, as a case's group names it: the proofs and layout-proofs suites hold
+    every case of each that the export holds (`verify`). `pmt_verify`, the Poseidon Merkle tree's, is not one of them."""
     MERKLE = 'merkle_verify'
     MERKLE_CONSISTENCY = 'merkle_consistency_verify'
     TRIE = 'trie_verify'
@@ -164,6 +165,11 @@ LAYOUT_DEDUPLICATIONS = 192
 # branches every `step` bytes along one key
 MERKLE_LEAVES = (16, 65536)
 TRIE_WIDTHS = (32, 1024, 16384, 65535)
+# the layout-proofs suite's claims (`EqualityCases.commitments`): what each operation commits, and its evaluations
+LAYOUT_COMMITMENTS = (('merkle_verify', 'leaf 2 of 16,'), ('trie_verify', 'present, 32-byte keys, its value'),
+                      ('trie_prefix_verify', '1 entry, 32-byte keys, its value'),
+                      ('trie_range_verify', '1 entry, 32-byte keys, its value'))
+LAYOUT_COMMITTED = 192
 TRIE_LISTINGS = (64, 512, 2048)
 TRIE_CHAINS = ((64, 16), (2048, 16), (256, 255))
 
@@ -295,6 +301,13 @@ SUITES = {
         '262,144 small integers', '262,144 nulls', '1024 chains of 250 nested arrays',
         '1024 chains of 250 nested arrays, built a level at a time',
         *(built(17, how, 'a binary tree') for how in Layout)))),
+    # the Merkle and trie verifications committing a level-built tree of depth 16, each laid out shuffled and in order,
+    # under proofs that verify, after the two flat rows that settle the process: each streams the claim's encoding into
+    # its hash, the walk the result encoding takes. Indicative on the JVM, as the layout suite is
+    Suite.LAYOUT_PROOFS: evaluated(
+        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        *((op, f'{what} {built(16, how, "a binary tree")}, {LAYOUT_COMMITTED} times')
+          for how in Layout for op, what in LAYOUT_COMMITMENTS)),
     # every case of the proof-verification operations, in the export's order, after the two flat rows that settle the
     # process: Merkle inclusion and consistency, a present key and the 16 entries under a prefix and in a range by key
     # width, the whole trie by the empty prefix and its middle half by a range, and chains of branches along one key
@@ -310,6 +323,11 @@ SUITES = {
             (Proof.TRIE_RANGE.value, f'the middle {n // 2} of {n} entries, 32-byte keys'))),
         *((Proof.TRIE.value, f'present, a chain of {n} branches every {step} bytes') for n, step in TRIE_CHAINS)),
 }
+
+
+# the suites that hold the Merkle and trie verifications' cases: `proofs` every one priced on byte-string claims,
+# `layout-proofs` those committing level-built trees; between them every such case of the export (`verify`)
+PROOF_SUITES = (Suite.PROOFS, Suite.LAYOUT_PROOFS)
 
 
 class ShapeError(Exception):
@@ -353,8 +371,8 @@ class RepeatedCase(ShapeError):
 
 @dataclass
 class UncoveredCase(ShapeError):
-    """A case of a Merkle or trie verification operation (`proof`) the export holds and the proofs suite does not
-    name."""
+    """A case of a Merkle or trie verification operation (`proof`) the export holds and no suite of `PROOF_SUITES`
+    names."""
     proof: Proof
     name: str
 
@@ -505,8 +523,8 @@ def outcomes(shape):
 
 def verify(all_cases):
     """The export, cheap checks first: its anchor and reference; every line after them a case (`MalformedLine`); every
-    suite resolved in it; and every case it holds of a Merkle or trie verification operation named by the proofs
-    suite (`UncoveredCase`)."""
+    suite resolved in it; and every case it holds of a Merkle or trie verification operation named by a suite that
+    holds them (`PROOF_SUITES`; `UncoveredCase`)."""
     checked_units(all_cases)
     cases = []
     for line in all_cases[2:]:
@@ -516,7 +534,7 @@ def verify(all_cases):
         cases.append(case)
     for suite in Suite:
         lines(all_cases, Named(suite))
-    proofs, held = {p.value: p for p in Proof}, {e.case.name for e in SUITES[Suite.PROOFS]}
+    proofs, held = {p.value: p for p in Proof}, {e.case.name for s in PROOF_SUITES for e in SUITES[s]}
     for case in cases:
         proof = proofs.get(case.group)
         if proof is not None and case.name not in held:
@@ -615,7 +633,20 @@ def selftest():
         'trie_verify: present, a chain of 2048 branches every 16 bytes',
         'trie_verify: present, a chain of 256 branches every 255 bytes'], proofs
     assert [[s for s in Suite for e in SUITES[s] if e.case.name == n] for n in proofs] == [
-        [Suite.EQUALITY, Suite.WALK_ORDER, Suite.HELD_REPEATED, Suite.LAYOUT, Suite.PROOFS]] * 2 + [[Suite.PROOFS]] * 25
+        [Suite.EQUALITY, Suite.WALK_ORDER, Suite.HELD_REPEATED, Suite.LAYOUT, Suite.LAYOUT_PROOFS, Suite.PROOFS]] * 2 + \
+        [[Suite.PROOFS]] * 25
+    # the level-built commitments, each operation shuffled then in order, by exact name, after the flat rows
+    committed = [e.case.name for e in SUITES[Suite.LAYOUT_PROOFS]][2:]
+    assert committed == [f'{op}: {what} a binary tree of depth 16 built a level at a time, children taken {how}, 192 times'
+                         for how in ('in a shuffled order', 'in order')
+                         for op, what in (('merkle_verify', 'leaf 2 of 16,'),
+                                          ('trie_verify', 'present, 32-byte keys, its value'),
+                                          ('trie_prefix_verify', '1 entry, 32-byte keys, its value'),
+                                          ('trie_range_verify', '1 entry, 32-byte keys, its value'))], committed
+    assert [[s for s in Suite for e in SUITES[s] if e.case.name == n] for n in committed] == [[Suite.LAYOUT_PROOFS]] * 8
+    assert [e.case.group for e in SUITES[Suite.LAYOUT_PROOFS]] == ['==', '==='] + [
+        p.value for p in (Proof.MERKLE, Proof.TRIE, Proof.TRIE_PREFIX, Proof.TRIE_RANGE)] * 2
+    assert outcomes(Named(Suite.LAYOUT_PROOFS)) == [Outcome.OK] * 12
     assert {p: [e.case.group for e in SUITES[Suite.PROOFS]].count(p.value) for p in Proof} == {
         Proof.MERKLE: 2, Proof.MERKLE_CONSISTENCY: 2, Proof.TRIE: 7, Proof.TRIE_PREFIX: 7, Proof.TRIE_RANGE: 7}
     assert outcomes(Named(Suite.PROOFS)) == [Outcome.OK] * 29
@@ -665,7 +696,7 @@ def selftest():
         assert error == MismatchedCase(named), repr(error)
     else:
         raise AssertionError('expected MismatchedCase')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 27], [
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 10, 27], [
         len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)
     # the cases whose answer is false by design, each an evaluation (other work prints ok once it completes)

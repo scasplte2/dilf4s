@@ -375,10 +375,11 @@ const fn v2(op: Op) -> OpCost {
         Op::Truthy => c(25, 0, None),
         Op::Default => c(15, 0, None),
         Op::Let => c(30, 0, None),
-        Op::Eq => c(50, 1, Weight),
-        Op::Ne => c(50, 1, Weight),
-        Op::StrictEq => c(50, 1, Weight),
-        Op::StrictNe => c(50, 1, Weight),
+        // a structural walk, priced at its slowest memory layout: a tree whose nodes lie scattered (jlvm.md §7, "Walks")
+        Op::Eq => c(50, 12, Weight),
+        Op::Ne => c(50, 12, Weight),
+        Op::StrictEq => c(50, 12, Weight),
+        Op::StrictNe => c(50, 12, Weight),
         Op::Lt => c(65, 1, Weight).plus(14, RationalWeight),
         Op::Le => c(65, 1, Weight).plus(14, RationalWeight),
         Op::Gt => c(65, 1, Weight).plus(14, RationalWeight),
@@ -407,11 +408,13 @@ const fn v2(op: Op) -> OpCost {
         Op::Find => c(40, 8, Elements),
         Op::Count => c(45, 2, Elements),
         Op::Merge => c(210, 8, Weight).merging_maps(12, 2),
-        Op::In => c(70, 1, Weight).plus(1, Elements),
+        // the needle walked against each element, at the slowest layout (jlvm.md §7, "Walks")
+        Op::In => c(70, 18, Weight).plus(1, Elements),
         // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
-        // keys' bytes); both arrays for intersect. The rate covers MAX_DEDUP_ELEMENTS, the most an array may hold
-        Op::Intersect => c(50, 462, Elements).plus(2, Weight),
-        Op::Unique => c(60, 711, Elements).plus(2, Weight),
+        // keys' bytes); both arrays for intersect. The rate covers MAX_DEDUP_ELEMENTS, the most an array may hold, and
+        // the weight rate trees at their slowest layout (jlvm.md §7, "Walks")
+        Op::Intersect => c(50, 462, Elements).plus(24, Weight),
+        Op::Unique => c(60, 711, Elements).plus(24, Weight),
         Op::Slice => c(120, 7, Elements),
         Op::Reverse => c(55, 12, Elements),
         Op::Flatten => c(70, 7, Weight),

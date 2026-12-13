@@ -74,7 +74,7 @@ def units : SizeUnit → Value → Nat
 /-- The rates charged on every argument of a strict operation. -/
 def rates : StrictOp → List (Nat × SizeUnit)
   | .not | .truthy => []
-  | .eq | .ne | .strictEq | .strictNe => [(1, .weight)]
+  | .eq | .ne | .strictEq | .strictNe => [(12, .weight)]
   | .lt | .le | .gt | .ge => [(1, .weight), (14, .rationalWeight)]
   | .add => [(4, .weight), (7, .rationalLimbs2), (40, .elements)]
   | .sub => [(3, .weight), (7, .rationalLimbs2), (60, .elements)]

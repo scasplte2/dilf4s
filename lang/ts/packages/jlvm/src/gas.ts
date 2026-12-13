@@ -143,10 +143,11 @@ const V2: Readonly<Record<JlvmOp, OpCost>> = {
   "!!": c(25, 0, "None"),
   default: c(15, 0, "None"),
   let: c(30, 0, "None"),
-  "==": c(50, 1, "Weight"),
-  "!=": c(50, 1, "Weight"),
-  "===": c(50, 1, "Weight"),
-  "!==": c(50, 1, "Weight"),
+  // a structural walk, priced at its slowest memory layout: a tree whose nodes lie scattered (jlvm.md §7, "Walks")
+  "==": c(50, 12, "Weight"),
+  "!=": c(50, 12, "Weight"),
+  "===": c(50, 12, "Weight"),
+  "!==": c(50, 12, "Weight"),
   "<": and(c(65, 1, "Weight"), 14, "RationalWeight"),
   "<=": and(c(65, 1, "Weight"), 14, "RationalWeight"),
   ">": and(c(65, 1, "Weight"), 14, "RationalWeight"),
@@ -175,11 +176,13 @@ const V2: Readonly<Record<JlvmOp, OpCost>> = {
   find: c(40, 8, "Elements"),
   count: c(45, 2, "Elements"),
   merge: mergingMaps(c(210, 8, "Weight"), 12, 2),
-  in: and(c(70, 1, "Weight"), 1, "Elements"),
+  // the needle walked against each element, at the slowest layout (jlvm.md §7, "Walks")
+  in: and(c(70, 18, "Weight"), 1, "Elements"),
   // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the keys'
-  // bytes); both arrays for intersect. The rate covers MAX_DEDUP_ELEMENTS, the most an array may hold
-  intersect: and(c(50, 462, "Elements"), 2, "Weight"),
-  unique: and(c(60, 711, "Elements"), 2, "Weight"),
+  // bytes); both arrays for intersect. The rate covers MAX_DEDUP_ELEMENTS, the most an array may hold, and the weight
+  // rate trees at their slowest layout (jlvm.md §7, "Walks")
+  intersect: and(c(50, 462, "Elements"), 24, "Weight"),
+  unique: and(c(60, 711, "Elements"), 24, "Weight"),
   slice: c(120, 7, "Elements"),
   reverse: c(55, 12, "Elements"),
   flatten: c(70, 7, "Weight"),

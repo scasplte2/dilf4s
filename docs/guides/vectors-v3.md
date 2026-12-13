@@ -111,3 +111,12 @@ The other 63 added rows are new:
   charge's place among its reader's refusals, a refusal past the limit as `OutOfGas` before any byte is read, and the
   order of an evaluation (`jlvm.md` §7).
 - **`dilf4s refusal order`** (8): the examples of `jlvm.md` §3, "Which refusal comes first", each its own row.
+
+## The walk rates
+
+Schedule 2's per-weight rates for walking trees rose (`jlvm.md` §7, "Walks"): `==`, `!=`, `===` and `!==` 1 → 12,
+`in` 1 → 18, and `unique` and `intersect` 2 → 24. In `jlvm_v3.json` the gas of the 292 rows that evaluate one of them
+moved, and nothing else in them changed. `contract uniswap_v2`'s two rows at and one below its cost follow it, as their
+generator measures it: their limits are 654034 and 654033 (were 653473 and 653472). In `zk_jlvm_v3.json` the
+statement of every call that evaluates one of them moved with its `gasUsed`, and the proved call was proved again
+under the guest's new key.

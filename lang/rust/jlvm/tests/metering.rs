@@ -161,6 +161,8 @@ fn min_and_max_pay_one_per_unit_of_the_accumulators_weight_for_each_comparison_a
 
 #[test]
 fn unique_and_intersect_cost_the_same_for_colliding_strings() {
+    // intersect keys both arrays of 2^13 strings, past the default limit at its weight rate
+    let eval = |p: &str, d: &Value| eval_limit(p, d, 1 << 25);
     let same = arr(colliding(13).iter().map(|s| t(s)).collect());
     let other = arr(control(13).iter().map(|s| t(s)).collect());
     let unique = r#"{"unique": {"var": "xs"}}"#;

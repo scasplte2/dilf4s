@@ -812,9 +812,23 @@ by `GasRatios export`), through the evaluator on the direct driver:
   measurements, for cases added after a full run. A case is converged when its interval is within ±5% and the
   cross-check agrees within 5%.
 - **Pricing.** A base and per-unit rates are fitted to cases at small and large sizes and at adversarial shapes (keys
-  sharing long prefixes, deep maps, worst-case substring searches, long trie keys, ground VRF counters), so that each
-  charge is at least the measured cost. Where the data lie far below a charge, the charge is lowered to within about
-  2× of it. A per-unit rate of 1 is the floor for work that grows with its input.
+  sharing long prefixes, deep maps, trees whose nodes lie scattered in memory, worst-case substring searches, long trie
+  keys, ground VRF counters), so that each charge is at least the measured cost. Where even an operation's slowest case
+  lies far below its charge, the charge is lowered to within about 2× of that case ("Changing a rate", rule 4);
+  ordinary inputs may lie much further below. A per-unit rate of 1 is the floor for work that grows with its input.
+- **Changing a rate.** A program's gas budget is set against the rates in force, so rates move only on this evidence,
+  by these rules:
+  1. A rate is raised only when hosted runs show a case above its charge: a converged process, or, on a backend whose
+     processes cannot converge on the case (as the JVM's cannot on level-built trees, whose collections land in the
+     baselines), processes above the charge in two independent runs.
+  2. Every operation whose work walks a value's tree node by node keeps cases in the standard campaign whose trees lie
+     scattered in memory ("Walks" below): a charge sees a value's weight, never where its nodes lie. An operation
+     whose rate is at least ten times the slowest walk measured per unit of weight is exempt: `sigma_verify` walks its
+     proposition at 450 a unit, against at most 26.2 for any walk measured (`resultByte`'s chains).
+  3. A raise covers the highest reading of the case in every hosted run, converged or not, rounded up: not only the
+     latest run's.
+  4. A rate is lowered only deliberately, several at once from one campaign, never as a side effect of a run. A lower
+     rate breaks no program; a raised one breaks budgets set under the old one, so the rates err high.
 
 **The default limit** is 2^24 = 16,777,216 gas, Ethereum's per-transaction cap (EIP-7825): about 70 ms of work on the
 JVM and 140 ms on Rust on the reference machine. Hosts pass their own limit per evaluation.
@@ -1071,7 +1085,7 @@ Schedule v2, inputs and results: `programByte` 208, `dataByte` 49, `inputRationa
 the hosted-runner calibration campaigns of 2026-12-02 (the dedup rates: its 2026-12-03 follow-up at 2^21 to 2^23
 integers), at the highest JVM process (the JVM is the higher backend for each), rounded up:
 - `unique`: 2^22 permuted integers, the bound (§2): 710.1 an element, the per-element rate at which the highest JVM
-  process's gas equals the charge, the base and the weight rate unchanged. The cost per element grows with the
+  process's gas equals the charge, the base unchanged (the weight rate is priced on trees, "Walks" below). The cost per element grows with the
   array's size: the same figure is 368 at 65,536 integers, 550 at 1,048,575 and 621 at 2^21;
 - `intersect`: two arrays of 2^22 permuted integers, 461.9 an element over both arrays, by the same rule (288 at
   65,536 integers each, 444 at 1,048,575 and 433 at 2^21);
@@ -1089,6 +1103,26 @@ arrays within the bound: at 2^23 integers the
 same follow-up measured about 1,770 an element for `unique`, which is why the bound refuses such arrays instead of
 pricing them.
 
+**Walks.** `==`, `!=`, `===`, `!==` and `in` compare trees node by node, and `unique` and `intersect` encode each
+collection element's key, which visits every node too. A node's cost is a memory access, and depends on where the node
+lies: a tree a program builds a level at a time, each parent's children taken from the level below in a shuffled order,
+misses the cache at nearly every node. The charge sees the weight, not the layout, so these rates are priced at the
+slowest layout measured (`EqualityCases`' level-built trees, the `layout` suite: depths 14 to 16, in order and
+shuffled), at the highest process of every hosted run of those cases, the JVM being the higher backend:
+- `==`, `!=`, `===`, `!==`: 12 per unit of weight (from 1). Two depth-16 trees, shuffled, measured at most 11.83 times
+  their charge at 1 (run 49000598006) and 9.05 (run 49011356928), so 0.99 and 0.75 of the charge at 12; in order,
+  3.63 at 1;
+- `in`: 18 per unit of weight (from 1). A depth-14 needle against 16 shuffled copies differing in their last leaf,
+  17.54 and 15.54 at 1, so 0.97 and 0.86 at 18; in order, 7.43 at 1;
+- `unique` and `intersect`: 24 per unit of weight (from 2). Two depth-16 trees, shuffled: `unique` 9.6 and 8.92 times
+  the charge, `intersect` 11.6 and 8.44, so at most 0.97 at 24; in order, at most 4.45 at 2.
+
+The JVM processes ran with a 12 GiB heap, not the reference configuration's 4 GiB (at 4 GiB, building those trees
+collects inside the baselines), and none converged, so their readings are indicative; the rates cover the highest of
+them, as "Changing a rate" requires. Rust is lower: at most 1.32, 4.72, 2.17 and 2.86 times the former charges among
+run 49011356928's converged processes. Values without such layouts pay far more than their work: `==` of two arrays of 8000 integers,
+which lie in memory in the order a walk visits them, measured 0.54 of its charge at 1, about 0.05 at 12.
+
 <!-- gas-table: generated from GasSchedule.V2 by GasTableGen; do not edit -->
 
 Schedule v2. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPathSegment` 4, `callbackRun` 18, `rendering` 2.
@@ -1102,10 +1136,10 @@ Schedule v2. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `!!` | 25 |  |  |
 | `default` | 15 |  |  |
 | `let` | 30 |  |  |
-| `==` | 50 | 1 per `Weight` |  |
-| `!=` | 50 | 1 per `Weight` |  |
-| `===` | 50 | 1 per `Weight` |  |
-| `!==` | 50 | 1 per `Weight` |  |
+| `==` | 50 | 12 per `Weight` |  |
+| `!=` | 50 | 12 per `Weight` |  |
+| `===` | 50 | 12 per `Weight` |  |
+| `!==` | 50 | 12 per `Weight` |  |
 | `<` | 65 | 1 per `Weight` | plus 14 per `RationalWeight` |
 | `<=` | 65 | 1 per `Weight` | plus 14 per `RationalWeight` |
 | `>` | 65 | 1 per `Weight` | plus 14 per `RationalWeight` |
@@ -1132,9 +1166,9 @@ Schedule v2. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `find` | 40 | 8 per `Elements` |  |
 | `count` | 45 | 2 per `Elements` |  |
 | `merge` | 210 | 8 per `Weight` | merging: 12 per level and entry, 2 per level and weight block |
-| `in` | 70 | 1 per `Weight` | plus 1 per `Elements` |
-| `intersect` | 50 | 462 per `Elements` | plus 2 per `Weight` |
-| `unique` | 60 | 711 per `Elements` | plus 2 per `Weight` |
+| `in` | 70 | 18 per `Weight` | plus 1 per `Elements` |
+| `intersect` | 50 | 462 per `Elements` | plus 24 per `Weight` |
+| `unique` | 60 | 711 per `Elements` | plus 24 per `Weight` |
 | `slice` | 120 | 7 per `Elements` |  |
 | `reverse` | 55 | 12 per `Elements` |  |
 | `flatten` | 70 | 7 per `Weight` |  |

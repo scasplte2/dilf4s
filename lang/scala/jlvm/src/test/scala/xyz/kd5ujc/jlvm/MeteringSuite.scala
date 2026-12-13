@@ -244,7 +244,9 @@ object MeteringSuite extends IOSuite {
           )
           .map(_._1)
         val kernels = Kernels.Default.copy(key = v => { keyed.incrementAndGet(); Values.sortKey(v) })
-        val o = jlvm.evaluate(get(Compiled(intersect, kernels)), data, Map.empty, Config(schedule = S), kernels)
+        // the size charge pays for keying all of both arrays, past the default limit at intersect's weight rate
+        val config = Config(limit = GasLimit(Gas(1L << 25)), schedule = S)
+        val o = jlvm.evaluate(get(Compiled(intersect, kernels)), data, Map.empty, config, kernels)
         expect
           .same(Right(false), generic)
           .and(expect.same(1L, consumed.get))
@@ -343,8 +345,9 @@ object MeteringSuite extends IOSuite {
         .and(expect(iw.bytes > uw.bytes && iw.bytes <= 28L * bytes + n, s"intersect byte reads ${iw.bytes} for $bytes key bytes"))
         .and(expect(uw.branches <= 16L * bytes + n, s"unique branch visits ${uw.branches}"))
         .and(expect(iw.branches <= 24L * bytes + 2L * n, s"intersect branch visits ${iw.branches}"))
-        .and(expect.same(Right(arr(values)), eval(jlvm, program("""{"unique": {"var": "xs"}}"""), data).result))
-        .and(expect.same(Right(True), eval(jlvm, program("""{"intersect": [{"var": "xs"}, {"var": "xs"}]}"""), data).result))
+        // intersect keys both arrays, past the default limit at its weight rate
+        .and(expect.same(Right(arr(values)), eval(jlvm, program("""{"unique": {"var": "xs"}}"""), data, 1L << 25).result))
+        .and(expect.same(Right(True), eval(jlvm, program("""{"intersect": [{"var": "xs"}, {"var": "xs"}]}"""), data, 1L << 25).result))
     )
   }
 
@@ -353,12 +356,14 @@ object MeteringSuite extends IOSuite {
     val other = obj("xs" -> arr(control(13).map(t)))
     val unique = program("""{"unique": {"var": "xs"}}""")
     val intersect = program("""{"intersect": [{"var": "xs"}, {"var": "xs"}]}""")
+    // intersect keys both arrays of 2^13 strings, past the default limit at its weight rate
+    def run(p: Program, data: CanonicalValue) = eval(jlvm, p, data, 1L << 25)
     IO(
       expect
-        .same(Right(arr(colliding(13).map(t))), eval(jlvm, unique, same).result)
-        .and(expect.same(Right(True), eval(jlvm, intersect, same).result))
-        .and(expect.same(eval(jlvm, unique, other).gasUsed, eval(jlvm, unique, same).gasUsed))
-        .and(expect.same(eval(jlvm, intersect, other).gasUsed, eval(jlvm, intersect, same).gasUsed))
+        .same(Right(arr(colliding(13).map(t))), run(unique, same).result)
+        .and(expect.same(Right(True), run(intersect, same).result))
+        .and(expect.same(run(unique, other).gasUsed, run(unique, same).gasUsed))
+        .and(expect.same(run(intersect, other).gasUsed, run(intersect, same).gasUsed))
     )
   }
 
