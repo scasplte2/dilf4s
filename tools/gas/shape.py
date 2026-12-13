@@ -463,10 +463,7 @@ def index(lines):
 def lines(all_cases, shape):
     """The cases file's lines: the anchor, the reference, then the shape's cases, each the export's exactly as the
     shape names it (its name, group and work)."""
-    for unit, line in zip((ANCHOR, REFERENCE), all_cases[:2] + [''] * 2):
-        if identity(line) != unit:
-            raise MismatchedCase(unit.name)
-    units, by_name = all_cases[:2], index(all_cases[2:])
+    units, by_name = checked_units(all_cases), index(all_cases[2:])
     if isinstance(shape, Dedup):
         return units + [row(shape)]
     expected = [e.case for e in shape.expected()]
@@ -480,6 +477,21 @@ def lines(all_cases, shape):
     return units + [by_name[c.name] for c in expected]
 
 
+def checked_units(all_cases):
+    """The export's first two lines, if they are the anchor and the reference exactly (`MismatchedCase` otherwise)."""
+    for unit, line in zip((ANCHOR, REFERENCE), all_cases[:2] + [''] * 2):
+        if identity(line) != unit:
+            raise MismatchedCase(unit.name)
+    return all_cases[:2]
+
+
+def read_lines(path):
+    """A cases file's lines, split on the newline its writer ends each with (`GasRatios`), and on nothing else: a case's
+    JSON may hold any other line separator."""
+    with open(path) as f:
+        return f.read().removesuffix('\n').split('\n')
+
+
 def outcomes(shape):
     """The outcome the check must print for each line of the shape's cases file: the anchor's, the reference's, then
     each case's."""
@@ -487,15 +499,20 @@ def outcomes(shape):
 
 
 def verify(all_cases):
-    """Every suite resolves in this export, every line after the units is a case, and the proofs suite names every case
-    the export holds of a Merkle or trie verification operation."""
-    for suite in Suite:
-        lines(all_cases, Named(suite))
-    proofs, held = {p.value: p for p in Proof}, {e.case.name for e in SUITES[Suite.PROOFS]}
+    """The export, cheap checks first: its anchor and reference; every line after them a case (`MalformedLine`); every
+    suite resolved in it; and every case it holds of a Merkle or trie verification operation named by the proofs
+    suite (`UncoveredCase`)."""
+    checked_units(all_cases)
+    cases = []
     for line in all_cases[2:]:
         case = identity(line)
         if case is None:
             raise MalformedLine(line.split('\t', 1)[0][:64])
+        cases.append(case)
+    for suite in Suite:
+        lines(all_cases, Named(suite))
+    proofs, held = {p.value: p for p in Proof}, {e.case.name for e in SUITES[Suite.PROOFS]}
+    for case in cases:
         proof = proofs.get(case.group)
         if proof is not None and case.name not in held:
             raise UncoveredCase(proof, case.name[:64])
@@ -611,7 +628,8 @@ def selftest():
     refused = [(export[:-1], MissingCase(named)), (export + export[-1:], RepeatedCase(named)),
                (export[:-1] + [line(Case(last.name, '!=', last.work))], MismatchedCase(named)),
                (export[:-1] + [line(Case(last.name, last.group, Work.DECODE_DATA))], MismatchedCase(named)),
-               (export[:-1] + [line(last).rsplit('\t', 1)[0]], MismatchedCase(named)),
+               # a malformed line is refused as such before any suite resolves, whether a suite names it or not
+               (export[:-1] + [line(last).rsplit('\t', 1)[0]], MalformedLine(named)),
                (export[1:], MismatchedCase(ANCHOR.name)), ([export[1], export[0]] + export[2:], MismatchedCase(ANCHOR.name)),
                (export[:1], MismatchedCase(REFERENCE.name)),
                (export + [line(stray)], UncoveredCase(Proof.TRIE_RANGE, stray.name[:64])),
@@ -621,7 +639,9 @@ def selftest():
                # a line that is not a case is refused, so a malformed proof case cannot pass unseen
                (export + [line(stray).rsplit('\t', 1)[0]], MalformedLine(stray.name[:64])),
                (export + [line(stray).rsplit('\t', 1)[0] + '\ttiming'], MalformedLine(stray.name[:64])),
-               (export + [line(stray) + '\tevaluate'], MalformedLine(stray.name[:64]))]
+               (export + [line(stray) + '\tevaluate'], MalformedLine(stray.name[:64])),
+               (export + [line(stray), line(Case('sha256: a selftest line', 'sha256', Work.EVALUATE)).rsplit('\t', 1)[0]],
+                MalformedLine('sha256: a selftest line'))]
     for broken, expected in refused:
         try:
             verify(broken)
@@ -629,6 +649,13 @@ def selftest():
             assert error == expected, f'{error!r} != {expected!r}'
         else:
             raise AssertionError(f'expected {expected!r}')
+    # resolving one suite alone, a case it names that is not seven fields is a mismatch
+    try:
+        lines(export[:-1] + [line(last).rsplit('\t', 1)[0]], Named(Suite.PROOFS))
+    except ShapeError as error:
+        assert error == MismatchedCase(named), repr(error)
+    else:
+        raise AssertionError('expected MismatchedCase')
     assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 27], [
         len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)
@@ -666,15 +693,13 @@ def main(args):
             print(''.join(o.value + '\n' for o in outcomes(parse(args[1]))), end='')
             return
         if len(args) == 2 and args[0] == '--verify':
-            with open(args[1]) as f:
-                verify(f.read().splitlines())
+            verify(read_lines(args[1]))
             print(f'every suite resolves: {", ".join(f"{s.value} {len(SUITES[s])}" for s in Suite)}')
             return
         if len(args) != 3:
             sys.exit(__doc__.split('usage: ')[1])
         shape = parse(args[2])
-        with open(args[0]) as f:
-            out = lines(f.read().splitlines(), shape)
+        out = lines(read_lines(args[0]), shape)
     except ShapeError as error:
         sys.exit(f'refused: {error!r}')
     with open(args[1], 'w') as f:

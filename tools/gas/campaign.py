@@ -318,7 +318,7 @@ def check_rows(j):
     log, cases = os.path.join(j.path, f'{j.backend.value}-check.log'), os.path.join(j.path, 'cases.tsv')
     if j.statuses.get(CHECK, (1, 0))[0] != 0 or not os.path.exists(log) or not os.path.exists(cases):
         return None
-    named = [case_line(line) for line in open(cases).read().splitlines()]
+    named = [case_line(line) for line in shapes.read_lines(cases)]
     rows = [line.split('\t') for line in open(log).read().splitlines()]
     outcomes = {o.value: o for o in shapes.Outcome}
     if None in named or len(rows) != len(named) or any(
@@ -761,7 +761,7 @@ def selftest():
 
         def io_job(name, adjust=6000, group='literalExponent', last_work=works[-1], text=io_text, check=None):
             j = suite_job(name, text, check, spec=io_spec, names=exponents, group=group, work='parse-program', adjust=adjust)
-            lines = open(os.path.join(j.path, 'cases.tsv')).read().splitlines()
+            lines = shapes.read_lines(os.path.join(j.path, 'cases.tsv'))
             with open(os.path.join(j.path, 'cases.tsv'), 'w') as f:
                 f.write('\n'.join(lines[:-1] + [lines[-1].rsplit('\t', 1)[0] + '\t' + last_work]) + '\n')
             return j
