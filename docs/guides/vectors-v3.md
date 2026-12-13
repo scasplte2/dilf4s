@@ -116,8 +116,9 @@ The other 63 added rows are new:
 
 Schedule 2's per-weight rates for walking trees rose (`jlvm.md` §7, "Walks"): `==`, `!=`, `===` and `!==` 1 → 12,
 `in` 1 → 18, `unique` and `intersect` 2 → 24, and `merkle_verify` 8 → 13. In `jlvm_v3.json` the gas of the 294 rows
-that evaluate one of the first seven moved, and of the 35 that evaluate `merkle_verify`. Only their gas changed, except
-in `contract uniswap_v2`'s two rows at and one below its cost, which follow it as their generator measures it: their
-limits are 654034 and 654033 (were 653473 and 653472), and the row one short records the new limit as `available`. In
-`zk_jlvm_v3.json` the statements of the 4 calls that evaluate one of them moved with their `gasUsed` (none evaluates
-`merkle_verify`), and the proved call was proved again under the guest's new key.
+that evaluate one of the first seven moved, and of 35 of the 37 that evaluate `merkle_verify` (an arity refusal and a
+row out of gas at the default limit keep theirs). Only their gas changed, except in `contract uniswap_v2`'s two rows at
+and one below its cost, which follow it as their generator measures it: their limits are 654034 and 654033 (were 653473
+and 653472), and the row one short records the new limit as `available`. In `zk_jlvm_v3.json` the statements of the 4
+calls that evaluate one of them moved with their `gasUsed` (none evaluates `merkle_verify`), and the proved call was
+proved again under the guest's new key.
