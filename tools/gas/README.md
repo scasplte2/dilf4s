@@ -56,10 +56,11 @@ chains and 0.61 for the shuffled tree, on the JVM 0.96 for the chains and 0.20 f
 `trie_range_verify` case of the export, in its order, after the two flat rows: Merkle inclusion and consistency in
 trees of 16 and 65,536 leaves, a present key and a 16-entry prefix and range under keys of 32 to 65,535 bytes, the
 whole trie and its middle half under 32-byte keys at 64, 512 and 2048 entries, and chains of branches along one key.
-`shape.py --verify` checks that every suite's names are in an
-export, each once, and that `proofs` names every case of those operations the export holds. Each suite case names the outcome its check must print (`shape.py --outcomes`): `ok`, or `false`
-for a comparison whose answer is false by design, as a needle's against its near-copies; `job.sh` and
-`campaign.py --confirm` refuse any other.
+`shape.py --verify` checks that every suite's names are in an export, each once, that every line after the anchor and
+the reference is a case, and that `proofs` names every case of those operations the export holds (`pmt_verify`, the
+Poseidon Merkle tree's, is not one of them). Each suite case names the outcome its check must print
+(`shape.py --outcomes`): `ok`, or `false` for a comparison whose answer is false by design, as a needle's against its
+near-copies; `job.sh` and `campaign.py --confirm` refuse any other.
 
 A case's seventh field names the work it times (`GasCases.Work`): an evaluation (`evaluate`), or a node's work on an
 input or a result: a program's text parsed and compiled (`parse-program`), its canonical form decoded and compiled

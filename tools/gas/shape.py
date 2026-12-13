@@ -59,8 +59,8 @@ class Suite(enum.Enum):
 
 
 class Proof(enum.Enum):
-    """A proof-verification operation, as a case's group names it: the proofs suite holds every case of each that the
-    export holds (`verify`)."""
+    """A Merkle or trie verification operation, as a case's group names it: the proofs suite holds every case of each
+    that the export holds (`verify`). `pmt_verify`, the Poseidon Merkle tree's, is not one of them."""
     MERKLE = 'merkle_verify'
     MERKLE_CONSISTENCY = 'merkle_consistency_verify'
     TRIE = 'trie_verify'
@@ -353,7 +353,15 @@ class RepeatedCase(ShapeError):
 
 @dataclass
 class UncoveredCase(ShapeError):
-    """A case of a proof-verification operation the export holds and the proofs suite does not name."""
+    """A case of a Merkle or trie verification operation (`proof`) the export holds and the proofs suite does not
+    name."""
+    proof: Proof
+    name: str
+
+
+@dataclass
+class MalformedLine(ShapeError):
+    """An export line after the anchor and the reference that is not a case: not seven fields, or naming no work."""
     name: str
 
 
@@ -479,14 +487,18 @@ def outcomes(shape):
 
 
 def verify(all_cases):
-    """Every suite resolves in this export, and the proofs suite names every case the export holds of a
-    proof-verification operation."""
+    """Every suite resolves in this export, every line after the units is a case, and the proofs suite names every case
+    the export holds of a Merkle or trie verification operation."""
     for suite in Suite:
         lines(all_cases, Named(suite))
     proofs, held = {p.value: p for p in Proof}, {e.case.name for e in SUITES[Suite.PROOFS]}
-    for case in map(identity, all_cases[2:]):
-        if case is not None and proofs.get(case.group) is not None and case.name not in held:
-            raise UncoveredCase(case.name[:64])
+    for line in all_cases[2:]:
+        case = identity(line)
+        if case is None:
+            raise MalformedLine(line.split('\t', 1)[0][:64])
+        proof = proofs.get(case.group)
+        if proof is not None and case.name not in held:
+            raise UncoveredCase(proof, case.name[:64])
 
 
 def selftest():
@@ -586,11 +598,14 @@ def selftest():
     last = distinct[-1]
     assert last == Case('trie_verify: present, a chain of 256 branches every 255 bytes', 'trie_verify',
                         Work.EVALUATE), last
-    # a case of a proof-verification operation the suite does not name, whatever its place, refuses the export; a case
-    # of another operation does not
+    # a case of a Merkle or trie verification operation the suite does not name, whatever its place, refuses the
+    # export; a case of another operation does not, though its group holds or extends a proof operation's name
     stray = Case('trie_range_verify: the middle 4096 of 8192 entries, 32-byte keys, from the data', 'trie_range_verify',
                  Work.EVALUATE)
-    verify(export + [line(Case('sha256: 8 bytes', 'sha256', Work.EVALUATE))])
+    verify(export + [line(Case('sha256: 8 bytes', 'sha256', Work.EVALUATE)),
+                     line(Case('entries: a selftest map', 'entries', Work.EVALUATE)),
+                     line(Case('pmt_verify: a selftest path', 'pmt_verify', Work.EVALUATE)),
+                     line(Case('merkle_verify_batch: a selftest batch', 'merkle_verify_batch', Work.EVALUATE))])
     # a refusal previews a name in its first 64 characters
     named = last.name[:64]
     refused = [(export[:-1], MissingCase(named)), (export + export[-1:], RepeatedCase(named)),
@@ -599,10 +614,14 @@ def selftest():
                (export[:-1] + [line(last).rsplit('\t', 1)[0]], MismatchedCase(named)),
                (export[1:], MismatchedCase(ANCHOR.name)), ([export[1], export[0]] + export[2:], MismatchedCase(ANCHOR.name)),
                (export[:1], MismatchedCase(REFERENCE.name)),
-               (export + [line(stray)], UncoveredCase(stray.name[:64])),
-               (export[:2] + [line(stray)] + export[2:], UncoveredCase(stray.name[:64])),
+               (export + [line(stray)], UncoveredCase(Proof.TRIE_RANGE, stray.name[:64])),
+               (export[:2] + [line(stray)] + export[2:], UncoveredCase(Proof.TRIE_RANGE, stray.name[:64])),
                (export + [line(Case('merkle_verify: leaf 2 of 4', 'merkle_verify', Work.EVALUATE))],
-                UncoveredCase('merkle_verify: leaf 2 of 4'))]
+                UncoveredCase(Proof.MERKLE, 'merkle_verify: leaf 2 of 4')),
+               # a line that is not a case is refused, so a malformed proof case cannot pass unseen
+               (export + [line(stray).rsplit('\t', 1)[0]], MalformedLine(stray.name[:64])),
+               (export + [line(stray).rsplit('\t', 1)[0] + '\ttiming'], MalformedLine(stray.name[:64])),
+               (export + [line(stray) + '\tevaluate'], MalformedLine(stray.name[:64]))]
     for broken, expected in refused:
         try:
             verify(broken)
