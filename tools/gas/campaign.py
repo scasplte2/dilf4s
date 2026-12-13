@@ -319,7 +319,7 @@ def check_rows(j):
     if j.statuses.get(CHECK, (1, 0))[0] != 0 or not os.path.exists(log) or not os.path.exists(cases):
         return None
     named = [case_line(line) for line in shapes.read_lines(cases)]
-    rows = [line.split('\t') for line in open(log).read().splitlines()]
+    rows = [line.split('\t') for line in shapes.read_lines(log)]
     outcomes = {o.value: o for o in shapes.Outcome}
     if None in named or len(rows) != len(named) or any(
             len(f) != 3 or f[0] != c.name or f[2] not in outcomes or not re.fullmatch(r'-?[0-9]{1,19}', f[1])

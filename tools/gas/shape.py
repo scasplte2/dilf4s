@@ -485,11 +485,16 @@ def checked_units(all_cases):
     return all_cases[:2]
 
 
-def read_lines(path):
+def split_lines(text):
     """A cases file's lines, split on the newline its writer ends each with (`GasRatios`), and on nothing else: a case's
-    JSON may hold any other line separator."""
-    with open(path) as f:
-        return f.read().removesuffix('\n').split('\n')
+    JSON may hold any other line separator, a carriage return included."""
+    return text.removesuffix('\n').split('\n')
+
+
+def read_lines(path):
+    """[split_lines] of a cases file, read as the UTF-8 its writer writes, with no newline translation."""
+    with open(path, encoding='utf-8', newline='') as f:
+        return split_lines(f.read())
 
 
 def outcomes(shape):
@@ -520,6 +525,8 @@ def verify(all_cases):
 
 def selftest():
     """Exact parses, rows and refusals."""
+    assert split_lines('a\tb\n\u2028c\rd\x85e\n') == ['a\tb', '\u2028c\rd\x85e'], split_lines('a\n\u2028c\rd\x85e\n')
+    assert split_lines('a\nb') == ['a', 'b'] and split_lines('a\n\n') == ['a', '']
     assert parse('dedup:int:65536:permuted:unique') == Dedup(Kind.INT, 65536, Order.PERMUTED, Operation.UNIQUE)
     assert parse('suite:io-decode') == Named(Suite.IO_DECODE)
     for shape in (Dedup(Kind.SHORT, 5, Order.REPEATED, Operation.UNIQUE), Named(Suite.ED25519)):
@@ -641,7 +648,9 @@ def selftest():
                (export + [line(stray).rsplit('\t', 1)[0] + '\ttiming'], MalformedLine(stray.name[:64])),
                (export + [line(stray) + '\tevaluate'], MalformedLine(stray.name[:64])),
                (export + [line(stray), line(Case('sha256: a selftest line', 'sha256', Work.EVALUATE)).rsplit('\t', 1)[0]],
-                MalformedLine('sha256: a selftest line'))]
+                MalformedLine('sha256: a selftest line')),
+               # the units are checked before any line's shape
+               ([export[1], export[0]] + export[2:] + [line(stray).rsplit('\t', 1)[0]], MismatchedCase(ANCHOR.name))]
     for broken, expected in refused:
         try:
             verify(broken)
