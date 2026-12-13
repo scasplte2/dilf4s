@@ -21,7 +21,8 @@ that learns that level from the rounds themselves, and `--gross-1` those of the 
 round's collection count (collections between batches); their rows are flagged `gross-2` and `gross-1`.
 
 `--confirm <job directory>` applies the same confirmation to one job and exits 1 unless every planned process is
-priced (job.sh's last step).
+priced (job.sh's last step). A job whose group is `"pricing": "indicative"` instead lists its cases with no accepted
+round as excused, and fails only for a process with no file or a refused one.
 
 usage: campaign.py [--gross-1] [--gross-2] <directory of job directories> [campaign.json]
        | campaign.py --confirm <job directory>
@@ -216,12 +217,13 @@ def steal(job_dir, cpu_label):
             frozenset(p for (after_phase, p, cpu) in rows if after_phase and cpu == cpu_label and (False, p, cpu) in rows))
 
 
-PLANNED = ('mode', 'backend', 'rounds', 'processes', 'heap', 'pricing')
+PLANNED = ('mode', 'backend', 'rounds', 'processes', 'heap')
 
 
 def recorded_pricing(spec):
-    """A job.json's pricing: an earlier job.sh recorded none, and its jobs were all held to every price."""
-    return spec.get('pricing', plan.Pricing.REQUIRED.value)
+    """A job.json's or a planned job's pricing: an earlier job.sh recorded none, and its jobs were all held to every
+    price."""
+    return plan.Pricing(spec.get('pricing', plan.Pricing.REQUIRED.value))
 
 
 def recorded_shape(spec):
@@ -242,16 +244,14 @@ def job(job_dir, planned=None):
         spec = json.loads(read(job_dir, 'job.json'))
         if not isinstance(spec, dict):
             raise MalformedRecord(name, 'job.json', 1)
-        shape = recorded_shape(spec)
+        shape, pricing = recorded_shape(spec), recorded_pricing(spec)
         if planned is not None and (spec.get('id') not in planned or
-                                    any((recorded_pricing(spec) if k == 'pricing' else spec.get(k)) !=
-                                        planned[spec['id']].get(k, plan.Pricing.REQUIRED.value if k == 'pricing' else None)
-                                        for k in PLANNED) or
+                                    any(spec.get(k) != planned[spec['id']].get(k) for k in PLANNED) or
+                                    pricing != recorded_pricing(planned[spec['id']]) or
                                     shape != shapes.parse(planned[spec['id']]['shape'])):
             raise MalformedRecord(name, 'job.json', 1)
         mode, backend = plan.Mode(spec['mode']), plan.Backend(spec['backend'])
         heap, job_id, rounds, processes = int(spec['heap']), str(spec['id']), int(spec['rounds']), int(spec['processes'])
-        pricing = plan.Pricing(recorded_pricing(spec))
     except (KeyError, ValueError, TypeError, AttributeError, shapes.ShapeError) as error:
         raise MalformedRecord(name, 'job.json', 1) from error
     pinned = re.search(r' cpu=(\d+)', read(job_dir, 'environment.txt'))
@@ -823,17 +823,23 @@ def selftest():
             assert confirm(suite_job('suite-indicative-half', spec=dict(loose, processes=2)).path) == 1
         assert printed.getvalue() == (f'{os.path.join(root, "suite-indicative-half", "jvm-2.tsv")}'
                                       f'\t<Unpriced.NO_FILE: \'no-file\'>\n'), printed.getvalue()
-        # a recorded pricing must be the planned one; an earlier job.json without one was held to every price
-        unplanned = suite_job('suite-unplanned-pricing', spec=loose).path
-        try:
-            job(unplanned, {suite['id']: suite})
-        except MalformedRecord as error:
-            assert error == MalformedRecord('suite-unplanned-pricing', 'job.json', 1), error
-        else:
-            raise AssertionError('a pricing other than the planned one must be refused')
-        assert job(write(os.path.join(root, 'suite-unrecorded'), spec=suite, check=(6000, 1000) + (6000,) * len(names),
-                         cases=tuple((n, 'map') for n in names), extra={'jvm-1.tsv': suite_text(names, 'map')}),
-                   {suite['id']: dict(suite, pricing='required')}).pricing == plan.Pricing.REQUIRED
+        # a recorded pricing must be the planned one, and one it names; an earlier job.json without one was held to
+        # every price, so it matches a plan of required jobs and no other
+        def written(name, spec):
+            return write(os.path.join(root, name), spec=spec, check=(6000, 1000) + (6000,) * len(names),
+                         cases=tuple((n, 'map') for n in names), extra={'jvm-1.tsv': suite_text(names, 'map')})
+        unrecorded = written('suite-unrecorded', suite)
+        for name, spec, planned_job in (('suite-unplanned-pricing', loose, suite),
+                                        ('suite-unrecorded-indicative', suite, loose),
+                                        ('suite-unknown-pricing', dict(suite, pricing='optional'), suite)):
+            try:
+                job(written(name, spec), {suite['id']: planned_job})
+            except MalformedRecord as error:
+                assert error == MalformedRecord(name, 'job.json', 1), error
+            else:
+                raise AssertionError(f'{name}: a pricing other than the planned one must be refused')
+        assert job(unrecorded, {suite['id']: dict(suite, pricing='required')}).pricing == plan.Pricing.REQUIRED
+        assert job(unrecorded, {suite['id']: suite}).pricing == plan.Pricing.REQUIRED
         # a measuring job whose check exhausts the heap is a capacity result, and its process is never priced
         for d in os.listdir(root):
             shutil.rmtree(os.path.join(root, d))

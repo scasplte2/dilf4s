@@ -180,7 +180,7 @@ const V2: Readonly<Record<JlvmOp, OpCost>> = {
   in: and(c(70, 18, "Weight"), 1, "Elements"),
   // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the keys'
   // bytes); both arrays for intersect. The rate covers MAX_DEDUP_ELEMENTS, the most an array may hold, and the weight
-  // rate trees at their slowest layout (jlvm.md §7, "Walks")
+  // rate covers trees at their slowest layout (jlvm.md §7, "Walks")
   intersect: and(c(50, 462, "Elements"), 24, "Weight"),
   unique: and(c(60, 711, "Elements"), 24, "Weight"),
   slice: c(120, 7, "Elements"),

@@ -819,16 +819,18 @@ by `GasRatios export`), through the evaluator on the direct driver:
 - **Changing a rate.** A program's gas budget is set against the rates in force, so rates move only on this evidence,
   by these rules:
   1. A rate is raised only when hosted runs show a case above its charge: a converged process, or, on a backend whose
-     processes cannot converge on the case (as the JVM's cannot on level-built trees, whose collections land in the
-     baselines), processes above the charge in two independent runs.
-  2. Every operation whose work walks a value's tree node by node keeps cases in the standard campaign whose trees lie
-     scattered in memory ("Walks" below): a charge sees a value's weight, never where its nodes lie. An operation
-     whose rate is at least ten times the slowest walk measured per unit of weight is exempt: `sigma_verify` walks its
-     proposition at 450 a unit, against at most 26.2 for any walk measured (`resultByte`'s chains).
-  3. A raise covers the highest reading of the case in every hosted run, converged or not, rounded up: not only the
-     latest run's.
+     processes cannot converge on the case (as the JVM's did not on the level-built trees that priced the walks,
+     whose collections land in the baselines), processes above the charge in two independent runs.
+  2. Every operation whose work walks a value's tree node by node keeps cases among `tools/gas/shape.py`'s suites
+     whose trees lie scattered in memory ("Walks" below): a charge sees a value's weight, never where its nodes lie.
+     Operations that share one walk share its cases: `!=`, `===` and `!==` evaluate `==`'s. An operation whose rate is
+     at least ten times the slowest walk measured per unit of weight is exempt: `sigma_verify` walks its proposition
+     at 450 a unit, against at most 26.2 for any walk measured (`resultByte`'s chains).
+  3. A raise covers the highest reading of the case in every hosted run of it, at whatever heap it ran, converged or
+     not, rounded up: not only the latest run's.
   4. A rate is lowered only deliberately, several at once from one campaign, never as a side effect of a run. A lower
-     rate breaks no program; a raised one breaks budgets set under the old one, so the rates err high.
+     rate breaks no program; a raised one breaks budgets set under the old one, so a raise goes to the highest reading
+     (rule 3) and a lowering stops above it.
 
 **The default limit** is 2^24 = 16,777,216 gas, Ethereum's per-transaction cap (EIP-7825): about 70 ms of work on the
 JVM and 140 ms on Rust on the reference machine. Hosts pass their own limit per evaluation.
@@ -1080,15 +1082,18 @@ Schedule v2, inputs and results: `programByte` 208, `dataByte` 49, `inputRationa
 
 **The table.** Every operation's charges in schedule v2 (the charge points above say when each is taken).
 
-**Campaign prices.** The dedup rates (`unique` and `intersect`: per element plus per unit of weight), `min`'s and
+**Campaign prices.** The dedup rates per element (`unique` and `intersect`), `min`'s and
 `max`'s per-operand rate and accumulator charge, `map`'s per-element rate and `ed25519_verify_strict`'s base come from
 the hosted-runner calibration campaigns of 2026-12-02 (the dedup rates: its 2026-12-03 follow-up at 2^21 to 2^23
 integers), at the highest JVM process (the JVM is the higher backend for each), rounded up:
 - `unique`: 2^22 permuted integers, the bound (§2): 710.1 an element, the per-element rate at which the highest JVM
-  process's gas equals the charge, the base unchanged (the weight rate is priced on trees, "Walks" below). The cost per element grows with the
-  array's size: the same figure is 368 at 65,536 integers, 550 at 1,048,575 and 621 at 2^21;
+  process's gas equals the charge with the base unchanged and the weight rate then in force, 2. The cost per element
+  grows with the array's size: the same figure is 368 at 65,536 integers, 550 at 1,048,575 and 621 at 2^21. The
+  weight rate is now 24, priced on trees ("Walks" below); these integers weigh 1 each, so the same rule now gives
+  688.1, and the rate stays 711 until lowered deliberately ("Changing a rate", rule 4);
 - `intersect`: two arrays of 2^22 permuted integers, 461.9 an element over both arrays, by the same rule (288 at
-  65,536 integers each, 444 at 1,048,575 and 433 at 2^21);
+  65,536 integers each, 444 at 1,048,575 and 433 at 2^21); at a weight rate of 24 the rule gives 439.9, and the rate
+  stays 462;
 - `min` and `max`: a spread of 10,000 ones, 52.6 gas an operand for `min` and 52.2 for `max`, net of the baseline that
   reads the array (charged 48.0 an operand before, 53.0 now, on the same basis); a 4096-bit rational accumulator of
   `max` against 999 smaller 4096-bit rationals, 1,436 gas a comparison on average. That case's charge net of its
@@ -1111,17 +1116,20 @@ slowest layout measured (`EqualityCases`' level-built trees, the `layout` suite:
 shuffled), at the highest process of every hosted run of those cases, the JVM being the higher backend:
 - `==`, `!=`, `===`, `!==`: 12 per unit of weight (from 1). Two depth-16 trees, shuffled, measured at most 11.83 times
   their charge at 1 (run 49000598006) and 9.05 (run 49011356928), so 0.99 and 0.75 of the charge at 12; in order,
-  3.63 at 1;
+  4.53 and 3.63 at 1;
 - `in`: 18 per unit of weight (from 1). A depth-14 needle against 16 shuffled copies differing in their last leaf,
-  17.54 and 15.54 at 1, so 0.97 and 0.86 at 18; in order, 7.43 at 1;
-- `unique` and `intersect`: 24 per unit of weight (from 2). Two depth-16 trees, shuffled: `unique` 9.6 and 8.92 times
-  the charge, `intersect` 11.6 and 8.44, so at most 0.97 at 24; in order, at most 4.45 at 2.
+  17.54 and 15.54 at 1, so 0.97 and 0.86 at 18; in order, 8.63 and 7.43 at 1;
+- `unique` and `intersect`: 24 per unit of weight (from 2). Two depth-16 trees, shuffled: `intersect` 11.60 and 8.44
+  times the charge at 2, so 0.97 and 0.70 at 24; `unique` 9.62 and 8.92, so 0.80 and 0.74. `unique`'s own readings
+  give 20; it takes `intersect`'s rate, as both key each element by the same encoding. In order, at most 4.88 at 2.
 
 The JVM processes ran with a 12 GiB heap, not the reference configuration's 4 GiB (at 4 GiB, building those trees
-collects inside the baselines), and none converged, so their readings are indicative; the rates cover the highest of
-them, as "Changing a rate" requires. Rust is lower: at most 1.32, 4.72, 2.17 and 2.86 times the former charges among
-run 49011356928's converged processes. Values without such layouts pay far more than their work: `==` of two arrays of 8000 integers,
-which lie in memory in the order a walk visits them, measured 0.54 of its charge at 1, about 0.05 at 12.
+collects inside the baselines). None of the processes behind these rates converged, so their readings are
+indicative; the rates cover the highest of them, as "Changing a rate" requires. (In run 49011356928, 1 to 3 JVM
+processes converged on four lighter rows, `==` at depth 14 and `in` against one copy, at most 2.30 times the former
+charge.) Rust is lower: among run 49011356928's converged processes, at most 2.08 (`==`, at depth 15), 4.72, 2.17 and
+2.86 times the former charges. Values without such layouts pay far more than their work: `==` of two arrays of 8000
+integers, which lie in memory in the order a walk visits them, measured 0.54 of its charge at 1, about 0.05 at 12.
 
 <!-- gas-table: generated from GasSchedule.V2 by GasTableGen; do not edit -->
 

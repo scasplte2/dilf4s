@@ -29,6 +29,9 @@ import GasCases.GasCase
  * operation's `n` arguments negated instead ([[negated]]: `[!x, !y]` for two, `[![x, y]]` for `unique`'s one), and
  * `adjust` adds the `n` `!`s ([[negatedCost]]): every baseline evaluates to a value, which both harnesses require. The
  * level-built cases all take that form, at depths whose arguments would not need it too, so they share one shape.
+ * The proof operations that commit a value (`merkle_verify`, `trie_verify`, `trie_prefix_verify`, `trie_range_verify`)
+ * are here too, each committing one level-built tree under proofs of it that verify ([[commitments]]): the walk that
+ * hashing a claim takes.
  */
 object EqualityCases {
 

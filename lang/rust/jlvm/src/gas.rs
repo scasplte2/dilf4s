@@ -412,7 +412,7 @@ const fn v2(op: Op) -> OpCost {
         Op::In => c(70, 18, Weight).plus(1, Elements),
         // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
         // keys' bytes); both arrays for intersect. The rate covers MAX_DEDUP_ELEMENTS, the most an array may hold, and
-        // the weight rate trees at their slowest layout (jlvm.md §7, "Walks")
+        // the weight rate covers trees at their slowest layout (jlvm.md §7, "Walks")
         Op::Intersect => c(50, 462, Elements).plus(24, Weight),
         Op::Unique => c(60, 711, Elements).plus(24, Weight),
         Op::Slice => c(120, 7, Elements),

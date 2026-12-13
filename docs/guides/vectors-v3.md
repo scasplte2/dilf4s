@@ -115,8 +115,8 @@ The other 63 added rows are new:
 ## The walk rates
 
 Schedule 2's per-weight rates for walking trees rose (`jlvm.md` §7, "Walks"): `==`, `!=`, `===` and `!==` 1 → 12,
-`in` 1 → 18, and `unique` and `intersect` 2 → 24. In `jlvm_v3.json` the gas of the 292 rows that evaluate one of them
-moved, and nothing else in them changed. `contract uniswap_v2`'s two rows at and one below its cost follow it, as their
-generator measures it: their limits are 654034 and 654033 (were 653473 and 653472). In `zk_jlvm_v3.json` the
-statement of every call that evaluates one of them moved with its `gasUsed`, and the proved call was proved again
-under the guest's new key.
+`in` 1 → 18, and `unique` and `intersect` 2 → 24. In `jlvm_v3.json` the gas of the 294 rows that evaluate one of them
+moved. In 292 nothing else changed; `contract uniswap_v2`'s two rows at and one below its cost follow it, as their
+generator measures it: their limits are 654034 and 654033 (were 653473 and 653472), and the row one short records the
+new limit as `available`. In `zk_jlvm_v3.json` the statements of the 4 calls that evaluate one of them moved with their
+`gasUsed`, and the proved call was proved again under the guest's new key.
