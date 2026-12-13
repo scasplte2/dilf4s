@@ -1139,13 +1139,17 @@ process of every hosted run of those cases, the JVM being the higher backend:
   byte leaves pay the same rate. The trie verifications commit the same claim within their rates: at most 0.95 for
   `trie_verify` (15), 0.80 for `trie_prefix_verify` and 0.87 for `trie_range_verify` (17).
 
+A third run of the `layout` suite at the rates above (run 49142701786) read at most 0.43 (`==`), 0.71 (`in`), 0.42
+(`unique`) and 0.49 (`intersect`) of the charge on the JVM, and at most 0.37 on Rust.
+
 The JVM processes ran with a 12 GiB heap, not the reference configuration's 4 GiB (at 4 GiB, building those trees
-collects inside the baselines). None of the processes behind these rates converged, so their readings are
-indicative; the rates cover the highest of them, as "Changing a rate" requires. (In run 49011356928, 1 to 3 JVM
-processes converged on four lighter rows, `==` at depth 14 and `in` against one copy, at most 2.30 times the former
-charge.) Rust is lower: among run 49011356928's converged processes, at most 2.08 (`==`, at depth 15), 4.72, 2.17 and
-2.86 times the former charges. Values without such layouts pay far more than their work: `==` of two arrays of 8000
-integers, which lie in memory in the order a walk visits them, measured 0.54 of its charge at 1, about 0.05 at 12.
+collects inside the baselines). None of the processes behind these rates converged, so their readings are indicative;
+the rates cover the highest of them, as "Changing a rate" requires. (In run 49011356928, 1 to 3 JVM processes converged
+on four lighter rows, `==` at depth 14 and `in` against one copy, at most 2.30 times the former charge.) Rust is lower:
+among run 49011356928's converged processes, at most 2.08 (`==`, at depth 15), 4.72, 2.17 and 2.86 times the former
+charges; for `merkle_verify` at 8, at most 0.97 of any process and 0.31 converged. Values without such layouts pay far
+more than their work: `==` of two arrays of 8000 integers, which lie in memory in the order a walk visits them, measured
+0.54 of its charge at 1, about 0.05 at 12.
 
 <!-- gas-table: generated from GasSchedule.V2 by GasTableGen; do not edit -->
 
