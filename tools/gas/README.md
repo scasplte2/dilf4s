@@ -61,6 +61,19 @@ takes, which `proofs`' byte-string claims never time. Its JVM jobs are indicativ
 inclusion and consistency in trees of 16 and 65,536 leaves, a present key and a 16-entry prefix and range under keys of
 32 to 65,535 bytes, the whole trie and its middle half under 32-byte keys at 64, 512 and 2048 entries, and chains of
 branches along one key.
+`gathered`, `payload` and `keyed-maps` separate a walk's cost per node from its cost per payload unit (a text's,
+byte string's or key's bytes, a number's limbs past its first), each after the two flat rows. `gathered` times `==`,
+`in` (a needle against one equal copy), `unique` and `intersect` on arrays of 32,768 small integers or 8-character
+texts, one node each, that a program gathers from a source array the data holds by paths, in order or shuffled, as
+`layout`'s trees are built (`==` and `in` 2048 times, `unique` and `intersect` 256), then map trees `{a, b}` of depth
+14 built a level at a time, in order and shuffled (`==` 512 times, `in` against 4 near-copies 256); its JVM jobs are
+indicative, as `layout`'s are. `payload` times the same operations on values read from the data twice: a text and a
+byte string of 65,535 bytes, one node each, and arrays of 64 integers of 33,219 bits and of 64 rationals of about
+23,200-bit parts (`==` and `in` 1024 times, `unique` and `intersect` 512, on the numbers' arrays also element by
+element), one integer of 33,219 bits against another (`==` and `in` 16,384 times), then `merkle_verify` and
+`trie_verify` committing that text (192 times). `keyed-maps` times the equality and dedup suites' flat maps of 16,384 short keys, then the four
+operations on maps of 8192 keys of 1 to 3 characters, each holding `[[1, 1], [1, 1]]` (`==` and `in` 256 times,
+`unique` and `intersect` 128).
 `shape.py --verify` checks that every suite's names are in an export, each once, that every line after the anchor and
 the reference is a case, and that `proofs` or `layout-proofs` names every case of those operations the export holds
 (`pmt_verify`, the Poseidon Merkle tree's, is not one of them). Each suite case names the outcome its check must print

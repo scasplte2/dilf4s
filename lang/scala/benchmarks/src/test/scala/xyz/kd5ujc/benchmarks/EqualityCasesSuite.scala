@@ -8,7 +8,7 @@ import xyz.kd5ujc.jlvm.{Compiled, Jlvm, JlvmError, JsonSurface, Parser}
 
 import weaver.SimpleIOSuite
 
-import EqualityCases.{Layout, LevelBuilt}
+import EqualityCases.{Gathered, Layout, LevelBuilt, Scalars}
 import GasCases.{GasCase, Work}
 import GasRatios.{Shown, Task}
 
@@ -273,11 +273,11 @@ object EqualityCasesSuite extends SimpleIOSuite {
         }
         .map { (baselines, got) =>
           expect
-            .same(75, EqualityCases.all.size)
+            .same(123, EqualityCases.all.size)
             .and(expect.same(EqualityCases.all.map(_.name -> Some(Shown.Ok)), baselines))
             .and(expect.same(Right(expected), got))
             // each an evaluation of the operation it names, over plain data: no deduplication recipe
-            .and(expect.same(List.fill(75)(Work.Evaluate), EqualityCases.all.map(_.work)))
+            .and(expect.same(List.fill(123)(Work.Evaluate), EqualityCases.all.map(_.work)))
             .and(expect.same(Nil, EqualityCases.all.filter(c => DedupInputs.isRecipe(c.data)).map(_.name)))
         }
     }
@@ -408,6 +408,54 @@ object EqualityCasesSuite extends SimpleIOSuite {
             name -> last.map(l => (ranges, layout, Some(l), l))
         }
         expect.same(28, all.size).and(expect.same(wanted, got))
+    }
+  }
+
+  test("each gathered case: its arrays its sources' scalars in its paths' order, in order exactly or shuffled, its value exact") {
+    val n = 32768
+    val byName = EqualityCases.all.map(c => c.name -> c).toMap
+    val yes: Outcome = Right(CanonicalValue.CBool(true))
+    // each operation, and its value given the array gathered: unique's is the array itself, its scalars being distinct
+    val ops: List[(String, Int, Outcome => Outcome)] = List(
+      ("==: x and y, arrays", 2048, _ => yes),
+      ("in: x in [y], arrays", 2048, _ => yes),
+      ("unique: x, an array", 256, identity),
+      ("intersect: x in y, arrays", 256, _ => yes)
+    )
+    val all = for {
+      scalars              <- Scalars.values.toList
+      how                  <- Layout.values.toList
+      (what, times, value) <- ops
+    } yield (s"$what of 32,768 ${scalars.what} gathered ${how.how}, $times times", value, scalars, how)
+    // the source's elements in the paths' order, the place of each source element, and the program's value
+    type Gotten = Option[Either[JlvmError | CanonicalError, (Outcome, Outcome, Vector[Int], Outcome)]]
+    Jlvm.load[IO].map { jlvm =>
+      def run(program: String, data: CanonicalValue): Outcome =
+        Parser.parse(program).flatMap(Compiled(_)).flatMap(p => jlvm.evaluate(p, data, Map.empty, GasRatios.unlimited).result)
+      val got: List[(String, Gotten)] = all.map {
+        case (name, _, _, how) =>
+          name -> byName.get(name).map { c =>
+            val g = Gathered(n, how)
+            JsonSurface
+              .parse(c.data)
+              .map(data => (run(g.build("sx").noSpaces, data), run(g.build("sy").noSpaces, data), g.order, run(c.program, data)))
+          }
+      }
+      val wanted: List[(String, Gotten)] = all.map {
+        case (name, value, scalars, how) =>
+          val order = how match {
+            case Layout.InOrder  => Vector.range(0, n)
+            case Layout.Shuffled => Gathered(n, how).order
+          }
+          val gathered: Outcome = JsonSurface.parse(order.map(scalars.element).mkString("[", ",", "]"))
+          name -> Some(Right((gathered, gathered, order, value(gathered))))
+      }
+      val shuffled = Gathered(n, Layout.Shuffled).order
+      expect
+        .same(16, all.size)
+        .and(expect.same(wanted, got))
+        .and(expect.same(Vector.range(0, n), shuffled.sorted))
+        .and(expect.same(0, shuffled.zipWithIndex.count((i, p) => i == p)))
     }
   }
 }

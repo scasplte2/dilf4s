@@ -331,7 +331,20 @@ object EqualityCases {
 
     /** The tree, built from the lowest level the data holds at `from`. */
     def build(from: String): Json = call("reduce", v("levels"), levelBody, v(from))
+
+    /** The lowest level as maps: `{a: 1, b: 1}`, but `lastLeaf` where the last leaf a walk meets lies. */
+    def lowestMaps(lastLeaf: String = MapLeaf): String = list(Vector.fill(1 << (depth - 1))(MapLeaf).updated(last, lastLeaf))
+
+    /** The tree as maps `{a: child i, b: child j}`, built from the lowest level of maps the data holds at `from`. */
+    def buildMaps(from: String): Json = call("reduce", v("levels"), mapLevelBody, v(from))
   }
+
+  /** A level-built map tree's lowest node. */
+  private val MapLeaf = """{"a":1,"b":1}"""
+
+  /** Each parent of a level `[[i, j], ...]` as `{a: child i, b: child j}`: a map's walk meets `a`, then `b`. */
+  private val mapLevelBody: Json =
+    call("map", v("$current"), Json.obj("a" -> Json.obj("var" -> v("$current.0")), "b" -> Json.obj("var" -> v("$current.1"))))
 
   /**
    * How a level-built case evaluates its operation `times` times over trees built once. [[Kept]] maps over them and
@@ -614,5 +627,219 @@ object EqualityCases {
     }
   }
 
-  lazy val all: List[GasCase] = equality ++ membership ++ deduplication ++ layouts ++ commitments
+  // ---------------------------------------------------------------- nodes against payload units
+
+  /**
+   * An array of `n` scalars a program gathers from a source array the data holds, reading each element by a path, in
+   * `layout`'s order, as [[LevelBuilt]] takes a tree's children: in order, its elements lie side by side as the source's
+   * do; shuffled, a walk meets them in an order unrelated to where they lie. Each array is gathered from a source of
+   * its own, so none shares an element with another.
+   */
+  private[benchmarks] final case class Gathered(n: Int, layout: Layout) {
+
+    /** The source index of each element, in the array's order. */
+    def order: Vector[Int] = layout.order(n)
+
+    /** The data's `paths`: one level of paths into the source, in the array's order. */
+    def paths: String = list(List(list(order.map(i => text(s"$$accumulator.$i")))))
+
+    /** The array, gathered from the source the data holds at `from`. */
+    def build(from: String): Json =
+      call("reduce", v("paths"), call("map", v("$current"), Json.obj("var" -> v("$current"))), v(from))
+  }
+
+  /** The scalars a [[Gathered]] array holds, each distinct: small integers, or texts of 8 characters. */
+  private[benchmarks] enum Scalars(val what: String) {
+    case Integers extends Scalars("small integers")
+    case Texts extends Scalars("8-character texts")
+
+    /** The source's `i`th scalar, as JSON text. */
+    def element(i: Int): String = this match {
+      case Integers => (1000000 + i).toString
+      case Texts    => text(f"t$i%07d")
+    }
+
+    /** The source array of `n` of them, as JSON text. */
+    def source(n: Int): String = list((0 until n).map(element))
+  }
+
+  /**
+   * Arrays of 32,768 scalars, small integers or 8-character texts, gathered in order and shuffled ([[Gathered]]), under
+   * `==`, `in` (a needle against one equal copy), `unique` and `intersect`: each element is one node, so a node unit
+   * charges them as Weight does for the integers, and the texts' bytes are payload. Shuffled, does a scalar leaf cost
+   * as a container node does? Each operation is evaluated over arrays the baseline gathers too, as often as the layout
+   * rows' trees of about as many nodes, more for the walks, whose flat elements are cheaper to visit than to gather.
+   */
+  private lazy val scattered: List[GasCase] = {
+    val n = 32768
+    val (walks, deduplications) = (2048, 256)
+    for {
+      scalars <- Scalars.values.toList
+      layout  <- Layout.values.toList
+      c <- {
+        val g = Gathered(n, layout)
+        val what = s"of 32,768 ${scalars.what} gathered ${layout.how}"
+        val built = List("x" -> g.build("sx"), "y" -> g.build("sy"))
+        val data = obj("sx" -> scalars.source(n), "sy" -> scalars.source(n), "paths" -> g.paths)
+        def over(name: String, op: String, times: Int, args: Json*) =
+          overLevelBuilt(s"$op: $name, $times times", op, built, data, Repeated.Last(times), args*)
+        List(
+          over(s"x and y, arrays $what", "==", walks, v("$x"), v("$y")),
+          over(s"x in [y], arrays $what", "in", walks, v("$x"), Json.arr(v("$y"))),
+          over(s"x, an array $what", "unique", deduplications, v("$x")),
+          over(s"x in y, arrays $what", "intersect", deduplications, v("$x"), v("$y"))
+        )
+      }
+    } yield c
+  } ++ mapLayouts
+
+  /**
+   * Map trees `{a, b}` of depth 14 built a level at a time ([[LevelBuilt]]), in order and shuffled, as the layout rows'
+   * arrays are: `==` 512 times, and `in`, a needle against 4 near-copies differing in the last leaf a walk meets, 256
+   * times. Each map node holds two one-byte keys, payload in Weight that the map walk compares.
+   */
+  private lazy val mapLayouts: List[GasCase] = Layout.values.toList.flatMap { layout =>
+    val t = LevelBuilt(14, layout)
+    val trees = s"map trees {a, b} of depth 14 built a level at a time, children taken ${layout.how}"
+    val haystack = (1 to 4).map(i => s"c$i")
+    List(
+      overLevelBuilt(
+        s"==: $trees, compared 512 times",
+        "==",
+        List("x" -> t.buildMaps("lx"), "y" -> t.buildMaps("ly")),
+        obj("lx" -> t.lowestMaps(), "ly"   -> t.lowestMaps(), "levels" -> t.levels),
+        Repeated.Last(512),
+        v("$x"),
+        v("$y")
+      ),
+      overLevelBuilt(
+        s"in: ${trees.replaceFirst("trees", "tree")}, against 4 copies differing in the last leaf, 256 times",
+        "in",
+        ("x" -> t.buildMaps("lx")) :: haystack.map(c => c -> t.buildMaps(s"l$c")).toList,
+        obj((("lx" -> t.lowestMaps()) +: haystack.map(c => s"l$c" -> t.lowestMaps("""{"a":1,"b":2}""")) :+ ("levels" -> t.levels))*),
+        Repeated.Last(256),
+        v("$x"),
+        Json.fromValues(haystack.map(c => v("$" + c)))
+      )
+    )
+  }
+
+  /** A rational's decimal text: `p / 5^k`, which terminates after `k` digits. */
+  private def overFive(p: BigInt, k: Int): String = new java.math.BigDecimal((p << k).bigInteger, k).toPlainString
+
+  /**
+   * Values whose weight is nearly all payload, each read from the data twice (equal, unshared): a text and a byte
+   * string of 65,535 bytes (one node each), and arrays of 64 integers of 33,219 bits (`MAX_INTEGER_BITS`, 520 units a
+   * node) and of 64 rationals whose parts are about 23,200 bits (726 units a node, the widest that still write as a
+   * terminating decimal of at most 10,000 digits). Under `==`, `in` (a needle against one equal copy), `unique` and
+   * `intersect`, each evaluated as often as puts its charge near the layout rows'; the numbers' arrays are also
+   * deduplicated element by element, and one integer of 33,219 bits is compared with another directly. A node unit
+   * charges these a node for each value; Weight charges their bytes and limbs.
+   */
+  private lazy val payloads: List[GasCase] = {
+    val k = 9990
+    // each value, and whether it is an array of numbers, which `unique` and `intersect` also key element by element
+    val values = List(
+      ("texts of 65,535 bytes", text("h" * 65535), false),
+      ("byte strings of 65,535 bytes", text("0x" + "a5" * 65535), false),
+      ("arrays of 64 integers of 33,219 bits", list((1 to 64).map(i => GasCases.word(33219, 7000 + i).toString)), true),
+      (s"arrays of 64 rationals of 23,201 bits over 5^$k", list((1 to 64).map(i => overFive(GasCases.word(23201, 8000 + i), k))), true)
+    )
+    val built = List("x" -> v("a0"), "y" -> v("a1"))
+    def over(data: String)(name: String, op: String, times: Int, args: Json*) =
+      overLevelBuilt(s"$op: data $name, unshared, $times times", op, built, data, Repeated.Last(times), args*)
+    val wide = GasCases.word(33219, 7001).toString
+    values.flatMap { (what, value, numbers) =>
+      def at(name: String, op: String, times: Int, args: Json*) = over(obj("a0" -> value, "a1" -> value))(name, op, times, args*)
+      List(
+        at(what, "==", 1024, v("$x"), v("$y")),
+        at(s"x in [y], $what", "in", 1024, v("$x"), Json.arr(v("$y"))),
+        at(s"[x, y], $what", "unique", 512, Json.arr(v("$x"), v("$y"))),
+        at(s"[x] in [y], $what", "intersect", 512, Json.arr(v("$x")), Json.arr(v("$y")))
+      ) ++ List(
+        // the numbers' arrays element by element: each number its own key
+        at(s"x, ${what.replaceFirst("arrays", "an array")}", "unique", 512, v("$x")),
+        at(s"x in y, $what", "intersect", 512, v("$x"), v("$y"))
+      ).filter(_ => numbers)
+    } ++ {
+      // one integer of 33,219 bits against another, directly
+      def at(name: String, op: String, times: Int, args: Json*) = over(obj("a0" -> wide, "a1" -> wide))(name, op, times, args*)
+      List(
+        at("integers of 33,219 bits", "==", 16384, v("$x"), v("$y")),
+        at("x in [y], integers of 33,219 bits", "in", 16384, v("$x"), Json.arr(v("$y")))
+      )
+    }
+  }
+
+  /**
+   * `merkle_verify` and `trie_verify` committing a text of 65,535 bytes, one node of payload, as [[commitments]] commit
+   * a level-built tree: leaf 2 of 16, and the value of the sixth of 16 entries under 32-byte keys from hashing, each
+   * under a proof that verifies, evaluated 192 times.
+   */
+  private lazy val payloadCommitments: List[GasCase] = {
+    val n = 192
+    val long = "h" * 65535
+    val claim = fixture(JsonSurface.parse(text(long)))
+    val merkle = fixture(
+      MerkleTree.fromLeaves[Sha256, CanonicalValue](List.tabulate(16)(i => if (i == 2) claim else CBytes(ByteVector.fromInt(i))))
+    )
+    val head = fixture(CanonicalValue.map(Vector("root" -> CBytes(merkle.root.bytes), "size" -> fixture(CanonicalValue.int(16)))))
+    val inclusion = fixture(merkle.inclusionProof(2L).flatMap(MerkleCodec.encodeInclusion(_)))
+    val keys = List.tabulate(16)(i => Hasher[Sha256].digest(ByteVector.fromInt(i)).bytes).sortBy(_.toHex)
+    val key = keys(5)
+    val trie = fixture(
+      Trie.fromEntries[Sha256](
+        fixture(KeyMode.variable(65535)),
+        keys.zipWithIndex.map((k, i) => k -> (if (k == key) hashed(claim) else hashed(CBytes(ByteVector.fromInt(i)))))
+      )
+    )
+    val present = fixture(trie.prove(List(key)).flatMap(TrieProofs.encode(_)))
+    val built = List("x" -> v("text"))
+    def data(fields: (String, CanonicalValue)*) =
+      obj((("text" -> text(long)) +: fields.map((k, value) => k -> rendered(value)))*)
+    def committed(op: Op, what: String, data: String, args: Json*) =
+      overLevelBuilt(s"${op.wire}: $what a text of 65,535 bytes from the data, $n times", op.wire, built, data, Repeated.Last(n), args*)
+    List(
+      committed(Op.MerkleVerify, "leaf 2 of 16,", data("head" -> head, "proof" -> inclusion), v("head"), v("$x"), v("proof")),
+      committed(
+        Op.TrieVerify,
+        "present, 32-byte keys, its value",
+        data(
+          "mode"    -> fixture(CanonicalValue.map(Vector("variable" -> fixture(CanonicalValue.int(65535))))),
+          "root"    -> CBytes(trie.root.bytes),
+          "key"     -> CBytes(key),
+          "present" -> present
+        ),
+        v("mode"),
+        v("root"),
+        v("key"),
+        v("$x"),
+        v("present")
+      )
+    )
+  }
+
+  /**
+   * Maps of 8192 keys of 1 to 3 characters ([[keys]]), each key's value `[[1, 1], [1, 1]]`, read from the data twice
+   * (equal, unshared): 65,537 nodes, and 20,608 bytes of keys that Weight counts as payload and the map walk compares.
+   * Under `==`, `in` (a needle against one equal copy), `unique` and `intersect`.
+   */
+  private lazy val keyedMaps: List[GasCase] = {
+    val nested = keys(8192).map(_ -> "[[1,1],[1,1]]")
+    val m = obj(nested*)
+    val what = "maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]]"
+    val built = List("x" -> v("a0"), "y" -> v("a1"))
+    val data = obj("a0" -> m, "a1" -> m)
+    def over(name: String, op: String, times: Int, args: Json*) =
+      overLevelBuilt(s"$op: data $name, unshared, $times times", op, built, data, Repeated.Last(times), args*)
+    List(
+      over(what, "==", 256, v("$x"), v("$y")),
+      over(s"x in [y], $what", "in", 256, v("$x"), Json.arr(v("$y"))),
+      over(s"[x, y], $what", "unique", 128, Json.arr(v("$x"), v("$y"))),
+      over(s"[x] in [y], $what", "intersect", 128, Json.arr(v("$x")), Json.arr(v("$y")))
+    )
+  }
+
+  lazy val all: List[GasCase] =
+    equality ++ membership ++ deduplication ++ layouts ++ commitments ++ scattered ++ payloads ++ payloadCommitments ++ keyedMaps
 }
