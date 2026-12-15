@@ -249,6 +249,114 @@ object EqualityCasesSuite extends SimpleIOSuite {
         43392L,
         433483584L,
         Ok
+      ),
+      ("==: x and y, arrays of 32,768 small integers gathered in a shuffled order, 2048 times", "==", 167936L, 1610764288L, Ok),
+      ("in: x in [y], arrays of 32,768 small integers gathered in a shuffled order, 2048 times", "in", 167936L, 2483283968L, Ok),
+      ("unique: x, an array of 32,768 small integers gathered in a shuffled order, 256 times", "unique", 11776L, 6165648384L, Ok),
+      ("intersect: x in y, arrays of 32,768 small integers gathered in a shuffled order, 256 times", "intersect", 20992L, 8153752064L, Ok),
+      ("==: x and y, arrays of 32,768 small integers gathered in order, 2048 times", "==", 167936L, 1610764288L, Ok),
+      ("in: x in [y], arrays of 32,768 small integers gathered in order, 2048 times", "in", 167936L, 2483283968L, Ok),
+      ("unique: x, an array of 32,768 small integers gathered in order, 256 times", "unique", 11776L, 6165648384L, Ok),
+      ("intersect: x in y, arrays of 32,768 small integers gathered in order, 256 times", "intersect", 20992L, 8153752064L, Ok),
+      ("==: x and y, arrays of 32,768 8-character texts gathered in a shuffled order, 2048 times", "==", 167936L, 14495666176L, Ok),
+      ("in: x in [y], arrays of 32,768 8-character texts gathered in a shuffled order, 2048 times", "in", 167936L, 21810636800L, Ok),
+      ("unique: x, an array of 32,768 8-character texts gathered in a shuffled order, 256 times", "unique", 11776L, 7776261120L, Ok),
+      (
+        "intersect: x in y, arrays of 32,768 8-character texts gathered in a shuffled order, 256 times",
+        "intersect",
+        20992L,
+        11374977536L,
+        Ok
+      ),
+      ("==: x and y, arrays of 32,768 8-character texts gathered in order, 2048 times", "==", 167936L, 14495666176L, Ok),
+      ("in: x in [y], arrays of 32,768 8-character texts gathered in order, 2048 times", "in", 167936L, 21810636800L, Ok),
+      ("unique: x, an array of 32,768 8-character texts gathered in order, 256 times", "unique", 11776L, 7776261120L, Ok),
+      ("intersect: x in y, arrays of 32,768 8-character texts gathered in order, 256 times", "intersect", 20992L, 11374977536L, Ok),
+      (
+        "==: map trees {a, b} of depth 14 built a level at a time, children taken in a shuffled order, compared 512 times",
+        "==",
+        41984L,
+        1207936000L,
+        Ok
+      ),
+      (
+        "in: map tree {a, b} of depth 14 built a level at a time, children taken in a shuffled order, against 4 copies differing in the last leaf, 256 times",
+        "in",
+        20992L,
+        2264855808L,
+        False
+      ),
+      (
+        "==: map trees {a, b} of depth 14 built a level at a time, children taken in order, compared 512 times",
+        "==",
+        41984L,
+        1207936000L,
+        Ok
+      ),
+      (
+        "in: map tree {a, b} of depth 14 built a level at a time, children taken in order, against 4 copies differing in the last leaf, 256 times",
+        "in",
+        20992L,
+        2264855808L,
+        False
+      ),
+      ("==: data texts of 65,535 bytes, unshared, 1024 times", "==", 83968L, 1610663936L, Ok),
+      ("in: data x in [y], texts of 65,535 bytes, unshared, 1024 times", "in", 83968L, 2416011264L, Ok),
+      ("unique: data [x, y], texts of 65,535 bytes, unshared, 512 times", "unique", 23552L, 1611383808L, Ok),
+      ("intersect: data [x] in [y], texts of 65,535 bytes, unshared, 512 times", "intersect", 41984L, 1611136000L, Ok),
+      ("==: data byte strings of 65,535 bytes, unshared, 1024 times", "==", 83968L, 1610663936L, Ok),
+      ("in: data x in [y], byte strings of 65,535 bytes, unshared, 1024 times", "in", 83968L, 2416011264L, Ok),
+      ("unique: data [x, y], byte strings of 65,535 bytes, unshared, 512 times", "unique", 23552L, 1611383808L, Ok),
+      ("intersect: data [x] in [y], byte strings of 65,535 bytes, unshared, 512 times", "intersect", 41984L, 1611136000L, Ok),
+      ("==: data arrays of 64 integers of 33,219 bits, unshared, 1024 times", "==", 83968L, 817965056L, Ok),
+      ("in: data x in [y], arrays of 64 integers of 33,219 bits, unshared, 1024 times", "in", 83968L, 1227027456L, Ok),
+      ("unique: data [x, y], arrays of 64 integers of 33,219 bits, unshared, 512 times", "unique", 23552L, 818684928L, Ok),
+      ("intersect: data [x] in [y], arrays of 64 integers of 33,219 bits, unshared, 512 times", "intersect", 41984L, 818437120L, Ok),
+      ("unique: data x, an array of 64 integers of 33,219 bits, unshared, 512 times", "unique", 23552L, 432285696L, Ok),
+      ("intersect: data x in y, arrays of 64 integers of 33,219 bits, unshared, 512 times", "intersect", 41984L, 848217088L, Ok),
+      ("==: data arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 1024 times", "==", 83968L, 1141975040L, Ok),
+      ("in: data x in [y], arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 1024 times", "in", 83968L, 1713042432L, Ok),
+      ("unique: data [x, y], arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times", "unique", 23552L, 1142694912L, Ok),
+      (
+        "intersect: data [x] in [y], arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times",
+        "intersect",
+        41984L,
+        1142447104L,
+        Ok
+      ),
+      ("unique: data x, an array of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times", "unique", 23552L, 594290688L, Ok),
+      (
+        "intersect: data x in y, arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times",
+        "intersect",
+        41984L,
+        1172227072L,
+        Ok
+      ),
+      ("==: data integers of 33,219 bits, unshared, 16384 times", "==", 1343488L, 205291520L, Ok),
+      ("in: data x in [y], integers of 33,219 bits, unshared, 16384 times", "in", 1343488L, 308183040L, Ok),
+      ("merkle_verify: leaf 2 of 16, a text of 65,535 bytes from the data, 192 times", "merkle_verify", 22656L, 164261568L, Ok),
+      (
+        "trie_verify: present, 32-byte keys, its value a text of 65,535 bytes from the data, 192 times",
+        "trie_verify",
+        36480L,
+        189994560L,
+        Ok
+      ),
+      ("==: data maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 256 times", "==", 20992L, 529287680L, Ok),
+      ("in: data x in [y], maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 256 times", "in", 20992L, 796032256L, Ok),
+      (
+        "unique: data [x, y], maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 128 times",
+        "unique",
+        5888L,
+        529467648L,
+        Ok
+      ),
+      (
+        "intersect: data [x] in [y], maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 128 times",
+        "intersect",
+        10496L,
+        529405696L,
+        Ok
       )
     )
   }
@@ -351,7 +459,8 @@ object EqualityCasesSuite extends SimpleIOSuite {
   ) {
     // every level-built case: the evaluations and the two encoded trees, by name, with its trees' depth and layout
     val all: List[(String, Int, Layout)] = Layout.values.toList.flatMap { how =>
-      (levelBuilt(how).map((name, d, _, _) => name -> d) :+ (s"encode result: ${built(17, how, "a binary tree")}" -> 17))
+      (levelBuilt(how).map((name, d, _, _) => name -> d) ++ mapTrees(how).map((name, _, _) => name -> 14) :+
+      (s"encode result: ${built(17, how, "a binary tree")}" -> 17))
         .map((name, d) => (name, d, how))
     }
     val prefix = "$accumulator."
@@ -407,7 +516,46 @@ object EqualityCasesSuite extends SimpleIOSuite {
             }
             name -> last.map(l => (ranges, layout, Some(l), l))
         }
-        expect.same(28, all.size).and(expect.same(wanted, got))
+        expect.same(32, all.size).and(expect.same(wanted, got))
+    }
+  }
+
+  /** A map tree `{a, b}` of depth `d` over `1`, as JSON text; `near` its last leaf `2`, the last a walk meets. */
+  private def mapTree(d: Int, near: Boolean = false): String =
+    if (d == 0) if (near) "2" else "1" else s"""{"a":${mapTree(d - 1)},"b":${mapTree(d - 1, near)}}"""
+
+  /** Each level-built map case laid out `how`: its name, each lowest level its data holds and its tree, and its value. */
+  private def mapTrees(how: Layout): List[(String, List[(String, String)], Outcome)] = {
+    val trees = built(14, how, "map trees {a, b}")
+    List(
+      (s"==: $trees, compared 512 times", List("lx" -> mapTree(14), "ly" -> mapTree(14)), Right(CanonicalValue.CBool(true))),
+      (
+        s"in: ${built(14, how, "map tree {a, b}")}, against 4 copies differing in the last leaf, 256 times",
+        ("lx" -> mapTree(14)) :: (1 to 4).toList.map(i => s"lc$i" -> mapTree(14, near = true)),
+        Right(CanonicalValue.CBool(false))
+      )
+    )
+  }
+
+  test("each level-built map case: its trees the data's map trees, wrapped once, its near-copies differing in the last leaf alone") {
+    type Evaluated = Option[Either[JlvmError, (List[(String, Outcome)], Outcome)]]
+    val byName = EqualityCases.all.map(c => c.name -> c).toMap
+    Jlvm.load[IO].map { jlvm =>
+      def run(program: String, data: CanonicalValue): Outcome =
+        Parser.parse(program).flatMap(Compiled(_)).flatMap(p => jlvm.evaluate(p, data, Map.empty, GasRatios.unlimited).result)
+      val all = Layout.values.toList.flatMap(how => mapTrees(how).map((name, lowest, value) => (name, LevelBuilt(14, how), lowest, value)))
+      val got: List[(String, Evaluated)] = all.map {
+        case (name, tree, lowest, _) =>
+          name -> byName.get(name).map { c =>
+            JsonSurface
+              .parse(c.data)
+              .map(data => (lowest.map((from, _) => from -> run(tree.buildMaps(from).noSpaces, data)), run(c.program, data)))
+          }
+      }
+      val wanted: List[(String, Evaluated)] = all.map {
+        case (name, _, lowest, value) => name -> Some(Right((lowest.map((from, t) => from -> wrapped(t)), value)))
+      }
+      expect.same(4, all.size).and(expect.same(wanted, got))
     }
   }
 
