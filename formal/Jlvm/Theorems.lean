@@ -99,9 +99,26 @@ theorem gas_within_limit_text (program data : String) (env : List (String × Val
       exact hlim ▸ hoog q a m rfl
   · exact ⟨Nat.zero_le _, fun q a he => by cases he⟩
 
+/-- **Theorem 3 (node count).** A value's node count is its weight with every payload term removed (`Value.nodes`,
+`Value.payload`). Every value is at least one node and weighs at least its node count. Its weight is its node count
+plus its payload units, added as weights add, saturating at `2^63 - 1`, and exactly that sum below the saturation
+point. An array's or map's node count is the saturating sum, from 1, of its parts' counts, as its weight is. No charge
+reads the node count. -/
+theorem node_count :
+    (∀ v : Value, 1 ≤ v.nodes) ∧
+    (∀ v : Value, v.nodes ≤ v.weight) ∧
+    (∀ v : Value, v.weight = min (v.nodes + v.payload) satMax) ∧
+    (∀ v : Value, v.weight < satMax → v.weight = v.nodes + v.payload) ∧
+    (∀ xs : List Value, (Value.arr xs).nodes = xs.foldl (fun n x => min (n + x.nodes) satMax) 1) ∧
+    (∀ es : List (String × Value),
+      (Value.map es).nodes = es.foldl (fun n e => min (n + (1 + e.2.nodes)) satMax) 1) :=
+  ⟨Value.one_le_nodes, Value.nodes_le_weight, Value.weight_eq_sat_nodes_add_payload,
+    Value.weight_eq_nodes_add_payload, Value.nodes_arr, Value.nodes_map⟩
+
 end Jlvm
 
 -- No `sorry` and no axiom beyond Lean's standard ones (propext, Classical.choice, Quot.sound): CI checks this output.
 #print axioms Jlvm.gas_within_limit
 #print axioms Jlvm.steps_bounded_by_gas
 #print axioms Jlvm.gas_within_limit_text
+#print axioms Jlvm.node_count
