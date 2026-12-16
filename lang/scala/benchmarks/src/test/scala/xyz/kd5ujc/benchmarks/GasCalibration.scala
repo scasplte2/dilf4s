@@ -177,15 +177,25 @@ object GasCalibration extends IOApp {
       n + l * l
     }
 
+  private def shownTerm(t: CalibrationFit.Term): String = t match {
+    case CalibrationFit.Term.Sized(rate, _, _) => rate.unit.toString
+    case _: CalibrationFit.Term.Searched       => "search"
+    case _: CalibrationFit.Term.Merged         => "merge"
+  }
+
   /** The case's fit ([[CalibrationFit]]): a slope only for the one term whose units differ between its sizes. */
   private def fit(jlvm: Jlvm, c: Case): IO[String] =
     (opTime(jlvm, c.op, c.small), opTime(jlvm, c.op, c.large)).mapN { (ts, tl) =>
       val cost = schedule.cost(c.op)
       val shown = CalibrationFit.fit(CalibrationFit.terms(cost, c.small, c.large), ts, tl, Rate) match {
         case Fit.Flat(base) => f"flat    c(${math.round(base)}%7d)"
-        case Fit.Slope(term, base, per) =>
-          f"suggest c(${math.round(base)}%7d, ${math.round(per)}%5d, ${term.rate.unit}%-8s) now ${term.rate.perUnit.value}%4d"
-        case Fit.Underdetermined(varying) => s"underdetermined: ${varying.map(_.rate.unit).mkString(", ")} vary together"
+        case Fit.Slope(CalibrationFit.Term.Sized(rate, _, _), base, per) =>
+          f"suggest c(${math.round(base)}%7d, ${math.round(per)}%5d, ${rate.unit}%-8s) now ${rate.perUnit.value}%4d"
+        case Fit.Slope(CalibrationFit.Term.Searched(s, _, _), base, per) =>
+          f"search  c(${math.round(base)}%7d) at ${per}%.2f a scheduled gas: now ${s.perLevel.value} a level, ${s.perBlock.value} a block"
+        case Fit.Slope(CalibrationFit.Term.Merged(m, _, _), base, per) =>
+          f"merge   c(${math.round(base)}%7d) at ${per}%.2f a scheduled gas: now ${m.perLevel.value} a level, ${m.perBlock.value} a block"
+        case Fit.Underdetermined(varying) => s"underdetermined: ${varying.map(shownTerm).mkString(", ")} vary together"
       }
       f"${c.op.wire}%-12s $shown, base now ${cost.base.value}%6d" +
       f"  ${ts}%9.2f us / ${tl}%10.2f us  charged ${charged(c.op, c.small)}%7d / ${charged(c.op, c.large)}%9d  ${c.note}"
