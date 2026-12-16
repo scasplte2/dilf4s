@@ -1133,14 +1133,15 @@ rate", rule 5). A result's encoding is never shorter than its weight, nor its we
 result pays more than at 27 a byte, and a result of one byte a node, the shape that set the rate, pays as before. The
 hosted readings of result encoding (runs 47580313205, 47583292770 and 49000598006), at the highest process, as a share
 of the split charge:
-- 1024 chains of 250 nested arrays, built a level at a time: 0.97 on the JVM (257,025 nodes, 257,027 bytes; 0.97 at 27
-  a byte) and 0.83 on Rust;
+- 1024 chains of 250 nested arrays (257,025 nodes, 257,027 bytes): built a level at a time, 0.97 on the JVM (0.97 at
+  27 a byte) and 0.83 on Rust; given as data, 0.96 on the JVM (6,652,792 gas, run 49000598006; 0.96 at 27 a byte) and
+  0.11 on Rust;
 - a map of 1024 keys sharing a 1024-character prefix: 0.81 (2,049 nodes, 1,060,587 bytes). It sets the byte rate: the
   encoder reads each pair of neighbouring keys' common prefix to check their order, 1.67 gas a byte at the highest
   process (run 47583292770), so at 26 a node and 1 a byte it would read 1.59;
 - a map of 46,656 three-character keys: 0.50;
-- every other shape: at most 0.32 on the JVM (512 4096-bit integers 0.14, 1 MiB of text 0.07, 1 MiB of bytes 0.02),
-  and 0.61 on Rust (a depth-17 tree built a level at a time, shuffled).
+- every other shape: at most 0.32 on the JVM (60 rationals doubled 10 times; 512 4096-bit integers 0.14, 1 MiB of
+  text 0.07, 1 MiB of bytes 0.02), and 0.61 on Rust (a depth-17 tree built a level at a time, shuffled).
 
 Each of these runs predates the encoder's rewrite as one walk (2026-12-12); a hosted run of schedule v3's code is to
 confirm the split.
