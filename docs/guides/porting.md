@@ -156,7 +156,7 @@ proofs, deltas, the snapshot reader, the replica), and `zk.md` (BN254, Groth16, 
 ### Phase 5: the JLVM
 
 **Build.** `jlvm.md` whole: the surface parser and exact rendering; the canonical form, its identity, and reading it
-back in §1's order; compilation; the iterative machine; all 94 operations; gas schedule v2, its inputs and result
+back in §1's order; compilation; the iterative machine; all 94 operations; gas schedule v3, its inputs and result
 included, charged before the work.
 
 **Vectors that must pass.**
