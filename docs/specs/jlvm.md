@@ -853,8 +853,8 @@ by `GasRatios export`), through the evaluator on the direct driver:
      its nodes lie. Operations that share one walk share its cases: `!=`, `===` and `!==` evaluate `==`'s. An
      operation whose rate is at least ten times the slowest walk measured per node is exempt: `sigma_verify` walks its
      proposition at 450 a unit of weight, so at least 450 a node (no value has more nodes than weight), against about
-     26 a node for the slowest walk measured on the code in force (the result encoding's chains of nested arrays around
-     a zero, about one byte and one node a unit of weight).
+     37 a node for the slowest walk measured on the code in force (the result encoding's chains of nested arrays around
+     a zero, about one byte and one node a unit of weight: 1.36 of 27 a node on Rust, run 49695133733).
   3. A raise covers the highest reading of the case in every hosted run of it on the code it prices, at whatever heap
      it ran, converged or not, rounded up: not only the latest run's. A run of code since replaced prices nothing
      (`resultByte`'s readings of 2026-12-02 predate its encoder's rewrite of 2026-12-05).
@@ -1143,8 +1143,13 @@ of the split charge:
 - every other shape: at most 0.32 on the JVM (60 rationals doubled 10 times; 512 4096-bit integers 0.14, 1 MiB of
   text 0.07, 1 MiB of bytes 0.02), and 0.61 on Rust (a depth-17 tree built a level at a time, shuffled).
 
-Each of these runs predates the encoder's rewrite as one walk (2026-12-12); a hosted run of schedule v3's code is to
-confirm the split.
+Each of these runs predates the encoder's rewrite as one walk (2026-12-12). The first hosted run of schedule v3's code
+(run 49695133733, 2026-12-16) confirms the split for every shape with payload: the long-key map 0.64, 1 MiB of text
+0.30, and every other such shape at most 0.28 on the JVM. The chains built a level at a time, which pay as they did at
+27 a byte, read 1.10 on the JVM at 4 GiB (Xeon 6975P-C, one job), 1.23 at 12 GiB (Xeon Platinum 8573C, two jobs; given
+as data, 1.23 too) and 1.36 on Rust (Xeon Platinum 8370C, one job); the EPYC models read at most 0.59, and none of
+these processes converged. By "Changing a rate", rule 1, `resultNode` stays 25 unless a second independent run reads
+the case more than 5% above its charge.
 
 <!-- io-charges: generated from IoCharges.V3 by IoChargesGen; do not edit -->
 
@@ -1234,7 +1239,14 @@ The weight rates are 1, 1, 4 and 8:
 - `merkle_verify`: 8, its rate before walks were priced, kept for the claim. The claim's encoding is streamed into
   SHA-256, and no row has measured a claim with payload.
 
-These rates rest on hosted runs of the code before schedule v3; a hosted run of schedule v3's code is to confirm them.
+These rates rest on hosted runs of the code before schedule v3. The first hosted run of schedule v3's code (run
+49695133733, 2026-12-16) confirms the weight rates: every payload-heavy case measured at most 0.47 of its charge
+(`unique` of two arrays of 64 rationals of 23,201 bits over 5^9990, on the JVM), maps of short keys at most 0.15, and
+texts of 8 characters gathered in a shuffled order at most 0.26. On the level-built trees, whose charges schedule v3
+kept, its JVM processes at 12 GiB read `==` 1.05, `in` 1.13 (against 16 copies), `unique` 0.50, `intersect` 0.89,
+`merkle_verify` 1.02 and `trie_verify` 1.12, each highest on one AMD EPYC model and none converged, and Rust at most
+0.37. By "Changing a rate", rule 1, `in` and `trie_verify` stay unless a second independent run reads them more than
+5% above their charges; `==` and `merkle_verify` lie within the 5%.
 
 A third run of the `layout` suite at schedule v2's rates, which charge these trees as schedule v3 does (run
 49142701786), read at most 0.43 (`==`), 0.71 (`in`), 0.42 (`unique`) and 0.49 (`intersect`) of the charge on the JVM,
