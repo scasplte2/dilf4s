@@ -6,8 +6,8 @@ import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
  * Schedule v3's charges for what an evaluation reads and what it returns (docs/specs/jlvm.md §7, "Inputs and
  * results"). Each is taken before the work it pays for, and each is computed from sizes known before that work: the
  * bytes of an input as given, a rational's part lengths as its encoding states them, a literal's exponent as written,
- * the result's node count and encoded length. Priced from the hosted-runner calibration campaign of 2026-12-02, `resultByte` from
- * those of 2026-12-05 and `inputRationalLimbs2` from those of 2026-12-10.
+ * the result's node count and encoded length. Priced from the hosted-runner calibration campaign of 2026-12-02,
+ * `resultByte` from those of 2026-12-05 and `inputRationalLimbs2` from those of 2026-12-10.
  *
  * @param programByte
  *   per byte of the program as given (its text or canonical form): read, then compiled
