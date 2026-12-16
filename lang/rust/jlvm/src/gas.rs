@@ -159,6 +159,13 @@ pub struct Rate {
     pub unit: SizeUnit,
 }
 
+/// A third extra rate for an [`OpCost`], which holds two: the rates it holds and the one refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TooManyExtraRates {
+    held: [Rate; 2],
+    refused: Rate,
+}
+
 /// What an operation costs: a base charge, plus a charge per unit of each argument's size. Every argument is charged at
 /// the operation's rate, unless `by_argument` gives its position a rate of its own; `extra` rates are charged on every
 /// argument besides.
@@ -197,17 +204,25 @@ impl OpCost {
         Self { by_argument: Some((position, Rate { per_unit, unit })), ..self }
     }
 
-    /// A further rate on every argument. [`OpCost`] holds two: a third panics rather than replace the second, and every
-    /// row of the schedule is evaluated at compile time ([`EVERY_ROW_FITS`]), so a row with a third fails to compile.
+    /// A further rate on every argument, or [`TooManyExtraRates`] when [`OpCost`] already holds two: a third is refused
+    /// rather than replace the second.
+    const fn try_plus(self, per_unit: u64, unit: SizeUnit) -> Result<Self, TooManyExtraRates> {
+        let rate = Rate { per_unit, unit };
+        match self.extra {
+            [None, _] => Ok(Self { extra: [Some(rate), None], ..self }),
+            [first, None] => Ok(Self { extra: [first, Some(rate)], ..self }),
+            [Some(first), Some(second)] => Err(TooManyExtraRates { held: [first, second], refused: rate }),
+        }
+    }
+
+    /// [`OpCost::try_plus`] for a row of the schedule: every row is evaluated at compile time ([`EVERY_ROW_FITS`]), so a
+    /// row with a third extra rate fails to compile.
     #[allow(clippy::panic, reason = "reached only in const evaluation of the schedule, where it fails the build")]
     const fn plus(self, per_unit: u64, unit: SizeUnit) -> Self {
-        let rate = Some(Rate { per_unit, unit });
-        let extra = match self.extra {
-            [None, _] => [rate, None],
-            [first, None] => [first, rate],
-            [Some(_), Some(_)] => panic!("an operation holds at most two extra rates"),
-        };
-        Self { extra, ..self }
+        match self.try_plus(per_unit, unit) {
+            Ok(c) => c,
+            Err(_) => panic!("an operation holds at most two extra rates"),
+        }
     }
 
     /// The rate of argument `position`.
@@ -541,7 +556,7 @@ impl Default for GasLimit {
 
 #[cfg(test)]
 mod tests {
-    use super::{EVERY_ROW_FITS, OpCost, SizeUnit};
+    use super::{EVERY_ROW_FITS, OpCost, Rate, SizeUnit, TooManyExtraRates};
 
     #[test]
     fn every_row_of_the_schedule_fits_its_extra_rates() {
@@ -561,11 +576,14 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "an operation holds at most two extra rates")]
     fn a_third_extra_rate_is_refused_not_dropped() {
-        let _ = OpCost::new(1, 2, SizeUnit::Nodes)
-            .plus(3, SizeUnit::Weight)
-            .plus(4, SizeUnit::Elements)
-            .plus(5, SizeUnit::Arguments);
+        let two = OpCost::new(1, 2, SizeUnit::Nodes).plus(3, SizeUnit::Weight).plus(4, SizeUnit::Elements);
+        assert_eq!(
+            two.try_plus(5, SizeUnit::Arguments),
+            Err(TooManyExtraRates {
+                held: [Rate { per_unit: 3, unit: SizeUnit::Weight }, Rate { per_unit: 4, unit: SizeUnit::Elements }],
+                refused: Rate { per_unit: 5, unit: SizeUnit::Arguments },
+            })
+        );
     }
 }
