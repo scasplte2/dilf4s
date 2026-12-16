@@ -84,10 +84,13 @@ final case class OpCost(
  *   - `Elements`: top-level entries of arrays and objects (1 for anything else), for operations that only touch the
  *     outermost collection (structure is shared, never copied);
  *   - `Weight`: [[xyz.kd5ujc.core.canonical.CanonicalValue.weight]], for operations that read content (text, bytes,
- *     numbers, nested values).
+ *     numbers, nested values);
+ *   - `Nodes`: [[xyz.kd5ujc.core.canonical.CanonicalValue.nodes]], the weight without its payload (one per scalar, two
+ *     per rational, one per collection and per map key), for the part of a walk that visits every node whatever its
+ *     payload holds. Cached beside the weight, so O(1) like it.
  */
 enum SizeUnit {
-  case None, Elements, Weight
+  case None, Elements, Weight, Nodes
 
   /**
    * For a number, the square of its 64-bit limbs, numerator and denominator together (`⌊bits/64⌋` each), plus
@@ -196,6 +199,7 @@ object GasSchedule {
       case SizeUnit.None           => 0L
       case SizeUnit.Elements       => Values.elements(v)
       case SizeUnit.Weight         => v.weight
+      case SizeUnit.Nodes          => v.nodes
       case SizeUnit.Limbs2         => limbs(v, integers = true)
       case SizeUnit.RationalLimbs2 => limbs(v, integers = false)
       case SizeUnit.Arguments      => 1L
