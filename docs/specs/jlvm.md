@@ -860,6 +860,8 @@ default the operation's). For example, `sigma_verify` and `schnorr_verify` charg
 element and the message at the hashing rate, since hashing it to G2 is linear in its length. Each argument is measured in its rate's unit:
 - `Elements`: the top-level entries of arrays and objects, and 1 for anything else;
 - `Weight`: the weight (§2);
+- `Nodes`: the weight without its payload: 1 for each null, boolean, integer, text and byte string, 2 for a rational,
+  1 for an array plus its items', 1 for a map plus 1 per key and its values'; cached beside the weight, so O(1);
 - `Limbs2`: for a number, the square of its 64-bit limbs, numerator and denominator together (`⌊bits/64⌋` each), plus 8
   (`GcdLimbs`, the fixed cost of a gcd) for a non-integer rational: `(8 + L)^2`; 0 for anything else;
 - `RationalLimbs2`: `Limbs2` for a non-integer rational, 0 for an integer;
