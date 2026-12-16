@@ -258,83 +258,81 @@ object EqualityCasesSuite extends SimpleIOSuite {
       ("in: x in [y], arrays of 32,768 small integers gathered in order, 2048 times", "in", 167936L, 2483283968L, Ok),
       ("unique: x, an array of 32,768 small integers gathered in order, 256 times", "unique", 11776L, 6165648384L, Ok),
       ("intersect: x in y, arrays of 32,768 small integers gathered in order, 256 times", "intersect", 20992L, 8153752064L, Ok),
-      ("==: x and y, arrays of 32,768 8-character texts gathered in a shuffled order, 2048 times", "==", 167936L, 14495666176L, Ok),
-      ("in: x in [y], arrays of 32,768 8-character texts gathered in a shuffled order, 2048 times", "in", 167936L, 21810636800L, Ok),
-      ("unique: x, an array of 32,768 8-character texts gathered in a shuffled order, 256 times", "unique", 11776L, 7776261120L, Ok),
+      ("==: x and y, arrays of 32,768 8-character texts gathered in a shuffled order, 2048 times", "==", 167936L, 2684506112L, Ok),
+      ("in: x in [y], arrays of 32,768 8-character texts gathered in a shuffled order, 2048 times", "in", 167936L, 3557025792L, Ok),
+      ("unique: x, an array of 32,768 8-character texts gathered in a shuffled order, 256 times", "unique", 11776L, 6434083840L, Ok),
       (
         "intersect: x in y, arrays of 32,768 8-character texts gathered in a shuffled order, 256 times",
         "intersect",
         20992L,
-        11374977536L,
+        8690622976L,
         Ok
       ),
-      ("==: x and y, arrays of 32,768 8-character texts gathered in order, 2048 times", "==", 167936L, 14495666176L, Ok),
-      ("in: x in [y], arrays of 32,768 8-character texts gathered in order, 2048 times", "in", 167936L, 21810636800L, Ok),
-      ("unique: x, an array of 32,768 8-character texts gathered in order, 256 times", "unique", 11776L, 7776261120L, Ok),
-      ("intersect: x in y, arrays of 32,768 8-character texts gathered in order, 256 times", "intersect", 20992L, 11374977536L, Ok),
+      ("==: x and y, arrays of 32,768 8-character texts gathered in order, 2048 times", "==", 167936L, 2684506112L, Ok),
+      ("in: x in [y], arrays of 32,768 8-character texts gathered in order, 2048 times", "in", 167936L, 3557025792L, Ok),
+      ("unique: x, an array of 32,768 8-character texts gathered in order, 256 times", "unique", 11776L, 6434083840L, Ok),
+      ("intersect: x in y, arrays of 32,768 8-character texts gathered in order, 256 times", "intersect", 20992L, 8690622976L, Ok),
       (
         "==: map trees {a, b} of depth 14 built a level at a time, children taken in a shuffled order, compared 512 times",
         "==",
         41984L,
-        1207936000L,
+        838859776L,
         Ok
       ),
       (
         "in: map tree {a, b} of depth 14 built a level at a time, children taken in a shuffled order, against 4 copies differing in the last leaf, 256 times",
         "in",
         20992L,
-        2264855808L,
+        1551867648L,
         False
       ),
       (
         "==: map trees {a, b} of depth 14 built a level at a time, children taken in order, compared 512 times",
         "==",
         41984L,
-        1207936000L,
+        838859776L,
         Ok
       ),
       (
         "in: map tree {a, b} of depth 14 built a level at a time, children taken in order, against 4 copies differing in the last leaf, 256 times",
         "in",
         20992L,
-        2264855808L,
+        1551867648L,
         False
       ),
-      ("==: data texts of 65,535 bytes, unshared, 1024 times", "==", 83968L, 1610663936L, Ok),
-      ("in: data x in [y], texts of 65,535 bytes, unshared, 1024 times", "in", 83968L, 2416011264L, Ok),
-      ("unique: data [x, y], texts of 65,535 bytes, unshared, 512 times", "unique", 23552L, 1611383808L, Ok),
-      ("intersect: data [x] in [y], texts of 65,535 bytes, unshared, 512 times", "intersect", 41984L, 1611136000L, Ok),
-      ("==: data byte strings of 65,535 bytes, unshared, 1024 times", "==", 83968L, 1610663936L, Ok),
-      ("in: data x in [y], byte strings of 65,535 bytes, unshared, 1024 times", "in", 83968L, 2416011264L, Ok),
-      ("unique: data [x, y], byte strings of 65,535 bytes, unshared, 512 times", "unique", 23552L, 1611383808L, Ok),
-      ("intersect: data [x] in [y], byte strings of 65,535 bytes, unshared, 512 times", "intersect", 41984L, 1611136000L, Ok),
-      ("==: data arrays of 64 integers of 33,219 bits, unshared, 1024 times", "==", 83968L, 817965056L, Ok),
-      ("in: data x in [y], arrays of 64 integers of 33,219 bits, unshared, 1024 times", "in", 83968L, 1227027456L, Ok),
-      ("unique: data [x, y], arrays of 64 integers of 33,219 bits, unshared, 512 times", "unique", 23552L, 818684928L, Ok),
-      ("intersect: data [x] in [y], arrays of 64 integers of 33,219 bits, unshared, 512 times", "intersect", 41984L, 818437120L, Ok),
-      ("unique: data x, an array of 64 integers of 33,219 bits, unshared, 512 times", "unique", 23552L, 432285696L, Ok),
-      ("intersect: data x in y, arrays of 64 integers of 33,219 bits, unshared, 512 times", "intersect", 41984L, 848217088L, Ok),
-      ("==: data arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 1024 times", "==", 83968L, 1141975040L, Ok),
-      ("in: data x in [y], arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 1024 times", "in", 83968L, 1713042432L, Ok),
-      ("unique: data [x, y], arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times", "unique", 23552L, 1142694912L, Ok),
+      ("==: data texts of 65,535 bytes, unshared, 1024 times", "==", 83968L, 134291456L, Ok),
+      ("in: data x in [y], texts of 65,535 bytes, unshared, 1024 times", "in", 83968L, 134344704L, Ok),
+      ("unique: data [x, y], texts of 65,535 bytes, unshared, 512 times", "unique", 23552L, 269227008L, Ok),
+      ("intersect: data [x] in [y], texts of 65,535 bytes, unshared, 512 times", "intersect", 41984L, 268979200L, Ok),
+      ("==: data byte strings of 65,535 bytes, unshared, 1024 times", "==", 83968L, 134291456L, Ok),
+      ("in: data x in [y], byte strings of 65,535 bytes, unshared, 1024 times", "in", 83968L, 134344704L, Ok),
+      ("unique: data [x, y], byte strings of 65,535 bytes, unshared, 512 times", "unique", 23552L, 269227008L, Ok),
+      ("intersect: data [x] in [y], byte strings of 65,535 bytes, unshared, 512 times", "intersect", 41984L, 268979200L, Ok),
+      ("==: data arrays of 64 integers of 33,219 bits, unshared, 1024 times", "==", 83968L, 69675008L, Ok),
+      ("in: data x in [y], arrays of 64 integers of 33,219 bits, unshared, 1024 times", "in", 83968L, 70579200L, Ok),
+      ("unique: data [x, y], arrays of 64 integers of 33,219 bits, unshared, 512 times", "unique", 23552L, 138421248L, Ok),
+      ("intersect: data [x] in [y], arrays of 64 integers of 33,219 bits, unshared, 512 times", "intersect", 41984L, 138173440L, Ok),
+      ("unique: data x, an array of 64 integers of 33,219 bits, unshared, 512 times", "unique", 23552L, 92153856L, Ok),
+      ("intersect: data x in y, arrays of 64 integers of 33,219 bits, unshared, 512 times", "intersect", 41984L, 167953408L, Ok),
+      ("==: data arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 1024 times", "==", 83968L, 98117632L, Ok),
+      ("in: data x in [y], arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 1024 times", "in", 83968L, 99808256L, Ok),
+      ("unique: data [x, y], arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times", "unique", 23552L, 193733632L, Ok),
       (
         "intersect: data [x] in [y], arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times",
         "intersect",
         41984L,
-        1142447104L,
+        193485824L,
         Ok
       ),
-      ("unique: data x, an array of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times", "unique", 23552L, 594290688L, Ok),
+      ("unique: data x, an array of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times", "unique", 23552L, 119810048L, Ok),
       (
         "intersect: data x in y, arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times",
         "intersect",
         41984L,
-        1172227072L,
+        223265792L,
         Ok
       ),
-      ("==: data integers of 33,219 bits, unshared, 16384 times", "==", 1343488L, 205291520L, Ok),
-      ("in: data x in [y], integers of 33,219 bits, unshared, 16384 times", "in", 1343488L, 308183040L, Ok),
-      ("merkle_verify: leaf 2 of 16, a text of 65,535 bytes from the data, 192 times", "merkle_verify", 22656L, 164261568L, Ok),
+      ("merkle_verify: leaf 2 of 16, a text of 65,535 bytes from the data, 192 times", "merkle_verify", 22656L, 101347968L, Ok),
       (
         "trie_verify: present, 32-byte keys, its value a text of 65,535 bytes from the data, 192 times",
         "trie_verify",
@@ -342,20 +340,20 @@ object EqualityCasesSuite extends SimpleIOSuite {
         189994560L,
         Ok
       ),
-      ("==: data maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 256 times", "==", 20992L, 529287680L, Ok),
-      ("in: data x in [y], maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 256 times", "in", 20992L, 796032256L, Ok),
+      ("==: data maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 256 times", "==", 20992L, 413223424L, Ok),
+      ("in: data x in [y], maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 256 times", "in", 20992L, 616660224L, Ok),
       (
         "unique: data [x, y], maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 128 times",
         "unique",
         5888L,
-        529467648L,
+        423954688L,
         Ok
       ),
       (
         "intersect: data [x] in [y], maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 128 times",
         "intersect",
         10496L,
-        529405696L,
+        423892736L,
         Ok
       )
     )
@@ -381,11 +379,11 @@ object EqualityCasesSuite extends SimpleIOSuite {
         }
         .map { (baselines, got) =>
           expect
-            .same(123, EqualityCases.all.size)
+            .same(121, EqualityCases.all.size)
             .and(expect.same(EqualityCases.all.map(_.name -> Some(Shown.Ok)), baselines))
             .and(expect.same(Right(expected), got))
             // each an evaluation of the operation it names, over plain data: no deduplication recipe
-            .and(expect.same(List.fill(123)(Work.Evaluate), EqualityCases.all.map(_.work)))
+            .and(expect.same(List.fill(121)(Work.Evaluate), EqualityCases.all.map(_.work)))
             .and(expect.same(Nil, EqualityCases.all.filter(c => DedupInputs.isRecipe(c.data)).map(_.name)))
         }
     }

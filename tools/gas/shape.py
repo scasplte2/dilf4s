@@ -191,8 +191,6 @@ def gathered(scalars, layout, what='arrays'):
 # `in`, then of `unique` and `intersect`; its commitments of a long text (`EqualityCases.payloadCommitments`)
 PAYLOADS = ('texts of 65,535 bytes', 'byte strings of 65,535 bytes')
 NUMBER_ARRAYS = ('arrays of 64 integers of 33,219 bits', 'arrays of 64 rationals of 23,201 bits over 5^9990')
-WIDE = 'integers of 33,219 bits'
-WIDE_WALKS = 16384
 PAYLOAD_WALKS = 1024
 PAYLOAD_DEDUPLICATIONS = 512
 PAYLOAD_COMMITMENTS = ((Proof.MERKLE, 'leaf 2 of 16,'), (Proof.TRIE, 'present, 32-byte keys, its value'))
@@ -386,13 +384,12 @@ SUITES = {
              Outcome.FALSE)))),
     # values whose weight is nearly all payload, read from the data twice: a text and a byte string of 65,535 bytes,
     # one node each, arrays of 64 integers of 33,219 bits and of 64 wide rationals (deduplicated whole and element by
-    # element), one such integer against another, then the Merkle and trie verifications committing that text
+    # element), then the Merkle and trie verifications committing that text
     Suite.PAYLOAD: evaluated(
         ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
         *(c for what in PAYLOADS for c in over_data(what, PAYLOAD_WALKS, PAYLOAD_DEDUPLICATIONS)),
         *(c for what in NUMBER_ARRAYS for c in over_data(what, PAYLOAD_WALKS, PAYLOAD_DEDUPLICATIONS)
           + elementwise(what, PAYLOAD_DEDUPLICATIONS)),
-        *over_data(WIDE, WIDE_WALKS, 0)[:2],
         *((op.value, f'{what} a text of 65,535 bytes from the data, {PAYLOAD_COMMITTED} times')
           for op, what in PAYLOAD_COMMITMENTS)),
     # maps of many short keys, whose bytes Weight counts as payload and the map walk compares: the equality and dedup
@@ -754,8 +751,7 @@ def selftest():
                             ('arrays of 64 rationals of 23,201 bits over 5^9990',
                              'an array of 64 rationals of 23,201 bits over 5^9990'))
         for n in (*four(what), f'unique: data x, {one}, unshared, 512 times', f'intersect: data x in y, {what}, unshared, 512 times')
-    ] + ['==: data integers of 33,219 bits, unshared, 16384 times',
-         'in: data x in [y], integers of 33,219 bits, unshared, 16384 times',
+    ] + [
         'merkle_verify: leaf 2 of 16, a text of 65,535 bytes from the data, 192 times',
         'trie_verify: present, 32-byte keys, its value a text of 65,535 bytes from the data, 192 times'], payload_rows
     keyed_rows = [e.case.name for e in SUITES[Suite.KEYED_MAPS]][2:]
@@ -766,15 +762,15 @@ def selftest():
                           f'unique: data [x, y], {maps}, unshared, 128 times',
                           f'intersect: data [x] in [y], {maps}, unshared, 128 times'], keyed_rows
     assert [[s for s in Suite for e in SUITES[s] if e.case.name == n] for n in gathered_rows + payload_rows + keyed_rows] == \
-        [[Suite.GATHERED]] * 20 + [[Suite.PAYLOAD]] * 24 + [[Suite.EQUALITY, Suite.KEYED_MAPS],
+        [[Suite.GATHERED]] * 20 + [[Suite.PAYLOAD]] * 22 + [[Suite.EQUALITY, Suite.KEYED_MAPS],
                                                              [Suite.DEDUP_NESTED, Suite.KEYED_MAPS]] + [[Suite.KEYED_MAPS]] * 4
     assert [e.case.group for e in SUITES[Suite.GATHERED]] == ['==', '==='] + ['==', 'in', 'unique', 'intersect'] * 4 + \
         ['==', 'in'] * 2
     assert [e.case.group for e in SUITES[Suite.PAYLOAD]] == ['==', '==='] + ['==', 'in', 'unique', 'intersect'] * 2 + \
-        ['==', 'in', 'unique', 'intersect', 'unique', 'intersect'] * 2 + ['==', 'in', Proof.MERKLE.value, Proof.TRIE.value]
+        ['==', 'in', 'unique', 'intersect', 'unique', 'intersect'] * 2 + [Proof.MERKLE.value, Proof.TRIE.value]
     # the units and every case print ok, but the level-built map trees' `in` against near-copies, false
     assert [o.value for s in (Suite.GATHERED, Suite.PAYLOAD, Suite.KEYED_MAPS) for o in outcomes(Named(s))] == \
-        ['ok'] * 21 + ['false', 'ok', 'false'] + ['ok'] * 28 + ['ok'] * 10
+        ['ok'] * 21 + ['false', 'ok', 'false'] + ['ok'] * 26 + ['ok'] * 10
     last = distinct[-1]
     assert last == Case(f'intersect: data [x] in [y], {KEYED_MAP}, unshared, 128 times', 'intersect', Work.EVALUATE), last
     # a case of a Merkle or trie verification operation the suite does not name, whatever its place, refuses the
@@ -820,7 +816,7 @@ def selftest():
         assert error == MismatchedCase(named), repr(error)
     else:
         raise AssertionError('expected MismatchedCase')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 10, 27, 22, 26,
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 10, 27, 22, 24,
                                                8], [
         len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)

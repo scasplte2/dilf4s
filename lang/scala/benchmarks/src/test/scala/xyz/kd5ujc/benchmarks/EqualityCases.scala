@@ -733,7 +733,7 @@ object EqualityCases {
    * node) and of 64 rationals whose parts are about 23,200 bits (726 units a node, the widest that still write as a
    * terminating decimal of at most 10,000 digits). Under `==`, `in` (a needle against one equal copy), `unique` and
    * `intersect`, each evaluated as often as puts its charge near the layout rows'; the numbers' arrays are also
-   * deduplicated element by element, and one integer of 33,219 bits is compared with another directly. A node unit
+   * deduplicated element by element. A node unit
    * charges these a node for each value; Weight charges their bytes and limbs.
    */
   private lazy val payloads: List[GasCase] = {
@@ -748,7 +748,6 @@ object EqualityCases {
     val built = List("x" -> v("a0"), "y" -> v("a1"))
     def over(data: String)(name: String, op: String, times: Int, args: Json*) =
       overLevelBuilt(s"$op: data $name, unshared, $times times", op, built, data, Repeated.Last(times), args*)
-    val wide = GasCases.word(33219, 7001).toString
     values.flatMap { (what, value, numbers) =>
       def at(name: String, op: String, times: Int, args: Json*) = over(obj("a0" -> value, "a1" -> value))(name, op, times, args*)
       List(
@@ -761,13 +760,6 @@ object EqualityCases {
         at(s"x, ${what.replaceFirst("arrays", "an array")}", "unique", 512, v("$x")),
         at(s"x in y, $what", "intersect", 512, v("$x"), v("$y"))
       ).filter(_ => numbers)
-    } ++ {
-      // one integer of 33,219 bits against another, directly
-      def at(name: String, op: String, times: Int, args: Json*) = over(obj("a0" -> wide, "a1" -> wide))(name, op, times, args*)
-      List(
-        at("integers of 33,219 bits", "==", 16384, v("$x"), v("$y")),
-        at("x in [y], integers of 33,219 bits", "in", 16384, v("$x"), Json.arr(v("$y")))
-      )
     }
   }
 

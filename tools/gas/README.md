@@ -70,7 +70,7 @@ texts, one node each, that a program gathers from a source array the data holds 
 indicative, as `layout`'s are. `payload` times the same operations on values read from the data twice: a text and a
 byte string of 65,535 bytes, one node each, and arrays of 64 integers of 33,219 bits and of 64 rationals of about
 23,200-bit parts (`==` and `in` 1024 times, `unique` and `intersect` 512, on the numbers' arrays also element by
-element), one integer of 33,219 bits against another (`==` and `in` 16,384 times), then `merkle_verify` and
+element), then `merkle_verify` and
 `trie_verify` committing that text (192 times). `keyed-maps` times the equality and dedup suites' flat maps of 16,384 short keys, then the four
 operations on maps of 8192 keys of 1 to 3 characters, each holding `[[1, 1], [1, 1]]` (`==` and `in` 256 times,
 `unique` and `intersect` 128).
