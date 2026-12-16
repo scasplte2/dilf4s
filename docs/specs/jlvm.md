@@ -210,9 +210,9 @@ one byte, text and byte strings add their length, and an integer takes at least 
 | map | `1 + Σ (1 + node count of the value)` over its entries |
 
 - Each map key is one node, and each part of a rational is one, whatever its width or length.
-- The weight less the node count is the value's **payload**: the UTF-8 bytes of its texts and map keys, the bytes of
-  its byte strings, and each number part's 64-bit limbs after its first. So the node count is at least 1 and never
-  more than the weight.
+- Until the weight saturates, the weight less the node count is the value's **payload**: the UTF-8 bytes of its texts
+  and map keys, the bytes of its byte strings, and `⌊bitLength/64⌋` for each number part (its 64-bit limbs after the
+  first). So the node count is at least 1 and never more than the weight.
 - Shared sub-values count every time they occur, and the total saturates at `2^63 - 1`, as the weight does. A value
   whose weight saturates can have a node count that does not; the count saturates only where the weight has.
 - Both are cached when a value is built, in the walk that builds or decodes it, so either is read in O(1).
@@ -863,11 +863,15 @@ by `GasRatios export`), through the evaluator on the direct driver:
      (rule 3) and a lowering stops above it.
   5. A change of unit (an operation charged in another size unit, or split across two) is made as a lowering (rule 4),
      never as a raise, so that no charge rises:
-     - where an operation charged `r` per unit of weight comes to charge `rn` per node and `rw` per unit of weight,
-       `rn + rw = r`, so a value without payload (§2) pays as before and every other value pays less;
+     - where a charge of `r` per unit of a size (the weight, or a result's encoded bytes) comes to charge `rn` per
+       node and `rw` per unit of that size, `rn + rw = r`. No size is less than the node count (§2), so a value whose
+       size is its node count, as a value without payload's weight is, pays as before, and every other value pays
+       less;
      - the weight rate `rw` is at least 1 (Calibration, "Pricing"), and stops above the highest reading of every
        payload-heavy case of the operation (texts, byte strings, wide numbers, long keys) in every hosted run of it
        (rule 3), as a lowering does;
+     - for a kind of payload no row has measured, `rw` is at least the operation's rate per unit of weight before
+       walks were priced at their slowest layout, until rows measure it;
      - the node rate keeps rule 2's cases, which `rn + rw = r` covers as `r` did, since they are values without
        payload.
 
