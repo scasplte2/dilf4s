@@ -1,11 +1,11 @@
 /**
- * Each value's `nodeCount`: its weight with every payload term removed (one per node, two for a rational, one per map
+ * Each value's `nodes`: its weight with every payload term removed (one per node, two for a rational, one per map
  * key), cached beside the weight in the walks that build values (construction, and so CBOR decoding and JSON parsing)
- * and saturating at `MAX_WEIGHT` as the weight does. No charge reads it yet.
+ * and saturating at `MAX_WEIGHT` as the weight does. The JLVM's `Nodes` size unit and its result charge read it.
  *
  * Checked against a reference count by the definition, recursive (test values nest at most `MAX_DEPTH`) and memoised by
  * identity so a shared part is counted every time it occurs without being expanded: over seeded generated values and
- * every value in the shared vector files; the payload, by its own definition, is `weight - nodeCount`; and values
+ * every value in the shared vector files; the payload, by its own definition, is `weight - nodes`; and values
  * decoded, parsed and updated in place agree with the same values built afresh.
  */
 import { describe, expect, it } from "vitest";
@@ -110,15 +110,15 @@ function measure(v: V, memo: Map<V, Measure>): Measure {
 const saturate = (w: bigint): bigint => (w > MAX_WEIGHT ? MAX_WEIGHT : w);
 
 /** What {@link check} requires of each part. */
-type Condition = "nodeCount is the reference" | "nodeCount is at most the weight" | "weight is the reference" | "weight - nodeCount is the payload";
+type Condition = "nodes is the reference" | "nodes is at most the weight" | "weight is the reference" | "weight - nodes is the payload";
 
 /** A value whose cached count, or weight, disagrees with the reference: which conditions failed, and the numbers. */
 interface Mismatch {
   readonly at: string;
   readonly kind: V["kind"];
   readonly failed: readonly Condition[];
-  readonly nodeCount: bigint;
   readonly nodes: bigint;
+  readonly reference: bigint;
   readonly weight: bigint;
   readonly payload: bigint;
 }
@@ -146,13 +146,13 @@ function check(roots: readonly (readonly [string, V])[]): Checked {
     const weightExact = v.weight < MAX_WEIGHT;
     if (!weightExact) atCeiling++;
     const held: (readonly [Condition, boolean])[] = [
-      ["nodeCount is the reference", v.nodeCount === saturate(nodes)],
-      ["nodeCount is at most the weight", v.nodeCount <= v.weight],
+      ["nodes is the reference", v.nodes === saturate(nodes)],
+      ["nodes is at most the weight", v.nodes <= v.weight],
       ["weight is the reference", v.weight === saturate(nodes + payload)],
-      ["weight - nodeCount is the payload", !weightExact || v.weight - v.nodeCount === payload],
+      ["weight - nodes is the payload", !weightExact || v.weight - v.nodes === payload],
     ];
     const failed = held.flatMap(([c, ok]) => (ok ? [] : [c]));
-    if (failed.length > 0) mismatches.push({ at, kind: v.kind, failed, nodeCount: v.nodeCount, nodes, weight: v.weight, payload });
+    if (failed.length > 0) mismatches.push({ at, kind: v.kind, failed, nodes: v.nodes, reference: nodes, weight: v.weight, payload });
     if (v.kind === "array") v.items.forEach((x, i) => {
       visit(x, `${at}[${i.toString()}]`);
     });
@@ -215,7 +215,7 @@ function generated(next: (n: number) => number, depth: number): V {
 /** `[x, x]` nested `k` deep around `leaf`: `k` arrays, `2^k` leaves. */
 const doubled = (leaf: V, k: number): V => Array.from({ length: k }).reduce<V>((v) => arr([v, v]), leaf);
 
-describe("nodeCount", { timeout: 120_000 }, () => {
+describe("nodes", { timeout: 120_000 }, () => {
   it("is the reference count, by the definition, on every part of seeded generated values", () => {
     const roots = [1, 2, 3, 4].flatMap((seed) => {
       const next = generator(seed);
@@ -265,7 +265,7 @@ describe("nodeCount", { timeout: 120_000 }, () => {
         const v = expectOk(json.parse(readVectors(f)), `${f} parses`);
         return [f, readings(v, readVectors(f), expectOk(cbor.encode(v), `${f} encodes`))] as const;
       }),
-    ].flatMap(([name, rs]) => (rs.every((r) => r.nodeCount === rs[0]?.nodeCount && r.weight === rs[0].weight) ? [] : [name]));
+    ].flatMap(([name, rs]) => (rs.every((r) => r.nodes === rs[0]?.nodes && r.weight === rs[0].weight) ? [] : [name]));
     expect(disagreements, "rows and files whose readings differ in count or weight").toEqual([]);
   });
 
@@ -286,7 +286,7 @@ describe("nodeCount", { timeout: 120_000 }, () => {
       const [a, b] = values;
       if (a === undefined || b === undefined) return;
       if (!Value.equals(a, b)) rendered++;
-      else if (a.nodeCount !== b.nodeCount || a.weight !== b.weight) disagreements.push(name);
+      else if (a.nodes !== b.nodes || a.weight !== b.weight) disagreements.push(name);
     };
     for (const c of cases) {
       read(`${c.name}: program`, c.program, undefined);
@@ -327,16 +327,16 @@ describe("nodeCount", { timeout: 120_000 }, () => {
       ['{"é": 1, "n": null}', mapOf([["é", int(1n)], ["n", Value.null]]), 3n, 5n],
       ['{"key": [1/3]}', mapOf([["key", arr([expectOk(Value.number(1n, 3n), "1/3")])]]), 5n, 8n],
     ];
-    for (const [name, v, nodes, weight] of rows) expect([v.nodeCount, v.weight], name).toStrictEqual([nodes, weight]);
+    for (const [name, v, nodes, weight] of rows) expect([v.nodes, v.weight], name).toStrictEqual([nodes, weight]);
   });
 
   it("saturates at MAX_WEIGHT as the weight does, and stays exact while only the weight saturates", () => {
     // 2^63 leaves of one node in 2^63 - 1 arrays: both past MAX_WEIGHT
     const both = doubled(int(1n), 63);
-    expect([both.nodeCount, both.weight], "both saturate").toStrictEqual([MAX_WEIGHT, MAX_WEIGHT]);
+    expect([both.nodes, both.weight], "both saturate").toStrictEqual([MAX_WEIGHT, MAX_WEIGHT]);
     // 2^43 texts of 2^20 bytes: the weight passes 2^63, the count is 2^44 - 1
     const heavy = doubled(text("y".repeat(1 << 20)), 43);
-    expect([heavy.nodeCount, heavy.weight], "only the weight saturates").toStrictEqual([2n ** 44n - 1n, MAX_WEIGHT]);
+    expect([heavy.nodes, heavy.weight], "only the weight saturates").toStrictEqual([2n ** 44n - 1n, MAX_WEIGHT]);
     const c = check([
       ["both", both],
       ["heavy", heavy],
@@ -346,14 +346,14 @@ describe("nodeCount", { timeout: 120_000 }, () => {
 
     // a map holding the saturated value: saturated, and exact again once it is removed
     let m = expectOk(MapValue.empty.set("small", int(1n)), "small");
-    expect(m.nodeCount).toBe(3n);
+    expect(m.nodes).toBe(3n);
     m = expectOk(m.set("huge", both), "huge");
-    expect([m.nodeCount, m.weight], "a map of a saturated value").toStrictEqual([MAX_WEIGHT, MAX_WEIGHT]);
+    expect([m.nodes, m.weight], "a map of a saturated value").toStrictEqual([MAX_WEIGHT, MAX_WEIGHT]);
     m = expectOk(m.set("heavy", heavy), "heavy");
     m = m.delete("huge");
-    expect([m.nodeCount, m.weight], "the count is exact again; the weight still saturates").toStrictEqual([3n + 1n + 2n ** 44n - 1n, MAX_WEIGHT]);
+    expect([m.nodes, m.weight], "the count is exact again; the weight still saturates").toStrictEqual([3n + 1n + 2n ** 44n - 1n, MAX_WEIGHT]);
     m = m.delete("heavy");
-    expect([m.nodeCount, m.weight], "both exact once the heavy entries are gone").toStrictEqual([3n, 8n]);
+    expect([m.nodes, m.weight], "both exact once the heavy entries are gone").toStrictEqual([3n, 8n]);
   });
 
   it("agrees between values built afresh and the same values decoded, parsed and decoded or parsed by the metered readers", () => {
@@ -375,7 +375,7 @@ describe("nodeCount", { timeout: 120_000 }, () => {
         readings.push(["parsed", expectOk(json.parse(rendering.value), "parses")], ["parsed metered", expectOk(parseMetered(rendering.value, UNLIMITED), "parses")]);
       }
       for (const [how, r] of readings) {
-        if (r.nodeCount !== v.nodeCount || r.weight !== v.weight || !Value.equals(r, v)) disagreements.push(`#${i.toString()} ${how}: ${hexOf(encoded).slice(0, 40)}`);
+        if (r.nodes !== v.nodes || r.weight !== v.weight || !Value.equals(r, v)) disagreements.push(`#${i.toString()} ${how}: ${hexOf(encoded).slice(0, 40)}`);
       }
     }
     expect(disagreements, "readings whose count or weight differs from the value built").toEqual([]);
@@ -399,7 +399,7 @@ describe("nodeCount", { timeout: 120_000 }, () => {
         else model.set(key, v);
       }
       const fresh = mapOf([...model]);
-      if (m.nodeCount !== fresh.nodeCount || m.weight !== fresh.weight) disagreements.push(`step ${step.toString()}`);
+      if (m.nodes !== fresh.nodes || m.weight !== fresh.weight) disagreements.push(`step ${step.toString()}`);
     }
     expect(disagreements, "steps where the updated map's count differs from one built afresh").toEqual([]);
     expect(check([["updated", m]]).mismatches, "the last map agrees with the reference").toEqual([]);
@@ -409,16 +409,16 @@ describe("nodeCount", { timeout: 120_000 }, () => {
     const values = [int(2n ** 70n), text("é"), Value.null, arr([int(1n)])];
     const shaped = expectOk(shape.map(values), "shaped");
     const built = mapOf(keys.map((k, i) => [k, values[i] ?? Value.null] as const));
-    expect([shaped.nodeCount, shaped.weight], "a shape's map, as one built from entries").toStrictEqual([built.nodeCount, built.weight]);
-    expect(shaped.nodeCount, "1 + (1 + 1) + (1 + 1) + (1 + 2)").toBe(8n);
+    expect([shaped.nodes, shaped.weight], "a shape's map, as one built from entries").toStrictEqual([built.nodes, built.weight]);
+    expect(shaped.nodes, "1 + (1 + 1) + (1 + 1) + (1 + 2)").toBe(8n);
 
     const items = [int(1n), text("abc"), MapValue.empty];
     const own = expectOk(arrayOfValues(items), "built");
-    expect([own.nodeCount, own.weight], "the decoders' builder, as ArrayValue.of").toStrictEqual([arr(items).nodeCount, arr(items).weight]);
+    expect([own.nodes, own.weight], "the decoders' builder, as ArrayValue.of").toStrictEqual([arr(items).nodes, arr(items).weight]);
   });
 
   it("counts a value nested to the depth limit", () => {
     const deepest = Array.from({ length: MAX_DEPTH }).reduce<V>((x) => arr([x]), int(1n));
-    expect([deepest.depth, deepest.nodeCount, deepest.weight]).toStrictEqual([MAX_DEPTH, BigInt(MAX_DEPTH) + 1n, BigInt(MAX_DEPTH) + 1n]);
+    expect([deepest.depth, deepest.nodes, deepest.weight]).toStrictEqual([MAX_DEPTH, BigInt(MAX_DEPTH) + 1n, BigInt(MAX_DEPTH) + 1n]);
   });
 });

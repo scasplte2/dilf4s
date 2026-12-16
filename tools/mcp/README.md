@@ -69,9 +69,9 @@ anything runs, naming the binding and the offset of a JSON error.
 
 The closed list of operations, or the one named (`{"op": "merkle_verify"}`; an alias names its operation). Each entry
 gives its summary, aliases, class (`form`, `strict` or `crypto`), arity, argument kinds (`typeof`'s names, `integer`
-and `any`), an example program and data that run, and its gas cost from schedule v2. The result also gives the
+and `any`), an example program and data that run, and its gas cost from schedule v3. The result also gives the
 schedule's scalar charges, its charges for what an evaluation reads and returns (`programByte`, `dataByte`,
-`resultByte`, `literalExponent`, `inputRationalLimbs2`), the default limit and the server's gas cap.
+`resultNode`, `resultByte`, `literalExponent`, `inputRationalLimbs2`), the default limit and the server's gas cap.
 
 ## Adding it to a client
 

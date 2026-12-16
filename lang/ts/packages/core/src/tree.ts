@@ -77,7 +77,7 @@ function node(entry: Entry, left: Node | undefined, right: Node | undefined): No
     height: Math.max(heightOf(left), heightOf(right)) + 1,
     deepest: Math.max(entry.value.depth, left?.deepest ?? 0, right?.deepest ?? 0),
     weight: plus(plus(left?.weight ?? 0, right?.weight ?? 0), share(entry.utf8.length, entry.value.weight)),
-    count: plus(plus(left?.count ?? 0, right?.count ?? 0), share(0, entry.value.nodeCount)),
+    count: plus(plus(left?.count ?? 0, right?.count ?? 0), share(0, entry.value.nodes)),
   };
 }
 

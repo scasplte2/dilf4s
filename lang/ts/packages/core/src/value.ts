@@ -52,10 +52,10 @@ export const MAX_DEPTH = CANONICAL_MAX_DEPTH;
  * part counts every time it occurs, so the weight bounds the work of any full traversal, and every canonical encoding
  * is at least as long as its value's weight.
  *
- * A value's `nodeCount` is its weight without the payload: one per node (two for a rational, one for each map key),
+ * A value's `nodes` is its weight without the payload: one per node (two for a rational, one for each map key),
  * none for bytes or limbs. It is cached beside the weight, computed in the same construction (and so the same decoding)
- * walk, and saturates here too; `weight - nodeCount` is the payload's units until the weight saturates (the count never
- * exceeds the weight, so it saturates only after it). No charge reads it.
+ * walk, and saturates here too; `weight - nodes` is the payload's units until the weight saturates (the count never
+ * exceeds the weight, so it saturates only after it). The JLVM's `Nodes` size unit and its result charge read it.
  */
 export const MAX_WEIGHT: bigint = CANONICAL_MAX_WEIGHT;
 
@@ -245,7 +245,7 @@ export class NullValue {
   readonly weight: bigint = 1n;
   readonly #depth = 0;
   /** One node. */
-  get nodeCount(): bigint {
+  get nodes(): bigint {
     return ONE_NODE;
   }
   static readonly instance: NullValue = new NullValue(KEY);
@@ -271,7 +271,7 @@ export class BoolValue {
   readonly depth = 0;
   readonly weight: bigint = 1n;
   /** One node. */
-  get nodeCount(): bigint {
+  get nodes(): bigint {
     return ONE_NODE;
   }
   readonly #value: boolean;
@@ -321,7 +321,7 @@ export class IntValue {
   /** `1 + bitLength / 64`. */
   readonly weight: bigint;
   /** One node, whatever its limbs. */
-  get nodeCount(): bigint {
+  get nodes(): bigint {
     return ONE_NODE;
   }
   readonly #value: bigint;
@@ -459,7 +459,7 @@ export class RationalValue {
   /** `2 + bitLengthOf(n) / 64 + bitLengthOf(d) / 64`. */
   readonly weight: bigint;
   /** Two nodes, its parts, whatever their limbs. */
-  get nodeCount(): bigint {
+  get nodes(): bigint {
     return TWO_NODES;
   }
   readonly #numerator: bigint;
@@ -593,7 +593,7 @@ export class TextValue {
   /** `1 +` the UTF-8 length. */
   readonly weight: bigint;
   /** One node, whatever its length. */
-  get nodeCount(): bigint {
+  get nodes(): bigint {
     return ONE_NODE;
   }
   /** The UTF-8 encoding. */
@@ -642,7 +642,7 @@ export class BytesValue {
   /** `1 +` the length. */
   readonly weight: bigint;
   /** One node, whatever its length. */
-  get nodeCount(): bigint {
+  get nodes(): bigint {
     return ONE_NODE;
   }
   readonly #bytes: Uint8Array;
@@ -697,7 +697,7 @@ export class ArrayValue {
     /** One plus each element's weight. */
     readonly weight: bigint,
     /** One plus each element's node count. */
-    readonly nodeCount: bigint,
+    readonly nodes: bigint,
   ) {
     if (key === KEY) stamp(this);
     this.#items = items;
@@ -739,7 +739,7 @@ export class ArrayValue {
       kept.push(v);
       deepest = Math.max(deepest, v.depth);
       weight += v.weight;
-      count += v.nodeCount;
+      count += v.nodes;
     }
     return ArrayValue.#closed(kept, deepest, weight, count);
   }
@@ -756,7 +756,7 @@ export class ArrayValue {
         kept.push(v);
         if (v.depth > deepest) deepest = v.depth;
         weight += v.weight;
-        count += v.nodeCount;
+        count += v.nodes;
       }
       return ArrayValue.#closed(kept, deepest, weight, count);
     };
@@ -812,7 +812,7 @@ export class MapValue {
     /** One plus each entry's `1 + key UTF-8 length + value weight`. */
     readonly weight: bigint,
     /** One plus each entry's `1 + value node count`: a key is one node. */
-    readonly nodeCount: bigint,
+    readonly nodes: bigint,
   ) {
     if (key === KEY) stamp(this);
     this.#root = root;
