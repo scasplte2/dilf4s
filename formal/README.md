@@ -1,7 +1,7 @@
 # formal: a Lean 4 model of a JLVM slice
 
 A spike towards a Lean 4 executable specification of the JLVM (docs/specs/jlvm.md): the semantics and proofs in Lean,
-with the Lean model as an oracle for the production implementations. It covers a slice of the language, proves three
+with the Lean model as an oracle for the production implementations. It covers a slice of the language, proves four
 theorems about it, and runs the pinned vectors through it. Lean core only (no Batteries, no Mathlib), toolchain
 pinned in `lean-toolchain`.
 
@@ -14,11 +14,11 @@ lake exe vectorcheck ../shared/vectors  # runs the vectors (exit code 1 on any m
 
 | File | What |
 |---|---|
-| `Jlvm/Value.lean` | The canonical value model (canonical-encoding.md section 1): null, booleans, one exact number kind (`Rat`), text, bytes, arrays, maps in canonical key order. Weight (saturating), the node count and payload units that split it (saturating; no charge reads them), depth, elements, truthiness, kinds, and the data model's invariants (`WF`). |
+| `Jlvm/Value.lean` | The canonical value model (canonical-encoding.md section 1): null, booleans, one exact number kind (`Rat`), text, bytes, arrays, maps in canonical key order. Weight (saturating), the node count and payload units that split it (saturating), depth, elements, truthiness, kinds, and the data model's invariants (`WF`). |
 | `Jlvm/Cbor.lean` | The canonical CBOR encoder (section 2), and the strict decoder with the normative refusal order. The decoder recurses on the depth it still allows, so it needs no fuel. |
 | `Jlvm/Json.lean` | The strict JSON parser (section 3), refusal order included: digit, exponent and scale bounds counted on the text, a repeated member name refused as it is read, unpaired surrogates refused (a member name's when its object closes), depth 256. A parse reports the exponent units its literals spent, a refusal's included (each literal's charge comes after its budget check and before its width check).  Then the JLVM's surface values (`0x`-hex strings are bytes). `Lean.Json` is not used: it keeps the last of repeated names, bounds neither depth nor digits, and loses member order. |
 | `Jlvm/Program.lean` | The operations as a closed type (`Op`, the rules of `jlvm-op` in `shared/schemas/jlvm.cddl`, in its order), read from text only at the surface: a name or an alias becomes an `Op` there, and `Op.ofWire_wire` proves each wire name reads back as its own operation. The slice is defined once, by an exhaustive match (`Op.form`), with its own closed types for the strict, logic and callback operations; an error names its site as the schema does (`Site`: an operation, or `var`). The program surface (jlvm.md section 1) for every operation name, keyword, alias and removed name; the size, nesting and canonical-depth bounds; compilation, with the shapes of `if` and the callbacks. |
-| `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7) of the slice: literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), `if`, `and`, `or`, `default`, `!`, `!!`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` (exact rationals, with their gas), `cat` (text, numbers rendered as exact decimals, arrays, bytes), `merge`, `map` and `all`. Gas schedule v2 for these, and an evaluation of a program and data given as text (`evaluateText`) in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent charged, compilation, the run, and the result's charge per byte of its canonical CBOR. |
+| `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7) of the slice: literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), `if`, `and`, `or`, `default`, `!`, `!!`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` (exact rationals, with their gas), `cat` (text, numbers rendered as exact decimals, arrays, bytes), `merge`, `map` and `all`. Gas schedule v3 for these, the equality family charged per node and per unit of weight, and an evaluation of a program and data given as text (`evaluateText`) in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
 | `Jlvm/Theorems.lean` | The theorems. |
 | `VectorCheck.lean` | The vector run. |
 
@@ -29,7 +29,7 @@ rational charges.
 ## Theorems
 
 No `sorry`, and no axiom beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`). `lake build`
-prints each theorem's axioms, and CI checks all four theorems.
+prints each theorem's axioms, and CI checks every one it prints.
 
 - **Termination.** The evaluator is defined by well-founded recursion on the program, with no `partial` and no fuel.
   The measure is the size of the node, then the elements a callback has left: a callback runs its body, a subterm,
@@ -64,7 +64,12 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   64-bit limbs of each number part beyond its first. Both saturate at `2^63 - 1`, as the weight does. Every value is
   at least one node and at most its weight. Its weight is its node count plus its payload units, added as weights add
   (saturating), so exactly that sum below `2^63 - 1`. An array's or map's count is the saturating sum, from 1, of its
-  parts' counts, as its weight is (`Value.weight_arr`, `Value.weight_map`). No charge reads the node count.
+  parts' counts, as its weight is (`Value.weight_arr`, `Value.weight_map`). Schedule 3 charges the equality family
+  and the result per node (`rates`, `textEv`).
+- **Theorem 4, a split charge is a lowering** (`mixed_le`). Charging `rn` per node and `rw` per unit of weight never
+  exceeds `rn + rw` per unit of weight, and never falls below `rw` per unit of weight, since a value weighs at least
+  its node count. `eq_size_le` applies it to schedule 3's equality family, 11 per node and 1 per unit of weight, with
+  saturation: no argument pays more than schedule 2's 12 per unit of weight.
 
 ## How it is checked against the vectors
 

@@ -13,7 +13,7 @@ and `warn` build one, and each is proved sound once. So every evaluation is soun
 
 namespace Jlvm
 
-/-! ### Gas schedule v2, for the slice -/
+/-! ### Gas schedule v3, for the slice -/
 
 def literalGas : Nat := 10
 def elementGas : Nat := 11
@@ -58,12 +58,13 @@ theorem EachOp.base_ge (op : EachOp) : 10 ≤ op.base := by cases op <;> decide
 theorem StrictOp.base_ge (op : StrictOp) : 10 ≤ op.base := by cases op <;> decide
 
 inductive SizeUnit where
-  | elements | weight | rationalLimbs2 | rationalWeight | arguments
+  | elements | weight | nodes | rationalLimbs2 | rationalWeight | arguments
 
 /-- One argument's size in a unit (jlvm.md section 7, "Size units"). -/
 def units : SizeUnit → Value → Nat
   | .elements, v => v.elements
   | .weight, v => v.weight
+  | .nodes, v => v.nodes
   | .rationalLimbs2, .num q =>
     if q.den = 1 then 0 else (8 + bitLength q.num / 64 + natBits q.den / 64) * (8 + bitLength q.num / 64 + natBits q.den / 64)
   | .rationalLimbs2, _ => 0
@@ -74,7 +75,7 @@ def units : SizeUnit → Value → Nat
 /-- The rates charged on every argument of a strict operation. -/
 def rates : StrictOp → List (Nat × SizeUnit)
   | .not | .truthy => []
-  | .eq | .ne | .strictEq | .strictNe => [(12, .weight)]
+  | .eq | .ne | .strictEq | .strictNe => [(11, .nodes), (1, .weight)]
   | .lt | .le | .gt | .ge => [(1, .weight), (14, .rationalWeight)]
   | .add => [(4, .weight), (7, .rationalLimbs2), (40, .elements)]
   | .sub => [(3, .weight), (7, .rationalLimbs2), (60, .elements)]
@@ -674,12 +675,15 @@ def evaluate (root : Node) (data : Value) (env : List (String × Value)) (limit 
 
 /-! ### Inputs and results (jlvm.md section 7) -/
 
-/-- Schedule v2's rates for what an evaluation of text reads and returns. A rational in text pays no rational charge,
-so `inputRationalLimbs2` is not modelled, nor is an input given as canonical CBOR (README). -/
+/-- Schedule v3's rates for what an evaluation of text reads and returns. A rational in text pays no rational charge,
+so `inputRationalLimbs2` is not modelled, nor is an input given as canonical CBOR (README). The result pays
+`resultNode` per node from its count, then `resultByte` per byte: two charges, which have the reference's outcome and
+gas, since `OutOfGas` uses the whole limit whichever of them crosses it. -/
 def programByte : Nat := 208
 def dataByte : Nat := 49
 def literalExponent : Nat := 6
-def resultByte : Nat := 27
+def resultNode : Nat := 25
+def resultByte : Nat := 2
 
 /-- A read with the exponent units its parse spent: their charge, then the read's value or its refusal. One charge of
 the units together, where the parser charges each literal as it reaches it, has the same outcome and gas: the charges
@@ -692,7 +696,7 @@ def readCharged {α : Type} (r : Except (Err × Nat) (α × Nat)) : Ev α :=
 /-- An evaluation of a program and data given as text, the bindings read, after the limit's range: in jlvm.md section
 7's order ("The order of an evaluation"), `programByte` per UTF-8 byte of the program, then `dataByte` per byte of the
 data, from the lengths alone; the program read, then the data, each with its exponents' charges; compilation; the
-run; `resultByte` per byte of the result's canonical CBOR. -/
+run; `resultNode` per node of the result, from its count alone, then `resultByte` per byte of its canonical CBOR. -/
 def textEv (program data : String) (env : List (String × Value)) : Ev Value := do
   charge (gasMul programByte program.utf8ByteSize)
   charge (gasMul dataByte data.utf8ByteSize)
@@ -702,6 +706,7 @@ def textEv (program data : String) (env : List (String × Value)) : Ev Value := 
     | .ok r => Ev.pure r
     | .error err => fail err
   let v ← eval root ⟨d, env, []⟩
+  charge (gasMul resultNode v.nodes)
   charge (gasMul resultByte (Cbor.encode v).length)
   Ev.pure v
 
