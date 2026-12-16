@@ -1152,14 +1152,15 @@ Each of these runs predates the encoder's rewrite as one walk (2026-12-12). The 
 read higher than before on single VMs of three Xeon models: on the JVM at 4 GiB, 1.10 built a level at a time (Xeon
 6975P-C, not converged); at 12 GiB, on one Xeon Platinum 8573C VM, 1.20 built a level at a time and 1.23 given as data,
 both converged; on Rust, 1.36 built a level at a time (Xeon Platinum 8370C, not converged). The EPYC models read at most
-0.59. On one machine (an Intel Core i7-10875H) the change of code does not account for it: timed side by side, pair by
-pair, against the code of run 49000598006, schedule v3's code costs the JVM's chains 1 to 2% more built a level at a
-time and 2 to 9% more given as data, and Rust's 1 to 3% more given as data (its level-built readings did not converge).
-A difference only some models show is not ruled out. In run 49000598006, the JVM read the chains at most 0.71 on the
-Xeon Platinum 8573C and 0.96 on the Xeon 6975P-C, and Rust read them 0.83 on the Xeon Platinum 8370C, on code whose Rust
-arrays did not yet keep their node count. In this run, on the same code and the same model, the JVM's other Xeon
-Platinum 8573C VM read the level-built chains at 0.91 and 0.37. `resultNode` stays 25, by the exception to "Changing a
-rate", rule 1, for this case.
+0.59. On one machine (an Intel Core i7-10875H) the change of code does not account for it. Timed side by side against
+the code of run 49000598006, in the pair of each where both readings converged, schedule v3's code read 1.1% above it
+for the JVM's chains built a level at a time, 2.0% for its chains given as data and 2.4% for Rust's given as data; the
+other pair of each, one of its readings unconverged, read 1.5%, 9.0% and 1.2%, and none of Rust's level-built readings
+converged. These are point estimates, and a difference only some models show is not ruled out. In run 49000598006, the
+JVM read the chains at most 0.71 on the Xeon Platinum 8573C and 0.96 on the Xeon 6975P-C, and Rust read them 0.83 on the
+Xeon Platinum 8370C, on code whose Rust arrays did not yet keep their node count. In this run, on the same code and the
+same model, the JVM's other Xeon Platinum 8573C VM read the level-built chains at 0.91 and 0.37. `resultNode` stays 25,
+by the exception to "Changing a rate", rule 1, for this case.
 
 <!-- io-charges: generated from IoCharges.V3 by IoChargesGen; do not edit -->
 
@@ -1249,8 +1250,8 @@ The weight rates are 1, 1, 4 and 8:
   such texts are: up to about 3.5 gas a byte, and no row has measured it. 4 is a conservative choice, made until a row
   of maps with long keys is measured.
 - `merkle_verify`: 8, its rate before walks were priced, kept for the claim. The claim's encoding is streamed into
-  SHA-256, and when this rate was set no row had measured a claim larger than a four-byte leaf (schedule v3's run below
-  measures one with payload).
+  SHA-256, and when this rate was set no row had measured a claim with more payload than a four-byte leaf (schedule v3's
+  run below measures one with payload).
 
 These rates rest on hosted runs of the code before schedule v3. The first hosted run of schedule v3's code (run
 49695133733, 2026-12-16) confirms the weight rates. On the JVM at 4 GiB, every payload-heavy case measured at most 0.47

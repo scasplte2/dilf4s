@@ -728,6 +728,13 @@ object EqualityCasesSuite extends SimpleIOSuite {
           )
         )
         .and(expect.same(arrays.map((what, _, _) => what -> Right(Some(0))), shared))
+        // 64 numbers in each array, counted apart from the vectors both sides are built from
+        .and(
+          expect.same(
+            arrays.map((what, _, _) => what -> (Right(Some(64)), Right(Some(64)))),
+            arrays.map((what, x, y) => what -> (x.map(_.map(_.size)), y.map(_.map(_.size))))
+          )
+        )
         .and(expect.same(Set(23201), (payloadNumerators ++ moved).map(_.bitLength).toSet))
         .and(expect.same(Nil, (payloadNumerators ++ moved).filter(_ % 5 == 0).toList))
     }

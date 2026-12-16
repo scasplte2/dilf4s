@@ -117,7 +117,7 @@ object EqualityCases {
 
   /**
    * A map of `n` short keys ([[keys]]) holding `value` under each, or `last` under the last of [[keys]], the last its JSON
-   * holds: not the last in code-point order, which a map's comparison visits last.
+   * holds: for these maps not `zz`, the key a map's comparison visits last.
    */
   private def keyedWith(n: Int, value: String, last: String): String = {
     val ks = keys(n)
