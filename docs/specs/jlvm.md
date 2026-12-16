@@ -1083,9 +1083,9 @@ empty texts decoded, unconverged) and the highest converged 49.75 (the map of sh
 rate stays ("Changing a rate", rule 1). It also stayed 49 after the re-run of 2026-12-03 (run 47014930836), whose 49.12
 rounded up to 50; this undercharge is larger.
 
-<!-- io-charges: generated from IoCharges.V2 by IoChargesGen; do not edit -->
+<!-- io-charges: generated from IoCharges.V3 by IoChargesGen; do not edit -->
 
-Schedule v2, inputs and results: `programByte` 208, `dataByte` 49, `inputRationalLimbs2` 5, `literalExponent` 6, `resultByte` 27.
+Schedule v3, inputs and results: `programByte` 208, `dataByte` 49, `inputRationalLimbs2` 5, `literalExponent` 6, `resultNode` 25, `resultByte` 2.
 
 <!-- io-charges: end -->
 
@@ -1151,9 +1151,9 @@ charges; for `merkle_verify` at 8, at most 0.97 of any process and 0.31 converge
 more than their work: `==` of two arrays of 8000 integers, which lie in memory in the order a walk visits them, measured
 0.54 of its charge at 1, about 0.05 at 12.
 
-<!-- gas-table: generated from GasSchedule.V2 by GasTableGen; do not edit -->
+<!-- gas-table: generated from GasSchedule.V3 by GasTableGen; do not edit -->
 
-Schedule v2. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPathSegment` 4, `callbackRun` 18, `rendering` 2.
+Schedule v3. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPathSegment` 4, `callbackRun` 18, `rendering` 2.
 
 | Operation | Base | Per unit | Other rates |
 |---|---|---|---|
@@ -1164,10 +1164,10 @@ Schedule v2. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `!!` | 25 |  |  |
 | `default` | 15 |  |  |
 | `let` | 30 |  |  |
-| `==` | 50 | 12 per `Weight` |  |
-| `!=` | 50 | 12 per `Weight` |  |
-| `===` | 50 | 12 per `Weight` |  |
-| `!==` | 50 | 12 per `Weight` |  |
+| `==` | 50 | 11 per `Nodes` | plus 1 per `Weight` |
+| `!=` | 50 | 11 per `Nodes` | plus 1 per `Weight` |
+| `===` | 50 | 11 per `Nodes` | plus 1 per `Weight` |
+| `!==` | 50 | 11 per `Nodes` | plus 1 per `Weight` |
 | `<` | 65 | 1 per `Weight` | plus 14 per `RationalWeight` |
 | `<=` | 65 | 1 per `Weight` | plus 14 per `RationalWeight` |
 | `>` | 65 | 1 per `Weight` | plus 14 per `RationalWeight` |
@@ -1194,9 +1194,9 @@ Schedule v2. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `find` | 40 | 8 per `Elements` |  |
 | `count` | 45 | 2 per `Elements` |  |
 | `merge` | 210 | 8 per `Weight` | merging: 12 per level and entry, 2 per level and weight block |
-| `in` | 70 | 18 per `Weight` | plus 1 per `Elements` |
-| `intersect` | 50 | 462 per `Elements` | plus 24 per `Weight` |
-| `unique` | 60 | 711 per `Elements` | plus 24 per `Weight` |
+| `in` | 70 | 17 per `Nodes` | plus 1 per `Weight`; plus 1 per `Elements` |
+| `intersect` | 50 | 462 per `Elements` | plus 20 per `Nodes`; plus 4 per `Weight` |
+| `unique` | 60 | 711 per `Elements` | plus 20 per `Nodes`; plus 4 per `Weight` |
 | `slice` | 120 | 7 per `Elements` |  |
 | `reverse` | 55 | 12 per `Elements` |  |
 | `flatten` | 70 | 7 per `Weight` |  |
@@ -1246,7 +1246,7 @@ Schedule v2. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `bn254_pairing` | 135000 | 470 per `Weight` |  |
 | `schnorr_verify` | 5000 | 450 per `Weight` | argument 1: 1 per `Weight` |
 | `sigma_verify` | 5000 | 450 per `Weight` | argument 2: 1 per `Weight` |
-| `merkle_verify` | 1000 | 13 per `Weight` |  |
+| `merkle_verify` | 1000 | 5 per `Weight` | argument 1: 5 per `Nodes`; plus 8 per `Weight` |
 | `merkle_consistency_verify` | 500 | 8 per `Weight` |  |
 | `trie_verify` | 500 | 15 per `Weight` |  |
 | `trie_prefix_verify` | 20000 | 17 per `Weight` |  |
