@@ -116,7 +116,8 @@ each file counts its own. The files whose rows changed with the typed wire reaso
 Those whose bytes now differ from #236's, changed in place on `main` afterward (#245, #264) or on guest/v2, are
 version 3, except `sigma_dilf4s_v2.json`, which is at its second. `bloom_v1.json`, added since, is version 1.
 `vectors-v2.md` and `vectors-v3.md` say what each version changes, file by file, and `vectors-v4.md` what gas
-schedule 3 will change (in progress: the files keep their version 3 names until its rename sweep).
+schedule 3 changes: `jlvm_v4.json` and `zk_jlvm_v4.json` are version 4 (in progress: `zk_jlvm_v4.json` holds its
+version 3 content until the guest is proved again).
 
 ### `bloom_v1.json` (`bloom.md`, `conformance.md` §6)
 
