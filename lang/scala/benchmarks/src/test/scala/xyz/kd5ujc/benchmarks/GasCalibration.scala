@@ -92,9 +92,6 @@ object GasCalibration extends IOApp {
     )
   }
 
-  private def units(op: Op, args: Vector[CanonicalValue]): Long =
-    args.zipWithIndex.foldLeft(0L) { case (n, (v, i)) => n + GasSchedule.units(schedule.cost(op).rate(i).unit, v) }
-
   private def charged(op: Op, args: Vector[CanonicalValue]): Long = (schedule.cost(op).base + schedule.sized(op, args)).value
 
   final case class Case(op: Op, small: Vector[CanonicalValue], large: Vector[CanonicalValue], note: String = "")
@@ -180,13 +177,17 @@ object GasCalibration extends IOApp {
       n + l * l
     }
 
+  /** The case's fit ([[CalibrationFit]]): a slope only for the one term whose units differ between its sizes. */
   private def fit(jlvm: Jlvm, c: Case): IO[String] =
     (opTime(jlvm, c.op, c.small), opTime(jlvm, c.op, c.large)).mapN { (ts, tl) =>
-      val (us, ul) = (units(c.op, c.small), units(c.op, c.large))
-      val per = if (ul > us) math.max((tl - ts) * Rate / (ul - us), 0.0) else 0.0
-      val base = math.max(ts * Rate - per * us, 0.0)
       val cost = schedule.cost(c.op)
-      f"${c.op.wire}%-12s suggest c(${math.round(base)}%7d, ${math.round(per)}%5d, ${cost.unit}%-8s) now c(${cost.base.value}%6d, ${cost.perUnit.value}%4d)" +
+      val shown = CalibrationFit.fit(CalibrationFit.terms(cost, c.small, c.large), ts, tl, Rate) match {
+        case Fit.Flat(base) => f"flat    c(${math.round(base)}%7d)"
+        case Fit.Slope(term, base, per) =>
+          f"suggest c(${math.round(base)}%7d, ${math.round(per)}%5d, ${term.rate.unit}%-8s) now ${term.rate.perUnit.value}%4d"
+        case Fit.Underdetermined(varying) => s"underdetermined: ${varying.map(_.rate.unit).mkString(", ")} vary together"
+      }
+      f"${c.op.wire}%-12s $shown, base now ${cost.base.value}%6d" +
       f"  ${ts}%9.2f us / ${tl}%10.2f us  charged ${charged(c.op, c.small)}%7d / ${charged(c.op, c.large)}%9d  ${c.note}"
     }
 
