@@ -1,7 +1,7 @@
 # formal: a Lean 4 model of a JLVM slice
 
 A spike towards a Lean 4 executable specification of the JLVM (docs/specs/jlvm.md): the semantics and proofs in Lean,
-with the Lean model as an oracle for the production implementations. It covers a slice of the language, proves three
+with the Lean model as an oracle for the production implementations. It covers a slice of the language, proves four
 theorems about it, and runs the pinned vectors through it. Lean core only (no Batteries, no Mathlib), toolchain
 pinned in `lean-toolchain`.
 
@@ -29,7 +29,7 @@ rational charges.
 ## Theorems
 
 No `sorry`, and no axiom beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`). `lake build`
-prints each theorem's axioms, and CI checks all four theorems.
+prints each theorem's axioms, and CI checks every one it prints.
 
 - **Termination.** The evaluator is defined by well-founded recursion on the program, with no `partial` and no fuel.
   The measure is the size of the node, then the elements a callback has left: a callback runs its body, a subterm,
@@ -66,6 +66,10 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   (saturating), so exactly that sum below `2^63 - 1`. An array's or map's count is the saturating sum, from 1, of its
   parts' counts, as its weight is (`Value.weight_arr`, `Value.weight_map`). Schedule 3 charges the equality family
   and the result per node (`rates`, `textEv`).
+- **Theorem 4, a split charge is a lowering** (`mixed_le`). Charging `rn` per node and `rw` per unit of weight never
+  exceeds `rn + rw` per unit of weight, and never falls below `rw` per unit of weight, since a value weighs at least
+  its node count. `eq_size_le` applies it to schedule 3's equality family, 11 per node and 1 per unit of weight, with
+  saturation: no argument pays more than schedule 2's 12 per unit of weight.
 
 ## How it is checked against the vectors
 
