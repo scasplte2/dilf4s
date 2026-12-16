@@ -17,7 +17,7 @@ A call is exactly the six things a JLVM result is a function of (`jlvm.md`), the
 - the input data;
 - the host bindings, each a name and a value;
 - the gas limit;
-- the language version and the gas schedule, which are the guest's: language 1, the latest schedule (2).
+- the language version and the gas schedule, which are the guest's: language 1, the latest schedule (3).
 
 The guest `dilf4s-zk-jlvm-call` (`lang/rust/zk/guest/src/bin/jlvm_call.rs`) reads the call in canonical form:
 
@@ -142,7 +142,7 @@ committed. `OutOfGas` is pinned by its kind and `gasUsed`, which is then the lim
 | Field | Value |
 |---|---|
 | `language` | the JLVM language version, 1 |
-| `schedule` | the gas schedule's version, 2 |
+| `schedule` | the gas schedule's version, 3 |
 | `program` | the program's identity, `taggedHash_SHA-256("dilf4s/jlvm/program/v1", cbor(program))` |
 | `input` | `taggedHash_SHA-256("dilf4s/zk/jlvm/input/v1", commit(data))` |
 | `bindings` | `taggedHash_SHA-256("dilf4s/zk/jlvm/bindings/v1", e₁ ‖ … ‖ eₙ)`, the bindings in name order (UTF-8 byte order, which is code-point order; an SDK whose names can hold a lone surrogate, which is not text, ranks it as its own code point, the order of the names' WTF-8 encodings, so that every SDK refuses the same one first), each `eᵢ = taggedHash_SHA-256("dilf4s/zk/jlvm/binding/v1", cbor(nameᵢ) ‖ commit(valueᵢ))`; no bindings is the tagged hash of nothing |
