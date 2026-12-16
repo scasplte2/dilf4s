@@ -70,6 +70,27 @@ object GasSuite extends SimpleIOSuite {
       .and(expect.same(0L, GasSchedule.units(SizeUnit.RationalWeight, big)))
   }
 
+  pureTest("schedule v3's walks pay per node and per unit of weight; merkle_verify's claim alone pays per node") {
+    import xyz.kd5ujc.core.canonical.CanonicalValue
+    import xyz.kd5ujc.core.canonical.CanonicalValue.CBytes
+    import scodec.bits.ByteVector
+    // {"abc": "defgh"}: the map, its key and its value are 3 nodes; the key's 3 bytes and the value's 5 are its payload
+    val m = CanonicalValue.map(Vector("abc" -> CanonicalValue.text("defgh").fixture)).fixture
+    val pair = CanonicalValue.array(Vector(m, m)).fixture
+    val one = CanonicalValue.array(Vector(m)).fixture
+    val (head, proof) = (CBytes(ByteVector.fill(32L)(1)), CBytes(ByteVector.fill(10L)(1)))
+    def sized(op: Op, args: CanonicalValue*): Long = GasSchedule.V3.sized(op, args.toVector).value
+    expect
+      .same((3L, 11L), (GasSchedule.units(SizeUnit.Nodes, m), GasSchedule.units(SizeUnit.Weight, m)))
+      .and(expect.same((7L, 23L), (GasSchedule.units(SizeUnit.Nodes, pair), GasSchedule.units(SizeUnit.Weight, pair))))
+      .and(expect.same(2L * (11L * 3L + 11L), sized(Op.Eq, m, m)))
+      .and(expect.same(2L * (11L * 3L + 11L), sized(Op.StrictNe, m, m)))
+      .and(expect.same((17L * 3L + 11L + 1L) + (17L * 4L + 12L + 1L), sized(Op.In, m, one)))
+      .and(expect.same(711L * 2L + 20L * 7L + 4L * 23L, sized(Op.Unique, pair)))
+      .and(expect.same(2L * (462L * 2L + 20L * 7L + 4L * 23L), sized(Op.Intersect, pair, pair)))
+      .and(expect.same(13L * head.weight + (5L * 3L + 8L * 11L) + 13L * proof.weight, sized(Op.MerkleVerify, head, m, proof)))
+  }
+
   pureTest("a map's depth bound is ceil(log2(n + 1)); a search pays one level more, for the key") {
     expect
       .same(List(0L, 1L, 2L, 2L, 3L, 3L, 4L, 24L, 25L), List(0L, 1L, 2L, 3L, 4L, 6L, 8L, (1L << 24) - 1, 1L << 24).map(GasSchedule.depth))

@@ -1015,14 +1015,16 @@ size known before that work:
   literal, after the checks of its form, its digits, its scale and the exponent budget (an `InvalidNumber` of any of
   them comes first, with no exponent charge) and before it is converted, so `IntegerTooWide` and `RationalTooWide`
   come after the charge. An encoding pays no exponent charge.
-- **Result bytes.** `resultByte` per byte of the result's canonical encoding, after the result is computed and before
-  it is returned; a failed evaluation pays none. Its length is checked against `p = ⌊left / resultByte⌋`, the bytes the
-  gas left pays for, and against 2^31 − 9 bytes (the encoding ceiling, `conformance.md` §4), a cap this
-  charge applies whatever a host's encoder can write. The work of that check is bounded by the smaller of the two:
-  a weight over it is refused from the cached weight, and otherwise the length is measured in work linear in the
-  weight (no encoding is shorter than its value's weight), so a shared structure is paid as the encoding it expands
-  to. An encoding longer than either is `OutOfGas` with
-  `required` the gas used plus `resultByte × (p + 1)`, and the whole limit used.
+- **The result.** `resultNode` per node of the result (§2) and `resultByte` per byte of its canonical encoding, after
+  the result is computed and before it is returned; a failed evaluation pays neither. The node charge is taken first,
+  from the cached count: over the gas left, it is `OutOfGas` with `required` the gas used plus `resultNode × nodes`, the
+  whole limit used, and the encoding is not measured. The length is then checked against
+  `p = ⌊(left − resultNode × nodes) / resultByte⌋`, the bytes the gas left pays for, and against 2^31 − 9 bytes (the
+  encoding ceiling, `conformance.md` §4), a cap this charge applies whatever a host's encoder can write. The work of
+  that check is bounded by the smaller of the two: a weight over it is refused from the cached weight, and otherwise
+  the length is measured in work linear in the weight (no encoding is shorter than its value's weight), so a shared
+  structure is paid as the encoding it expands to. An encoding longer than either is `OutOfGas` with `required` the
+  gas used plus `resultNode × nodes + resultByte × (p + 1)`, and the whole limit used.
 
 The input charges are a property of the bytes read: a program read once and evaluated many times pays them with every
 evaluation, as a node does that reads the program with each call ("The order of an evaluation", a compiled program).

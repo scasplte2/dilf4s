@@ -991,7 +991,7 @@ func EncodeJlvmVectors(x JlvmVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeLiteralInt(2, inner)
+	f3, err := core.EncodeLiteralInt(3, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1033,7 +1033,7 @@ func DecodeJlvmVectors(v core.Value) (JlvmVectors, error) {
 	if _, err := core.Required(f, "language", core.LiteralInt{Lit: 1}); err != nil {
 		return JlvmVectors{}, err
 	}
-	if _, err := core.Required(f, "schedule", core.LiteralInt{Lit: 2}); err != nil {
+	if _, err := core.Required(f, "schedule", core.LiteralInt{Lit: 3}); err != nil {
 		return JlvmVectors{}, err
 	}
 	f4, err := core.Required(f, "gasLimit", core.UintCodec{})
