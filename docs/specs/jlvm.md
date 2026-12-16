@@ -1,9 +1,9 @@
-# dilf4s JLVM (language v1, gas schedule v2)
+# dilf4s JLVM (language v1, gas schedule v3)
 
 Status: normative. Every operation of language version 1 is specified and available.
 Conformance vectors: `shared/vectors/jlvm_v3.json` (schema `shared/schemas/jlvm-vectors.cddl`). Each case is a program
 and its data, each given as its text or, where the case says so, its canonical CBOR, with the outcome (a value's
-canonical CBOR, or an error's kind and `op`, §3) and the gas used under schedule v2. Most are metakit's own test
+canonical CBOR, or an error's kind and `op`, §3) and the gas used under schedule v3. Most are metakit's own test
 programs, rewritten into this surface and stored as its text. They agree with metakit's results, except where §8 says
 otherwise.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
@@ -986,7 +986,7 @@ for hashing `alpha` once: an implementation hashes the prefix `suite || 01 || Y 
 that state for each counter, since hashing `alpha` again per counter would make a ground `alpha` cost its weight 64
 times.
 
-**Inputs and results.** Schedule v2 charges for what an evaluation reads and returns: without these charges, three
+**Inputs and results.** Schedule v3 charges for what an evaluation reads and returns: without these charges, three
 costs a validating node pays would be unmetered. A canonical form of maximal-width rationals costs the JVM about 7 µs a
 byte to decode (a gcd per rational, `canonical-encoding.md` §1), and a 2.1 MB form that evaluates for 10 gas takes
 seconds; `7e-9999` costs a fraction of a millisecond to convert; and sharing lets a result of weight under the bound
@@ -1093,7 +1093,7 @@ Schedule v3, inputs and results: `programByte` 208, `dataByte` 49, `inputRationa
 
 <!-- io-charges: end -->
 
-**The table.** Every operation's charges in schedule v2 (the charge points above say when each is taken).
+**The table.** Every operation's charges in schedule v3 (the charge points above say when each is taken).
 
 **Campaign prices.** The dedup rates per element (`unique` and `intersect`), `min`'s and
 `max`'s per-operand rate and accumulator charge, `map`'s per-element rate and `ed25519_verify_strict`'s base come from
