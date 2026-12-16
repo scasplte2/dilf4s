@@ -178,7 +178,7 @@ TRIE_CHAINS = ((64, 16), (2048, 16), (256, 255))
 
 # the gathered suite's arrays (`EqualityCases.scattered`): their scalars, and the evaluations of the walks (`==`, `in`)
 # and of the deduplications (`unique`, `intersect`)
-GATHERED_SCALARS = ('small integers', '8-character texts')
+GATHERED_SCALARS = ('small integers', '64-bit integers', '8-character texts')
 GATHERED_WALKS = 2048
 GATHERED_DEDUPLICATIONS = 256
 
@@ -368,9 +368,11 @@ SUITES = {
         *((Proof.TRIE.value, f'present, a chain of {n} branches every {step} bytes') for n, step in TRIE_CHAINS)),
     # nodes against payload units. Arrays of 32,768 scalars (one node each) a program gathers from a source array the
     # data holds, by paths in order or shuffled, as the layout suite's trees are built: does a scattered scalar leaf
-    # cost as a container node does? Each operation is evaluated over arrays the baseline gathers too. Then map trees
-    # built a level at a time, in order and shuffled, as the layout suite's arrays are. Indicative on the JVM, as the
-    # layout suite is: every evaluation gathers or builds its values
+    # cost as a container node does? Both layouts gather the same scalars in the same order; only where they lie
+    # differs. Rust caches a small integer's value in the array, so its shuffled small-integer rows are contiguous
+    # controls; it reads a 64-bit integer or a text through a pointer. Each operation is evaluated over arrays the
+    # baseline gathers too. Then map trees built a level at a time, in order and shuffled, as the layout suite's arrays
+    # are. Indicative on the JVM, as the layout suite is: every evaluation gathers or builds its values
     Suite.GATHERED: evaluated(
         ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
         *(c for s in GATHERED_SCALARS for how in Layout for c in (
@@ -729,10 +731,10 @@ def selftest():
         Proof.MERKLE: 2, Proof.MERKLE_CONSISTENCY: 2, Proof.TRIE: 7, Proof.TRIE_PREFIX: 7, Proof.TRIE_RANGE: 7}
     assert outcomes(Named(Suite.PROOFS)) == [Outcome.OK] * 29
     # nodes against payload units, by exact name after the flat rows: each gathered array's four operations, shuffled
-    # then in order, integers then texts; each payload's four operations, then its two commitments; the shared flat maps,
+    # then in order, small integers, 64-bit integers, then texts; each payload's four operations, then its two commitments; the shared flat maps,
     # then the keyed maps' four operations
     gathered_rows = [e.case.name for e in SUITES[Suite.GATHERED]][2:]
-    assert gathered_rows == [n for s in ('small integers', '8-character texts')
+    assert gathered_rows == [n for s in ('small integers', '64-bit integers', '8-character texts')
                              for how in ('in a shuffled order', 'in order')
                              for n in (f'==: x and y, arrays of 32,768 {s} gathered {how}, 2048 times',
                                        f'in: x in [y], arrays of 32,768 {s} gathered {how}, 2048 times',
@@ -762,15 +764,16 @@ def selftest():
                           f'unique: data [x, y], {maps}, unshared, 128 times',
                           f'intersect: data [x] in [y], {maps}, unshared, 128 times'], keyed_rows
     assert [[s for s in Suite for e in SUITES[s] if e.case.name == n] for n in gathered_rows + payload_rows + keyed_rows] == \
-        [[Suite.GATHERED]] * 20 + [[Suite.PAYLOAD]] * 22 + [[Suite.EQUALITY, Suite.KEYED_MAPS],
+        [[Suite.GATHERED]] * 28 + [[Suite.PAYLOAD]] * 22 + [[Suite.EQUALITY, Suite.KEYED_MAPS],
                                                              [Suite.DEDUP_NESTED, Suite.KEYED_MAPS]] + [[Suite.KEYED_MAPS]] * 4
-    assert [e.case.group for e in SUITES[Suite.GATHERED]] == ['==', '==='] + ['==', 'in', 'unique', 'intersect'] * 4 + \
+    assert [e.case.group for e in SUITES[Suite.GATHERED]] == ['==', '==='] + ['==', 'in', 'unique', 'intersect'] * 6 + \
         ['==', 'in'] * 2
     assert [e.case.group for e in SUITES[Suite.PAYLOAD]] == ['==', '==='] + ['==', 'in', 'unique', 'intersect'] * 2 + \
         ['==', 'in', 'unique', 'intersect', 'unique', 'intersect'] * 2 + [Proof.MERKLE.value, Proof.TRIE.value]
+    assert [e.case.group for e in SUITES[Suite.KEYED_MAPS]] == ['==', '===', '==', 'unique', '==', 'in', 'unique', 'intersect']
     # the units and every case print ok, but the level-built map trees' `in` against near-copies, false
     assert [o.value for s in (Suite.GATHERED, Suite.PAYLOAD, Suite.KEYED_MAPS) for o in outcomes(Named(s))] == \
-        ['ok'] * 21 + ['false', 'ok', 'false'] + ['ok'] * 26 + ['ok'] * 10
+        ['ok'] * 29 + ['false', 'ok', 'false'] + ['ok'] * 26 + ['ok'] * 10
     last = distinct[-1]
     assert last == Case(f'intersect: data [x] in [y], {KEYED_MAP}, unshared, 128 times', 'intersect', Work.EVALUATE), last
     # a case of a Merkle or trie verification operation the suite does not name, whatever its place, refuses the
@@ -816,7 +819,7 @@ def selftest():
         assert error == MismatchedCase(named), repr(error)
     else:
         raise AssertionError('expected MismatchedCase')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 10, 27, 22, 24,
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 10, 27, 30, 24,
                                                8], [
         len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)

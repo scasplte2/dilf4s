@@ -258,6 +258,14 @@ object EqualityCasesSuite extends SimpleIOSuite {
       ("in: x in [y], arrays of 32,768 small integers gathered in order, 2048 times", "in", 167936L, 2483283968L, Ok),
       ("unique: x, an array of 32,768 small integers gathered in order, 256 times", "unique", 11776L, 6165648384L, Ok),
       ("intersect: x in y, arrays of 32,768 small integers gathered in order, 256 times", "intersect", 20992L, 8153752064L, Ok),
+      ("==: x and y, arrays of 32,768 64-bit integers gathered in a shuffled order, 2048 times", "==", 167936L, 1744982016L, Ok),
+      ("in: x in [y], arrays of 32,768 64-bit integers gathered in a shuffled order, 2048 times", "in", 167936L, 2617501696L, Ok),
+      ("unique: x, an array of 32,768 64-bit integers gathered in a shuffled order, 256 times", "unique", 11776L, 6199202816L, Ok),
+      ("intersect: x in y, arrays of 32,768 64-bit integers gathered in a shuffled order, 256 times", "intersect", 20992L, 8220860928L, Ok),
+      ("==: x and y, arrays of 32,768 64-bit integers gathered in order, 2048 times", "==", 167936L, 1744982016L, Ok),
+      ("in: x in [y], arrays of 32,768 64-bit integers gathered in order, 2048 times", "in", 167936L, 2617501696L, Ok),
+      ("unique: x, an array of 32,768 64-bit integers gathered in order, 256 times", "unique", 11776L, 6199202816L, Ok),
+      ("intersect: x in y, arrays of 32,768 64-bit integers gathered in order, 256 times", "intersect", 20992L, 8220860928L, Ok),
       ("==: x and y, arrays of 32,768 8-character texts gathered in a shuffled order, 2048 times", "==", 167936L, 2684506112L, Ok),
       ("in: x in [y], arrays of 32,768 8-character texts gathered in a shuffled order, 2048 times", "in", 167936L, 3557025792L, Ok),
       ("unique: x, an array of 32,768 8-character texts gathered in a shuffled order, 256 times", "unique", 11776L, 6434083840L, Ok),
@@ -379,11 +387,11 @@ object EqualityCasesSuite extends SimpleIOSuite {
         }
         .map { (baselines, got) =>
           expect
-            .same(121, EqualityCases.all.size)
+            .same(129, EqualityCases.all.size)
             .and(expect.same(EqualityCases.all.map(_.name -> Some(Shown.Ok)), baselines))
             .and(expect.same(Right(expected), got))
             // each an evaluation of the operation it names, over plain data: no deduplication recipe
-            .and(expect.same(List.fill(121)(Work.Evaluate), EqualityCases.all.map(_.work)))
+            .and(expect.same(List.fill(129)(Work.Evaluate), EqualityCases.all.map(_.work)))
             .and(expect.same(Nil, EqualityCases.all.filter(c => DedupInputs.isRecipe(c.data)).map(_.name)))
         }
     }
@@ -557,10 +565,11 @@ object EqualityCasesSuite extends SimpleIOSuite {
     }
   }
 
-  test("each gathered case: its arrays its sources' scalars in its paths' order, in order exactly or shuffled, its value exact") {
+  test("each gathered case: its arrays the same scalars in either layout, read in order or shuffled, its value exact") {
     val n = 32768
     val byName = EqualityCases.all.map(c => c.name -> c).toMap
     val yes: Outcome = Right(CanonicalValue.CBool(true))
+    val no: Outcome = Right(CanonicalValue.CBool(false))
     // each operation, and its value given the array gathered: unique's is the array itself, its scalars being distinct
     val ops: List[(String, Int, Outcome => Outcome)] = List(
       ("==: x and y, arrays", 2048, _ => yes),
@@ -573,8 +582,14 @@ object EqualityCasesSuite extends SimpleIOSuite {
       how                  <- Layout.values.toList
       (what, times, value) <- ops
     } yield (s"$what of 32,768 ${scalars.what} gathered ${how.how}, $times times", value, scalars, how)
-    // the source's elements in the paths' order, the place of each source element, and the program's value
+    // the arrays gathered from the case's sources, the source index of each element, and the program's value
     type Gotten = Option[Either[JlvmError | CanonicalError, (Outcome, Outcome, Vector[Int], Outcome)]]
+    // a walk's program over sources whose y differs from x in the array's last scalar: false, so y reads a source of its own
+    val walks = for {
+      scalars <- Scalars.values.toList
+      how     <- Layout.values.toList
+      what    <- List("==: x and y, arrays", "in: x in [y], arrays")
+    } yield (s"$what of 32,768 ${scalars.what} gathered ${how.how}, 2048 times", scalars, how)
     Jlvm.load[IO].map { jlvm =>
       def run(program: String, data: CanonicalValue): Outcome =
         Parser.parse(program).flatMap(Compiled(_)).flatMap(p => jlvm.evaluate(p, data, Map.empty, GasRatios.unlimited).result)
@@ -593,15 +608,69 @@ object EqualityCasesSuite extends SimpleIOSuite {
             case Layout.InOrder  => Vector.range(0, n)
             case Layout.Shuffled => Gathered(n, how).order
           }
-          val gathered: Outcome = JsonSurface.parse(order.map(scalars.element).mkString("[", ",", "]"))
+          // the same scalars, in ascending order, in either layout: only where they lie differs
+          val gathered: Outcome = JsonSurface.parse(Vector.range(0, n).map(scalars.element).mkString("[", ",", "]"))
           name -> Some(Right((gathered, gathered, order, value(gathered))))
       }
-      val shuffled = Gathered(n, Layout.Shuffled).order
+      val differing: List[(String, Option[Outcome])] = walks.map {
+        case (name, scalars, how) =>
+          val g = Gathered(n, how)
+          val y = g.places.map(k => scalars.element(if (k == n - 1) n else k)).mkString("[", ",", "]")
+          name -> byName.get(name).map { c =>
+            JsonSurface.parse(s"""{"sx":${g.source(scalars)},"sy":$y,"paths":${g.paths}}""").flatMap(run(c.program, _))
+          }
+      }
+      val shuffled = Gathered(n, Layout.Shuffled)
       expect
-        .same(16, all.size)
+        .same(24, all.size)
         .and(expect.same(wanted, got))
-        .and(expect.same(Vector.range(0, n), shuffled.sorted))
-        .and(expect.same(1, shuffled.zipWithIndex.count((i, p) => i == p)))
+        .and(expect.same(walks.map((name, _, _) => name -> Some(no)), differing))
+        .and(expect.same(Vector.range(0, n), shuffled.order.sorted))
+        .and(expect.same(1, shuffled.order.zipWithIndex.count((i, p) => i == p)))
+        .and(expect.same(Vector.range(0, n), shuffled.order.map(shuffled.places)))
+    }
+  }
+
+  test("each payload case: exact parts, and its x and y read from the data apart, its value exact") {
+    import EqualityCases.{Payload, PayloadFives, coprimeToFive, payloadNumerators, payloadValues}
+    import CanonicalValue.{CArray, CBool, CRational}
+    val byName = EqualityCases.all.map(c => c.name -> c).toMap
+    val yes: Outcome = Right(CBool(true))
+    val no: Outcome = Right(CBool(false))
+    // the comparisons of x with y, and their values when y equals x and when it differs in its last unit
+    def compared(what: String) = List(
+      s"==: data $what, unshared, 1024 times",
+      s"in: data x in [y], $what, unshared, 1024 times",
+      s"intersect: data [x] in [y], $what, unshared, 512 times"
+    )
+    Jlvm.load[IO].map { jlvm =>
+      def run(program: String, data: String): Outcome = JsonSurface
+        .parse(data)
+        .flatMap(d => Parser.parse(program).flatMap(Compiled(_)).flatMap(p => jlvm.evaluate(p, d, Map.empty, GasRatios.unlimited).result))
+      val got = payloadValues.flatMap {
+        case Payload(what, value, differing, _) =>
+          compared(what).map { name =>
+            name -> byName.get(name).map { c =>
+              (run(c.program, c.data), run(c.program, s"""{"a0":$value,"a1":$differing}"""))
+            }
+          }
+      }
+      val wanted = payloadValues.flatMap(p => compared(p.what).map(_ -> Some((yes, no))))
+      // every rational in lowest terms over 5^9990, its numerator of 23,201 bits; the differing one's last too
+      val five = BigInt(5).pow(PayloadFives)
+      def parts(json: String) = JsonSurface.parse(json).map {
+        case CArray(values) => values.collect { case CRational(r) => (r.numerator.bitLength, r.denominator == five) }
+        case _              => Vector.empty
+      }
+      val rationals = payloadValues.last
+      val last = coprimeToFive(payloadNumerators(63) + 1)
+      expect
+        .same(12, got.size)
+        .and(expect.same(wanted, got))
+        .and(expect.same(Right(Vector.fill(64)((23201, true))), parts(rationals.value)))
+        .and(expect.same(Right(Vector.fill(64)((23201, true))), parts(rationals.differing)))
+        .and(expect.same(Nil, payloadNumerators.filter(_ % 5 == 0).toList))
+        .and(expect(last != payloadNumerators(63) && last % 5 != 0))
     }
   }
 }

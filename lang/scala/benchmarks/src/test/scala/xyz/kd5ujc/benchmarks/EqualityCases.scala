@@ -632,8 +632,9 @@ object EqualityCases {
   /**
    * An array of `n` scalars a program gathers from a source array the data holds, reading each element by a path, in
    * `layout`'s order, as [[LevelBuilt]] takes a tree's children: in order, its elements lie side by side as the source's
-   * do; shuffled, a walk meets them in an order unrelated to where they lie. Each array is gathered from a source of
-   * its own, so none shares an element with another.
+   * do; shuffled, a walk meets them in an order unrelated to where they lie. Either way the array holds the same
+   * scalars in the same order (its source places them so), and only where they lie differs. Each array is gathered from
+   * a source of its own, so none shares an element with another.
    */
   private[benchmarks] final case class Gathered(n: Int, layout: Layout) {
 
@@ -643,32 +644,43 @@ object EqualityCases {
     /** The data's `paths`: one level of paths into the source, in the array's order. */
     def paths: String = list(List(list(order.map(i => text(s"$$accumulator.$i")))))
 
+    /** Each source index's place in the array: the inverse of [[order]]. */
+    def places: Vector[Int] = order.zipWithIndex.sortBy(_._1).map(_._2)
+
+    /** The source of `scalars`, as JSON text: index `order(k)` holds the `k`th scalar, so the array is `0, 1, ...`. */
+    def source(scalars: Scalars): String = list(places.map(scalars.element))
+
     /** The array, gathered from the source the data holds at `from`. */
     def build(from: String): Json =
       call("reduce", v("paths"), call("map", v("$current"), Json.obj("var" -> v("$current"))), v(from))
   }
 
-  /** The scalars a [[Gathered]] array holds, each distinct: small integers, or texts of 8 characters. */
+  /**
+   * The scalars a [[Gathered]] array holds, each distinct: small integers, 64-bit integers or texts of 8 characters.
+   * Rust caches an integer's value in the array itself when it is under 64 bits, so its walks read the small integers
+   * where the gathered array lies whatever the order gathered: on Rust their shuffled rows are contiguous controls. It
+   * reads a 64-bit integer and a text through a pointer, where the source put them.
+   */
   private[benchmarks] enum Scalars(val what: String) {
     case Integers extends Scalars("small integers")
+    case Wide extends Scalars("64-bit integers")
     case Texts extends Scalars("8-character texts")
 
-    /** The source's `i`th scalar, as JSON text. */
+    /** The array's `i`th scalar, as JSON text. */
     def element(i: Int): String = this match {
       case Integers => (1000000 + i).toString
+      case Wide     => ((BigInt(1) << 63) + i).toString
       case Texts    => text(f"t$i%07d")
     }
-
-    /** The source array of `n` of them, as JSON text. */
-    def source(n: Int): String = list((0 until n).map(element))
   }
 
   /**
-   * Arrays of 32,768 scalars, small integers or 8-character texts, gathered in order and shuffled ([[Gathered]]), under
-   * `==`, `in` (a needle against one equal copy), `unique` and `intersect`: each element is one node, so a node unit
-   * charges them as Weight does for the integers, and the texts' bytes are payload. Shuffled, does a scalar leaf cost
-   * as a container node does? Each operation is evaluated over arrays the baseline gathers too, as often as the layout
-   * rows' trees of about as many nodes, more for the walks, whose flat elements are cheaper to visit than to gather.
+   * Arrays of 32,768 scalars, small integers, 64-bit integers or 8-character texts, gathered in order and shuffled
+   * ([[Gathered]]), under `==`, `in` (a needle against one equal copy), `unique` and `intersect`: each element is one
+   * node, so a node unit charges them as Weight does for the small integers, and the wider ones' limbs and the texts'
+   * bytes are payload. Shuffled, does a scalar leaf cost as a container node does? Each operation is evaluated over
+   * arrays the baseline gathers too, as often as the layout rows' trees of about as many nodes, more for the walks,
+   * whose flat elements are cheaper to visit than to gather.
    */
   private lazy val scattered: List[GasCase] = {
     val n = 32768
@@ -680,7 +692,7 @@ object EqualityCases {
         val g = Gathered(n, layout)
         val what = s"of 32,768 ${scalars.what} gathered ${layout.how}"
         val built = List("x" -> g.build("sx"), "y" -> g.build("sy"))
-        val data = obj("sx" -> scalars.source(n), "sy" -> scalars.source(n), "paths" -> g.paths)
+        val data = obj("sx" -> g.source(scalars), "sy" -> g.source(scalars), "paths" -> g.paths)
         def over(name: String, op: String, times: Int, args: Json*) =
           overLevelBuilt(s"$op: $name, $times times", op, built, data, Repeated.Last(times), args*)
         List(
@@ -727,6 +739,44 @@ object EqualityCases {
   /** A rational's decimal text: `p / 5^k`, which terminates after `k` digits. */
   private def overFive(p: BigInt, k: Int): String = new java.math.BigDecimal((p << k).bigInteger, k).toPlainString
 
+  /** `p`, or `p + 1` if 5 divides `p`: over `5^k`, a numerator in lowest terms. */
+  private[benchmarks] def coprimeToFive(p: BigInt): BigInt = if (p % 5 == 0) p + 1 else p
+
+  /** `k` of the payload suite's rationals, `p / 5^k`. */
+  private[benchmarks] val PayloadFives = 9990
+
+  /** The payload suite's rational numerators: each 23,201 bits, none divisible by 5, so each rational's parts. */
+  private[benchmarks] val payloadNumerators: Vector[BigInt] =
+    Vector.tabulate(64)(i => coprimeToFive(GasCases.word(23201, 8001 + i)))
+
+  /**
+   * A value of the payload suite: what its rows name it, its JSON text, the same shape differing in its last unit (a
+   * byte, or its last number's low bits), and whether it is an array of numbers, which `unique` and `intersect` also
+   * key element by element.
+   */
+  private[benchmarks] final case class Payload(what: String, value: String, differing: String, numbers: Boolean)
+
+  private[benchmarks] lazy val payloadValues: List[Payload] = {
+    val integers = Vector.tabulate(64)(i => GasCases.word(33219, 7001 + i))
+    def rationals(ps: Vector[BigInt]) = list(ps.map(overFive(_, PayloadFives)))
+    List(
+      Payload("texts of 65,535 bytes", text("h" * 65535), text("h" * 65534 + "i"), false),
+      Payload("byte strings of 65,535 bytes", text("0x" + "a5" * 65535), text("0x" + "a5" * 65534 + "a6"), false),
+      Payload(
+        "arrays of 64 integers of 33,219 bits",
+        list(integers.map(_.toString)),
+        list(integers.updated(63, integers(63) ^ 1).map(_.toString)),
+        true
+      ),
+      Payload(
+        s"arrays of 64 rationals of 23,201 bits over 5^$PayloadFives",
+        rationals(payloadNumerators),
+        rationals(payloadNumerators.updated(63, coprimeToFive(payloadNumerators(63) + 1))),
+        true
+      )
+    )
+  }
+
   /**
    * Values whose weight is nearly all payload, each read from the data twice (equal, unshared): a text and a byte
    * string of 65,535 bytes (one node each), and arrays of 64 integers of 33,219 bits (`MAX_INTEGER_BITS`, 520 units a
@@ -737,29 +787,22 @@ object EqualityCases {
    * charges these a node for each value; Weight charges their bytes and limbs.
    */
   private lazy val payloads: List[GasCase] = {
-    val k = 9990
-    // each value, and whether it is an array of numbers, which `unique` and `intersect` also key element by element
-    val values = List(
-      ("texts of 65,535 bytes", text("h" * 65535), false),
-      ("byte strings of 65,535 bytes", text("0x" + "a5" * 65535), false),
-      ("arrays of 64 integers of 33,219 bits", list((1 to 64).map(i => GasCases.word(33219, 7000 + i).toString)), true),
-      (s"arrays of 64 rationals of 23,201 bits over 5^$k", list((1 to 64).map(i => overFive(GasCases.word(23201, 8000 + i), k))), true)
-    )
     val built = List("x" -> v("a0"), "y" -> v("a1"))
     def over(data: String)(name: String, op: String, times: Int, args: Json*) =
       overLevelBuilt(s"$op: data $name, unshared, $times times", op, built, data, Repeated.Last(times), args*)
-    values.flatMap { (what, value, numbers) =>
-      def at(name: String, op: String, times: Int, args: Json*) = over(obj("a0" -> value, "a1" -> value))(name, op, times, args*)
-      List(
-        at(what, "==", 1024, v("$x"), v("$y")),
-        at(s"x in [y], $what", "in", 1024, v("$x"), Json.arr(v("$y"))),
-        at(s"[x, y], $what", "unique", 512, Json.arr(v("$x"), v("$y"))),
-        at(s"[x] in [y], $what", "intersect", 512, Json.arr(v("$x")), Json.arr(v("$y")))
-      ) ++ List(
-        // the numbers' arrays element by element: each number its own key
-        at(s"x, ${what.replaceFirst("arrays", "an array")}", "unique", 512, v("$x")),
-        at(s"x in y, $what", "intersect", 512, v("$x"), v("$y"))
-      ).filter(_ => numbers)
+    payloadValues.flatMap {
+      case Payload(what, value, _, numbers) =>
+        def at(name: String, op: String, times: Int, args: Json*) = over(obj("a0" -> value, "a1" -> value))(name, op, times, args*)
+        List(
+          at(what, "==", 1024, v("$x"), v("$y")),
+          at(s"x in [y], $what", "in", 1024, v("$x"), Json.arr(v("$y"))),
+          at(s"[x, y], $what", "unique", 512, Json.arr(v("$x"), v("$y"))),
+          at(s"[x] in [y], $what", "intersect", 512, Json.arr(v("$x")), Json.arr(v("$y")))
+        ) ++ List(
+          // the numbers' arrays element by element: each number its own key
+          at(s"x, ${what.replaceFirst("arrays", "an array")}", "unique", 512, v("$x")),
+          at(s"x in y, $what", "intersect", 512, v("$x"), v("$y"))
+        ).filter(_ => numbers)
     }
   }
 
