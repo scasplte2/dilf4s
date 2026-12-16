@@ -32,9 +32,9 @@ then evaluates with the Rust JLVM (`dilf4s-jlvm`, its `Native` backend on the SP
 the statement. The evaluation charges the program and the data as the canonical CBOR the guest read (`jlvm.md` §7,
 "Inputs given as values"): `programByte` per byte of the program's canonical CBOR, `dataByte` per byte of the data's
 (a byte string's head and payload, not its commitment's `0x00 ‖ b`), `inputRationalLimbs2` per non-integer rational in
-either, and no exponent charge. A call's `gasUsed` is therefore that of the same evaluation given those bytes, and
-differs from that of `jlvm_v4.json`'s row of the same name, which gives the program and the data as text, by the
-inputs' charges. Decoding before the evaluation is the prover's work, never metered: bytes that do not decode make a
+either, and no exponent charge. A call's `gasUsed` is therefore that of the same evaluation given those bytes. Where
+`jlvm_v4.json`'s row of the same name gives the program and the data as text, its `gasUsed` differs by the inputs'
+charges; where it gives them as canonical CBOR (`programCbor` and `dataCbor`), it is the same. Decoding before the evaluation is the prover's work, never metered: bytes that do not decode make a
 call with no statement (below). The guest links no JSON parser. Whoever runs the guest writes the call: the host
 (`dilf4s-zk-jlvm`) writes it from surface texts (`jlvm.md` §1, as `jlvm_v4.json` holds them), each parsed as the
 conformance vectors are run and then encoded.
