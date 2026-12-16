@@ -35,7 +35,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       allowedCpus = Some(1)
     )
 
-  test("the export holds exactly 516 cases, both nested results are 1024 chains of 250 arrays, both trees [tree(17)]") {
+  test("the export holds exactly 562 cases, both nested results are 1024 chains of 250 arrays, both trees [tree(17)]") {
     // 1024 chains in an array (a 3-byte head), each 250 one-element arrays around a zero: 251 one-byte heads, 1 + 1024
     // x 251 nodes. A result case is charged its nodes and bytes past its baseline's, `null`'s one and one
     val chains = (ByteVector(0x99, 0x04, 0x00) +: Vector.fill(1024)(ByteVector.fill(250)(0x81) :+ 0.toByte)).reduce(_ ++ _)
@@ -58,7 +58,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           }
         }
         expect
-          .same(516, cases.size)
+          .same(562, cases.size)
           .and(expect.same((257027L, 262144L), (chains.size, tree.size)))
           .and(
             expect.same(

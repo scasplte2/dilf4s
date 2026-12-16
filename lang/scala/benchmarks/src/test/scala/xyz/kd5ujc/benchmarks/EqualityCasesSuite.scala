@@ -8,7 +8,7 @@ import xyz.kd5ujc.jlvm.{Compiled, Jlvm, JlvmError, JsonSurface, Parser}
 
 import weaver.SimpleIOSuite
 
-import EqualityCases.{Layout, LevelBuilt}
+import EqualityCases.{Gathered, Layout, LevelBuilt, Scalars}
 import GasCases.{GasCase, Work}
 import GasRatios.{Shown, Task}
 
@@ -249,6 +249,112 @@ object EqualityCasesSuite extends SimpleIOSuite {
         43392L,
         433483584L,
         Ok
+      ),
+      ("==: x and y, arrays of 32,768 small integers gathered in a shuffled order, 2048 times", "==", 167936L, 1610764288L, Ok),
+      ("in: x in [y], arrays of 32,768 small integers gathered in a shuffled order, 2048 times", "in", 167936L, 2483283968L, Ok),
+      ("unique: x, an array of 32,768 small integers gathered in a shuffled order, 256 times", "unique", 11776L, 6165648384L, Ok),
+      ("intersect: x in y, arrays of 32,768 small integers gathered in a shuffled order, 256 times", "intersect", 20992L, 8153752064L, Ok),
+      ("==: x and y, arrays of 32,768 small integers gathered in order, 2048 times", "==", 167936L, 1610764288L, Ok),
+      ("in: x in [y], arrays of 32,768 small integers gathered in order, 2048 times", "in", 167936L, 2483283968L, Ok),
+      ("unique: x, an array of 32,768 small integers gathered in order, 256 times", "unique", 11776L, 6165648384L, Ok),
+      ("intersect: x in y, arrays of 32,768 small integers gathered in order, 256 times", "intersect", 20992L, 8153752064L, Ok),
+      ("==: x and y, arrays of 32,768 8-character texts gathered in a shuffled order, 2048 times", "==", 167936L, 2684506112L, Ok),
+      ("in: x in [y], arrays of 32,768 8-character texts gathered in a shuffled order, 2048 times", "in", 167936L, 3557025792L, Ok),
+      ("unique: x, an array of 32,768 8-character texts gathered in a shuffled order, 256 times", "unique", 11776L, 6434083840L, Ok),
+      (
+        "intersect: x in y, arrays of 32,768 8-character texts gathered in a shuffled order, 256 times",
+        "intersect",
+        20992L,
+        8690622976L,
+        Ok
+      ),
+      ("==: x and y, arrays of 32,768 8-character texts gathered in order, 2048 times", "==", 167936L, 2684506112L, Ok),
+      ("in: x in [y], arrays of 32,768 8-character texts gathered in order, 2048 times", "in", 167936L, 3557025792L, Ok),
+      ("unique: x, an array of 32,768 8-character texts gathered in order, 256 times", "unique", 11776L, 6434083840L, Ok),
+      ("intersect: x in y, arrays of 32,768 8-character texts gathered in order, 256 times", "intersect", 20992L, 8690622976L, Ok),
+      (
+        "==: map trees {a, b} of depth 14 built a level at a time, children taken in a shuffled order, compared 512 times",
+        "==",
+        41984L,
+        838859776L,
+        Ok
+      ),
+      (
+        "in: map tree {a, b} of depth 14 built a level at a time, children taken in a shuffled order, against 4 copies differing in the last leaf, 256 times",
+        "in",
+        20992L,
+        1551867648L,
+        False
+      ),
+      (
+        "==: map trees {a, b} of depth 14 built a level at a time, children taken in order, compared 512 times",
+        "==",
+        41984L,
+        838859776L,
+        Ok
+      ),
+      (
+        "in: map tree {a, b} of depth 14 built a level at a time, children taken in order, against 4 copies differing in the last leaf, 256 times",
+        "in",
+        20992L,
+        1551867648L,
+        False
+      ),
+      ("==: data texts of 65,535 bytes, unshared, 1024 times", "==", 83968L, 134291456L, Ok),
+      ("in: data x in [y], texts of 65,535 bytes, unshared, 1024 times", "in", 83968L, 134344704L, Ok),
+      ("unique: data [x, y], texts of 65,535 bytes, unshared, 512 times", "unique", 23552L, 269227008L, Ok),
+      ("intersect: data [x] in [y], texts of 65,535 bytes, unshared, 512 times", "intersect", 41984L, 268979200L, Ok),
+      ("==: data byte strings of 65,535 bytes, unshared, 1024 times", "==", 83968L, 134291456L, Ok),
+      ("in: data x in [y], byte strings of 65,535 bytes, unshared, 1024 times", "in", 83968L, 134344704L, Ok),
+      ("unique: data [x, y], byte strings of 65,535 bytes, unshared, 512 times", "unique", 23552L, 269227008L, Ok),
+      ("intersect: data [x] in [y], byte strings of 65,535 bytes, unshared, 512 times", "intersect", 41984L, 268979200L, Ok),
+      ("==: data arrays of 64 integers of 33,219 bits, unshared, 1024 times", "==", 83968L, 69675008L, Ok),
+      ("in: data x in [y], arrays of 64 integers of 33,219 bits, unshared, 1024 times", "in", 83968L, 70579200L, Ok),
+      ("unique: data [x, y], arrays of 64 integers of 33,219 bits, unshared, 512 times", "unique", 23552L, 138421248L, Ok),
+      ("intersect: data [x] in [y], arrays of 64 integers of 33,219 bits, unshared, 512 times", "intersect", 41984L, 138173440L, Ok),
+      ("unique: data x, an array of 64 integers of 33,219 bits, unshared, 512 times", "unique", 23552L, 92153856L, Ok),
+      ("intersect: data x in y, arrays of 64 integers of 33,219 bits, unshared, 512 times", "intersect", 41984L, 167953408L, Ok),
+      ("==: data arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 1024 times", "==", 83968L, 98117632L, Ok),
+      ("in: data x in [y], arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 1024 times", "in", 83968L, 99808256L, Ok),
+      ("unique: data [x, y], arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times", "unique", 23552L, 193733632L, Ok),
+      (
+        "intersect: data [x] in [y], arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times",
+        "intersect",
+        41984L,
+        193485824L,
+        Ok
+      ),
+      ("unique: data x, an array of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times", "unique", 23552L, 119810048L, Ok),
+      (
+        "intersect: data x in y, arrays of 64 rationals of 23,201 bits over 5^9990, unshared, 512 times",
+        "intersect",
+        41984L,
+        223265792L,
+        Ok
+      ),
+      ("merkle_verify: leaf 2 of 16, a text of 65,535 bytes from the data, 192 times", "merkle_verify", 22656L, 101347968L, Ok),
+      (
+        "trie_verify: present, 32-byte keys, its value a text of 65,535 bytes from the data, 192 times",
+        "trie_verify",
+        36480L,
+        189994560L,
+        Ok
+      ),
+      ("==: data maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 256 times", "==", 20992L, 413223424L, Ok),
+      ("in: data x in [y], maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 256 times", "in", 20992L, 616660224L, Ok),
+      (
+        "unique: data [x, y], maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 128 times",
+        "unique",
+        5888L,
+        423954688L,
+        Ok
+      ),
+      (
+        "intersect: data [x] in [y], maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]], unshared, 128 times",
+        "intersect",
+        10496L,
+        423892736L,
+        Ok
       )
     )
   }
@@ -273,11 +379,11 @@ object EqualityCasesSuite extends SimpleIOSuite {
         }
         .map { (baselines, got) =>
           expect
-            .same(75, EqualityCases.all.size)
+            .same(121, EqualityCases.all.size)
             .and(expect.same(EqualityCases.all.map(_.name -> Some(Shown.Ok)), baselines))
             .and(expect.same(Right(expected), got))
             // each an evaluation of the operation it names, over plain data: no deduplication recipe
-            .and(expect.same(List.fill(75)(Work.Evaluate), EqualityCases.all.map(_.work)))
+            .and(expect.same(List.fill(121)(Work.Evaluate), EqualityCases.all.map(_.work)))
             .and(expect.same(Nil, EqualityCases.all.filter(c => DedupInputs.isRecipe(c.data)).map(_.name)))
         }
     }
@@ -351,7 +457,8 @@ object EqualityCasesSuite extends SimpleIOSuite {
   ) {
     // every level-built case: the evaluations and the two encoded trees, by name, with its trees' depth and layout
     val all: List[(String, Int, Layout)] = Layout.values.toList.flatMap { how =>
-      (levelBuilt(how).map((name, d, _, _) => name -> d) :+ (s"encode result: ${built(17, how, "a binary tree")}" -> 17))
+      (levelBuilt(how).map((name, d, _, _) => name -> d) ++ mapTrees(how).map((name, _, _) => name -> 14) :+
+      (s"encode result: ${built(17, how, "a binary tree")}" -> 17))
         .map((name, d) => (name, d, how))
     }
     val prefix = "$accumulator."
@@ -407,7 +514,94 @@ object EqualityCasesSuite extends SimpleIOSuite {
             }
             name -> last.map(l => (ranges, layout, Some(l), l))
         }
-        expect.same(28, all.size).and(expect.same(wanted, got))
+        expect.same(32, all.size).and(expect.same(wanted, got))
+    }
+  }
+
+  /** A map tree `{a, b}` of depth `d` over `1`, as JSON text; `near` its last leaf `2`, the last a walk meets. */
+  private def mapTree(d: Int, near: Boolean = false): String =
+    if (d == 0) if (near) "2" else "1" else s"""{"a":${mapTree(d - 1)},"b":${mapTree(d - 1, near)}}"""
+
+  /** Each level-built map case laid out `how`: its name, each lowest level its data holds and its tree, and its value. */
+  private def mapTrees(how: Layout): List[(String, List[(String, String)], Outcome)] = {
+    val trees = built(14, how, "map trees {a, b}")
+    List(
+      (s"==: $trees, compared 512 times", List("lx" -> mapTree(14), "ly" -> mapTree(14)), Right(CanonicalValue.CBool(true))),
+      (
+        s"in: ${built(14, how, "map tree {a, b}")}, against 4 copies differing in the last leaf, 256 times",
+        ("lx" -> mapTree(14)) :: (1 to 4).toList.map(i => s"lc$i" -> mapTree(14, near = true)),
+        Right(CanonicalValue.CBool(false))
+      )
+    )
+  }
+
+  test("each level-built map case: its trees the data's map trees, wrapped once, its near-copies differing in the last leaf alone") {
+    type Evaluated = Option[Either[JlvmError, (List[(String, Outcome)], Outcome)]]
+    val byName = EqualityCases.all.map(c => c.name -> c).toMap
+    Jlvm.load[IO].map { jlvm =>
+      def run(program: String, data: CanonicalValue): Outcome =
+        Parser.parse(program).flatMap(Compiled(_)).flatMap(p => jlvm.evaluate(p, data, Map.empty, GasRatios.unlimited).result)
+      val all = Layout.values.toList.flatMap(how => mapTrees(how).map((name, lowest, value) => (name, LevelBuilt(14, how), lowest, value)))
+      val got: List[(String, Evaluated)] = all.map {
+        case (name, tree, lowest, _) =>
+          name -> byName.get(name).map { c =>
+            JsonSurface
+              .parse(c.data)
+              .map(data => (lowest.map((from, _) => from -> run(tree.buildMaps(from).noSpaces, data)), run(c.program, data)))
+          }
+      }
+      val wanted: List[(String, Evaluated)] = all.map {
+        case (name, _, lowest, value) => name -> Some(Right((lowest.map((from, t) => from -> wrapped(t)), value)))
+      }
+      expect.same(4, all.size).and(expect.same(wanted, got))
+    }
+  }
+
+  test("each gathered case: its arrays its sources' scalars in its paths' order, in order exactly or shuffled, its value exact") {
+    val n = 32768
+    val byName = EqualityCases.all.map(c => c.name -> c).toMap
+    val yes: Outcome = Right(CanonicalValue.CBool(true))
+    // each operation, and its value given the array gathered: unique's is the array itself, its scalars being distinct
+    val ops: List[(String, Int, Outcome => Outcome)] = List(
+      ("==: x and y, arrays", 2048, _ => yes),
+      ("in: x in [y], arrays", 2048, _ => yes),
+      ("unique: x, an array", 256, identity),
+      ("intersect: x in y, arrays", 256, _ => yes)
+    )
+    val all = for {
+      scalars              <- Scalars.values.toList
+      how                  <- Layout.values.toList
+      (what, times, value) <- ops
+    } yield (s"$what of 32,768 ${scalars.what} gathered ${how.how}, $times times", value, scalars, how)
+    // the source's elements in the paths' order, the place of each source element, and the program's value
+    type Gotten = Option[Either[JlvmError | CanonicalError, (Outcome, Outcome, Vector[Int], Outcome)]]
+    Jlvm.load[IO].map { jlvm =>
+      def run(program: String, data: CanonicalValue): Outcome =
+        Parser.parse(program).flatMap(Compiled(_)).flatMap(p => jlvm.evaluate(p, data, Map.empty, GasRatios.unlimited).result)
+      val got: List[(String, Gotten)] = all.map {
+        case (name, _, _, how) =>
+          name -> byName.get(name).map { c =>
+            val g = Gathered(n, how)
+            JsonSurface
+              .parse(c.data)
+              .map(data => (run(g.build("sx").noSpaces, data), run(g.build("sy").noSpaces, data), g.order, run(c.program, data)))
+          }
+      }
+      val wanted: List[(String, Gotten)] = all.map {
+        case (name, value, scalars, how) =>
+          val order = how match {
+            case Layout.InOrder  => Vector.range(0, n)
+            case Layout.Shuffled => Gathered(n, how).order
+          }
+          val gathered: Outcome = JsonSurface.parse(order.map(scalars.element).mkString("[", ",", "]"))
+          name -> Some(Right((gathered, gathered, order, value(gathered))))
+      }
+      val shuffled = Gathered(n, Layout.Shuffled).order
+      expect
+        .same(16, all.size)
+        .and(expect.same(wanted, got))
+        .and(expect.same(Vector.range(0, n), shuffled.sorted))
+        .and(expect.same(1, shuffled.zipWithIndex.count((i, p) => i == p)))
     }
   }
 }
