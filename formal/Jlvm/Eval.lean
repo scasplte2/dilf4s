@@ -191,6 +191,13 @@ def fail {α : Type} (e : Err) : Ev α :=
     refine ⟨hm, rfl, Nat.le_refl _, ?_⟩
     intro r a m' h; cases h⟩
 
+/-- The gas left under the limit, read without a charge. -/
+def gasLeft : Ev Nat :=
+  ⟨fun m => .ok (m.limit - m.used) m, by
+    intro m hm _
+    refine ⟨hm, rfl, Nat.le_refl _, ?_⟩
+    intro r a m' h; cases h⟩
+
 /-- Pays `g` before the work it pays for (jlvm.md section 7): past the limit, stops with the whole limit used. -/
 def charge (g : Nat) : Ev Unit :=
   ⟨fun m =>
@@ -696,7 +703,9 @@ def readCharged {α : Type} (r : Except (Err × Nat) (α × Nat)) : Ev α :=
 /-- An evaluation of a program and data given as text, the bindings read, after the limit's range: in jlvm.md section
 7's order ("The order of an evaluation"), `programByte` per UTF-8 byte of the program, then `dataByte` per byte of the
 data, from the lengths alone; the program read, then the data, each with its exponents' charges; compilation; the
-run; `resultNode` per node of the result, from its count alone, then `resultByte` per byte of its canonical CBOR. -/
+run; `resultNode` per node of the result, from its count alone, then `resultByte` per byte of its canonical CBOR. With
+`p` the bytes the gas left after the node charge pays for, an encoding longer than `p` is charged for `p + 1` bytes: the
+first byte unpaid, which is the `required` of its `OutOfGas` (jlvm.md section 7, "The result"). -/
 def textEv (program data : String) (env : List (String × Value)) : Ev Value := do
   charge (gasMul programByte program.utf8ByteSize)
   charge (gasMul dataByte data.utf8ByteSize)
@@ -707,7 +716,8 @@ def textEv (program data : String) (env : List (String × Value)) : Ev Value := 
     | .error err => fail err
   let v ← eval root ⟨d, env, []⟩
   charge (gasMul resultNode v.nodes)
-  charge (gasMul resultByte (Cbor.encode v).length)
+  let left ← gasLeft
+  charge (gasMul resultByte (min (Cbor.encode v).length (left / resultByte + 1)))
   Ev.pure v
 
 /-- Evaluates a program and data given as text against the host bindings, with a gas limit: a limit over
@@ -718,5 +728,23 @@ def evaluateText (program data : String) (env : List (String × Value)) (limit :
     | .ok v m => ⟨m.used, .ok v, m.warnings, m.steps⟩
     | .fail f m => ⟨m.used, .error f, m.warnings, m.steps⟩
   else ⟨0, .error (.err .limit), [], 0⟩
+
+/-- The `required` and the gas used of an `OutOfGas` outcome; `none` for any other. -/
+def Outcome.outOfGas? (o : Outcome) : Option (Nat × Nat) :=
+  match o.result with
+  | .error (.outOfGas required _) => some (required, o.gasUsed)
+  | _ => none
+
+/- The result charge of `"abc"` on null data, one node of four encoded bytes after 1246 gas: the node part alone over
+the limit requires its node charge; a limit 2 bytes past the node charge requires the first byte unpaid, not all four;
+one byte short requires the whole encoding; the whole encoding paid is the value. -/
+#guard (evaluateText "\"abc\"" "null" [] 1270).outOfGas? == some (1271, 1270)
+#guard (evaluateText "\"abc\"" "null" [] 1271).outOfGas? == some (1273, 1271)
+#guard (evaluateText "\"abc\"" "null" [] 1278).outOfGas? == some (1279, 1278)
+#guard (evaluateText "\"abc\"" "null" [] 1279).outOfGas? == none
+#guard (evaluateText "\"abc\"" "null" [] 1279).gasUsed == 1279
+#guard match (evaluateText "\"abc\"" "null" [] 1279).result with
+  | .ok (.text s) => s == "abc"
+  | _ => false
 
 end Jlvm
