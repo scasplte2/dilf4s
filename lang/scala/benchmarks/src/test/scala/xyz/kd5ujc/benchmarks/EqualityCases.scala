@@ -115,6 +115,19 @@ object EqualityCases {
 
   private def keyed(ks: Vector[String]): String = obj(ks.map(_ -> "1")*)
 
+  /** A map of `n` short keys ([[keys]]) holding `value` under each, or `last` under its last key. */
+  private def keyedWith(n: Int, value: String, last: String): String = {
+    val ks = keys(n)
+    obj((ks.init.map(_ -> value) :+ (ks.last -> last))*)
+  }
+
+  /** The equality suite's map of 16,384 short keys, each holding 1, or 2 under its last key when `differing`. */
+  private[benchmarks] def shortKeyed(differing: Boolean): String = keyedWith(16384, "1", if (differing) "2" else "1")
+
+  /** keyed-maps' map of 8192 keys, each holding `[[1, 1], [1, 1]]`, or `[[1, 1], [1, 2]]` under its last when `differing`. */
+  private[benchmarks] def nestedKeyed(differing: Boolean): String =
+    keyedWith(8192, "[[1,1],[1,1]]", if (differing) "[[1,1],[1,2]]" else "[[1,1],[1,1]]")
+
   // ---------------------------------------------------------------- cases
 
   private def evaluate(name: String, group: String, program: Json, baseline: Json, data: String, adjust: Long): GasCase =
@@ -175,7 +188,7 @@ object EqualityCases {
       ),
       two("==: {a: acc, b: acc} x19 from [1], built twice", "==", twice(doubledMap(19, one)), v("$x"), v("$y")),
       decoded("==: data binary trees of depth 17, unshared", "==", obj("a0" -> tree(17), "a1" -> tree(17))),
-      decoded("==: data maps of 16,384 short keys, unshared", "==", obj("a0" -> keyed(keys(16384)), "a1" -> keyed(keys(16384)))),
+      decoded("==: data maps of 16,384 short keys, unshared", "==", obj("a0" -> shortKeyed(false), "a1" -> shortKeyed(false))),
       decoded("==: data map trees of depth 15, unshared", "==", obj("a0" -> mapTree(15), "a1" -> mapTree(15)))
     ) ++ held ++ walkOrder
 
@@ -657,9 +670,10 @@ object EqualityCases {
 
   /**
    * The scalars a [[Gathered]] array holds, each distinct: small integers, 64-bit integers or texts of 8 characters.
-   * Rust caches an integer's value in the array itself when it is under 64 bits, so its walks read the small integers
-   * where the gathered array lies whatever the order gathered: on Rust their shuffled rows are contiguous controls. It
-   * reads a 64-bit integer and a text through a pointer, where the source put them.
+   * Rust caches an integer's value in the array itself when it is under 64 bits, so `==` and `in` read the small
+   * integers where the gathered array lies whatever the order gathered: on Rust those shuffled rows are contiguous
+   * controls. (`unique` copies each integer, which updates its shared payload's count where the source put it.) It reads
+   * a 64-bit integer and a text through a pointer, where the source put them.
    */
   private[benchmarks] enum Scalars(val what: String) {
     case Integers extends Scalars("small integers")
@@ -750,9 +764,9 @@ object EqualityCases {
     Vector.tabulate(64)(i => coprimeToFive(GasCases.word(23201, 8001 + i)))
 
   /**
-   * A value of the payload suite: what its rows name it, its JSON text, the same shape differing in its last unit (a
-   * byte, or its last number's low bits), and whether it is an array of numbers, which `unique` and `intersect` also
-   * key element by element.
+   * A value of the payload suite: what its rows name it, its JSON text, the same shape differing from it (a text's or
+   * byte string's last byte, each number's low bits, so no number is in both), and whether it is an array of numbers,
+   * which `unique` and `intersect` also key element by element.
    */
   private[benchmarks] final case class Payload(what: String, value: String, differing: String, numbers: Boolean)
 
@@ -765,13 +779,13 @@ object EqualityCases {
       Payload(
         "arrays of 64 integers of 33,219 bits",
         list(integers.map(_.toString)),
-        list(integers.updated(63, integers(63) ^ 1).map(_.toString)),
+        list(integers.map(i => (i ^ 1).toString)),
         true
       ),
       Payload(
         s"arrays of 64 rationals of 23,201 bits over 5^$PayloadFives",
         rationals(payloadNumerators),
-        rationals(payloadNumerators.updated(63, coprimeToFive(payloadNumerators(63) + 1))),
+        rationals(payloadNumerators.map(p => coprimeToFive(p + 1))),
         true
       )
     )
@@ -860,8 +874,7 @@ object EqualityCases {
    * Under `==`, `in` (a needle against one equal copy), `unique` and `intersect`.
    */
   private lazy val keyedMaps: List[GasCase] = {
-    val nested = keys(8192).map(_ -> "[[1,1],[1,1]]")
-    val m = obj(nested*)
+    val m = nestedKeyed(false)
     val what = "maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]]"
     val built = List("x" -> v("a0"), "y" -> v("a1"))
     val data = obj("a0" -> m, "a1" -> m)

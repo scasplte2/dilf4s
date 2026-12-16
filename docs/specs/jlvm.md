@@ -1218,14 +1218,14 @@ it ("Changing a rate", rule 5), so these trees pay as they did:
   16, a depth-16 tree, shuffled, 1.58 and 1.25 times the charge at 8 (runs 49142701645 and 49142701786), so 0.97 and
   0.77 at 5 and 8; in order, 1.00 at 8. The RFC 6962 profile's byte leaves pay the same rates. The trie
   verifications commit the same claim within their rates, per unit of weight: at most 0.95 for `trie_verify` (15),
-  0.80 for `trie_prefix_verify` and 0.87 for `trie_range_verify` (17). No row has measured their claims with payload,
-  so they stay on the weight.
+  0.80 for `trie_prefix_verify` and 0.87 for `trie_range_verify` (17). No row had measured their claims with payload
+  when these rates were set, so they stay on the weight (schedule v3's run below measures `trie_verify`'s).
 
 The weight rates are 1, 1, 4 and 8:
 - `==`: 1, the floor for work that grows with its input (Calibration, "Pricing"). Text bytes compared by `==` measured
   at most 0.043 gas a byte on the JVM and 0.025 on Rust (64 brooms of 255 arrays over one 65,535-byte text a side, run
-  48983300312, with all of the case's gas counted against its bytes). Byte strings and wide numbers have no `==` or
-  `in` row yet.
+  48983300312, with all of the case's gas counted against its bytes). Byte strings and wide numbers had no `==` or
+  `in` row when this rate was set (schedule v3's run below measures them).
 - `in`: 1, its rate before walks were priced, at which its searches of text in text and bytes in bytes were priced,
   KMP's worst case among them (`GasCases`, Calibration's "Pricing"). Those searches read payload alone.
 - `unique` and `intersect`: 4. A key reads a text's or byte string's payload in place, and a number's or a
@@ -1237,16 +1237,21 @@ The weight rates are 1, 1, 4 and 8:
   such texts are: up to about 3.5 gas a byte, and no row has measured it. 4 is a conservative choice, made until a row
   of maps with long keys is measured.
 - `merkle_verify`: 8, its rate before walks were priced, kept for the claim. The claim's encoding is streamed into
-  SHA-256, and no row has measured a claim with payload.
+  SHA-256, and no row had measured a claim with payload when this rate was set (schedule v3's run below measures one).
 
 These rates rest on hosted runs of the code before schedule v3. The first hosted run of schedule v3's code (run
-49695133733, 2026-12-16) confirms the weight rates: every payload-heavy case measured at most 0.47 of its charge
-(`unique` of two arrays of 64 rationals of 23,201 bits over 5^9990, on the JVM), maps of short keys at most 0.15, and
-texts of 8 characters gathered in a shuffled order at most 0.26. On the level-built trees, whose charges schedule v3
-kept, its JVM processes at 12 GiB read `==` 1.05, `in` 1.13 (against 16 copies), `unique` 0.50, `intersect` 0.89,
-`merkle_verify` 1.02 and `trie_verify` 1.12, each highest on one AMD EPYC model and none converged, and Rust at most
-0.37. By "Changing a rate", rule 1, `in` and `trie_verify` stay unless a second independent run reads them more than
-5% above their charges; `==` and `merkle_verify` lie within the 5%.
+49695133733, 2026-12-16) confirms the weight rates. On the JVM at 4 GiB, every payload-heavy case measured at most 0.47
+of its charge (`unique` of two arrays of 64 rationals of about 23,200-bit parts; in that run 15 of them had cancelled a
+factor of 5, at the same charge); `==` and `in` read byte strings of 65,535 bytes at most 0.24 and arrays of wide
+numbers at most 0.05; a text claim of 65,535 bytes measured 0.17 under `merkle_verify` and 0.10 under `trie_verify`;
+and maps of short keys at most 0.15. At 12 GiB, texts of 8 characters gathered in a shuffled order measured at most
+0.26 (in that run their keys also reached `unique` and `intersect` in a shuffled order). On the level-built trees,
+whose charges schedule v3 kept, its JVM processes at 12 GiB read `==` 1.05, `in` 1.13 (against 16 copies), `unique`
+0.50, `intersect` 0.89, `merkle_verify` 1.02 and `trie_verify` 1.12, each highest on one AMD EPYC model, and Rust at
+most 0.37. No process reading above its charge converged: each interval is wider than ±5% (`==` 8.2%, `trie_verify`
+7.6%, `merkle_verify` 41%, and `in` too few accepted rounds for one). By "Changing a rate", rule 1, `in` and
+`trie_verify` stay unless a second independent run reads them more than 5% above their charges; `==` and
+`merkle_verify` lie within the 5%.
 
 A third run of the `layout` suite at schedule v2's rates, which charge these trees as schedule v3 does (run
 49142701786), read at most 0.43 (`==`), 0.71 (`in`), 0.42 (`unique`) and 0.49 (`intersect`) of the charge on the JVM,

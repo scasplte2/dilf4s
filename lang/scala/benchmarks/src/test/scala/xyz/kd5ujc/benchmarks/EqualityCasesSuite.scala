@@ -582,14 +582,15 @@ object EqualityCasesSuite extends SimpleIOSuite {
       how                  <- Layout.values.toList
       (what, times, value) <- ops
     } yield (s"$what of 32,768 ${scalars.what} gathered ${how.how}, $times times", value, scalars, how)
-    // the arrays gathered from the case's sources, the source index of each element, and the program's value
-    type Gotten = Option[Either[JlvmError | CanonicalError, (Outcome, Outcome, Vector[Int], Outcome)]]
-    // a walk's program over sources whose y differs from x in the array's last scalar: false, so y reads a source of its own
-    val walks = for {
-      scalars <- Scalars.values.toList
-      how     <- Layout.values.toList
-      what    <- List("==: x and y, arrays", "in: x in [y], arrays")
-    } yield (s"$what of 32,768 ${scalars.what} gathered ${how.how}, 2048 times", scalars, how)
+    // the case's data, the arrays gathered from its sources, the source index of each element, and the program's value
+    type Gotten = Option[Either[JlvmError | CanonicalError, (Outcome, Outcome, Outcome, Vector[Int], Outcome)]]
+    def data(g: Gathered, sx: String, sy: String) = s"""{"sx":$sx,"sy":$sy,"paths":${g.paths}}"""
+    // a two-input program over a y gathered from scalars none of x's: false, so y reads a source of its own
+    val apart = for {
+      scalars       <- Scalars.values.toList
+      how           <- Layout.values.toList
+      (what, times) <- List(("==: x and y, arrays", 2048), ("in: x in [y], arrays", 2048), ("intersect: x in y, arrays", 256))
+    } yield (s"$what of 32,768 ${scalars.what} gathered ${how.how}, $times times", scalars, how)
     Jlvm.load[IO].map { jlvm =>
       def run(program: String, data: CanonicalValue): Outcome =
         Parser.parse(program).flatMap(Compiled(_)).flatMap(p => jlvm.evaluate(p, data, Map.empty, GasRatios.unlimited).result)
@@ -599,78 +600,86 @@ object EqualityCasesSuite extends SimpleIOSuite {
             val g = Gathered(n, how)
             JsonSurface
               .parse(c.data)
-              .map(data => (run(g.build("sx").noSpaces, data), run(g.build("sy").noSpaces, data), g.order, run(c.program, data)))
+              .map(d => (Right(d), run(g.build("sx").noSpaces, d), run(g.build("sy").noSpaces, d), g.order, run(c.program, d)))
           }
       }
       val wanted: List[(String, Gotten)] = all.map {
         case (name, value, scalars, how) =>
+          val g = Gathered(n, how)
           val order = how match {
             case Layout.InOrder  => Vector.range(0, n)
-            case Layout.Shuffled => Gathered(n, how).order
+            case Layout.Shuffled => g.order
           }
-          // the same scalars, in ascending order, in either layout: only where they lie differs
+          // the same scalars, in ascending order, in either layout: only where they lie differs, as the paths say
           val gathered: Outcome = JsonSurface.parse(Vector.range(0, n).map(scalars.element).mkString("[", ",", "]"))
-          name -> Some(Right((gathered, gathered, order, value(gathered))))
+          name -> Some(
+            Right((JsonSurface.parse(data(g, g.source(scalars), g.source(scalars))), gathered, gathered, order, value(gathered)))
+          )
       }
-      val differing: List[(String, Option[Outcome])] = walks.map {
+      val differing: List[(String, Option[Outcome])] = apart.map {
         case (name, scalars, how) =>
           val g = Gathered(n, how)
-          val y = g.places.map(k => scalars.element(if (k == n - 1) n else k)).mkString("[", ",", "]")
-          name -> byName.get(name).map { c =>
-            JsonSurface.parse(s"""{"sx":${g.source(scalars)},"sy":$y,"paths":${g.paths}}""").flatMap(run(c.program, _))
-          }
+          val y = g.places.map(k => scalars.element(n + k)).mkString("[", ",", "]")
+          name -> byName.get(name).map(c => JsonSurface.parse(data(g, g.source(scalars), y)).flatMap(run(c.program, _)))
       }
       val shuffled = Gathered(n, Layout.Shuffled)
       expect
         .same(24, all.size)
+        .and(expect.same(18, apart.size))
         .and(expect.same(wanted, got))
-        .and(expect.same(walks.map((name, _, _) => name -> Some(no)), differing))
+        .and(expect.same(apart.map((name, _, _) => name -> Some(no)), differing))
         .and(expect.same(Vector.range(0, n), shuffled.order.sorted))
         .and(expect.same(1, shuffled.order.zipWithIndex.count((i, p) => i == p)))
         .and(expect.same(Vector.range(0, n), shuffled.order.map(shuffled.places)))
     }
   }
 
-  test("each payload case: exact parts, and its x and y read from the data apart, its value exact") {
-    import EqualityCases.{Payload, PayloadFives, coprimeToFive, payloadNumerators, payloadValues}
+  test("each two-input data case: x and y read from the data apart, its value exact both equal and differing") {
+    import EqualityCases.{Payload, PayloadFives, coprimeToFive, nestedKeyed, payloadNumerators, payloadValues, shortKeyed}
     import CanonicalValue.{CArray, CBool, CRational}
     val byName = EqualityCases.all.map(c => c.name -> c).toMap
     val yes: Outcome = Right(CBool(true))
     val no: Outcome = Right(CBool(false))
-    // the comparisons of x with y, and their values when y equals x and when it differs in its last unit
-    def compared(what: String) = List(
-      s"==: data $what, unshared, 1024 times",
-      s"in: data x in [y], $what, unshared, 1024 times",
-      s"intersect: data [x] in [y], $what, unshared, 512 times"
-    )
+    // `unique` of `[x, y]`: x alone when they are equal, both when they differ
+    def uniqueOf(xy: String*): Outcome = JsonSurface.parse(xy.mkString("[", ",", "]"))
+    // each row, its x and y, a y differing from x, and its values over the equal and the differing pair
+    def rows(what: String, walks: Int, dedups: Int, x: String, y: String, numbers: Boolean) = List(
+      (s"==: data $what, unshared, $walks times", yes, no),
+      (s"in: data x in [y], $what, unshared, $walks times", yes, no),
+      (s"unique: data [x, y], $what, unshared, $dedups times", uniqueOf(x), uniqueOf(x, y)),
+      (s"intersect: data [x] in [y], $what, unshared, $dedups times", yes, no)
+    ) ++ List((s"intersect: data x in y, $what, unshared, $dedups times", yes, no)).filter(_ => numbers)
+    val cases: List[(String, String, String, Outcome, Outcome)] =
+      payloadValues.flatMap {
+        case Payload(what, value, differing, numbers) =>
+          rows(what, 1024, 512, value, differing, numbers).map((name, equal, apart) => (name, value, differing, equal, apart))
+      } ++ rows("maps of 8192 keys of 1-3 characters, each [[1, 1], [1, 1]]", 256, 128, nestedKeyed(false), nestedKeyed(true), false)
+        .map((name, equal, apart) => (name, nestedKeyed(false), nestedKeyed(true), equal, apart)) :+
+      ("==: data maps of 16,384 short keys, unshared", shortKeyed(false), shortKeyed(true), yes, no)
     Jlvm.load[IO].map { jlvm =>
       def run(program: String, data: String): Outcome = JsonSurface
         .parse(data)
         .flatMap(d => Parser.parse(program).flatMap(Compiled(_)).flatMap(p => jlvm.evaluate(p, d, Map.empty, GasRatios.unlimited).result))
-      val got = payloadValues.flatMap {
-        case Payload(what, value, differing, _) =>
-          compared(what).map { name =>
-            name -> byName.get(name).map { c =>
-              (run(c.program, c.data), run(c.program, s"""{"a0":$value,"a1":$differing}"""))
-            }
-          }
+      val got = cases.map { (name, x, y, _, _) =>
+        name -> byName.get(name).map(c => (run(c.program, c.data), run(c.program, s"""{"a0":$x,"a1":$y}""")))
       }
-      val wanted = payloadValues.flatMap(p => compared(p.what).map(_ -> Some((yes, no))))
-      // every rational in lowest terms over 5^9990, its numerator of 23,201 bits; the differing one's last too
+      val wanted = cases.map((name, _, _, equal, apart) => name -> Some((equal, apart)))
+      // every rational in lowest terms over 5^9990, its numerator of 23,201 bits, and every differing one too
       val five = BigInt(5).pow(PayloadFives)
       def parts(json: String) = JsonSurface.parse(json).map {
         case CArray(values) => values.collect { case CRational(r) => (r.numerator.bitLength, r.denominator == five) }
         case _              => Vector.empty
       }
       val rationals = payloadValues.last
-      val last = coprimeToFive(payloadNumerators(63) + 1)
+      val moved = payloadNumerators.map(p => coprimeToFive(p + 1))
       expect
-        .same(12, got.size)
+        .same(23, cases.size)
         .and(expect.same(wanted, got))
         .and(expect.same(Right(Vector.fill(64)((23201, true))), parts(rationals.value)))
         .and(expect.same(Right(Vector.fill(64)((23201, true))), parts(rationals.differing)))
         .and(expect.same(Nil, payloadNumerators.filter(_ % 5 == 0).toList))
-        .and(expect(last != payloadNumerators(63) && last % 5 != 0))
+        .and(expect.same(Nil, payloadNumerators.intersect(moved).toList))
     }
   }
+
 }

@@ -369,10 +369,10 @@ SUITES = {
     # nodes against payload units. Arrays of 32,768 scalars (one node each) a program gathers from a source array the
     # data holds, by paths in order or shuffled, as the layout suite's trees are built: does a scattered scalar leaf
     # cost as a container node does? Both layouts gather the same scalars in the same order; only where they lie
-    # differs. Rust caches a small integer's value in the array, so its shuffled small-integer rows are contiguous
-    # controls; it reads a 64-bit integer or a text through a pointer. Each operation is evaluated over arrays the
-    # baseline gathers too. Then map trees built a level at a time, in order and shuffled, as the layout suite's arrays
-    # are. Indicative on the JVM, as the layout suite is: every evaluation gathers or builds its values
+    # differs. Rust caches a small integer's value in the array, so its shuffled small-integer `==` and `in` rows are
+    # contiguous controls; it reads a 64-bit integer or a text through a pointer. Each operation is evaluated over
+    # arrays the baseline gathers too. Then map trees built a level at a time, in order and shuffled, as the layout
+    # suite's arrays are. Indicative on the JVM, as the layout suite is: every evaluation gathers or builds its values
     Suite.GATHERED: evaluated(
         ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
         *(c for s in GATHERED_SCALARS for how in Layout for c in (
