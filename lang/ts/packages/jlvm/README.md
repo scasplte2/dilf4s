@@ -1,7 +1,7 @@
 # @kd5ujc/dilf4s-jlvm
 
 The dilf4s JLVM in TypeScript: the strict, deterministic, gas-metered expression language of
-[`docs/specs/jlvm.md`](../../../../docs/specs/jlvm.md) (language version 1, gas schedule version 2), giving the same
+[`docs/specs/jlvm.md`](../../../../docs/specs/jlvm.md) (language version 1, gas schedule version 3), giving the same
 values, errors and gas as the Scala reference (`lang/scala/jlvm/`) and the Rust crate (`lang/rust/jlvm`). The conformance vectors
 `shared/vectors/jlvm_v3.json` are its gate.
 
