@@ -125,8 +125,9 @@ object IoCharges {
    *   - `resultNode` and `resultByte` together: 1024 chains of 250 nested arrays, built a level at a time, encoded,
    *     26.2 a byte (Xeon 6975P-C), one node a byte, the highest of 360 JVM processes on seven CPU models in runs
    *     47580313205 and 47583292770; no model above 26.2, EPYC at most 13.9, every other result shape at most 8.2.
-   *     Split as 25 a node and 2 a byte (provisional until a hosted run confirms it): a result of one byte a node pays
-   *     the 27 of schedule v2, and none pays more.
+   *     Split as 25 a node and 2 a byte: a result of one byte a node pays the 27 of schedule v2, and none pays more.
+   *     Run 49695133733 confirms the split for results with payload; `resultNode` stays 25 by the exception the
+   *     spec's "Changing a rate", rule 1, names (`docs/specs/jlvm.md`).
    */
   val V3: IoCharges = IoCharges(
     programByte = Gas(208),
