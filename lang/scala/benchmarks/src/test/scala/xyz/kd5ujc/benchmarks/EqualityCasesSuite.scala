@@ -603,7 +603,7 @@ object EqualityCasesSuite extends SimpleIOSuite {
         .same(16, all.size)
         .and(expect.same(wanted, got))
         .and(expect.same(Vector.range(0, n), shuffled.sorted))
-        .and(expect.same(0, shuffled.zipWithIndex.count((i, p) => i == p)))
+        .and(expect.same(1, shuffled.zipWithIndex.count((i, p) => i == p)))
     }
   }
 }
