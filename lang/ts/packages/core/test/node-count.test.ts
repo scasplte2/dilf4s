@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { ArrayValue, cbor, fromHex, json, MapValue, MAX_DEPTH, MAX_WEIGHT, models, Value, type Value as V } from "../src/index.js";
+import { ArrayValue, type CanonicalError, cbor, fromHex, json, MapValue, MAX_DEPTH, MAX_WEIGHT, models, Preview, Value, type Value as V } from "../src/index.js";
 import { decodeMetered, MapShape, parseMetered, UNLIMITED } from "../src/internal.js";
 import { arrayOfValues } from "../src/value.js";
 import { bytesValue, expectOk, int, loadVectors, readVectors, vectorFiles, hexOf } from "./vectors.js";
@@ -40,9 +40,51 @@ const VECTOR_FILES: readonly string[] = [
 ];
 const VECTOR_MODEL_ROWS = 11;
 const VECTOR_PARTS = 88746;
-const JLVM_VALUES = 9484;
-const JLVM_REFUSED = 37;
-const JLVM_PARTS = 58357;
+const JLVM_VALUES = 9480;
+const JLVM_REFUSED: readonly (readonly [string, CanonicalError])[] = [
+  ["metakit ParityWave2Suite: string coercion accepts |scale| == 10000 (both bound edges) #2: data json", { kind: "JsonSyntax", offset: 0, reason: "expectedValue" }],
+  ["metakit ParityWave2Suite: string coercion rejects |scale| == 10001 (one past the bound) #2: data json", { kind: "JsonSyntax", offset: 0, reason: "expectedValue" }],
+  ["dilf4s input charges: a rational's charge is taken before its lowest terms are checked: at its charge, RationalNotReduced: data cbor", { kind: "NonCanonical", offset: 0n, reason: "rationalNotReduced" }],
+  ["dilf4s input charges: a rational's charge is taken before its lowest terms are checked: one short, OutOfGas: data cbor", { kind: "NonCanonical", offset: 0n, reason: "rationalNotReduced" }],
+  ["dilf4s input charges: a rational's shape is checked before its charge: RationalDenominator at the byte charges: data cbor", { kind: "NonCanonical", offset: 0n, reason: "rationalDenominator" }],
+  ["dilf4s input charges: a rational, then a reserved byte: at the rational's charge, the reserved byte: data cbor", { item: { info: 28, kind: "ReservedInfo" }, kind: "Unsupported", offset: 6n }],
+  ["dilf4s input charges: a rational, then a reserved byte: one short of the rational's charge, OutOfGas: data cbor", { item: { info: 28, kind: "ReservedInfo" }, kind: "Unsupported", offset: 6n }],
+  ["dilf4s input charges: a literal too wide for a value is refused after its exponent's charge: 9e9999: program json", { kind: "IntegerTooWide", limit: 33219 }],
+  ["dilf4s input charges: a scale past the bound is refused before any exponent charge: 1e10001: program json", { bound: { kind: "Scale", limit: 10000, scale: -10001 }, kind: "InvalidNumber", length: 7, offset: 0 }],
+  ["dilf4s input charges: an exponent's charge in data is taken before the number is converted: at its charge, IntegerTooWide: data json", { kind: "IntegerTooWide", limit: 33219 }],
+  ["dilf4s input charges: an exponent's charge in data is taken before the number is converted: one short, OutOfGas: data json", { kind: "IntegerTooWide", limit: 33219 }],
+  ["dilf4s input charges: an exponent in data, then a syntax fault: at the exponent's charge, the fault: data json", { kind: "JsonSyntax", offset: 7, reason: "expectedValue" }],
+  ["dilf4s input charges: an exponent in data, then a syntax fault: one short, OutOfGas: data json", { kind: "JsonSyntax", offset: 7, reason: "expectedValue" }],
+  ["dilf4s input charges: a limit of 0 runs out before an encoding cut short is read: program cbor", { kind: "UnexpectedEnd", offset: 35n }],
+  ["dilf4s input charges: an encoding cut short is charged its bytes before it is read: at the byte charges, Malformed: program cbor", { kind: "UnexpectedEnd", offset: 35n }],
+  ["dilf4s input charges: an encoding cut short is charged its bytes before it is read: one short, OutOfGas: program cbor", { kind: "UnexpectedEnd", offset: 35n }],
+  ["dilf4s input charges: a program's text that is not JSON, at the byte charges, is Malformed: program json", { kind: "JsonSyntax", offset: 10, reason: "expectedCommaOrBrace" }],
+  ["dilf4s input charges: data's text that is not JSON is charged its bytes before it is read: at the byte charges, Malformed: data json", { kind: "JsonSyntax", offset: 1, reason: "expectedMemberName" }],
+  ["dilf4s input charges: data's text that is not JSON is charged its bytes before it is read: one short, OutOfGas: data json", { kind: "JsonSyntax", offset: 1, reason: "expectedMemberName" }],
+  ["dilf4s input charges: the program is read before the data: both not JSON, the program's refusal: program json", { kind: "JsonSyntax", offset: 10, reason: "expectedCommaOrBrace" }],
+  ["dilf4s input charges: the program is read before the data: both not JSON, the program's refusal: data json", { kind: "JsonSyntax", offset: 1, reason: "expectedMemberName" }],
+  ["dilf4s input charges: the data is read before the program compiles: data not JSON, a program that binds a name twice: data json", { kind: "JsonSyntax", offset: 1, reason: "expectedMemberName" }],
+  ["dilf4s surface: a repeated member name is refused: program json", { key: Preview.of("a"), kind: "DuplicateKey" }],
+  ["dilf4s surface: a repeated member name is refused when its first value is null: program json", { key: Preview.of("a"), kind: "DuplicateKey" }],
+  ["dilf4s surface: a repeated member name inside a literal is refused: program json", { key: Preview.of("a"), kind: "DuplicateKey" }],
+  ["dilf4s surface: a repeated operation name is refused: program json", { key: Preview.of("+"), kind: "DuplicateKey" }],
+  ["dilf4s surface: a repeated member name in an object expression is refused: program json", { key: Preview.of("k"), kind: "DuplicateKey" }],
+  ["dilf4s surface: a member name with an unpaired surrogate is refused: program json", { kind: "UnpairedSurrogate" }],
+  ["dilf4s surface: trailing content is refused: program json", { kind: "JsonSyntax", offset: 14, reason: "trailingContent" }],
+  ["dilf4s surface: a literal of 10,001 significant digits is refused: program json", { bound: { digits: 10001, kind: "Digits", limit: 10000 }, kind: "InvalidNumber", length: 10001, offset: 22 }],
+  ["dilf4s surface: a path of 10,001 digits is refused: program json", { bound: { digits: 10001, kind: "Digits", limit: 10000 }, kind: "InvalidNumber", length: 10001, offset: 8 }],
+  ["dilf4s surface: a literal with a 10,001-digit exponent is refused: program json", { bound: { digits: 10001, kind: "Digits", limit: 10000 }, kind: "InvalidNumber", length: 10003, offset: 22 }],
+  ["dilf4s surface: a literal 9e9999, of 33220 bits, is refused: program json", { kind: "IntegerTooWide", limit: 33219 }],
+  ["dilf4s surface: a literal -9e9999, of 33220 bits, is refused: program json", { kind: "IntegerTooWide", limit: 33219 }],
+  ["dilf4s surface: a literal 1e10000 is refused: program json", { kind: "IntegerTooWide", limit: 33219 }],
+  ["dilf4s surface: a literal of 10,000 nines, of 33220 bits, is refused: program json", { kind: "IntegerTooWide", limit: 33219 }],
+  ["dilf4s surface: a literal of 10,000 digits times 10^10000 is refused: program json", { kind: "IntegerTooWide", limit: 33219 }],
+  ["dilf4s surface: a path written 9e9999 is refused: program json", { kind: "IntegerTooWide", limit: 33219 }],
+  ["dilf4s surface: text nested 257 levels deep is Limit: program json", { kind: "DepthExceeded", limit: 256 }],
+  ["dilf4s gas limit: 2^53 is Limit before the program is read: an encoding cut short: program cbor", { kind: "UnexpectedEnd", offset: 35n }],
+  ["dilf4s JSON exponent budget: a program past it is refused: program json", { bound: { exponents: 16778322, kind: "Exponents", limit: 16777216 }, kind: "InvalidNumber", length: 6, offset: 11740 }],
+];
+const JLVM_PARTS = 58450;
 const JLVM_RENDERED = 72;
 
 const text = (s: string): V => expectOk(Value.text(s), "text");
@@ -272,15 +314,16 @@ describe("nodes", { timeout: 120_000 }, () => {
   it("is the reference count on every JLVM case's program, data and result, read as JSON and as CBOR alike", () => {
     const cases = loadVectors("jlvm_v4.json", models.jlvmVectors.JlvmVectors).cases;
     const roots: (readonly [string, V])[] = [];
-    const refused: string[] = [];
+    const refused: (readonly [string, CanonicalError])[] = [];
     const disagreements: string[] = [];
+    const encodedPrograms: string[] = [];
     // a result holding bytes renders them as text, so its JSON is another value than its CBOR
     let rendered = 0;
     const read = (name: string, text: string | undefined, hex: string | undefined): void => {
       const parsed = text === undefined ? undefined : json.parse(text);
       const decoded = hex === undefined ? undefined : cbor.decode(bytesOf(hex));
-      if (parsed !== undefined && !parsed.ok) refused.push(`${name} json`);
-      if (decoded !== undefined && !decoded.ok) refused.push(`${name} cbor`);
+      if (parsed !== undefined && !parsed.ok) refused.push([`${name} json`, parsed.error]);
+      if (decoded !== undefined && !decoded.ok) refused.push([`${name} cbor`, decoded.error]);
       const values = [parsed, decoded].flatMap((r) => (r?.ok === true ? [r.value] : []));
       values.forEach((v, i) => roots.push([`${name} ${i.toString()}`, v]));
       const [a, b] = values;
@@ -289,19 +332,29 @@ describe("nodes", { timeout: 120_000 }, () => {
       else if (a.nodes !== b.nodes || a.weight !== b.weight) disagreements.push(name);
     };
     for (const c of cases) {
-      read(`${c.name}: program`, c.program, undefined);
+      // a program given as its canonical form runs those bytes, and its text only shows it, so the bytes are read
+      if (c.programCbor === undefined) read(`${c.name}: program`, c.program, undefined);
+      else {
+        read(`${c.name}: program`, undefined, c.programCbor);
+        if (cbor.decode(bytesOf(c.programCbor)).ok) encodedPrograms.push(c.name);
+      }
       read(`${c.name}: data`, c.data, c.dataCbor);
       if ("cbor" in c.outcome) read(`${c.name}: result`, c.outcome.json, c.outcome.cbor);
     }
     const c = check(roots);
     expect(c.mismatches, "parts whose count or payload disagrees with the reference").toEqual([]);
     expect(disagreements, "values whose JSON and CBOR readings differ in count or weight").toEqual([]);
-    expect([cases.length, roots.length, refused.length, rendered], "cases, values read, readings refused, JSON and CBOR of other values").toEqual([
-      3563,
-      JLVM_VALUES,
-      JLVM_REFUSED,
-      JLVM_RENDERED,
+    expect(refused, "the readings refused, each with its typed cause").toStrictEqual(JLVM_REFUSED);
+    expect(encodedPrograms, "the programs given as encodings that decode, counted from their bytes").toEqual([
+      "contract erc721: mint with too little gas",
+      "dilf4s input charges: a program given as its canonical form is charged per byte of it",
+      "dilf4s input charges: a program and data both given as encodings",
+      "dilf4s input charges: a rational literal in a program's canonical form pays its rational charge",
     ]);
+    expect(
+      [cases.length, cases.filter((c) => c.programCbor !== undefined).length, roots.length, rendered],
+      "cases, programs given as encodings, values read, JSON and CBOR of other values",
+    ).toEqual([3563, 8, JLVM_VALUES, JLVM_RENDERED]);
     expect(c.parts, "distinct parts checked").toBe(JLVM_PARTS);
   });
 
