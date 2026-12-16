@@ -115,16 +115,22 @@ object EqualityCases {
 
   private def keyed(ks: Vector[String]): String = obj(ks.map(_ -> "1")*)
 
-  /** A map of `n` short keys ([[keys]]) holding `value` under each, or `last` under its last key. */
+  /**
+   * A map of `n` short keys ([[keys]]) holding `value` under each, or `last` under the last of [[keys]], the last its JSON
+   * holds: not the last in code-point order, which a map's comparison visits last.
+   */
   private def keyedWith(n: Int, value: String, last: String): String = {
     val ks = keys(n)
     obj((ks.init.map(_ -> value) :+ (ks.last -> last))*)
   }
 
-  /** The equality suite's map of 16,384 short keys, each holding 1, or 2 under its last key when `differing`. */
+  /** The equality suite's map of 16,384 short keys, each holding 1, or 2 under the last of [[keys]] when `differing`. */
   private[benchmarks] def shortKeyed(differing: Boolean): String = keyedWith(16384, "1", if (differing) "2" else "1")
 
-  /** keyed-maps' map of 8192 keys, each holding `[[1, 1], [1, 1]]`, or `[[1, 1], [1, 2]]` under its last when `differing`. */
+  /**
+   * keyed-maps' map of 8192 keys, each holding `[[1, 1], [1, 1]]`, or `[[1, 1], [1, 2]]` under the last of [[keys]] when
+   * `differing`.
+   */
   private[benchmarks] def nestedKeyed(differing: Boolean): String =
     keyedWith(8192, "[[1,1],[1,1]]", if (differing) "[[1,1],[1,2]]" else "[[1,1],[1,1]]")
 

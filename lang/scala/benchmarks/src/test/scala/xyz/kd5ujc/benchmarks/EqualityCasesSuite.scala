@@ -582,8 +582,27 @@ object EqualityCasesSuite extends SimpleIOSuite {
       how                  <- Layout.values.toList
       (what, times, value) <- ops
     } yield (s"$what of 32,768 ${scalars.what} gathered ${how.how}, $times times", value, scalars, how)
-    // the case's data, the arrays gathered from its sources, the source index of each element, and the program's value
-    type Gotten = Option[Either[JlvmError | CanonicalError, (Outcome, Outcome, Outcome, Vector[Int], Outcome)]]
+    // the case's data, the arrays gathered from its sources, the data's levels of paths, each as the source index of each
+    // element (a path not one into the source, None), and the program's value
+    type Gotten = Option[Either[JlvmError | CanonicalError, (Outcome, Outcome, Outcome, Vector[Vector[Option[Int]]], Outcome)]]
+    import CanonicalValue.{CArray, CMap, CText}
+    // a path into the source: "$accumulator.i", as index i
+    def index(path: CanonicalValue): Option[Int] = path match {
+      case CText(t) if t.startsWith("$accumulator.") => t.stripPrefix("$accumulator.").toIntOption
+      case _                                         => None
+    }
+    def levels(d: CanonicalValue): Vector[Vector[Option[Int]]] = d match {
+      case m: CMap =>
+        m.entries.get("paths") match {
+          case Some(CArray(ls)) =>
+            ls.map {
+              case CArray(ps) => ps.map(index)
+              case _          => Vector(None)
+            }
+          case _ => Vector.empty
+        }
+      case _ => Vector.empty
+    }
     def data(g: Gathered, sx: String, sy: String) = s"""{"sx":$sx,"sy":$sy,"paths":${g.paths}}"""
     // a two-input program over a y gathered from scalars none of x's: false, so y reads a source of its own
     val apart = for {
@@ -600,20 +619,29 @@ object EqualityCasesSuite extends SimpleIOSuite {
             val g = Gathered(n, how)
             JsonSurface
               .parse(c.data)
-              .map(d => (Right(d), run(g.build("sx").noSpaces, d), run(g.build("sy").noSpaces, d), g.order, run(c.program, d)))
+              .map(d => (Right(d), run(g.build("sx").noSpaces, d), run(g.build("sy").noSpaces, d), levels(d), run(c.program, d)))
           }
       }
       val wanted: List[(String, Gotten)] = all.map {
         case (name, value, scalars, how) =>
           val g = Gathered(n, how)
+          // one level of paths, in order or in the shuffled layout's order
           val order = how match {
             case Layout.InOrder  => Vector.range(0, n)
-            case Layout.Shuffled => g.order
+            case Layout.Shuffled => Layout.Shuffled.order(n)
           }
           // the same scalars, in ascending order, in either layout: only where they lie differs, as the paths say
           val gathered: Outcome = JsonSurface.parse(Vector.range(0, n).map(scalars.element).mkString("[", ",", "]"))
           name -> Some(
-            Right((JsonSurface.parse(data(g, g.source(scalars), g.source(scalars))), gathered, gathered, order, value(gathered)))
+            Right(
+              (
+                JsonSurface.parse(data(g, g.source(scalars), g.source(scalars))),
+                gathered,
+                gathered,
+                Vector(order.map(Some(_))),
+                value(gathered)
+              )
+            )
           )
       }
       val differing: List[(String, Option[Outcome])] = apart.map {
@@ -636,7 +664,7 @@ object EqualityCasesSuite extends SimpleIOSuite {
 
   test("each two-input data case: x and y read from the data apart, its value exact both equal and differing") {
     import EqualityCases.{Payload, PayloadFives, coprimeToFive, nestedKeyed, payloadNumerators, payloadValues, shortKeyed}
-    import CanonicalValue.{CArray, CBool, CRational}
+    import CanonicalValue.{CArray, CBool, CInt, CRational}
     val byName = EqualityCases.all.map(c => c.name -> c).toMap
     val yes: Outcome = Right(CBool(true))
     val no: Outcome = Right(CBool(false))
@@ -664,21 +692,44 @@ object EqualityCasesSuite extends SimpleIOSuite {
         name -> byName.get(name).map(c => (run(c.program, c.data), run(c.program, s"""{"a0":$x,"a1":$y}""")))
       }
       val wanted = cases.map((name, _, _, equal, apart) => name -> Some((equal, apart)))
-      // every rational in lowest terms over 5^9990, its numerator of 23,201 bits, and every differing one too
-      val five = BigInt(5).pow(PayloadFives)
-      def parts(json: String) = JsonSurface.parse(json).map {
-        case CArray(values) => values.collect { case CRational(r) => (r.numerator.bitLength, r.denominator == five) }
-        case _              => Vector.empty
+      // an array of numbers as decoded, each element an integer, or a rational's numerator and denominator (any other
+      // element, None); a value not an array, None
+      def numbers(json: String) = JsonSurface.parse(json).map {
+        case CArray(values) =>
+          Some(values.map {
+            case CInt(i)      => Some((i, BigInt(1)))
+            case CRational(r) => Some((r.numerator, r.denominator))
+            case _            => None
+          })
+        case _ => None
       }
-      val rationals = payloadValues.last
+      val five = BigInt(5).pow(PayloadFives)
+      val integers = Vector.tabulate(64)(i => GasCases.word(33219, 7001 + i))
       val moved = payloadNumerators.map(p => coprimeToFive(p + 1))
+      def over(ns: Vector[BigInt], d: BigInt) = Right(Some(ns.map(n => Some((n, d)))))
+      val arrays = payloadValues.filter(_.numbers).map(p => (p.what, numbers(p.value), numbers(p.differing)))
+      // how many of a differing array's numbers are its value's: none, so the element-wise `intersect` is false at each
+      val shared = arrays.map((what, x, y) =>
+        what -> (for {
+          xs <- x
+          ys <- y
+        } yield xs.zip(ys).map((a, b) => a.count(b.contains)))
+      )
       expect
         .same(23, cases.size)
         .and(expect.same(wanted, got))
-        .and(expect.same(Right(Vector.fill(64)((23201, true))), parts(rationals.value)))
-        .and(expect.same(Right(Vector.fill(64)((23201, true))), parts(rationals.differing)))
-        .and(expect.same(Nil, payloadNumerators.filter(_ % 5 == 0).toList))
-        .and(expect.same(Nil, payloadNumerators.intersect(moved).toList))
+        .and(
+          expect.same(
+            List(
+              ("arrays of 64 integers of 33,219 bits", over(integers, 1), over(integers.map(_ ^ 1), 1)),
+              (s"arrays of 64 rationals of 23,201 bits over 5^$PayloadFives", over(payloadNumerators, five), over(moved, five))
+            ),
+            arrays
+          )
+        )
+        .and(expect.same(arrays.map((what, _, _) => what -> Right(Some(0))), shared))
+        .and(expect.same(Set(23201), (payloadNumerators ++ moved).map(_.bitLength).toSet))
+        .and(expect.same(Nil, (payloadNumerators ++ moved).filter(_ % 5 == 0).toList))
     }
   }
 

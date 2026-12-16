@@ -777,8 +777,8 @@ is schedule v2's.
 **What gas pays for.** Gas meters the work a validating node does to execute a program, on every supported node backend:
 the JVM (the reference, the primary server backend) and Rust (`lang/rust/jlvm`). Prover, SP1-guest and client costs play
 no part. Every charge is at least the work's cost on the **slowest** backend, within the 5% of measurement tolerance at
-which a rate stays (§7, "Changing a rate"), so no backend is materially underpaid and no operation is cheaper than its
-work (a denial-of-service vector).
+which a rate stays (§7, "Changing a rate"; rule 1 names the one exception), so no backend is materially underpaid and no
+operation is cheaper than its work (a denial-of-service vector).
 
 **The anchor.** `secp256k1_verify` of an 18-byte message is the unit everything is priced against: its own charge
 (`7200 + weight`, 7,318 gas) is what it costs on each backend. Every other charge is the work's time **as a ratio to
@@ -838,9 +838,9 @@ by `GasRatios export`), through the evaluator on the direct driver:
 - **Pricing.** A base and per-unit rates are fitted to cases at small and large sizes and at adversarial shapes (keys
   sharing long prefixes, deep maps, trees whose nodes lie scattered in memory, worst-case substring searches, long trie
   keys, ground VRF counters), so that each charge is at least the measured cost, within the 5% at which a rate stays
-  ("Changing a rate", rule 1). Where even an operation's slowest case lies far below its charge, the charge is lowered
-  to within about 2× of that case ("Changing a rate", rule 4); ordinary inputs may lie much further below. A per-unit
-  rate of 1 is the floor for work that grows with its input.
+  ("Changing a rate", rule 1, which names the one exception). Where even an operation's slowest case lies far below its
+  charge, the charge is lowered to within about 2× of that case ("Changing a rate", rule 4); ordinary inputs may lie
+  much further below. A per-unit rate of 1 is the floor for work that grows with its input.
 - **Changing a rate.** A program's gas budget is set against the rates in force, so rates move only on this evidence,
   by these rules:
   1. From 2026-12-13, a rate is raised when, and only when, hosted runs show a case more than 5% above its charge, the
@@ -1148,15 +1148,18 @@ of the split charge:
 
 Each of these runs predates the encoder's rewrite as one walk (2026-12-12). The first hosted run of schedule v3's code
 (run 49695133733, 2026-12-16) confirms the split for every shape with payload: the long-key map 0.64, 1 MiB of text
-0.30, and every other such shape at most 0.28 on the JVM. The chains, which pay as they did at 27 a byte, read higher
-than before on single VMs of three Xeon models: on the JVM at 4 GiB, 1.10 built a level at a time (Xeon 6975P-C, not
-converged); at 12 GiB, on one Xeon Platinum 8573C VM, 1.20 built a level at a time and 1.23 given as data, both
-converged; on Rust, 1.36 built a level at a time (Xeon Platinum 8370C, not converged). The EPYC models read at most
-0.59. The rewrite does not account for it: timed side by side on one machine against the code of run 49000598006, the
-JVM's chains cost 1 to 2% more built a level at a time and 2 to 8% more given as data, and Rust's, whose encoder it
-left unchanged, the same. The same code reads very differently on VMs of one model: Rust on the Xeon Platinum 8370C
-read the level-built chains at 0.83 in run 49000598006, and in this run the JVM's other Xeon Platinum 8573C VM read
-them at 0.91 and 0.37. `resultNode` stays 25, by the exception to "Changing a rate", rule 1, for this case.
+0.30, and every other such shape at most 0.28 on the JVM. The chains, which pay 50 gas less than they did at 27 a byte,
+read higher than before on single VMs of three Xeon models: on the JVM at 4 GiB, 1.10 built a level at a time (Xeon
+6975P-C, not converged); at 12 GiB, on one Xeon Platinum 8573C VM, 1.20 built a level at a time and 1.23 given as data,
+both converged; on Rust, 1.36 built a level at a time (Xeon Platinum 8370C, not converged). The EPYC models read at most
+0.59. On one machine (an Intel Core i7-10875H) the change of code does not account for it: timed side by side, pair by
+pair, against the code of run 49000598006, schedule v3's code costs the JVM's chains 1 to 2% more built a level at a
+time and 2 to 9% more given as data, and Rust's 1 to 3% more given as data (its level-built readings did not converge).
+A difference only some models show is not ruled out. In run 49000598006, the JVM read the chains at most 0.71 on the
+Xeon Platinum 8573C and 0.96 on the Xeon 6975P-C, and Rust read them 0.83 on the Xeon Platinum 8370C, on code whose Rust
+arrays did not yet keep their node count. In this run, on the same code and the same model, the JVM's other Xeon
+Platinum 8573C VM read the level-built chains at 0.91 and 0.37. `resultNode` stays 25, by the exception to "Changing a
+rate", rule 1, for this case.
 
 <!-- io-charges: generated from IoCharges.V3 by IoChargesGen; do not edit -->
 
@@ -1225,14 +1228,16 @@ it ("Changing a rate", rule 5), so these trees pay as they did:
   16, a depth-16 tree, shuffled, 1.58 and 1.25 times the charge at 8 (runs 49142701645 and 49142701786), so 0.97 and
   0.77 at 5 and 8; in order, 1.00 at 8. The RFC 6962 profile's byte leaves pay the same rates. The trie
   verifications commit the same claim within their rates, per unit of weight: at most 0.95 for `trie_verify` (15),
-  0.80 for `trie_prefix_verify` and 0.87 for `trie_range_verify` (17). No row had measured their claims with payload
-  when these rates were set, so they stay on the weight (schedule v3's run below measures `trie_verify`'s).
+  0.80 for `trie_prefix_verify` and 0.87 for `trie_range_verify` (17). When these rates were set, no row had measured a
+  claim with more payload than a four-byte value, so they stay on the weight (schedule v3's run below measures
+  `trie_verify`'s).
 
 The weight rates are 1, 1, 4 and 8:
 - `==`: 1, the floor for work that grows with its input (Calibration, "Pricing"). Text bytes compared by `==` measured
   at most 0.043 gas a byte on the JVM and 0.025 on Rust (64 brooms of 255 arrays over one 65,535-byte text a side, run
-  48983300312, with all of the case's gas counted against its bytes). Byte strings and wide numbers had no `==` or
-  `in` row when this rate was set (schedule v3's run below measures them).
+  48983300312, with all of the case's gas counted against its bytes). When this rate was set, rows compared single
+  integers of up to 4000 bits and searched byte strings for byte strings, but no row walked byte strings or wide numbers
+  inside compared or searched collections (schedule v3's run below measures them).
 - `in`: 1, its rate before walks were priced, at which its searches of text in text and bytes in bytes were priced,
   KMP's worst case among them (`GasCases`, Calibration's "Pricing"). Those searches read payload alone.
 - `unique` and `intersect`: 4. A key reads a text's or byte string's payload in place, and a number's or a
@@ -1244,7 +1249,8 @@ The weight rates are 1, 1, 4 and 8:
   such texts are: up to about 3.5 gas a byte, and no row has measured it. 4 is a conservative choice, made until a row
   of maps with long keys is measured.
 - `merkle_verify`: 8, its rate before walks were priced, kept for the claim. The claim's encoding is streamed into
-  SHA-256, and no row had measured a claim with payload when this rate was set (schedule v3's run below measures one).
+  SHA-256, and when this rate was set no row had measured a claim larger than a four-byte leaf (schedule v3's run below
+  measures one with payload).
 
 These rates rest on hosted runs of the code before schedule v3. The first hosted run of schedule v3's code (run
 49695133733, 2026-12-16) confirms the weight rates. On the JVM at 4 GiB, every payload-heavy case measured at most 0.47
