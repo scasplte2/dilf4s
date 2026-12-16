@@ -714,7 +714,7 @@ object JlvmVectorsSuite extends IOSuite {
           "dilf4s gas boundary: var lookup of an unbound host name, refused after its charge: at its cost, refused",
           "dilf4s gas boundary: map callback, the fifth refused after its spread's element and size charges: at its cost, refused"
         )
-        val read = GasSchedule.V2.varAccess.value + GasSchedule.V2.perPathSegment.value
+        val read = GasSchedule.V3.varAccess.value + GasSchedule.V3.perPathSegment.value
         def named(name: String): Option[(JlvmVectors.Input, Outcome)] =
           in.cases.find(_.name == name).map(i => (i, JlvmVectors.run(jlvm, i)))
         // each metakit row's limit is metakit's offset by the row's input charges, so it runs out where metakit's did
@@ -753,7 +753,7 @@ object JlvmVectorsSuite extends IOSuite {
   test("a run its own refusal ends pays no result charge: its last charge is the machine's, exactly at the limit") {
     case (jlvm, in) =>
       IO {
-        val s = GasSchedule.V2
+        val s = GasSchedule.V3
         val notANumber = JlvmError.Type(Op.Add, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
         val a = CanonicalValue.text("a").fixture
         // each pair's refusal; the charge that ends its run; and what that charge asks of a limit it leaves no gas
