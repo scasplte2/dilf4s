@@ -21,7 +21,7 @@ ran under schedule 2.
 
 | File | Version 4 | What changes |
 |---|---|---|
-| `jlvm_v3.json` → `jlvm_v4.json` | renamed | `"schedule": 3`. The gas of each row whose evaluation charges a walk (`==`, `!=`, `===`, `!==`, `in`, `unique`, `intersect`) or `merkle_verify`'s claim on a value with payload (`jlvm.md` §2), and of each row that succeeds with a result whose encoding is longer than its node count (the result charge is `resultNode` per node and `resultByte` per byte). Rows that give each switched operation a value with payload, so that a wrong node count in any implementation changes `gasUsed`, are not yet added. `cases`: 3563, as in version 3, none added or removed; 552 rows changed, each only in gas, and every one lower. |
+| `jlvm_v3.json` → `jlvm_v4.json` | renamed | `"schedule": 3`. The gas of each row whose evaluation charges a walk (`==`, `!=`, `===`, `!==`, `in`, `unique`, `intersect`) or `merkle_verify`'s claim on a value with payload (`jlvm.md` §2), and of each row that succeeds with a result whose encoding is longer than its node count (the result charge is `resultNode` per node and `resultByte` per byte). No row is added: the existing rows already give each switched operation a value with payload (below). `cases`: 3563, as in version 3, none added or removed; 552 rows changed, each only in gas, and every one lower. |
 | `jlvm_parse_refusals_v3.tsv` | unchanged | It holds each case the parser refuses, by name and kind, with no gas. No row changed, so it keeps its name. |
 | `zk_jlvm_v3.json` → `zk_jlvm_v4.json` | renamed; content pending the re-prove | The same 8 calls. Every statement's `schedule` is 3 and its `gasUsed` is the schedule 3 gas. The guest evaluates under the latest schedule, so its ELF moves: `elfSha256` and `programVKey` are new, and the proved call's proof is made again under the new key. |
 | every other file | unchanged | Schedule 3 changes no other file's rows. |
@@ -44,4 +44,21 @@ changed: no row out of gas at a fixed limit now completes. Three pairs of bounda
 cost they pin, so their limits fall with it and each pair's out-of-gas row reports the new `available`: `contract
 uniswap_v2: swap with exactly the gas it uses` (654034 to 651236), `dilf4s gas boundary: var lookup: at its cost`
 (2808 to 2783) and `dilf4s gas boundary: a 100-character text, its result charged last: at its cost` (24176 to 21651),
-each with its `one short` row one below.
+each with its `one short` row one below. These 6 `gasLimit` values are the only limits that move. At its old limit each `one short`
+row would now complete; with the limit following the cost it stays out of gas, so no row's outcome changes from out of
+gas to a value.
+
+Of the 552 rows, 400 change by the result charge alone, 106 by an operation's charge alone and 46 by both. Each switched
+operation already has rows whose gas moves by its charge alone, since their values have payload, so a wrong node count
+in any implementation changes their `gasUsed`. One for each, its only switched operation, schedule 2 gas to schedule 3:
+
+| Operation | Row | Gas |
+|---|---|---|
+| `==` | `metakit AllOperatorsComparisonSuite: ==: loose equality` | 3241 to 3230 |
+| `!=` | `metakit JsonLogicSpec: != can test not-equal with type coercion for un-like types` | 3241 to 3230 |
+| `===` | `metakit AllOperatorsComparisonSuite: ===: string equality` | 3877 to 3855 |
+| `!==` | `metakit AllOperatorsComparisonSuite: !==: string inequality` | 3877 to 3855 |
+| `in` | ``metakit JsonLogicSpec: `in` can test if a value is in an array`` | 11134 to 10726 |
+| `unique` | `dilf4s unique: 1 × string` | 6656 to 6616 |
+| `intersect` | `dilf4s intersect: 1 × string` | 7021 to 6981 |
+| `merkle_verify` | `dilf4s merkle_verify: 2 × string` | 11615 to 11605 |
