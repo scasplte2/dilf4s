@@ -3,9 +3,9 @@
 Version 4 of the shared vectors (`shared/vectors`) renames every vector file whose rows gas schedule 3 changes
 (`jlvm.md` §7). Version 3 is each file as #289 (c5f314ed) put it on `main`.
 
-Status: in progress. `jlvm_v4.json` is regenerated under schedule 3 and both changed files carry their version 4 names.
-`zk_jlvm_v4.json` still holds its version 3 content (schedule 2 gas and the old proof) until the guest is proved again,
-so its statement tests fail until then; its counts below are pending that re-prove.
+Status: complete. Both changed files carry their version 4 names and schedule 3 content: `jlvm_v4.json` is
+regenerated under schedule 3, and the guest was proved again under it for `zk_jlvm_v4.json` (program key
+`0x00987b01…bde6`).
 
 This note says what changes from version 3, file by file. The repository has no changelog, so this note is the record.
 `vectors-v3.md` records version 3.
@@ -23,7 +23,7 @@ ran under schedule 2.
 |---|---|---|
 | `jlvm_v3.json` → `jlvm_v4.json` | renamed | `"schedule": 3`. The gas of each row whose evaluation charges a walk (`==`, `!=`, `===`, `!==`, `in`, `unique`, `intersect`) or `merkle_verify`'s claim on a value with payload (`jlvm.md` §2), and of each row that succeeds with a result whose encoding is longer than its node count (the result charge is `resultNode` per node and `resultByte` per byte). No row is added: the existing rows already give each switched operation a value with payload (below). `cases`: 3563, as in version 3, none added or removed; 552 rows changed, each only in gas, and every one lower. |
 | `jlvm_parse_refusals_v3.tsv` | unchanged | It holds each case the parser refuses, by name and kind, with no gas. No row changed, so it keeps its name. |
-| `zk_jlvm_v3.json` → `zk_jlvm_v4.json` | renamed; content pending the re-prove | The same 8 calls. Every statement's `schedule` is 3 and its `gasUsed` is the schedule 3 gas. The guest evaluates under the latest schedule, so its ELF moves: `elfSha256` and `programVKey` are new, and the proved call's proof is made again under the new key. |
+| `zk_jlvm_v3.json` → `zk_jlvm_v4.json` | renamed and re-proved | The same 8 calls. Every statement's `schedule` is 3 and its `gasUsed` is the schedule 3 gas: four are lower (`multisig_wallet: 2 of 3 owners sign` 398,035 → 390,106, `multisig_wallet: an unrecoverable signature` 350,040 → 349,556, `threshold_treasury: 2 of 3 sign` 331,988 → 327,278, `vesting: release at 1333` 168,517 → 166,063), and four are unchanged (`erc721: mint with too little gas` runs out of gas at its limit; the other three fail with an error whose charges schedule 3 does not change). The guest evaluates under the latest schedule, so its ELF moves: `elfSha256` and `programVKey` are new, and the proved call's proof is made again under the new key. |
 | every other file | unchanged | Schedule 3 changes no other file's rows. |
 
 ## Gas schedule 3
