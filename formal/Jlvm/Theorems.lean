@@ -102,8 +102,8 @@ theorem gas_within_limit_text (program data : String) (env : List (String × Val
 /-- **Theorem 3 (node count).** A value's node count is its weight with every payload term removed (`Value.nodes`,
 `Value.payload`). Every value is at least one node and weighs at least its node count. Its weight is its node count
 plus its payload units, added as weights add, saturating at `2^63 - 1`, and exactly that sum below the saturation
-point. An array's or map's node count is the saturating sum, from 1, of its parts' counts, as its weight is. No charge
-reads the node count. -/
+point. An array's or map's node count is the saturating sum, from 1, of its parts' counts, as its weight is. The
+equality family's size charge and the result charge read the node count (`rates`, `textEv`). -/
 theorem node_count :
     (∀ v : Value, 1 ≤ v.nodes) ∧
     (∀ v : Value, v.nodes ≤ v.weight) ∧
