@@ -848,6 +848,9 @@ by `GasRatios export`), through the evaluator on the direct driver:
      the case (as the JVM's did not on the level-built trees that priced the walks, whose collections land in the
      baselines), processes that far above it in two independent runs. Within 5% the rate stays, as `dataByte`'s does
      (below). Rates set before then stand as recorded (`ed25519_verify_strict`'s base rose on a reading 3.6% above).
+     One exception stands (2026-12-16): `resultNode` stays 25 although processes on one hosted VM converged on the
+     result's chains of nested arrays 20 to 23% above their charge, and rule 3 would raise it to 35, because the same
+     code on the same CPU model read far lower on other VMs ("Inputs and results").
   2. Every operation whose work walks a value's tree node by node keeps cases among `tools/gas/shape.py`'s suites
      whose trees lie scattered in memory ("Walks" below): a charge sees a value's weight and node count, never where
      its nodes lie. Operations that share one walk share its cases: `!=`, `===` and `!==` evaluate `==`'s. An
@@ -1145,11 +1148,15 @@ of the split charge:
 
 Each of these runs predates the encoder's rewrite as one walk (2026-12-12). The first hosted run of schedule v3's code
 (run 49695133733, 2026-12-16) confirms the split for every shape with payload: the long-key map 0.64, 1 MiB of text
-0.30, and every other such shape at most 0.28 on the JVM. The chains built a level at a time, which pay as they did at
-27 a byte, read 1.10 on the JVM at 4 GiB (Xeon 6975P-C, one job), 1.23 at 12 GiB (Xeon Platinum 8573C, two jobs; given
-as data, 1.23 too) and 1.36 on Rust (Xeon Platinum 8370C, one job); the EPYC models read at most 0.59, and none of
-these processes converged. By "Changing a rate", rule 1, `resultNode` stays 25 unless a second independent run reads
-the case more than 5% above its charge.
+0.30, and every other such shape at most 0.28 on the JVM. The chains, which pay as they did at 27 a byte, read higher
+than before on single VMs of three Xeon models: on the JVM at 4 GiB, 1.10 built a level at a time (Xeon 6975P-C, not
+converged); at 12 GiB, on one Xeon Platinum 8573C VM, 1.20 built a level at a time and 1.23 given as data, both
+converged; on Rust, 1.36 built a level at a time (Xeon Platinum 8370C, not converged). The EPYC models read at most
+0.59. The rewrite does not account for it: timed side by side on one machine against the code of run 49000598006, the
+JVM's chains cost 1 to 2% more built a level at a time and 2 to 8% more given as data, and Rust's, whose encoder it
+left unchanged, the same. The same code reads very differently on VMs of one model: Rust on the Xeon Platinum 8370C
+read the level-built chains at 0.83 in run 49000598006, and in this run the JVM's other Xeon Platinum 8573C VM read
+them at 0.91 and 0.37. `resultNode` stays 25, by the exception to "Changing a rate", rule 1, for this case.
 
 <!-- io-charges: generated from IoCharges.V3 by IoChargesGen; do not edit -->
 
