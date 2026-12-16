@@ -692,6 +692,17 @@ def literalExponent : Nat := 6
 def resultNode : Nat := 25
 def resultByte : Nat := 2
 
+/-- The longest canonical encoding a result may have: 2^31 - 9 bytes, the encoding ceiling (conformance.md section 4). -/
+def maxEncodedBytes : Nat := 2 ^ 31 - 9
+
+/-- The byte part of the result charge, for an encoding of `len` bytes and `left` gas after the node charge. With `p` the
+bytes `left` pays for, an encoding no longer than `p` and than `maxEncodedBytes` pays `resultByte` a byte; a longer one is
+charged for `p + 1` bytes, the first unpaid, which passes `left` (jlvm.md section 7, "The result"). The model measures the
+whole encoding, where the SDKs measure at most `min p maxEncodedBytes + 1` bytes: the outcome and gas are the same. -/
+def resultBytesCharge (len left : Nat) : Nat :=
+  let p := left / resultByte
+  if len ≤ p ∧ len ≤ maxEncodedBytes then gasMul resultByte len else gasMul resultByte (p + 1)
+
 /-- A read with the exponent units its parse spent: their charge, then the read's value or its refusal. One charge of
 the units together, where the parser charges each literal as it reaches it, has the same outcome and gas: the charges
 only add up, so the sum is over the limit exactly when one of them crosses it, and `OutOfGas` uses the whole limit. -/
@@ -703,9 +714,9 @@ def readCharged {α : Type} (r : Except (Err × Nat) (α × Nat)) : Ev α :=
 /-- An evaluation of a program and data given as text, the bindings read, after the limit's range: in jlvm.md section
 7's order ("The order of an evaluation"), `programByte` per UTF-8 byte of the program, then `dataByte` per byte of the
 data, from the lengths alone; the program read, then the data, each with its exponents' charges; compilation; the
-run; `resultNode` per node of the result, from its count alone, then `resultByte` per byte of its canonical CBOR. With
-`p` the bytes the gas left after the node charge pays for, an encoding longer than `p` is charged for `p + 1` bytes: the
-first byte unpaid, which is the `required` of its `OutOfGas` (jlvm.md section 7, "The result"). -/
+run; `resultNode` per node of the result, from its count alone, then `resultByte` per byte of its canonical CBOR, as
+`resultBytesCharge`: an encoding longer than the bytes the gas left pays for, or than the encoding ceiling, is charged for
+its first byte unpaid, which is the `required` of its `OutOfGas` (jlvm.md section 7, "The result"). -/
 def textEv (program data : String) (env : List (String × Value)) : Ev Value := do
   charge (gasMul programByte program.utf8ByteSize)
   charge (gasMul dataByte data.utf8ByteSize)
@@ -717,7 +728,7 @@ def textEv (program data : String) (env : List (String × Value)) : Ev Value := 
   let v ← eval root ⟨d, env, []⟩
   charge (gasMul resultNode v.nodes)
   let left ← gasLeft
-  charge (gasMul resultByte (min (Cbor.encode v).length (left / resultByte + 1)))
+  charge (resultBytesCharge (Cbor.encode v).length left)
   Ev.pure v
 
 /-- Evaluates a program and data given as text against the host bindings, with a gas limit: a limit over
@@ -743,6 +754,13 @@ one byte short requires the whole encoding; the whole encoding paid is the value
 #guard (evaluateText "\"abc\"" "null" [] 1278).outOfGas? == some (1279, 1278)
 #guard (evaluateText "\"abc\"" "null" [] 1279).outOfGas? == none
 #guard (evaluateText "\"abc\"" "null" [] 1279).gasUsed == 1279
+/- The byte charge at the encoding ceiling, from lengths alone: with gas for far more bytes, an encoding of the ceiling
+pays per byte, and one byte past it is charged for the first byte the gas left does not pay for. -/
+#guard resultBytesCharge 4 0 == 2
+#guard resultBytesCharge 4 8 == 8
+#guard resultBytesCharge 4 7 == 8
+#guard resultBytesCharge maxEncodedBytes (2 ^ 40) == resultByte * maxEncodedBytes
+#guard resultBytesCharge (maxEncodedBytes + 1) (2 ^ 40) == resultByte * (2 ^ 39 + 1)
 #guard match (evaluateText "\"abc\"" "null" [] 1279).result with
   | .ok (.text s) => s == "abc"
   | _ => false
