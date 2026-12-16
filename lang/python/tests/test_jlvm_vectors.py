@@ -54,11 +54,13 @@ from tests.support import mismatch as type_mismatch
 VECTORS: Final = load("jlvm_v3.json")
 
 PROGRAM_BYTE: Final = 208
-"""Schedule v2's charge per byte of a program (jlvm.md section 7)."""
+"""Schedule v3's charge per byte of a program (jlvm.md section 7)."""
 DATA_BYTE: Final = 49
-"""Schedule v2's charge per byte of data."""
-RESULT_BYTE: Final = 27
-"""Schedule v2's charge per byte of a result's encoding."""
+"""Schedule v3's charge per byte of data."""
+RESULT_NODE: Final = 25
+"""Schedule v3's charge per node of a result."""
+RESULT_BYTE: Final = 2
+"""Schedule v3's charge per byte of a result's encoding."""
 
 
 def failed(error: JlvmError | TypeMismatch) -> Outcome:
@@ -497,9 +499,9 @@ def test_a_gas_limit_outside_its_range_is_limit_through_both_entry_points() -> N
     c = ok(jlvm.compile(p), "compile")
     data = ok(parse_value("null"), "data")
     assert jlvm.MAX_GAS_LIMIT == 2**53 - 1, "the largest limit"
-    # the operations' 148, the program's encoding and the one-byte data and result at their rates: a compiled program
-    # is charged its basis again, the same as the program it was compiled from
-    charged = 148 + PROGRAM_BYTE * len(ok(p.encode(), "encode")) + DATA_BYTE * 1 + RESULT_BYTE * 1
+    # the operations' 148, the program's encoding, the one-byte data and the one-node, one-byte result at their rates:
+    # a compiled program is charged its basis again, the same as the program it was compiled from
+    charged = 148 + PROGRAM_BYTE * len(ok(p.encode(), "encode")) + DATA_BYTE * 1 + RESULT_NODE * 1 + RESULT_BYTE * 1
     assert charged == 7712, "the program's encoding is 36 bytes"
     for target in (p, c):
         at_max = ok(evaluate(target, data, None, jlvm.MAX_GAS_LIMIT), "at the maximum")
