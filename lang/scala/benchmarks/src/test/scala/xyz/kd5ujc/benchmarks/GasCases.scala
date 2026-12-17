@@ -491,8 +491,9 @@ object GasCases {
       pair(
         "node: a 32-segment path, against 2",
         "perPathSegment",
-        Json.obj("var" -> List.fill(32)("d").mkString(".").asJson).noSpaces,
-        Json.obj("var" -> "d.d".asJson).noSpaces,
+        // down the data's `deep`: 31 of its 32 levels, against 1
+        Json.obj("var" -> ("deep" :: List.fill(31)("d")).mkString(".").asJson).noSpaces,
+        Json.obj("var" -> "deep.d".asJson).noSpaces,
         data
       ),
       pair(

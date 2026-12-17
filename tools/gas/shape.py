@@ -234,7 +234,7 @@ SEARCHED_PATHS = ((64, 1024), (16, 16384))
 # the maps that 65,536 lookups of varying keys search, the largest also looked up by one key
 LOOKUP_MAPS = (65536, 1048576)
 # a map expression's keys (count, shared prefix, order) and evaluations
-MAP_EXPRESSIONS = ((2, 1, 'in a shuffled order', 4096), (64, 1, 'in a shuffled order', 4096),
+MAP_EXPRESSIONS = ((2, 1, 'in reverse order', 4096), (64, 1, 'in a shuffled order', 4096),
                    (1024, 1, 'in a shuffled order', 256), (1024, 1, 'in order', 256),
                    (64, 250, 'in a shuffled order', 1024), (16, 2500, 'in a shuffled order', 1024),
                    (60, 4096, 'in a shuffled order', 256), (60, 4096, 'in order', 256))
@@ -254,7 +254,8 @@ def map_expression(keys, prefix, order, runs):
 
 
 def nested_lets(k):
-    return f'var: 16 reads of the outermost binding of {k} nested let{"" if k == 1 else "s"}, in a map body, {PATH_READS} times'
+    return (f'var: 16 reads of the outermost binding of {k} nested let{"" if k == 1 else "s"}, against 1, in a map body, '
+            f'{PATH_READS} times')
 
 
 SUITES = {
@@ -464,7 +465,8 @@ SUITES = {
                           ('get', 'lookups of varying keys'), ('has', 'lookups of varying keys'),
                           ('var', 'computed paths [m, key] of varying keys'),
                           *((('get', 'lookups of one key'),) if n == LOOKUP_MAPS[-1] else ()))),
-    # map expressions, after the literal and element rows: short keys, many keys and keys sharing a long prefix
+    # map expressions, after the literal and element rows: short keys, many keys and keys sharing a long prefix (both
+    # backends sort a map expression's fields when they parse it: the rows in order are controls)
     Suite.MAP_EXPRESSIONS: ok((Case('node: 1000 literals in an array, against 10', 'literal', Work.EVALUATE),
                                Case('node: if with 100 untaken branches, against 1', 'element', Work.EVALUATE),
                                *(Case(map_expression(*e), 'element', Work.EVALUATE) for e in MAP_EXPRESSIONS))),
@@ -481,7 +483,7 @@ SUITES = {
     # a binding read at every run of a callback body, under one `let` and under the deepest nesting of them
     Suite.BINDINGS: ok((Case('node: 1000 var reads in an array, against 10', 'varAccess', Work.EVALUATE),
                         Case('let: one binding', 'let', Work.EVALUATE),
-                        *(Case(nested_lets(k), 'var', Work.EVALUATE) for k in (1, DEEPEST_LETS)))),
+                        *(Case(nested_lets(k), 'varAccess', Work.EVALUATE) for k in (1, DEEPEST_LETS)))),
 }
 
 
@@ -855,23 +857,72 @@ def selftest():
     # the units and every case print ok, but the level-built map trees' `in` against near-copies, false
     assert [o.value for s in (Suite.GATHERED, Suite.PAYLOAD, Suite.KEYED_MAPS) for o in outcomes(Named(s))] == \
         ['ok'] * 29 + ['false', 'ok', 'false'] + ['ok'] * 26 + ['ok'] * 10
-    # UncountedCases' suites: each its rows after the export's rows they are charged beside
-    assert [e.case.group for e in SUITES[Suite.PATHS]] == ['varAccess'] + ['perPathSegment'] * 13
-    assert [e.case.group for e in SUITES[Suite.LOOKUPS]] == ['get', 'has', 'var'] * 2 + ['get']
-    assert [e.case.name for e in SUITES[Suite.LOOKUPS]][-1] == 'get: 65,536 lookups of one key in 1048576 keys, 1-character prefix'
-    assert [e.case.group for e in SUITES[Suite.MAP_EXPRESSIONS]] == ['literal'] + ['element'] * 9
-    assert [e.case.name for e in SUITES[Suite.MAP_EXPRESSIONS]][-1] == \
-        'map expression: 60 keys sharing a 4096-character prefix, in order, 256 times'
-    assert [e.case.group for e in SUITES[Suite.ROUNDING]] == list(ROUNDINGS) + [o for o in ROUNDINGS for _ in '+-']
-    assert [e.case.group for e in SUITES[Suite.PRODUCTS]] == ['*'] * 9
-    assert [e.case.name for e in SUITES[Suite.PRODUCTS]][5] == '*: a 1024-bit Fibonacci integer by 1 over the Fibonacci below it'
-    assert [e.case.group for e in SUITES[Suite.TRIM]] == ['trim'] * 6
-    assert [e.case.group for e in SUITES[Suite.BINDINGS]] == ['varAccess', 'let', 'var', 'var']
-    assert [s for s in Suite for e in SUITES[s] if e.case.name == 'node: 1000 var reads in an array, against 10'] == [
-        Suite.PATHS, Suite.BINDINGS]
-    assert nested_lets(1) == 'var: 16 reads of the outermost binding of 1 nested let, in a map body, 1024 times'
+    # UncountedCases' suites: each exactly its rows, in order, after the export's rows they are charged beside
+    uncounted = {
+        Suite.PATHS: [
+            ('node: 1000 var reads in an array, against 10', 'varAccess'),
+            ('node: a 32-segment path, against 2', 'perPathSegment'),
+            *((n, 'perPathSegment') for n in (
+                'var: a static 241-segment path down a chain of 240 nested arrays, 1024 times',
+                'var: a static 241-segment path down a chain of 240 nested one-key maps, 1024 times',
+                'var: a computed 241-segment path of integer indexes down a chain of 240 nested arrays, 1024 times',
+                'var: a computed 241-segment path of text indexes down a chain of 240 nested arrays, 1024 times',
+                'var: a computed 241-segment path of text keys down a chain of 240 nested one-key maps, 1024 times',
+                'var: a computed 241-segment path whose first key is absent, 1024 times',
+                'var: a computed 10,000-segment path whose first key is absent, 64 times',
+                'var: 1024 computed 242-segment paths into 8 chains of 240 nested arrays',
+                'var: 1024 computed 242-segment paths into 1024 chains of 240 nested arrays',
+                'var: 1024 computed 242-segment paths into 1024 chains of 240 nested one-key maps',
+                'var: a static 65-segment path down 64 nested maps of 1024 keys, by the last key of each, 1024 times',
+                'var: a static 17-segment path down 16 nested maps of 16384 keys, by the last key of each, 1024 times'))],
+        Suite.LOOKUPS: [
+            ('get: 65,536 lookups of varying keys in 65536 keys, 1-character prefix', 'get'),
+            ('has: 65,536 lookups of varying keys in 65536 keys, 1-character prefix', 'has'),
+            ('var: 65,536 computed paths [m, key] of varying keys in 65536 keys, 1-character prefix', 'var'),
+            ('get: 65,536 lookups of varying keys in 1048576 keys, 1-character prefix', 'get'),
+            ('has: 65,536 lookups of varying keys in 1048576 keys, 1-character prefix', 'has'),
+            ('var: 65,536 computed paths [m, key] of varying keys in 1048576 keys, 1-character prefix', 'var'),
+            ('get: 65,536 lookups of one key in 1048576 keys, 1-character prefix', 'get')],
+        Suite.MAP_EXPRESSIONS: [
+            ('node: 1000 literals in an array, against 10', 'literal'),
+            ('node: if with 100 untaken branches, against 1', 'element'),
+            *((f'map expression: {n}', 'element') for n in (
+                '2 keys of 7 characters, in reverse order, 4096 times',
+                '64 keys of 7 characters, in a shuffled order, 4096 times',
+                '1024 keys of 7 characters, in a shuffled order, 256 times',
+                '1024 keys of 7 characters, in order, 256 times',
+                '64 keys sharing a 250-character prefix, in a shuffled order, 1024 times',
+                '16 keys sharing a 2500-character prefix, in a shuffled order, 1024 times',
+                '60 keys sharing a 4096-character prefix, in a shuffled order, 256 times',
+                '60 keys sharing a 4096-character prefix, in order, 256 times'))],
+        Suite.ROUNDING: [
+            *((f'{o}: a 2000-bit rational', o) for o in ('floor', 'ceil', 'round', 'round_half_up')),
+            *((f'{o}: {sign}4096-bit numerator over 5^882 (2048 bits)', o)
+              for o in ('floor', 'ceil', 'round', 'round_half_up') for sign in '+-')],
+        Suite.PRODUCTS: [
+            ('*: 2000-bit integers', '*'), ('*: 2000-bit rationals', '*'),
+            ('*: a 1024-bit Jacobsthal integer by 1 over the Jacobsthal below it', '*'),
+            ('*: a 2048-bit Jacobsthal integer by 1 over the Jacobsthal below it', '*'),
+            ('*: a 4095-bit Jacobsthal integer by 1 over the Jacobsthal below it', '*'),
+            ('*: a 1024-bit Fibonacci integer by 1 over the Fibonacci below it', '*'),
+            ('*: a 2048-bit Fibonacci integer by 1 over the Fibonacci below it', '*'),
+            ('*: a 4095-bit Fibonacci integer by 1 over the Fibonacci below it', '*'),
+            ('*: a 4095-bit integer by 1/5^1763', '*')],
+        Suite.TRIM: [
+            ('trim: size 64000', 'trim'), ('trim: 64,000 spaces', 'trim'), ('trim: 64,000 tabs', 'trim'),
+            ('trim: 32,000 no-break spaces (U+00A0)', 'trim'), ('trim: 21,333 ideographic spaces (U+3000)', 'trim'),
+            ('trim: 32,000 spaces, x, 32,000 spaces', 'trim')],
+        Suite.BINDINGS: [
+            ('node: 1000 var reads in an array, against 10', 'varAccess'), ('let: one binding', 'let'),
+            ('var: 16 reads of the outermost binding of 1 nested let, against 1, in a map body, 1024 times', 'varAccess'),
+            ('var: 16 reads of the outermost binding of 125 nested lets, against 1, in a map body, 1024 times',
+             'varAccess')],
+    }
+    for suite, cases in uncounted.items():
+        assert [(e.case.name, e.case.group, e.case.work) for e in SUITES[suite]] == \
+            [(n, g, Work.EVALUATE) for n, g in cases], suite
     last = distinct[-1]
-    assert last == Case(nested_lets(DEEPEST_LETS), 'var', Work.EVALUATE), last
+    assert last == Case(nested_lets(DEEPEST_LETS), 'varAccess', Work.EVALUATE), last
     # a case of a Merkle or trie verification operation the suite does not name, whatever its place, refuses the
     # export; a case of another operation does not, though its group holds or extends a proof operation's name
     stray = Case('trie_range_verify: the middle 4096 of 8192 entries, 32-byte keys, from the data', 'trie_range_verify',

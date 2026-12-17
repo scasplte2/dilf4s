@@ -155,7 +155,7 @@ object UncountedCases {
   private val coldPaths: List[GasCase] =
     List((Chain.Arrays, 8), (Chain.Arrays, Reads), (Chain.OneKeyMaps, Reads)).map {
       case (chain, chains) =>
-        val order = if (chains == Reads) EqualityCases.shuffled(Reads, 0x9e3779b97f4a7c15L) else draws(Reads, chains, 0x9e3779b97f4a7c15L)
+        val order = EqualityCases.shuffled(Reads, 0x9e3779b97f4a7c15L).map(_ % chains)
         pair(
           s"var: $Reads computed ${Depth + 2}-segment paths into $chains chains of $Depth nested ${chain.what}",
           "perPathSegment",
@@ -233,8 +233,9 @@ object UncountedCases {
 
   /**
    * A map expression of the given keys, each to `1`, written in that order in the program, evaluated `runs` times as a
-   * `reduce` body, against the body `1`. Its charge is `literal + element × n` and its values' whatever its keys: the
-   * keys' length and order are what no charge counts.
+   * `reduce` body, against the body `1` (the shape the audit read, L-2). Its charge is `literal + element × n` and its
+   * values' whatever its keys: the keys' length is what no charge counts. Both backends sort a map expression's fields
+   * when they parse it, so a program's key order reaches no evaluation: the rows in order are controls for that.
    */
   private def mapExpression(name: String, keys: Vector[String], runs: Int): GasCase =
     pair(
@@ -249,7 +250,7 @@ object UncountedCases {
     def keys(n:     Int, prefix: Int): Vector[String] = Vector.tabulate(n)(prefixed(prefix, _))
     def shuffled(n: Int, prefix: Int): Vector[String] = EqualityCases.shuffled(n, 0x2545f4914f6cdd1dL + n).map(prefixed(prefix, _))
     List(
-      mapExpression("2 keys of 7 characters, in a shuffled order", shuffled(2, 1), 4096),
+      mapExpression("2 keys of 7 characters, in reverse order", keys(2, 1).reverse, 4096),
       mapExpression("64 keys of 7 characters, in a shuffled order", shuffled(64, 1), 4096),
       mapExpression("1024 keys of 7 characters, in a shuffled order", shuffled(1024, 1), 256),
       mapExpression("1024 keys of 7 characters, in order", keys(1024, 1), 256),
@@ -317,25 +318,31 @@ object UncountedCases {
    */
   private[benchmarks] val DeepestLets = 125
 
-  /** `{"let": [[["x0", 1]], {"let": [[["x1", 1]], ... body]}]}`: `k` nested `let`s, `x0` the outermost. */
+  /**
+   * `{"let": [[["x0", 7]], {"let": [[["x1", 1]], ... body]}]}`: `k` nested `let`s, `x0` the outermost, the only one
+   * bound to 7, so a read of any inner binding gives another value.
+   */
   private[benchmarks] def lets(k: Int, body: Json): Json =
-    (k - 1 to 0 by -1).foldLeft(body)((b, i) => Json.obj("let" -> Json.arr(Json.arr(Json.arr(s"x$i".asJson, 1.asJson)), b)))
+    (k - 1 to 0 by -1).foldLeft(body) { (b, i) =>
+      Json.obj("let" -> Json.arr(Json.arr(Json.arr(s"x$i".asJson, (if (i == 0) 7 else 1).asJson)), b))
+    }
 
-  /** 16 reads of `$x0` in a `map` body over the data's `n`, or 16 literals. */
-  private[benchmarks] def bindingBody(read: Boolean): Json =
-    Json.obj("map" -> Json.arr(v("n"), Json.fromValues(Vector.fill(16)(if (read) v("$x0") else 1.asJson))))
+  /** `reads` reads of `$x0` in an array, the body of a `map` over the data's `n`. */
+  private[benchmarks] def bindingBody(reads: Int): Json =
+    Json.obj("map" -> Json.arr(v("n"), Json.fromValues(Vector.fill(reads)(v("$x0")))))
 
   /**
-   * 16 reads of the outermost binding at every run of a callback body inside `k` nested `let`s, against 16 literals: a
-   * binding is resolved by walking the enclosing scopes on Rust, one level a `let`, and charged the same at any depth.
+   * 16 reads of the outermost binding at every run of a callback body inside `k` nested `let`s, against 1: a binding
+   * is resolved by walking the enclosing scopes on Rust, one level a `let`, and charged `varAccess + perPathSegment` at
+   * any depth.
    */
   private val bindings: List[GasCase] =
     List(1, DeepestLets).map { k =>
       pair(
-        s"var: 16 reads of the outermost binding of $k nested let${if (k == 1) "" else "s"}, in a map body, $Reads times",
-        "var",
-        lets(k, bindingBody(read = true)).noSpaces,
-        lets(k, bindingBody(read = false)).noSpaces,
+        s"var: 16 reads of the outermost binding of $k nested let${if (k == 1) "" else "s"}, against 1, in a map body, $Reads times",
+        "varAccess",
+        lets(k, bindingBody(16)).noSpaces,
+        lets(k, bindingBody(1)).noSpaces,
         m("n" -> zeros(Reads))
       )
     }

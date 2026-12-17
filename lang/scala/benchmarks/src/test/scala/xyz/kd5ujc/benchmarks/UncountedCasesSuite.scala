@@ -33,11 +33,12 @@ object UncountedCasesSuite extends SimpleIOSuite {
 
   /**
    * The last key of `keys` (texts, or paths `[m, key]`) looked up in the data's map `m`, or whether it holds it, as a
-   * `reduce` keeps it: only where the map holds every key, so no lookup misses.
+   * `reduce` keeps it: only where the map holds every key, so no lookup misses, and the keys are exactly `distinct`
+   * different ones, so they vary as the case says.
    */
-  private def looked(keys: String, has: Boolean): Value = data =>
+  private def looked(keys: String, has: Boolean, distinct: Int): Value = data =>
     (field(data, "m"), field(data, keys)).tupled.flatMap {
-      case (CMap(m), CArray(ks)) =>
+      case (CMap(m), CArray(ks)) if ks.distinct.size == distinct =>
         ks.traverse {
           case CText(k)                             => m.get(k)
           case CArray(Vector(CText("m"), CText(k))) => m.get(k)
@@ -81,16 +82,16 @@ object UncountedCasesSuite extends SimpleIOSuite {
   /** `a0 × (1/a1)` for integers, or `a0 × a1` for an integer and a rational, from the data. */
   private val product: Value = data =>
     (field(data, "a0"), field(data, "a1")).tupled.flatMap {
-      case (CInt(p), CInt(q))      => Ratio.of(p, q).toOption
-      case (CInt(p), CRational(r)) => Ratio.of(p * r.numerator, r.denominator).toOption
+      case (CInt(p), CInt(q))      => Some(get(Ratio.of(p, q)))
+      case (CInt(p), CRational(r)) => Some(get(Ratio.of(p * r.numerator, r.denominator)))
       case _                       => None
-    }.flatMap(r => CanonicalValue.number(r).toOption)
+    }.map(r => get(CanonicalValue.number(r)))
 
   /** The map a map expression of `n` keys sharing a `prefix`-character prefix builds: each to 1. */
   private def mapOf(n: Int, prefix: Int): Value = _ =>
-    CanonicalValue.map(Vector.tabulate(n)(i => GasCases.prefixed(prefix, i) -> CInt(1))).toOption
+    Some(get(CanonicalValue.map(Vector.tabulate(n)(i => GasCases.prefixed(prefix, i) -> CInt(1)))))
 
-  private def text(s: String): Value = _ => CanonicalValue.text(s).toOption
+  private def text(s: String): Value = _ => Some(get(CanonicalValue.text(s)))
 
   /**
    * Each case's name, group, adjustment and charge, as `check` prints them (and `gas_ratios.rs` alike, every outcome
@@ -111,17 +112,30 @@ object UncountedCasesSuite extends SimpleIOSuite {
       ("var: a static 65-segment path down 64 nested maps of 1024 keys, by the last key of each, 1024 times", 262144L, one),
       ("var: a static 17-segment path down 16 nested maps of 16384 keys, by the last key of each, 1024 times", 65536L, one)
     ).map((n, charge, v) => (n, "perPathSegment", 0L, charge, v))
-    // each map's size, and the charge of 65,536 `get`s or `has`s in it: a search pays by the map's levels
-    val lookups = List(65536 -> 6160384L, (1 << 20) -> 6946816L).flatMap { (n, searched) =>
+    // each map's size, the charge of 65,536 `get`s or `has`s in it (a search pays by the map's levels), and how many
+    // different keys the 65,536 drawn are
+    val lookups = List((65536, 6160384L, 41432), (1 << 20, 6946816L, 63573)).flatMap { (n, searched, distinct) =>
       List(
-        (s"get: 65,536 lookups of varying keys in $n keys, 1-character prefix", "get", 2097152L, searched, looked("ks", has = false)),
-        (s"has: 65,536 lookups of varying keys in $n keys, 1-character prefix", "has", 2097152L, searched, looked("ks", has = true)),
+        (
+          s"get: 65,536 lookups of varying keys in $n keys, 1-character prefix",
+          "get",
+          2097152L,
+          searched,
+          looked("ks", has = false, distinct)
+        ),
+        (
+          s"has: 65,536 lookups of varying keys in $n keys, 1-character prefix",
+          "has",
+          2097152L,
+          searched,
+          looked("ks", has = true, distinct)
+        ),
         (
           s"var: 65,536 computed paths [m, key] of varying keys in $n keys, 1-character prefix",
           "var",
           0L,
           5373952L,
-          looked("ps", has = false)
+          looked("ps", has = false, distinct)
         )
       )
     } :+ (
@@ -129,10 +143,10 @@ object UncountedCasesSuite extends SimpleIOSuite {
       "get",
       2097152L,
       6946816L,
-      (_: CanonicalValue) => Some(CInt(1048575))
+      looked("ks", has = false, 1)
     )
     val mapExpressions = List(
-      ("2 keys of 7 characters, in a shuffled order, 4096 times", 172032L, mapOf(2, 1)),
+      ("2 keys of 7 characters, in reverse order, 4096 times", 172032L, mapOf(2, 1)),
       ("64 keys of 7 characters, in a shuffled order, 4096 times", 5505024L, mapOf(64, 1)),
       ("1024 keys of 7 characters, in a shuffled order, 256 times", 5505024L, mapOf(1024, 1)),
       ("1024 keys of 7 characters, in order, 256 times", 5505024L, mapOf(1024, 1)),
@@ -160,10 +174,11 @@ object UncountedCasesSuite extends SimpleIOSuite {
       ("21,333 ideographic spaces (U+3000)", "", 64075L),
       ("32,000 spaces, x, 32,000 spaces", "x", 64077L)
     ).map((n, trimmed, charge) => (s"trim: $n", "trim", 21L, charge, text(trimmed)))
+    // 15 reads more than the baseline's, each `varAccess + perPathSegment` and an array element, 1024 times
     val bindings = List(
-      ("var: 16 reads of the outermost binding of 1 nested let, in a map body, 1024 times", 1048576L),
-      ("var: 16 reads of the outermost binding of 125 nested lets, in a map body, 1024 times", 1048576L)
-    ).map((n, charge) => (n, "var", 0L, charge, fill(1024, array(Vector.fill(16)(CInt(1))))))
+      "var: 16 reads of the outermost binding of 1 nested let, against 1, in a map body, 1024 times",
+      "var: 16 reads of the outermost binding of 125 nested lets, against 1, in a map body, 1024 times"
+    ).map(n => (n, "varAccess", 0L, 15L * (70 + 4 + 11) * 1024, fill(1024, array(Vector.fill(16)(CInt(7))))))
     paths ++ lookups ++ mapExpressions ++ rounding ++ products ++ trims ++ bindings
   }
 
@@ -206,8 +221,8 @@ object UncountedCasesSuite extends SimpleIOSuite {
   }
 
   pureTest("125 lets nest around the binding cases' body, the deepest the depth bound admits: 126 are refused") {
-    List(true, false).foldLeft(success) { (all, read) =>
-      val body = UncountedCases.bindingBody(read)
+    List(16, 1).foldLeft(success) { (all, reads) =>
+      val body = UncountedCases.bindingBody(reads)
       all
         .and(expect.same(Right(()), Parser.parse(UncountedCases.lets(UncountedCases.DeepestLets, body).noSpaces).void))
         .and(
