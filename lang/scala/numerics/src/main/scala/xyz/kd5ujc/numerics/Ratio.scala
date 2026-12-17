@@ -67,23 +67,36 @@ sealed abstract case class Ratio(numerator: BigInt, denominator: BigInt) {
   /** Round toward zero. */
   def truncate: BigInt = numerator / denominator
 
+  // Each rounding below takes one division: the truncated quotient q and remainder r (r has the numerator's sign).
+
   /** Largest integer <= this. */
-  def floor: BigInt = if (numerator.signum < 0 && numerator % denominator != BigInt(0)) truncate - 1 else truncate
+  def floor: BigInt = {
+    val (q, r) = numerator /% denominator
+    if (r.signum < 0) q - 1 else q
+  }
 
   /** Smallest integer >= this. */
-  def ceil: BigInt = if (numerator.signum > 0 && numerator % denominator != BigInt(0)) truncate + 1 else truncate
+  def ceil: BigInt = {
+    val (q, r) = numerator /% denominator
+    if (r.signum > 0) q + 1 else q
+  }
 
   /** Round half away from zero. */
-  def roundHalfUp: BigInt = (numerator.abs * 2 + denominator) / (denominator * 2) * numerator.signum
+  def roundHalfUp: BigInt = {
+    val (q, r) = numerator /% denominator
+    if ((r.abs << 1) < denominator) q else q + numerator.signum
+  }
 
   /** Round half to even (banker's rounding): ties go to the even neighbour, so rounding has no bias. */
   def roundHalfEven: BigInt = {
-    val lo = floor
-    val twiceFraction = (numerator - lo * denominator) * 2
+    val (q, r) = numerator /% denominator
+    // the floor, and the fraction above it (numerator - floor * denominator, in [0, denominator))
+    val (lo, above) = if (r.signum < 0) (q - 1, r + denominator) else (q, r)
+    val twiceFraction = above << 1
     if (twiceFraction < denominator) lo
     else if (twiceFraction > denominator) lo + 1
-    else if (lo % 2 == BigInt(0)) lo
-    else lo + 1
+    else if (lo.testBit(0)) lo + 1
+    else lo
   }
 
   /** Truncated remainder `a - b * truncate(a / b)`, the sign follows the dividend. */
