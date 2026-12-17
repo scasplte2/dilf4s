@@ -126,7 +126,7 @@ object GasCases {
   private def bytes(n:   Int): CanonicalValue = CBytes(ByteVector.fill(n.toLong)(0x5a))
 
   /** `n` keys sharing a prefix of `prefix` characters, then a 6-digit index: every comparison scans the prefix. */
-  private def prefixed(prefix: Int, i: Int): String = "k" * prefix + f"$i%06d"
+  private[benchmarks] def prefixed(prefix: Int, i: Int): String = "k" * prefix + f"$i%06d"
   private[benchmarks] def prefixedMap(n: Int, prefix: Int): CanonicalValue =
     get(CanonicalValue.map(Vector.tabulate(n)(i => prefixed(prefix, i) -> CInt(i))))
   private def prefixedTexts(n: Int, prefix: Int): CanonicalValue = a(Vector.tabulate(n)(i => t(prefixed(prefix, n - 1 - i))))
@@ -917,6 +917,6 @@ object GasCases {
         group = "reference"
       ) :: (nodes ++ logic ++ arithmetic ++ spreads ++ extrema ++ textOps ++ arrays ++ callbacks ++ mapBounds ++ maps ++
       lookups ++ frames ++ bytesOps ++ signatures(secp, bls) ++ vrf ++ sg ++ z ++ merkle ++ tries ++ listings ++ trieChains ++ io ++
-      EqualityCases.all)
+      EqualityCases.all ++ UncountedCases.all)
     }
 }

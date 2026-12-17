@@ -1,0 +1,221 @@
+package xyz.kd5ujc.benchmarks
+
+import cats.effect.IO
+import cats.syntax.all._
+
+import xyz.kd5ujc.core.canonical.CanonicalValue
+import xyz.kd5ujc.core.canonical.CanonicalValue._
+import xyz.kd5ujc.jlvm.JlvmError.LimitReason
+import xyz.kd5ujc.jlvm.{Jlvm, JlvmError, Parser}
+import xyz.kd5ujc.numerics.Ratio
+
+import weaver.SimpleIOSuite
+
+import GasCases.Work
+import GasRatios.{Shown, Task}
+
+object UncountedCasesSuite extends SimpleIOSuite {
+
+  private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
+  private def array(vs:                            Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
+  private def integer(n:                           BigInt): CanonicalValue = get(CanonicalValue.int(n))
+
+  private def field(data: CanonicalValue, key: String): Option[CanonicalValue] = data match {
+    case CMap(entries) => entries.get(key)
+    case _             => None
+  }
+
+  /** What a case's program evaluates to, from its data alone, computed without the JLVM: `None` where the data lacks it. */
+  private type Value = CanonicalValue => Option[CanonicalValue]
+
+  private def fill(n: Int, v: CanonicalValue): Value = _ => Some(array(Vector.fill(n)(v)))
+  private val one: Value = _ => Some(CInt(1))
+
+  /**
+   * The last key of `keys` (texts, or paths `[m, key]`) looked up in the data's map `m`, or whether it holds it, as a
+   * `reduce` keeps it: only where the map holds every key, so no lookup misses.
+   */
+  private def looked(keys: String, has: Boolean): Value = data =>
+    (field(data, "m"), field(data, keys)).tupled.flatMap {
+      case (CMap(m), CArray(ks)) =>
+        ks.traverse {
+          case CText(k)                             => m.get(k)
+          case CArray(Vector(CText("m"), CText(k))) => m.get(k)
+          case _                                    => None
+        }.flatMap(_.lastOption)
+          .map(v => if (has) True else v)
+      case _ => None
+    }
+
+  /** `floor` of `n/d`, `d` positive. */
+  private def floor(n: BigInt, d: BigInt): BigInt = {
+    val (q, r) = n /% d
+    if (r.signum < 0) q - 1 else q
+  }
+
+  /** A rounding of the data's rational `a0`, by its numerator and denominator. */
+  private def rounded(f: (BigInt, BigInt) => BigInt): Value = data =>
+    field(data, "a0").collect { case CRational(r) => integer(f(r.numerator, r.denominator)) }
+
+  /** Each rounding operation's group, its charge on a rational of 4096 over 2048 bits, and its value. */
+  private val roundings: List[(String, Long, (BigInt, BigInt) => BigInt)] = List(
+    ("floor", 844L, floor),
+    ("ceil", 844L, (n, d) => -floor(-n, d)),
+    // half to even
+    (
+      "round",
+      844L,
+      (n, d) => {
+        val q = floor(n, d)
+        (2 * (n - q * d)).compare(d) match {
+          case c if c < 0 => q
+          case c if c > 0 => q + 1
+          case _          => if (q.testBit(0)) q + 1 else q
+        }
+      }
+    ),
+    // half away from zero
+    ("round_half_up", 924L, (n, d) => floor(2 * n.abs + d, 2 * d) * n.signum)
+  )
+
+  /** `a0 × (1/a1)` for integers, or `a0 × a1` for an integer and a rational, from the data. */
+  private val product: Value = data =>
+    (field(data, "a0"), field(data, "a1")).tupled.flatMap {
+      case (CInt(p), CInt(q))      => Ratio.of(p, q).toOption
+      case (CInt(p), CRational(r)) => Ratio.of(p * r.numerator, r.denominator).toOption
+      case _                       => None
+    }.flatMap(r => CanonicalValue.number(r).toOption)
+
+  /** The map a map expression of `n` keys sharing a `prefix`-character prefix builds: each to 1. */
+  private def mapOf(n: Int, prefix: Int): Value = _ =>
+    CanonicalValue.map(Vector.tabulate(n)(i => GasCases.prefixed(prefix, i) -> CInt(1))).toOption
+
+  private def text(s: String): Value = _ => CanonicalValue.text(s).toOption
+
+  /**
+   * Each case's name, group, adjustment and charge, as `check` prints them (and `gas_ratios.rs` alike, every outcome
+   * `ok`), and its program's value.
+   */
+  private val expected: List[(String, String, Long, Long, Value)] = {
+    val paths = List(
+      ("var: a static 241-segment path down a chain of 240 nested arrays, 1024 times", 983040L, fill(1024, CInt(1))),
+      ("var: a static 241-segment path down a chain of 240 nested one-key maps, 1024 times", 983040L, fill(1024, CInt(1))),
+      ("var: a computed 241-segment path of integer indexes down a chain of 240 nested arrays, 1024 times", 1062912L, fill(1024, CInt(1))),
+      ("var: a computed 241-segment path of text indexes down a chain of 240 nested arrays, 1024 times", 1062912L, fill(1024, CInt(1))),
+      ("var: a computed 241-segment path of text keys down a chain of 240 nested one-key maps, 1024 times", 1062912L, fill(1024, CInt(1))),
+      ("var: a computed 241-segment path whose first key is absent, 1024 times", 1062912L, fill(1024, CNull)),
+      ("var: a computed 10,000-segment path whose first key is absent, 64 times", 2564736L, fill(64, CNull)),
+      ("var: 1024 computed 242-segment paths into 8 chains of 240 nested arrays", 1067008L, fill(1024, CInt(1))),
+      ("var: 1024 computed 242-segment paths into 1024 chains of 240 nested arrays", 1067008L, fill(1024, CInt(1))),
+      ("var: 1024 computed 242-segment paths into 1024 chains of 240 nested one-key maps", 1067008L, fill(1024, CInt(1))),
+      ("var: a static 65-segment path down 64 nested maps of 1024 keys, by the last key of each, 1024 times", 262144L, one),
+      ("var: a static 17-segment path down 16 nested maps of 16384 keys, by the last key of each, 1024 times", 65536L, one)
+    ).map((n, charge, v) => (n, "perPathSegment", 0L, charge, v))
+    // each map's size, and the charge of 65,536 `get`s or `has`s in it: a search pays by the map's levels
+    val lookups = List(65536 -> 6160384L, (1 << 20) -> 6946816L).flatMap { (n, searched) =>
+      List(
+        (s"get: 65,536 lookups of varying keys in $n keys, 1-character prefix", "get", 2097152L, searched, looked("ks", has = false)),
+        (s"has: 65,536 lookups of varying keys in $n keys, 1-character prefix", "has", 2097152L, searched, looked("ks", has = true)),
+        (
+          s"var: 65,536 computed paths [m, key] of varying keys in $n keys, 1-character prefix",
+          "var",
+          0L,
+          5373952L,
+          looked("ps", has = false)
+        )
+      )
+    } :+ (
+      "get: 65,536 lookups of one key in 1048576 keys, 1-character prefix",
+      "get",
+      2097152L,
+      6946816L,
+      (_: CanonicalValue) => Some(CInt(1048575))
+    )
+    val mapExpressions = List(
+      ("2 keys of 7 characters, in a shuffled order, 4096 times", 172032L, mapOf(2, 1)),
+      ("64 keys of 7 characters, in a shuffled order, 4096 times", 5505024L, mapOf(64, 1)),
+      ("1024 keys of 7 characters, in a shuffled order, 256 times", 5505024L, mapOf(1024, 1)),
+      ("1024 keys of 7 characters, in order, 256 times", 5505024L, mapOf(1024, 1)),
+      ("64 keys sharing a 250-character prefix, in a shuffled order, 1024 times", 1376256L, mapOf(64, 250)),
+      ("16 keys sharing a 2500-character prefix, in a shuffled order, 1024 times", 344064L, mapOf(16, 2500)),
+      ("60 keys sharing a 4096-character prefix, in a shuffled order, 256 times", 322560L, mapOf(60, 4096)),
+      ("60 keys sharing a 4096-character prefix, in order, 256 times", 322560L, mapOf(60, 4096))
+    ).map((n, charge, v) => (s"map expression: $n", "element", 0L, charge, v))
+    val rounding = roundings.flatMap { (o, charge, f) =>
+      List("+", "-").map(sign => (s"$o: ${sign}4096-bit numerator over 5^882 (2048 bits)", o, 21L, charge, rounded(f)))
+    }
+    val products = List(
+      ("*: a 1024-bit Jacobsthal integer by 1 over the Jacobsthal below it", 4163L),
+      ("*: a 2048-bit Jacobsthal integer by 1 over the Jacobsthal below it", 11427L),
+      ("*: a 4095-bit Jacobsthal integer by 1 over the Jacobsthal below it", 36697L),
+      ("*: a 1024-bit Fibonacci integer by 1 over the Fibonacci below it", 4163L),
+      ("*: a 2048-bit Fibonacci integer by 1 over the Fibonacci below it", 11427L),
+      ("*: a 4095-bit Fibonacci integer by 1 over the Fibonacci below it", 36697L),
+      ("*: a 4095-bit integer by 1/5^1763", 36697L)
+    ).map((n, charge) => (n, "*", 32L, charge, product))
+    val trims = List(
+      ("64,000 spaces", "", 64076L),
+      ("64,000 tabs", "", 64076L),
+      ("32,000 no-break spaces (U+00A0)", "", 64076L),
+      ("21,333 ideographic spaces (U+3000)", "", 64075L),
+      ("32,000 spaces, x, 32,000 spaces", "x", 64077L)
+    ).map((n, trimmed, charge) => (s"trim: $n", "trim", 21L, charge, text(trimmed)))
+    val bindings = List(
+      ("var: 16 reads of the outermost binding of 1 nested let, in a map body, 1024 times", 1048576L),
+      ("var: 16 reads of the outermost binding of 125 nested lets, in a map body, 1024 times", 1048576L)
+    ).map((n, charge) => (n, "var", 0L, charge, fill(1024, array(Vector.fill(16)(CInt(1))))))
+    paths ++ lookups ++ mapExpressions ++ rounding ++ products ++ trims ++ bindings
+  }
+
+  /** A case as `check` shows it, with its baseline's outcome. */
+  final private case class Row(name: String, group: String, adjust: Long, charge: Long, shown: Shown, baseline: Shown) {
+    def shownAs: (String, String, Long, Long, Shown, Shown) = (name, group, adjust, charge, shown, baseline)
+  }
+
+  test("each case: exactly these, in order, each charged exactly, its baseline a value, its program's value exact") {
+    Jlvm.load[IO].flatMap { jlvm =>
+      // one case at a time, so that one case's data alone is held: the lookups' maps hold 2^20 keys. Each value is held
+      // to its expectation here, as whether it is exact, so a failure names the case without printing its value
+      UncountedCases.all
+        .zip(expected)
+        .traverse { (c, e) =>
+          IO.fromEither(GasRatios.prepare(jlvm)(c).leftMap(GasRatios.Failure(_))).flatMap { p =>
+            (p.program, p.baseline) match {
+              case (Task.Evaluation(program, data), Task.Evaluation(baseline, _)) =>
+                val value = jlvm.evaluate(program, data, Map.empty, GasRatios.unlimited).result
+                val base = Shown.of(jlvm.evaluate(baseline, data, Map.empty, GasRatios.unlimited).result)
+                val exact = e._5(data).exists(v => value == Right(v))
+                GasRatios
+                  .checked(jlvm, p)
+                  .map(shown => p.charged(jlvm).map(charge => (Row(c.name, c.group, c.adjust, charge, shown, base), exact)))
+              case _ => IO.pure(Left(GasRatios.Error.RecipeWork(c.name, c.work)))
+            }
+          }
+        }
+        .map { rows =>
+          val got = rows.sequence
+          expect
+            .same(49, UncountedCases.all.size)
+            .and(expect.same(List.fill(49)(Work.Evaluate), UncountedCases.all.map(_.work)))
+            .and(
+              expect.same(Right(expected.map((n, g, a, charge, _) => (n, g, a, charge, Shown.Ok, Shown.Ok))), got.map(_.map(_._1.shownAs)))
+            )
+            .and(expect.same(Right(expected.map(_._1 -> true)), got.map(_.map((row, exact) => row.name -> exact))))
+        }
+    }
+  }
+
+  pureTest("125 lets nest around the binding cases' body, the deepest the depth bound admits: 126 are refused") {
+    List(true, false).foldLeft(success) { (all, read) =>
+      val body = UncountedCases.bindingBody(read)
+      all
+        .and(expect.same(Right(()), Parser.parse(UncountedCases.lets(UncountedCases.DeepestLets, body).noSpaces).void))
+        .and(
+          expect.same(
+            Left(JlvmError.Limit(LimitReason.CanonicalDepth(256))),
+            Parser.parse(UncountedCases.lets(UncountedCases.DeepestLets + 1, body).noSpaces).void
+          )
+        )
+    }
+  }
+}
