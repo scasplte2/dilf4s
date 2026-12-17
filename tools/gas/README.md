@@ -75,6 +75,19 @@ values read from the data twice: a text and a byte string of 65,535 bytes, one n
 the numbers' arrays also element by element), then `merkle_verify` and `trie_verify` committing that text (192 times).
 `keyed-maps` times the equality and dedup suites' flat maps of 16,384 short keys, then the four operations on maps of
 8192 keys of 1 to 3 characters, each holding `[[1, 1], [1, 1]]` (`==` and `in` 256 times, `unique` and `intersect` 128).
+`paths`, `lookups`, `map-expressions`, `rounding`, `products`, `trim` and `bindings` time `UncountedCases`: shapes
+whose work grows along a dimension their charge does not count (issues #291 to #295), each after the export's rows it
+is charged beside. `paths` reads one static or computed 241-segment path down a chain of 240 nested arrays or one-key
+maps 1024 times (computed by integer indexes, text indexes or text keys), a computed path whose first key is absent
+(241 and 10,000 segments: the conversion alone), 1024 computed paths into 8 or 1024 chains (cold), and static paths
+whose every segment searches a map of 1024 or 16,384 keys. `lookups` makes 65,536 `get`, `has` and computed `var`
+lookups of keys drawn at random from maps of 2^16 and 2^20 keys, and 65,536 `get`s of one key in the larger. `rounding`
+rounds `±n/5^882` for a 4096-bit `n` four ways; `products` multiplies 1024- to 4095-bit Jacobsthal and Fibonacci
+integers by the reciprocal of the one below (the binary gcd's and Euclid's worst cases), and a 4095-bit integer by
+`1/5^1763`; `trim` removes runs of spaces, tabs, U+00A0 and
+U+3000; `map-expressions` evaluates map expressions of 2 to 1024 short keys and of keys sharing a 250- to 4096-character
+prefix, written in order and shuffled; `bindings` reads `$x0` 16 times in a `map` body over 1024 elements under one
+`let` and under 125, the deepest nesting the depth bound admits.
 `shape.py --verify` checks that every suite's names are in an export, each once, that every line after the anchor and
 the reference is a case, and that `proofs`, `layout-proofs` or `payload` names every case of those operations the export
 holds (`pmt_verify`, the Poseidon Merkle tree's, is not one of them). Each suite case names the outcome its check must
