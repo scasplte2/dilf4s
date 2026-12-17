@@ -85,11 +85,11 @@ lookups of keys drawn at random from maps of 2^16 and 2^20 keys, and 65,536 `get
 rounds `±n/5^882` for a 4096-bit `n` four ways; `products` multiplies 1024- to 4095-bit Jacobsthal and Fibonacci
 integers by the reciprocal of the one below (the binary gcd's and Euclid's worst cases), and a 4095-bit integer by
 `1/5^1763`; `trim` removes runs of spaces, tabs, U+00A0 and U+3000; `map-expressions` evaluates map expressions of 2
-to 1024 short keys and of keys sharing a 250- to 4096-character prefix, written shuffled and, as controls (both backends
-sort the fields when they parse a program), in order; `bindings` reads `$x0` 16 times against once in a `map` body over
-1024 elements under one `let` and under 125, the deepest nesting the depth bound admits. The `paths` suite's control
-`node: a 32-segment path, against 2` reads 31 levels down its data's `deep` (before 2026-12-17 it read a key the data
-does not hold, so both its reads ended at the first segment).
+to 1024 short keys and of keys sharing a 250- to 131,000-character prefix, written shuffled or reversed and, as
+controls (both backends sort the fields when they parse a program), in order; `bindings` reads `$x0` 16 times against
+once in a `map` body over 1024 elements under one `let` and under 125, the deepest nesting the depth bound admits. The
+`paths` suite's control `node: a 32-segment path, against 2` reads 31 levels down its data's `deep` (before 2026-12-17
+it read a key the data does not hold, so both its reads ended at the first segment).
 `shape.py --verify` checks that every suite's names are in an export, each once, that every line after the anchor and
 the reference is a case, and that `proofs`, `layout-proofs` or `payload` names every case of those operations the export
 holds (`pmt_verify`, the Poseidon Merkle tree's, is not one of them). Each suite case names the outcome its check must

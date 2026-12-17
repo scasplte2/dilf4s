@@ -237,7 +237,8 @@ LOOKUP_MAPS = (65536, 1048576)
 MAP_EXPRESSIONS = ((2, 1, 'in reverse order', 4096), (64, 1, 'in a shuffled order', 4096),
                    (1024, 1, 'in a shuffled order', 256), (1024, 1, 'in order', 256),
                    (64, 250, 'in a shuffled order', 1024), (16, 2500, 'in a shuffled order', 1024),
-                   (60, 4096, 'in a shuffled order', 256), (60, 4096, 'in order', 256))
+                   (60, 4096, 'in a shuffled order', 256), (60, 4096, 'in order', 256),
+                   (7, 32768, 'in reverse order', 256), (2, 131000, 'in reverse order', 256))
 ROUNDINGS = ('floor', 'ceil', 'round', 'round_half_up')
 # consecutive integers whose gcd takes a gcd's most steps: the binary gcd's (Jacobsthal) and Euclid's (Fibonacci)
 CONSECUTIVE = ('Jacobsthal', 'Fibonacci')
@@ -894,7 +895,9 @@ def selftest():
                 '64 keys sharing a 250-character prefix, in a shuffled order, 1024 times',
                 '16 keys sharing a 2500-character prefix, in a shuffled order, 1024 times',
                 '60 keys sharing a 4096-character prefix, in a shuffled order, 256 times',
-                '60 keys sharing a 4096-character prefix, in order, 256 times'))],
+                '60 keys sharing a 4096-character prefix, in order, 256 times',
+                '7 keys sharing a 32768-character prefix, in reverse order, 256 times',
+                '2 keys sharing a 131000-character prefix, in reverse order, 256 times'))],
         Suite.ROUNDING: [
             *((f'{o}: a 2000-bit rational', o) for o in ('floor', 'ceil', 'round', 'round_half_up')),
             *((f'{o}: {sign}4096-bit numerator over 5^882 (2048 bits)', o)
@@ -967,7 +970,7 @@ def selftest():
     else:
         raise AssertionError('expected MismatchedCase')
     assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 10, 27, 30, 24,
-                                               8, 14, 7, 10, 12, 9, 6, 4], [
+                                               8, 14, 7, 12, 12, 9, 6, 4], [
         len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)
     # the cases whose answer is false by design, each an evaluation (other work prints ok once it completes)

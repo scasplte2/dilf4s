@@ -257,7 +257,9 @@ object UncountedCases {
       mapExpression("64 keys sharing a 250-character prefix, in a shuffled order", shuffled(64, 250), 1024),
       mapExpression("16 keys sharing a 2500-character prefix, in a shuffled order", shuffled(16, 2500), 1024),
       mapExpression("60 keys sharing a 4096-character prefix, in a shuffled order", shuffled(60, 4096), 256),
-      mapExpression("60 keys sharing a 4096-character prefix, in order", keys(60, 4096), 256)
+      mapExpression("60 keys sharing a 4096-character prefix, in order", keys(60, 4096), 256),
+      mapExpression("7 keys sharing a 32768-character prefix, in reverse order", keys(7, 32768).reverse, 256),
+      mapExpression("2 keys sharing a 131000-character prefix, in reverse order", keys(2, 131000).reverse, 256)
     )
   }
 
