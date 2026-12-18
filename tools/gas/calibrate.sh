@@ -7,9 +7,10 @@
 # reference configuration (GasRatios.Reference), which GasRatios checks before it measures.
 #
 # usage: tools/gas/calibrate.sh <out dir> [jvm processes (10)] [rust processes (3)] [rounds (101)] [substrings]
-#   CPU=<n> picks the CPU (default 0); run it on a quiet machine. The out dir must not exist, so no earlier run's files
-#   are priced. A filter (`|`-separated substrings) times only the cases whose names contain one: each group's cases
-#   file holds only those, so both harnesses time the same cases, and a group with none is not run. Each group's cases
+#   CPU=<n> picks the CPU (default 0); run it on a quiet machine. The out dir must not exist, and one run claims it, so
+#   no other run's files are priced. A filter (`|`-separated substrings) times only the cases whose names contain one:
+#   each group's cases file holds only those, so both harnesses time the same cases, and a group with none is not run;
+#   a filter no case meets is refused (shape.py's NoMatchingCases) before the Rust build. Each group's cases
 #   file, raw rounds, GC logs and table (tools/gas/ratios.py's summary.tsv) are in <out dir>/<group>; <out dir>/groups
 #   lists the groups.
 set -euo pipefail
@@ -22,19 +23,16 @@ filter=${5:-}
 cpu=${CPU:-0}
 reference=(-Xms4g -Xmx4g -XX:+UseSerialGC -XX:+AlwaysPreTouch)
 
-[[ ! -e $out ]] || { echo "calibrate.sh: $out exists: a calibration writes a fresh directory" >&2; exit 2; }
-mkdir -p "$out"
-out=$(cd "$out" && pwd)
+# one mkdir claims the directory: of two runs given one path, only the first goes on
+mkdir -p -- "$(dirname -- "$out")"
+mkdir -- "$out" || { echo "calibrate.sh: a calibration writes a fresh directory it creates: $out" >&2; exit 2; }
+out=$(realpath -e -- "$out")
 cd "$(dirname "$0")/../.."
 tools/sbt -batch "export benchmarks/Test/fullClasspath" | tail -1 > "$out/classpath"
 java -Xmx4g -cp "$(cat "$out/classpath")" xyz.kd5ujc.benchmarks.GasRatios export "$out/cases.tsv"
-(cd lang/rust/native && cargo build --release -p dilf4s-jlvm --example gas_ratios)
 python3 tools/gas/shape.py --partition "$out/cases.tsv" "$out" "$filter" > "$out/groups"
 mapfile -t groups < "$out/groups"
-if ((${#groups[@]} == 0)); then
-  echo "calibrate.sh: no case's name contains a part of the filter" >&2
-  exit 1
-fi
+(cd lang/rust/native && cargo build --release -p dilf4s-jlvm --example gas_ratios)
 
 for ((i = 1; i <= (jvms > rusts ? jvms : rusts); i++)); do
   for g in "${groups[@]}"; do

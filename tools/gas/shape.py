@@ -12,7 +12,7 @@ of the cases file): `ok`, or `false` for a case whose answer is false by design 
 `--partition` writes the whole export a group at a time, for `calibrate.sh`: each suite's cases file, then `rest`'s,
 the export's cases no suite names, each in `<out dir>/<group>/cases.tsv`, and prints the groups, one a line. With a
 filter, `|`-separated substrings (the Rust harness's), each group's file holds only the cases whose names contain one,
-and a group with none is left out.
+and a group with none is left out; a filter no case's name meets is refused (`NoMatchingCases`).
 
 usage: shape.py <all cases> <out cases> <shape> | shape.py --outcomes <shape> | shape.py --verify <all cases> |
   shape.py --partition <all cases> <out dir> [substrings] | shape.py --selftest
@@ -553,6 +553,12 @@ class MalformedLine(ShapeError):
     name: str
 
 
+@dataclass
+class NoMatchingCases(ShapeError):
+    """A filter (`partition`) that no timed case's name meets, so no group would be run."""
+    substrings: 'Substrings'
+
+
 @dataclass(frozen=True)
 class Dedup:
     """One unique/intersect host-input case."""
@@ -736,13 +742,17 @@ EVERY = Substrings(('',))
 def partition(all_cases, substrings=EVERY):
     """The whole export a group at a time (a `Suite` or `Rest.REST`), each a cases file's lines: each suite's
     ([lines]), then `rest`, the anchor, the reference and every case no suite names, in the export's order. A case that
-    two suites name is in both. Each group keeps only the cases `substrings` takes, and a group with none is left out."""
+    two suites name is in both. Each group keeps only the cases `substrings` takes, and a group with none is left out;
+    when none is left, the filter is refused (`NoMatchingCases`)."""
     verify(all_cases)
     named = {e.case.name for s in Suite for e in SUITES[s]}
     groups = [(s, lines(all_cases, Named(s))) for s in Suite] + \
         [(Rest.REST, all_cases[:2] + [line for line in all_cases[2:] if line.split('\t', 1)[0] not in named])]
     taken = [(g, ls[:2] + [line for line in ls[2:] if substrings.takes(line.split('\t', 1)[0])]) for g, ls in groups]
-    return [(g, ls) for g, ls in taken if len(ls) > 2]
+    kept = [(g, ls) for g, ls in taken if len(ls) > 2]
+    if not kept:
+        raise NoMatchingCases(substrings)
+    return kept
 
 
 def selftest():
@@ -796,7 +806,13 @@ def selftest():
                         (Rest.REST, export[:2] + unnamed[1:])], filtered
     assert len(filtered[0][1]) == 4 and len(lines(whole, Named(Suite.MAP_EXPRESSIONS))) > 4
     assert partition(whole, Substrings.parse('')) == groups and partition(whole, Substrings.parse('x|')) == groups
-    assert partition(whole, Substrings.parse('no such case')) == []
+    for text, parts in (('no such case', ('no such case',)), ('^+: unnamed 1$|x y', ('^+: unnamed 1$', 'x y'))):
+        try:
+            partition(whole, Substrings.parse(text))
+        except ShapeError as error:
+            assert error == NoMatchingCases(Substrings(parts)), repr(error)
+        else:
+            raise AssertionError(f'{text}: expected NoMatchingCases')
     assert Substrings.parse('a|b|') == Substrings(('a', 'b', ''))
     assert lines(export, Named(Suite.MAP_BOUND)) == export[:2] + [line(e.case) for e in SUITES[Suite.MAP_BOUND]]
     assert lines(export, parse('dedup:int:5:permuted:unique')) == export[:2] + [row(parse('dedup:int:5:permuted:unique'))]
