@@ -113,10 +113,12 @@ Every top-level section of every file. Counts are rows. Besides the 17 JSON file
 the 77 `jlvm_v5.json` cases whose program text the parser refuses, each with its error kind (76 `Malformed`, one
 `Limit`); see `jlvm_v5.json` below. A file's version is the number in its name and its schema's `"version"`, and
 each file counts its own. The files whose rows changed with the typed wire reasons became version 2 (#236, b380b84e).
-Those whose bytes now differ from #236's, changed in place on `main` afterward (#245, #264) or on guest/v2, are
-version 3, except `sigma_dilf4s_v2.json`, which is at its second. `bloom_v1.json`, added since, is version 1.
-`vectors-v2.md` and `vectors-v3.md` say what each version changes, file by file, and `vectors-v4.md` what gas
-schedule 3 changes: `jlvm` and `zk_jlvm` at version 4.
+Those whose bytes then differed from #236's, changed in place on `main` (#245, #264) or on guest/v2, became version 3,
+except `sigma_dilf4s_v2.json`, which is at its second. `bloom_v1.json`, added since, is version 1. Gas schedule 3 took
+`jlvm` and `zk_jlvm` to version 4, and the audit fixes of 2026-12-18 took the six files whose rows they changed to
+their next version: `canonical_encoding_v4.json`, `jlvm_v5.json`, `trie_v4.json`, `vrf_v3.json`, `zk_v3.json` and
+`zk_jlvm_v5.json`. `vectors-v2.md`, `vectors-v3.md`, `vectors-v4.md` and `vectors-v5.md` say what each version
+changes, file by file.
 
 ### `bloom_v1.json` (`bloom.md`, `conformance.md` §6)
 
