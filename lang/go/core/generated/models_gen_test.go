@@ -578,5 +578,6 @@ func models() []modelCodec {
 		model("zk-vectors:zk-point-result", zkvectors.DecodeZkPointResult, zkvectors.EncodeZkPointResult),
 		model("zk-vectors:zk-sp1-groth16", zkvectors.DecodeZkSp1Groth16, zkvectors.EncodeZkSp1Groth16),
 		model("zk-vectors:zk-vectors", zkvectors.DecodeZkVectors, zkvectors.EncodeZkVectors),
+		model("zk-vectors:zk-word", zkvectors.DecodeZkWord, zkvectors.EncodeZkWord),
 	}
 }

@@ -4,7 +4,7 @@
 // its type.
 import { runInNewContext } from "node:vm";
 
-import { models, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
+import { json, models, Preview, type Result, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { bn254 } from "@noble/curves/bn254.js";
 import { describe, expect, it } from "vitest";
 
@@ -35,6 +35,8 @@ const curve = (reason: models.cryptoErrors.ZkMalformedReason) => malformed({ kin
 const curvePoint = (reason: models.cryptoErrors.ZkPointReason) => invalidProof({ kind: "Curve", reason });
 /** A row's refusal kind, or `verified`. */
 const rowKind = (r: models.zkVectors.ZkGroth16Result): string => (typeof r === "string" ? r : r.error.kind);
+/** A `groth16` row's input as the verifier takes it: the schema's `zk-word` is 64 hex digits, a 32-byte word. */
+const inputWord = (x: models.zkVectors.ZkWord): bigint => BigInt(`0x${x}`);
 
 const P = bn254.fields.Fp.ORDER;
 const R = bn254.fields.Fr.ORDER;
@@ -98,9 +100,26 @@ describe("zk_v3.json groth16", { timeout: 120_000 }, () => {
     expect(vectors.groth16).toHaveLength(17);
     for (const c of vectors.groth16) {
       const key = groth16.VerifyingKey.of(bytes(c.key.alpha), bytes(c.key.beta), bytes(c.key.gamma), bytes(c.key.delta), c.key.ic.map((p) => bytes(p)));
-      const got = key.ok ? groth16.verify(key.value, bytes(c.proof), c.inputs.map((x) => BigInt(`0x${x}`))) : key;
+      const got = key.ok ? groth16.verify(key.value, bytes(c.proof), c.inputs.map(inputWord)) : key;
       expect(rowOutcome(got), c.name).toEqual(c.result);
     }
+  });
+
+  it("an input of any width but 32 bytes does not fit the schema: refused at its path, by its length, before it is read", () => {
+    const { ZkGroth16 } = models.zkVectors;
+    const [row] = vectors.groth16;
+    if (row === undefined) throw new Error("zk_v3.json has groth16 rows");
+    const text = expectOk(json.renderWithin(expectOk(ZkGroth16.encode(row), "the row"), json.MAX_RENDER_BYTES), "renders");
+    const first = `"inputs":["${row.inputs[0] ?? ""}"`;
+    expect(text).toContain(first);
+    for (const digits of [2, 62, 66]) {
+      const changed = expectOk(json.parse(text.replace(first, `"inputs":["${"0".repeat(digits)}"`)), "canonical JSON");
+      expect(ZkGroth16.decode(changed), `${String(digits)} hex digits`).toEqual({
+        ok: false,
+        error: { path: [{ kind: "Key", key: Preview.of("inputs") }, { kind: "Index", index: 0 }], reason: { kind: "TextLength", actual: digits, lower: 64, upper: 64 } },
+      });
+    }
+    expect(ZkGroth16.decode(expectOk(json.parse(text), "canonical JSON"))).toEqual({ ok: true, value: row });
   });
 });
 

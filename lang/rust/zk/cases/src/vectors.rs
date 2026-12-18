@@ -33,7 +33,7 @@ use dilf4s_core::generated::sigma_vectors::{SigmaCase, SigmaKind, SigmaPropositi
 use dilf4s_core::generated::signing_vectors::{EcrecoverRecovered, SigningScheme, SigningVectors, VerificationResult};
 use dilf4s_core::generated::vrf_vectors::{VrfResult, VrfVectors};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmError};
-use dilf4s_core::generated::zk_vectors::{ZkBoolResult, ZkGroth16Result, ZkPointResult, ZkVectors};
+use dilf4s_core::generated::zk_vectors::{ZkBoolResult, ZkGroth16Result, ZkPointResult, ZkVectors, ZkWord};
 use dilf4s_core::hash::{HashAlgorithm, HashError, Hasher as _, Sha256};
 use dilf4s_core::{CanonicalError, DecodeFailure, Preview, Value, cbor, hex, json};
 use dilf4s_proofs::poseidon::merkle::{PoseidonMerkleError, PoseidonMerkleProof};
@@ -121,7 +121,8 @@ pub enum VectorError {
     Program(Box<dilf4s_jlvm::JlvmError>),
     /// A program's canonical form that is not the generated `jlvm-program`.
     ProgramForm(Box<DecodeFailure>),
-    /// A `groth16` row's public input that is not a 32-byte word: its width.
+    /// A `groth16` row's public input that is not a 32-byte word: its width. A file that fits its schema has none (its
+    /// `zk-word` is 64 hex digits); the conversion to a word stays a refusal rather than a panic.
     InputWidth(usize),
 }
 
@@ -643,7 +644,7 @@ pub fn bn254() -> Result<Vec<Named>, VectorError> {
             ZkGroth16Result::Verified => Expect::Output(Output::Unit),
             ZkGroth16Result::ZkGroth16Failure(f) => refused(f.error.clone())?,
         };
-        let word = |x: &String| {
+        let word = |x: &ZkWord| {
             let b = bytes(x)?;
             <[u8; 32]>::try_from(b.as_slice()).map_err(|_| VectorError::InputWidth(b.len()))
         };

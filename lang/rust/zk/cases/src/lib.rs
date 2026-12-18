@@ -826,15 +826,12 @@ pub fn run(cases: &[Case]) -> Result<Vec<Outcome>, Unencodable> {
                 let key = groth16_key.get_or_init(groth16::sp1::verifying_key);
                 settle(groth16_case(key, program_vkey, public_values, proof))
             }
-            Case::Groth16 { alpha, beta, gamma, delta, ic, proof, inputs } => {
-                let ic: Vec<&[u8]> = ic.iter().map(Vec::as_slice).collect();
-                settle(
-                    groth16::VerifyingKey::from_slices(alpha, beta, gamma, delta, &ic)
-                        .and_then(|key| groth16::verify(&key, proof, inputs))
-                        .map(|()| Output::Unit)
-                        .map_err(Refusal::from),
-                )
-            }
+            Case::Groth16 { alpha, beta, gamma, delta, ic, proof, inputs } => settle(
+                groth16::VerifyingKey::from_slices(alpha, beta, gamma, delta, ic)
+                    .and_then(|key| groth16::verify(&key, proof, inputs))
+                    .map(|()| Output::Unit)
+                    .map_err(Refusal::from),
+            ),
             Case::Poseidon { inputs } => {
                 settle(inputs.iter().map(|x| field(x)).collect::<Result<Vec<_>, _>>().and_then(|xs| {
                     poseidon::hash(&xs).map(|h| Output::Bytes(fr_to_be_bytes(h).to_vec())).map_err(Refusal::from)

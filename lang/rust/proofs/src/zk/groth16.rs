@@ -88,24 +88,32 @@ impl VerifyingKey {
     }
 
     /// A key from its points as bytes of any width (zk.md section 2): every point's width first, in field order (`alpha`,
-    /// `beta`, `gamma`, `delta`, then each IC point), each refused as `Malformed` `Width` naming it; then the checks of
-    /// [`VerifyingKey::from_bytes`].
-    pub fn from_slices(
+    /// `beta`, `gamma`, `delta`, then each IC point), each refused as `Malformed` `Width` naming it, measured before any
+    /// point is copied; then the checks of [`VerifyingKey::from_bytes`]. `ic` is borrowed as given: a caller holding
+    /// owned points passes them without collecting them first.
+    pub fn from_slices<P: AsRef<[u8]>>(
         alpha: &[u8],
         beta: &[u8],
         gamma: &[u8],
         delta: &[u8],
-        ic: &[&[u8]],
+        ic: &[P],
     ) -> Result<Self, Groth16Error> {
-        let alpha = sized::<G1_BYTES>(alpha, Groth16Subject::Alpha, None)?;
-        let beta = sized::<G2_BYTES>(beta, Groth16Subject::Beta, None)?;
-        let gamma = sized::<G2_BYTES>(gamma, Groth16Subject::Gamma, None)?;
-        let delta = sized::<G2_BYTES>(delta, Groth16Subject::Delta, None)?;
+        measured(alpha, G1_BYTES, Groth16Subject::Alpha, None)?;
+        measured(beta, G2_BYTES, Groth16Subject::Beta, None)?;
+        measured(gamma, G2_BYTES, Groth16Subject::Gamma, None)?;
+        measured(delta, G2_BYTES, Groth16Subject::Delta, None)?;
+        (0u64..).zip(ic).try_for_each(|(i, p)| measured(p.as_ref(), G1_BYTES, Groth16Subject::Ic, Some(i)))?;
         let ic = (0u64..)
             .zip(ic)
-            .map(|(i, p)| sized::<G1_BYTES>(p, Groth16Subject::Ic, Some(i)))
+            .map(|(i, p)| sized::<G1_BYTES>(p.as_ref(), Groth16Subject::Ic, Some(i)))
             .collect::<Result<Vec<_>, _>>()?;
-        Self::from_bytes(&alpha, &beta, &gamma, &delta, &ic)
+        Self::from_bytes(
+            &sized(alpha, Groth16Subject::Alpha, None)?,
+            &sized(beta, Groth16Subject::Beta, None)?,
+            &sized(gamma, Groth16Subject::Gamma, None)?,
+            &sized(delta, Groth16Subject::Delta, None)?,
+            &ic,
+        )
     }
 
     /// The number of public inputs a proof under this key takes.
@@ -114,11 +122,19 @@ impl VerifyingKey {
     }
 }
 
-/// A key's point `subject` (an IC point at `index`) of exactly `N` bytes.
+/// `Malformed` `Width`: a key's point `subject` (an IC point at `index`) is `actual` bytes where it is `expected`.
+fn key_width(subject: Groth16Subject, index: Option<u64>, expected: usize, actual: usize) -> Groth16Error {
+    malformed(Groth16MalformedReason::Width { subject, index, expected: width(expected), actual: width(actual) })
+}
+
+/// A key's point `subject` (an IC point at `index`) measured, its length alone: `expected` bytes, or refused.
+fn measured(bytes: &[u8], expected: usize, subject: Groth16Subject, index: Option<u64>) -> Result<(), Groth16Error> {
+    if bytes.len() == expected { Ok(()) } else { Err(key_width(subject, index, expected, bytes.len())) }
+}
+
+/// A key's point `subject` (an IC point at `index`) of exactly `N` bytes, copied.
 fn sized<const N: usize>(bytes: &[u8], subject: Groth16Subject, index: Option<u64>) -> Result<[u8; N], Groth16Error> {
-    <[u8; N]>::try_from(bytes).map_err(|_| {
-        malformed(Groth16MalformedReason::Width { subject, index, expected: width(N), actual: width(bytes.len()) })
-    })
+    <[u8; N]>::try_from(bytes).map_err(|_| key_width(subject, index, N, bytes.len()))
 }
 
 /// A key's G1 point `point` (an IC point at `index`), valid and not the identity.

@@ -57,15 +57,15 @@ export const ZkFailure: c.Codec<ZkFailure> = c.record<ZkFailure>({
  * `zk-groth16` (`shared/schemas/zk-vectors.cddl`).
  *
  * Groth16 verification under a key a caller builds from its points (zk.md section 2): the key is built first, then the
- * proof is verified for the inputs, each 32 bytes big-endian. A key point is as a caller may give it, of any width: a
- * consumer passes each point's bytes to its key builder unchanged, and a row whose point is of the wrong width expects
- * that point's Width refusal.
+ * proof is verified for the inputs, each a 32-byte word (zk-word). A key point is as a caller may give it, of any
+ * width: a consumer passes each point's bytes to its key builder unchanged, and a row whose point is of the wrong width
+ * expects that point's Width refusal.
  */
 export interface ZkGroth16 {
   readonly name: string;
   readonly key: ZkGroth16Key;
   readonly proof: Hex;
-  readonly inputs: readonly Hex[];
+  readonly inputs: readonly ZkWord[];
   readonly result: ZkGroth16Result;
 }
 
@@ -73,7 +73,7 @@ export const ZkGroth16: c.Codec<ZkGroth16> = c.record<ZkGroth16>({
   name: c.required("name", c.text),
   key: c.required("key", c.defer(() => ZkGroth16Key)),
   proof: c.required("proof", c.defer(() => Hex)),
-  inputs: c.required("inputs", c.vector(c.defer(() => Hex), 0, null)),
+  inputs: c.required("inputs", c.vector(c.defer(() => ZkWord), 0, null)),
   result: c.required("result", c.defer(() => ZkGroth16Result)),
 });
 
@@ -223,3 +223,14 @@ export const ZkVectors: c.Codec<ZkVectors> = c.record<ZkVectors>({
   sp1Groth16: c.required("sp1Groth16", c.vector(c.defer(() => ZkSp1Groth16), 0, null)),
   groth16: c.required("groth16", c.vector(c.defer(() => ZkGroth16), 0, null)),
 });
+
+/**
+ * `zk-word` (`shared/schemas/zk-vectors.cddl`).
+ *
+ * A public input as a verifier takes it: a 32-byte big-endian word, its 64 hex digits, whatever its value (one not
+ * below r is a row's InputNotInField). Its width is the schema's, so a consumer reads each input as a word, never as a
+ * number of another width.
+ */
+export type ZkWord = string;
+
+export const ZkWord: c.Codec<ZkWord> = c.sizedMatching("([0-9a-f]{2})*", 64, 64);

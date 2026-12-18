@@ -19,8 +19,9 @@ the record. `vectors-v4.md` records version 4.
 The rule is the one in `vectors-v2.md`. A file whose rows changed takes the next version's name, and its schema's
 `"version"` literal is the same number. A file whose bytes did not change keeps its name and version. Each file counts
 its own versions, so the six renamed files take different numbers: `jlvm` and `zk_jlvm` go from 4 to 5,
-`canonical_encoding` and `trie` from 3 to 4, and `vrf` and `zk` from 2 to 3. No row is removed from any file, and no
-existing row's gas or gas limit changes.
+`canonical_encoding` and `trie` from 3 to 4, and `vrf` and `zk` from 2 to 3. No row is removed from `jlvm_v5.json`'s
+`cases`, and no existing row's gas or gas limit changes. `zk_jlvm_v5.json` replaces one call, `metakit gas vector
+203`, with a `sigma_verify` call (#298), and adds #304's two (below).
 
 ## The files
 
@@ -35,10 +36,10 @@ existing row's gas or gas limit changes.
 | `zk_jlvm_v4.json` → `zk_jlvm_v5.json` | renamed, proved again | `calls` 8 → 10 (#304), and `metakit gas vector 203` replaced by a `sigma_verify` call (#298), below. The other 7 statements are unchanged. `programVKey`, `elfSha256` and the proof are the new guest's (below). |
 | `bloom_v1.json`, `diagnostics_v1.json`, `kes_v2.json`, `merkle_v3.json`, `poseidon_v1.json`, `refusals_v3.json`, `sigma_dilf4s_v2.json`, `sigma_refusals_v3.json`, `sigma_v1.json`, `signing_v3.json`, `versioned_trie_v3.json` | unchanged | No row changed. |
 
-Two schemas change beside the version literals: `zk-vectors.cddl` adds the `groth16` section, and
-`crypto-errors.cddl`'s `vrf-error` gains `ZeroNonce` (#297), appended last so every other kind keeps its index. No
-vector row holds `ZeroNonce`: it is a prover's refusal, and no input is known that reaches it (`vrf.md` §3,
-`conformance.md` §6).
+Two schemas change beside the version literals: `zk-vectors.cddl` adds the `groth16` section, its public inputs
+typed as 32-byte words (`zk-word`, 64 hex digits), and `crypto-errors.cddl`'s `vrf-error` gains `ZeroNonce` (#297),
+appended last so every other kind keeps its index. No vector row holds `ZeroNonce`: it is a prover's refusal, and no
+input is known that reaches it (`vrf.md` §3, `conformance.md` §6).
 
 ## `jlvm_v5.json`: 40 changed outcomes
 

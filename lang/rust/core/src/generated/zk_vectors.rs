@@ -119,9 +119,9 @@ impl c::Model for ZkFailure {
 /// `zk-groth16` (`shared/schemas/zk-vectors.cddl`).
 ///
 /// Groth16 verification under a key a caller builds from its points (zk.md section 2): the key is built first, then the
-/// proof is verified for the inputs, each 32 bytes big-endian. A key point is as a caller may give it, of any width: a
-/// consumer passes each point's bytes to its key builder unchanged, and a row whose point is of the wrong width expects
-/// that point's Width refusal.
+/// proof is verified for the inputs, each a 32-byte word (zk-word). A key point is as a caller may give it, of any
+/// width: a consumer passes each point's bytes to its key builder unchanged, and a row whose point is of the wrong width
+/// expects that point's Width refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZkGroth16 {
     /// The `name` entry.
@@ -131,7 +131,7 @@ pub struct ZkGroth16 {
     /// The `proof` entry.
     pub proof: Hex,
     /// The `inputs` entry.
-    pub inputs: Vec<Hex>,
+    pub inputs: Vec<ZkWord>,
     /// The `result` entry.
     pub result: ZkGroth16Result,
 }
@@ -143,7 +143,7 @@ impl c::Model for ZkGroth16 {
             c::field("name", &c::Text, &self.name, inner)?,
             c::field("key", &c::ModelOf::<ZkGroth16Key>::NEW, &self.key, inner)?,
             c::field("proof", &HEX, &self.proof, inner)?,
-            c::field("inputs", &c::VecOf { element: HEX, min: 0, max: None }, &self.inputs, inner)?,
+            c::field("inputs", &c::VecOf { element: ZK_WORD, min: 0, max: None }, &self.inputs, inner)?,
             c::field("result", &c::ModelOf::<ZkGroth16Result>::NEW, &self.result, inner)?,
         ])
     }
@@ -153,7 +153,7 @@ impl c::Model for ZkGroth16 {
         let f0 = fields.required("name", &c::Text)?;
         let f1 = fields.required("key", &c::ModelOf::<ZkGroth16Key>::NEW)?;
         let f2 = fields.required("proof", &HEX)?;
-        let f3 = fields.required("inputs", &c::VecOf { element: HEX, min: 0, max: None })?;
+        let f3 = fields.required("inputs", &c::VecOf { element: ZK_WORD, min: 0, max: None })?;
         let f4 = fields.required("result", &c::ModelOf::<ZkGroth16Result>::NEW)?;
         Ok(Self { name: f0, key: f1, proof: f2, inputs: f3, result: f4 })
     }
@@ -479,3 +479,13 @@ impl c::Model for ZkVectors {
         Ok(Self { source: f2, add: f3, mul: f4, pairing: f5, sp1_groth16: f6, groth16: f7 })
     }
 }
+
+/// `zk-word` (`shared/schemas/zk-vectors.cddl`).
+///
+/// A public input as a verifier takes it: a 32-byte big-endian word, its 64 hex digits, whatever its value (one not
+/// below r is a row's InputNotInField). Its width is the schema's, so a consumer reads each input as a word, never as a
+/// number of another width.
+pub type ZkWord = String;
+
+/// The codec of [`ZkWord`].
+pub const ZK_WORD: c::SizedMatching = c::SizedMatching { pattern: c::TextPattern::Hex, lo: 64, hi: Some(64) };
