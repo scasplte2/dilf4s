@@ -1,9 +1,18 @@
 # Gas measurements
 
-`calibrate.sh` measures the standard corpus on Scala and Rust. `dedup.sh` measures one large host-input shape per
-process so other maximum-size shapes do not occupy its heap. Run from any directory on a quiet Linux machine with
-Java 21, sbt, Cargo, Python and `taskset`. `CPU` selects one permitted CPU (default 0 for `calibrate.sh`, the last
-CPU for `job.sh`).
+`calibrate.sh` measures the standard corpus on Scala and Rust, a group of cases at a time as the hosted campaign does:
+it exports the cases, `shape.py --partition` writes each suite's cases file and one for `rest` (the cases no suite
+names), and every group runs in its own processes from its own file, so a JVM process holds one group's live set
+(measured at most about 1.6 GiB of the 4 GiB heap's 2.67 GiB old generation, `jlvm.md` section 7). Its output directory
+must not exist, so no earlier run's files are priced. A filter (`|`-separated substrings, as the Rust harness reads
+them) keeps only the cases whose names contain one, in each group's file, so both harnesses time the same cases; a group
+with none is not run. `<out>/<group>` holds the group's cases file, raw rounds, GC logs and `ratios.py` table
+(`summary.tsv`), and `<out>/groups` lists the groups. One JVM process given every case (`GasRatios check` or `measure`
+without a cases file, or with the whole export) prepares them all at once, about 4.0 GiB live: at 4 GiB it collects
+continuously, so give it a capacity heap (8 GiB), or check one group's cases file as `job.sh` does. `dedup.sh` measures
+one large host-input shape per process so other maximum-size shapes do not occupy its heap. Run from any directory on a
+quiet Linux machine with Java 21, sbt, Cargo, Python and `taskset`. `CPU` selects one permitted CPU (default 0 for
+`calibrate.sh`, the last CPU for `job.sh`).
 
 ```sh
 tools/gas/dedup.sh .gas/short-max short 1864135 permuted 101 3

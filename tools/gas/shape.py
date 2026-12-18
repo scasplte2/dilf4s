@@ -9,11 +9,17 @@ looks up `a2` (its exact first occurrences) instead. `suite:<name>` is a fixed l
 the export exactly once. Each case names the outcome its job's check must print for it (`--outcomes`, one line per line
 of the cases file): `ok`, or `false` for a case whose answer is false by design (a comparison with a near-copy).
 
+`--partition` writes the whole export a group at a time, for `calibrate.sh`: each suite's cases file, then `rest`'s,
+the export's cases no suite names, each in `<out dir>/<group>/cases.tsv`, and prints the groups, one a line. With a
+filter, `|`-separated substrings (the Rust harness's), each group's file holds only the cases whose names contain one,
+and a group with none is left out.
+
 usage: shape.py <all cases> <out cases> <shape> | shape.py --outcomes <shape> | shape.py --verify <all cases> |
-  shape.py --selftest
+  shape.py --partition <all cases> <out dir> [substrings] | shape.py --selftest
 """
 import enum
 import json
+import os
 import sys
 from dataclasses import dataclass
 
@@ -705,6 +711,40 @@ def verify(all_cases):
             raise UncoveredCase(proof, case.name[:64])
 
 
+class Rest(enum.Enum):
+    """The group of the export's cases no suite names (`partition`); its name is no suite's."""
+    REST = 'rest'
+
+
+@dataclass(frozen=True)
+class Substrings:
+    """A filter: the cases whose names contain one of these, as the Rust harness reads `|`-separated text (the empty
+    text, or an empty part, takes every case)."""
+    parts: tuple
+
+    @staticmethod
+    def parse(text):
+        return Substrings(tuple(text.split('|')))
+
+    def takes(self, name):
+        return any(part in name for part in self.parts)
+
+
+EVERY = Substrings(('',))
+
+
+def partition(all_cases, substrings=EVERY):
+    """The whole export a group at a time (a `Suite` or `Rest.REST`), each a cases file's lines: each suite's
+    ([lines]), then `rest`, the anchor, the reference and every case no suite names, in the export's order. A case that
+    two suites name is in both. Each group keeps only the cases `substrings` takes, and a group with none is left out."""
+    verify(all_cases)
+    named = {e.case.name for s in Suite for e in SUITES[s]}
+    groups = [(s, lines(all_cases, Named(s))) for s in Suite] + \
+        [(Rest.REST, all_cases[:2] + [line for line in all_cases[2:] if line.split('\t', 1)[0] not in named])]
+    taken = [(g, ls[:2] + [line for line in ls[2:] if substrings.takes(line.split('\t', 1)[0])]) for g, ls in groups]
+    return [(g, ls) for g, ls in taken if len(ls) > 2]
+
+
 def selftest():
     """Exact parses, rows and refusals."""
     assert split_lines('a\tb\n\u2028c\rd\x85e\n') == ['a\tb', '\u2028c\rd\x85e'], split_lines('a\n\u2028c\rd\x85e\n')
@@ -740,6 +780,24 @@ def selftest():
     distinct = list({e.case.name: e.case for s in Suite for e in SUITES[s]}.values())
     export = [line(ANCHOR), line(REFERENCE)] + [line(c) for c in distinct]
     verify(export)
+    # the whole export a group at a time: every suite, then the cases no suite names, each after the units
+    unnamed = [line(Case(f'+: unnamed {i}', '+', Work.EVALUATE)) for i in range(2)]
+    whole = export[:2] + unnamed[:1] + export[2:] + unnamed[1:]
+    groups = partition(whole)
+    assert [g for g, _ in groups] == list(Suite) + [Rest.REST], [g for g, _ in groups]
+    assert groups[-1] == (Rest.REST, export[:2] + unnamed) and Rest.REST.value not in {s.value for s in Suite}
+    assert groups[:-1] == [(s, lines(whole, Named(s))) for s in Suite]
+    assert {x for _, ls in groups for x in ls[2:]} == set(whole[2:]) and all(ls[:2] == export[:2] for _, ls in groups)
+    # a filter keeps the cases whose names contain one of its parts, metacharacters literal, in each group holding one
+    pairs = 'map expression: 2 keys'
+    filtered = partition(whole, Substrings.parse(f'+: unnamed 1|{pairs}'))
+    assert filtered == [(Suite.MAP_EXPRESSIONS, export[:2] + [line(e.case) for e in SUITES[Suite.MAP_EXPRESSIONS]
+                                                               if pairs in e.case.name]),
+                        (Rest.REST, export[:2] + unnamed[1:])], filtered
+    assert len(filtered[0][1]) == 4 and len(lines(whole, Named(Suite.MAP_EXPRESSIONS))) > 4
+    assert partition(whole, Substrings.parse('')) == groups and partition(whole, Substrings.parse('x|')) == groups
+    assert partition(whole, Substrings.parse('no such case')) == []
+    assert Substrings.parse('a|b|') == Substrings(('a', 'b', ''))
     assert lines(export, Named(Suite.MAP_BOUND)) == export[:2] + [line(e.case) for e in SUITES[Suite.MAP_BOUND]]
     assert lines(export, parse('dedup:int:5:permuted:unique')) == export[:2] + [row(parse('dedup:int:5:permuted:unique'))]
     # a case expecting false resolves to its line as any other: the line holds no outcome, the check prints it
@@ -956,12 +1014,13 @@ def selftest():
                # the units are checked before any line's shape
                ([export[1], export[0]] + export[2:] + [line(stray).rsplit('\t', 1)[0]], MismatchedCase(ANCHOR.name))]
     for broken, expected in refused:
-        try:
-            verify(broken)
-        except ShapeError as error:
-            assert error == expected, f'{error!r} != {expected!r}'
-        else:
-            raise AssertionError(f'expected {expected!r}')
+        for checks in (verify, partition):
+            try:
+                checks(broken)
+            except ShapeError as error:
+                assert error == expected, f'{checks.__name__}: {error!r} != {expected!r}'
+            else:
+                raise AssertionError(f'{checks.__name__}: expected {expected!r}')
     # resolving one suite alone, a case it names that is not seven fields is a mismatch
     try:
         lines(export[:-1] + [line(last).rsplit('\t', 1)[0]], Named(Suite.BINDINGS))
@@ -1011,6 +1070,14 @@ def main(args):
         if len(args) == 2 and args[0] == '--verify':
             verify(read_lines(args[1]))
             print(f'every suite resolves: {", ".join(f"{s.value} {len(SUITES[s])}" for s in Suite)}')
+            return
+        if len(args) in (3, 4) and args[0] == '--partition':
+            groups = partition(read_lines(args[1]), Substrings.parse((args[3:] or [''])[0]))
+            for group, out in groups:
+                os.makedirs(os.path.join(args[2], group.value), exist_ok=True)
+                with open(os.path.join(args[2], group.value, 'cases.tsv'), 'w', encoding='utf-8', newline='') as f:
+                    f.write(''.join(line + '\n' for line in out))
+            print(''.join(group.value + '\n' for group, _ in groups), end='')
             return
         if len(args) != 3:
             sys.exit(__doc__.split('usage: ')[1])
