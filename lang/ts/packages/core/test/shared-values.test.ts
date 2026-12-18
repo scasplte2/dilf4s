@@ -53,7 +53,7 @@ function walk(v: Value): Value[] {
 }
 
 /** How many values {@link vectorValues} gives: exact, so a vector change that adds or drops values updates it. */
-const VECTOR_VALUES = 3236;
+const VECTOR_VALUES = 3278;
 
 /** Every value in the canonical-encoding vectors (accepted JSON, model CBOR, the file itself), and every part of each. */
 function vectorValues(): Value[] {
