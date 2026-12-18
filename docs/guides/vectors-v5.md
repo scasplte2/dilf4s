@@ -8,9 +8,8 @@ do (`zk.md` §2; the row `an empty IC and alpha 63 bytes: alpha's width first`, 
 zero nonce) and #300 (work done before a refusal) change no row. The previous version of each file is the file on `main`
 at 7a39a29a (#316).
 
-Status: complete except the re-prove. The six changed files carry their new names and content. `zk_jlvm_v5.json` holds
-version 4's eight statements, key and proof, and the statements of its two new calls; the guest is proved again under
-its new key (below) before this version lands.
+Status: complete. The six changed files carry their new names and content, and the guest was proved again for
+`zk_jlvm_v5.json` (program key `0x0048b598…1d60`).
 
 This note says what changes from the previous version, file by file. The repository has no changelog, so this note is
 the record. `vectors-v4.md` records version 4.
@@ -33,7 +32,7 @@ existing row's gas or gas limit changes.
 | `trie_v3.json` → `trie_v4.json` | renamed | #299: the `variable-3-range` fixture's `rangeListings` 5 → 8, three empty ranges (below). The file's range listings 18 → 21, of them `notCovered` 4 → 7. No proof's bytes change, and the other sections are unchanged. |
 | `vrf_v2.json` → `vrf_v3.json` | renamed | `rejections` 33 → 36 (#304): one `short-key-and-proof` row per suite (11 → 12 each), below. `suites` and `keyDecoding` are unchanged. |
 | `zk_v2.json` → `zk_v3.json` | renamed | #304: `sp1Groth16` 18 → 31 (13 rows added), and a new section, `groth16` (17 rows), plain Groth16 verification under a key given as its points (`zk-vectors.cddl` `zk-groth16`). `add`, `mul` and `pairing` are unchanged. |
-| `zk_jlvm_v4.json` → `zk_jlvm_v5.json` | renamed, to be proved again | `calls` 8 → 10 (#304), below; the 8 old statements, `programVKey`, `elfSha256` and the proof are version 4's. The guest is proved again before this version lands (below). |
+| `zk_jlvm_v4.json` → `zk_jlvm_v5.json` | renamed, proved again | `calls` 8 → 10 (#304), and `metakit gas vector 203` replaced by a `sigma_verify` call (#298), below. The other 7 statements are unchanged. `programVKey`, `elfSha256` and the proof are the new guest's (below). |
 | `bloom_v1.json`, `diagnostics_v1.json`, `kes_v2.json`, `merkle_v3.json`, `poseidon_v1.json`, `refusals_v3.json`, `sigma_dilf4s_v2.json`, `sigma_refusals_v3.json`, `sigma_v1.json`, `signing_v3.json`, `versioned_trie_v3.json` | unchanged | No row changed. |
 
 Two schemas change beside the version literals: `zk-vectors.cddl` adds the `groth16` section, and
@@ -61,9 +60,9 @@ Each reason these rows pinned is pinned again by a row whose proof and message a
 `dilf4s sigma_verify: …, its proof and message bytes` rows below, and, for `ExpectedObject`, `dilf4s sigma_verify: 3 ×
 bytes`, unchanged.
 
-`metakit gas vector 203` is one of `zk_jlvm_v5.json`'s calls, and its statement there still commits the version 4
-outcome. The re-prove replaces that call with `dilf4s sigma_verify: a 64-byte key (metakit's encoding) is InvalidPoint,
-its proof and message bytes`, which commits the same `Crypto` cause (`lang/rust/zk/host/src/vector.rs` `CALLS`).
+`metakit gas vector 203` was one of `zk_jlvm_v4.json`'s calls. `zk_jlvm_v5.json` holds `dilf4s sigma_verify: a 64-byte
+key (metakit's encoding) is InvalidPoint, its proof and message bytes` in its place, which commits the same `Crypto`
+cause (`lang/rust/zk/host/src/vector.rs` `CALLS`).
 
 ## `jlvm_v5.json`: 14 added rows
 
@@ -169,9 +168,8 @@ point's decoding and identity (`zk.md` §2):
 
 The guest links code that #297, #298, #300 and #304 change, so its ELF and key move: core's regenerated
 `crypto_errors.rs` (#297), the `sigma_verify`, `cat` and `join` order (#298), the Rust `cat` length check and
-`built::build` (#300), and the guest's plain Groth16 case (#304). `zk_jlvm_v5.json`'s `programVKey`, `elfSha256` and
-proof are still version 4's, and the proof still verifies under that key. Until the guest is proved again, two kinds
-of test fail. The SP1 host's `the_committed_vector_file_is_current` compares the key of the guest it builds with the
-pinned one. The tests that compare the file's calls with the call list, and each statement with its row, find
-`metakit gas vector 203` (above): every SDK's proved-call tests, and the host's
-`the_committed_calls_are_current_under_the_pinned_key`, which reads the pinned key.
+`built::build` (#300), and the guest's plain Groth16 case (#304). The guest was proved again on cavendish's CPU for
+`contract multisig_wallet: 2 of 3 owners sign` (6,506,778 cycles). That call's statement is unchanged and its proof is
+new, under:
+- `programVKey` `0x0048b59820947d312000ddaa6c4d056263cd00478bdd1d3cfc58f93e1abd1d60`;
+- `elfSha256` `317b41729a401389296d97c019272e76d006e4cb72f6b1dedfb855f1fdf6907f`.
