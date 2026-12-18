@@ -1021,7 +1021,7 @@ func EncodeZkVectors(x ZkVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(2, inner)
+	f1, err := core.EncodeLiteralInt(3, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1061,7 +1061,7 @@ func DecodeZkVectors(v core.Value) (ZkVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/zk.md"}); err != nil {
 		return ZkVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 2}); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 3}); err != nil {
 		return ZkVectors{}, err
 	}
 	f2, err := core.Required(f, "source", core.TextCodec{})

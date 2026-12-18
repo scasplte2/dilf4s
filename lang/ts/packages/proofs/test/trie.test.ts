@@ -6,7 +6,7 @@ import { MAX_PROOF_WEIGHT, trie } from "../src/index.js";
 import { TRIE } from "../src/trie-internal.js";
 import { boolValue, bytes, bytesValue, expectErr, expectOk, int, loadVectors, valueOf, hexOf } from "./vectors.js";
 
-const vectors = loadVectors("trie_v3.json", models.trieVectors.TrieVectors);
+const vectors = loadVectors("trie_v4.json", models.trieVectors.TrieVectors);
 const T = expectOk(trie.TrieHashing.of("SHA-256"), "TrieHashing.of");
 
 const modeOf = (m: models.trieVectors.TrieMode): trie.KeyMode =>
@@ -37,7 +37,7 @@ const verifiedOf = (mode: trie.KeyMode, root: Uint8Array, proof: trie.TrieProof)
   return v;
 };
 
-describe("trie_v3.json", () => {
+describe("trie_v4.json", () => {
   it("the empty root", () => {
     expect(hexOf(T.empty)).toBe(vectors.emptyRoot);
   });
@@ -336,7 +336,7 @@ describe("JLVM trie operations", () => {
   });
 });
 
-describe("trie_v3.json malformed proofs", () => {
+describe("trie_v4.json malformed proofs", () => {
   it("has 18 rows", () => {
     expect(vectors.malformed.length, "the rows").toBe(18);
   });

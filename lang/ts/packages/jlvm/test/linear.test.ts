@@ -12,7 +12,7 @@ import { compile } from "../src/node.js";
 import { data as readData, dataBytes, given, Meter, program as readProgram, programBytes, type GivenData, type GivenProgram } from "../src/reading.js";
 import { built, expected, expectOk, loadVectors, readBindings, refused as refusalOf } from "./vectors.js";
 
-const vectors = loadVectors("jlvm_v4.json", models.jlvmVectors.JlvmVectors);
+const vectors = loadVectors("jlvm_v5.json", models.jlvmVectors.JlvmVectors);
 
 const int = (n: number): V => expectOk(Value.int(BigInt(n)), "an integer");
 

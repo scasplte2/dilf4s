@@ -75,12 +75,12 @@ accepted limit lies below the saturation point. So both theorems hold for every 
 
 `vectorcheck` reads the vector files with the model's own strict JSON parser, then checks two files.
 
-**`canonical_encoding_v3.json`:**
+**`canonical_encoding_v4.json`:**
 - every `json` row: parse, then encode to canonical CBOR, or refuse with the kind of the error the row holds whole;
 - every accepted row's encoding, decoded back to the value;
 - every `cborRejections` row, refused with its error's kind.
 
-**`jlvm_v4.json`**, every case in scope, run as every harness runs it: each binding's text first, the first refusal
+**`jlvm_v5.json`**, every case in scope, run as every harness runs it: each binding's text first, the first refusal
 the outcome with no gas, then one evaluation of the program and the data as text (`evaluateText`):
 - the outcome: the result's canonical CBOR, or the error's kind and `op` (its typed reason is not modelled), the
   row's kind and `op` read into the model's closed types, so an unknown kind or site is a failure;
@@ -93,6 +93,6 @@ never its expected outcome. A program whose text is not JSON is in scope, since 
 
 Current shared-corpus checks:
 - encoding: 296 of 296 checks pass;
-- `jlvm_v4.json`: 3577 cases, 914 in scope; 22 given as canonical CBOR, exactly the set `givenAsCborCases` names, and
+- `jlvm_v5.json`: 3577 cases, 914 in scope; 22 given as canonical CBOR, exactly the set `givenAsCborCases` names, and
   2641 excluded by the operation/binding scope filter. Of those in scope, 485 expect a value and 429 an error, 18 of
   them `OutOfGas`. All 914 pass.

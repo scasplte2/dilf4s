@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/vrf.md",
-  "version" : 2,
+  "version" : 3,
   "suites" : [
     {
       "suite" : "ECVRF-EDWARDS25519-SHA512-TAI",

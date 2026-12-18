@@ -21,7 +21,7 @@ import weaver.SimpleIOSuite
  */
 object ZkVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "zk_v2.json")
+  val path: Path = Paths.get("shared", "vectors", "zk_v3.json")
 
   /** A committed fixture that does not parse or decode fails generation with circe's own failure. */
   import ZkFixtures.{GethCorpus, Sp1Fixture, geth, sp1Proof}
@@ -549,7 +549,7 @@ object ZkVectors {
     Json
       .obj(
         "spec"    -> "docs/specs/zk.md".asJson,
-        "version" -> 2.asJson,
+        "version" -> 3.asJson,
         "source" -> "go-ethereum EIP-196/197 precompile vectors and metakit's SP1 v6.1.0 proofs (docs/test-vectors/zk), with dilf4s's own malformed and invalid inputs (ZkVectors)".asJson,
         "add"        -> adds.asJson,
         "mul"        -> muls.asJson,

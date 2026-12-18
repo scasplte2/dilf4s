@@ -10,7 +10,7 @@ import { bigToLE, concat, leToBig } from "../src/internal/bytes.js";
 import { decodeDraft03, isSmallOrder, L, P, Point } from "../src/internal/edwards.js";
 import { expectOk, h, loadVectors, readDoc, readDocBytes, tsv, utf8, hexOf } from "./vectors.js";
 
-const vectors = loadVectors("vrf_v2.json", models.vrfVectors.VrfVectors);
+const vectors = loadVectors("vrf_v3.json", models.vrfVectors.VrfVectors);
 
 /** A decoding's or a hash's point, or `undefined` for none. */
 const some = <T, E>(r: Result<T, E>): T | undefined => (r.ok ? r.value : undefined);
@@ -40,7 +40,7 @@ const affine = (x: bigint, y: bigint): string => {
   return hexOf(b);
 };
 
-describe("vrf_v2.json", { timeout: 60_000 }, () => {
+describe("vrf_v3.json", { timeout: 60_000 }, () => {
   test("covers the three suites", () => {
     expect(vectors.suites.map((s) => s.suite)).toEqual(Object.keys(suites));
   });

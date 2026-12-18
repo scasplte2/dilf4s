@@ -1,4 +1,4 @@
-"""`merkle_v3.json`, `trie_v3.json`, `poseidon_v1.json`, `zk_v2.json` and `zk_jlvm_v4.json` through the Python API."""
+"""`merkle_v3.json`, `trie_v4.json`, `poseidon_v1.json`, `zk_v3.json` and `zk_jlvm_v5.json` through the Python API."""
 
 import os
 import subprocess
@@ -543,7 +543,7 @@ def test_merkle_paths_break_rfc_9162_by_their_reasons() -> None:
 
 # ------------------------------------------------------------------------------------------------ tries
 
-TRIE: Final = load("trie_v3.json")
+TRIE: Final = load("trie_v4.json")
 # the fixtures whose proofs hold a stub that a range row reaches
 STUBBED_FIXTURES: Final = ["fixed-2-range", "variable-3-range", "fixed-2-twins"]
 T: Final = ok(TrieHashing.of("SHA-256"), "trie hashing")
@@ -862,7 +862,7 @@ TRIE_MALFORMED: Final = (
     "variable-leaf-too-long",
     "variable-branch-value-unaligned",
 )
-"""The `malformed` rows of `trie_v3.json`, by name, in order."""
+"""The `malformed` rows of `trie_v4.json`, by name, in order."""
 
 
 def test_trie_malformed_rows() -> None:
@@ -1115,7 +1115,7 @@ def test_poseidon_malformed_proofs() -> None:
 
 # ------------------------------------------------------------------------------------------------ BN254, Groth16, SP1
 
-ZK: Final = load("zk_v2.json")
+ZK: Final = load("zk_v3.json")
 
 
 def point_result(r: Ok[bytes] | Err[object]) -> Json:
@@ -1195,9 +1195,9 @@ def test_a_groth16_key_with_an_identity_point_is_refused() -> None:
     )
 
 
-# ------------------------------------------------------------------------------------------------ zk_jlvm_v4.json
+# ------------------------------------------------------------------------------------------------ zk_jlvm_v5.json
 
-ZK_JLVM: Final = load("zk_jlvm_v4.json")
+ZK_JLVM: Final = load("zk_jlvm_v5.json")
 
 
 def commitment_digest(tag: str, v: Value) -> str:
@@ -1233,7 +1233,7 @@ def statement_of(call: Json) -> Json:
 
 
 def test_each_statement_is_its_call_and_the_public_values_its_encoding() -> None:
-    assert len(ZK_JLVM["calls"]) == 10, "zk_jlvm_v4.json call coverage"
+    assert len(ZK_JLVM["calls"]) == 10, "zk_jlvm_v5.json call coverage"
     for c in ZK_JLVM["calls"]:
         expected = dict(c["statement"])
         if "error" in expected["outcome"]:

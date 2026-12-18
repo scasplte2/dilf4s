@@ -1,6 +1,6 @@
 # dilf4s verifiable random functions (v1)
 
-Status: normative. Conformance vectors: `shared/vectors/vrf_v2.json`. Reference vectors are in `docs/test-vectors/vrf/`:
+Status: normative. Conformance vectors: `shared/vectors/vrf_v3.json`. Reference vectors are in `docs/test-vectors/vrf/`:
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
 - RFC 9381 Appendix B.3 and B.4;
@@ -91,5 +91,5 @@ comparisons in `docs/test-vectors/vrf/draft03-corpus` are normative test data.
 **Order.** Verification over raw encodings measures the proof's width (80 bytes), then the key's (32 bytes), then
 decodes the key (invalid, then small order), then `Gamma`, then checks `s < L`, then hashes to the curve and compares
 the challenge. A short key with a short proof is refused for the proof: the reverse of argument order, and of the
-JLVM's `ecvrf_verify`, which measures its arguments in their order. `vrf_v2.json`'s `short-key-and-proof` rows pin it,
+JLVM's `ecvrf_verify`, which measures its arguments in their order. `vrf_v3.json`'s `short-key-and-proof` rows pin it,
 one per suite.

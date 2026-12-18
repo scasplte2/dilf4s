@@ -131,7 +131,7 @@ describe("the JLVM's errors are typed", () => {
 
 const NO_DATA: Value = expectOk(parseValue("{}"), "data");
 
-const VECTORS = loadVectors("jlvm_v4.json", models.jlvmVectors.JlvmVectors);
+const VECTORS = loadVectors("jlvm_v5.json", models.jlvmVectors.JlvmVectors);
 
 /** The error the shared vector `name` fails with, run as the conformance suite runs it. */
 function vector(name: string): JlvmError {

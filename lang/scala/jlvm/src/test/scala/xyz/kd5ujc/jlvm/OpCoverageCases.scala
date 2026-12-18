@@ -481,7 +481,7 @@ object OpCoverageCases extends IOApp {
     )
   }
 
-  /** A trie lookup's result in `trie_v3.json` (`trie-lookup-result`): `{"present": ...}`, `"absent"` or `"notCovered"`. */
+  /** A trie lookup's result in `trie_v4.json` (`trie-lookup-result`): `{"present": ...}`, `"absent"` or `"notCovered"`. */
   enum LookupResult(val wire: String) {
     case Present extends LookupResult("present")
     case Absent extends LookupResult("absent")
@@ -898,7 +898,7 @@ object OpCoverageCases extends IOApp {
    * (#298): those rows pass a proof as a map, so they are now refused for its kind. Each proposition here is a metakit
    * row's (named in each), with that row's proof as the bytes of its fields and its message, so the proposition is what
    * is refused: a 64-byte (BN254 G1) key or `g` is `InvalidPoint` of its width, `xor` and a third field are
-   * `InvalidProposition`. The first is a proved call (`zk_jlvm_v4.json`): its `Crypto` error commits a cause.
+   * `InvalidProposition`. The first is a proved call (`zk_jlvm_v5.json`): its `Crypto` error commits a cause.
    */
   val sigmaReasons: List[Case] = {
     val message = "0x617574686f72697a65207369676d61"
@@ -1141,7 +1141,7 @@ object OpCoverageCases extends IOApp {
 
   /**
    * `bn254_mul` takes any 32-byte scalar (zk.md §1, EIP-196): one not below `r` multiplies as itself, so `r` gives the
-   * identity and 2^256 - 1 a point, as `zk_v2.json`'s `mul` rows give them.
+   * identity and 2^256 - 1 a point, as `zk_v3.json`'s `mul` rows give them.
    */
   val bn254Scalars: List[Case] = {
     val g = CBytes(Bn254.be32(1) ++ Bn254.be32(2))
@@ -1153,7 +1153,7 @@ object OpCoverageCases extends IOApp {
 
   /** The file's exact bytes, as this generator writes them. */
   def rendered: IO[String] =
-    (Secp256k1.load[IO], vector("merkle_v3.json"), vector("trie_v3.json"), vector("sigma_v1.json"))
+    (Secp256k1.load[IO], vector("merkle_v3.json"), vector("trie_v4.json"), vector("sigma_v1.json"))
       .mapN((secp, mk, tr, sg) =>
         sweep ++ bytesAndHashing ++ casing ++ signatures(secp) ++ merkle(mk) ++ poseidonMerkle ++ proofWeight(mk) ++ tries(
           tr

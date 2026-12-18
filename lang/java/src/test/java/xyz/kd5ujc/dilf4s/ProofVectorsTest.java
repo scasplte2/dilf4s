@@ -127,7 +127,7 @@ public class ProofVectorsTest {
 
   @Test
   void trie() throws IOException {
-    final Value.Map t = file("trie_v3.json");
+    final Value.Map t = file("trie_v4.json");
     final Trie.KeyMode any = ok(Trie.fixed(2), "fixed");
     same(hexAt(t, "emptyRoot"), ok(Trie.root(SHA256, any, List.of()), "empty"), "the empty root");
     final List<Value.Map> fixtures = rows(t, "fixtures");
@@ -188,7 +188,7 @@ public class ProofVectorsTest {
    */
   @Test
   void trieProver() throws IOException {
-    final List<Value.Map> fixtures = rows(file("trie_v3.json"), "fixtures");
+    final List<Value.Map> fixtures = rows(file("trie_v4.json"), "fixtures");
     final List<String> produced = fixtures.stream().map(f -> {
       final String name = str(f, "name");
       final Trie.KeyMode mode = mode(map(get(f, "mode")));
@@ -665,7 +665,7 @@ public class ProofVectorsTest {
 
   @Test
   void zk() throws IOException {
-    final Value.Map z = file("zk_v2.json");
+    final Value.Map z = file("zk_v3.json");
     // the groth16 rows build a key from its points, which this binding has no call for (it verifies SP1's proofs under
     // SP1's key, as the reference's typed key is built): counted, and run by the Rust, TypeScript and Python SDKs and
     // the SP1 guest

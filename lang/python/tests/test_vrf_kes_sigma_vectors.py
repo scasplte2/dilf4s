@@ -1,4 +1,4 @@
-"""`vrf_v2.json`, `kes_v2.json`, `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v3.json` through the
+"""`vrf_v3.json`, `kes_v2.json`, `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v3.json` through the
 Python API."""
 
 from enum import Enum
@@ -26,7 +26,7 @@ from tests.support import Json, Mismatch, differs, err, failures, load, ok, refu
 if TYPE_CHECKING:
     from dilf4s._native_types import Buffer
 
-VRF: Final = load("vrf_v2.json")
+VRF: Final = load("vrf_v3.json")
 KES: Final = load("kes_v2.json")
 SIGMA_REFUSALS: Final = load("sigma_refusals_v3.json")
 

@@ -65,7 +65,7 @@ func same[E any](got any, want E, enc func(E, core.Encoding) (core.Value, error)
 }
 
 func canonical(t testing.TB) canonicalvectors.CanonicalVectors {
-	return load(t, "canonical_encoding_v3.json", canonicalvectors.CanonicalVectorsCodec{})
+	return load(t, "canonical_encoding_v4.json", canonicalvectors.CanonicalVectorsCodec{})
 }
 
 func knownAlgorithm(t testing.TB, name string) core.HashAlgorithm {

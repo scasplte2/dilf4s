@@ -1,4 +1,4 @@
-"""`canonical_encoding_v3.json` and `diagnostics_v1.json` through the Python API."""
+"""`canonical_encoding_v4.json` and `diagnostics_v1.json` through the Python API."""
 
 import re
 from enum import Enum
@@ -29,7 +29,7 @@ from dilf4s.errors import canonical, decode_reason, encode, integer_bound, rende
 from dilf4s.errors import hash as hash_errors
 from tests.support import Json, Mismatch, differs, err, failures, kind_of, load, ok, wire
 
-V: Final = load("canonical_encoding_v3.json")
+V: Final = load("canonical_encoding_v4.json")
 TAG: Final = V["contentHashTag"]
 ALGORITHM: Final = V["contentHashAlgorithm"]
 

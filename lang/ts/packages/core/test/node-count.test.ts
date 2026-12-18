@@ -21,9 +21,9 @@ const GENERATED_RENDERED = 245;
 const GENERATED_KINDS = { array: 206, bool: 83, bytes: 80, int: 168, map: 245, null: 76, rational: 66, text: 76 };
 const VECTOR_FILES: readonly string[] = [
   "bloom_v1.json",
-  "canonical_encoding_v3.json",
+  "canonical_encoding_v4.json",
   "diagnostics_v1.json",
-  "jlvm_v4.json",
+  "jlvm_v5.json",
   "kes_v2.json",
   "merkle_v3.json",
   "poseidon_v1.json",
@@ -32,11 +32,11 @@ const VECTOR_FILES: readonly string[] = [
   "sigma_refusals_v3.json",
   "sigma_v1.json",
   "signing_v3.json",
-  "trie_v3.json",
+  "trie_v4.json",
   "versioned_trie_v3.json",
-  "vrf_v2.json",
-  "zk_jlvm_v4.json",
-  "zk_v2.json",
+  "vrf_v3.json",
+  "zk_jlvm_v5.json",
+  "zk_v3.json",
 ];
 const VECTOR_MODEL_ROWS = 11;
 const VECTOR_PARTS = 89639;
@@ -276,7 +276,7 @@ describe("nodes", { timeout: 120_000 }, () => {
   it("is the reference count on every part of every shared vector file, read whole, and of the canonical-encoding rows", () => {
     const files = vectorFiles();
     expect(files, "the vector files read").toEqual(VECTOR_FILES);
-    const vectors = loadVectors("canonical_encoding_v3.json", models.canonicalVectors.CanonicalVectors);
+    const vectors = loadVectors("canonical_encoding_v4.json", models.canonicalVectors.CanonicalVectors);
     const rows = vectors.json.flatMap((c) => ("cbor" in c ? [c] : []));
     const roots: (readonly [string, V])[] = [
       ...files.map((f) => [f, expectOk(json.parse(readVectors(f)), `${f} parses`)] as const),
@@ -312,7 +312,7 @@ describe("nodes", { timeout: 120_000 }, () => {
   });
 
   it("is the reference count on every JLVM case's program, data and result, read as JSON and as CBOR alike", () => {
-    const cases = loadVectors("jlvm_v4.json", models.jlvmVectors.JlvmVectors).cases;
+    const cases = loadVectors("jlvm_v5.json", models.jlvmVectors.JlvmVectors).cases;
     const roots: (readonly [string, V])[] = [];
     const refused: (readonly [string, CanonicalError])[] = [];
     const disagreements: string[] = [];
