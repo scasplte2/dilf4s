@@ -1225,11 +1225,12 @@ class Decided:
 def decided(paths, excuses=()):
     """Every run's decision rows, gaps, exclusions and the identities of each name with more than one. Every run is
     resolved first, and a run given twice, by any path, refused (`DuplicateRun`) before any is listed; then each
-    excuse's run is resolved (`resolved_excuse`), and only then is each run listed, once, and a job directory two runs'
-    entries (or two of one's) hold, by any link, refused (`ReusedJob`) before any job is read; then every run's jobs
-    are listed and their job.json read (`run_jobs`), and a process file two listed jobs hold (read or not), by any
-    link, refused (`ReusedProcess`) before any other record is read. Every gap is open but those an excuse names, and an excuse that
-    names none is refused (`UnusedExcuses`)."""
+    excuse's run is resolved (`resolved_excuse`), and an excuse of no run given refused (`UnusedExcuses`), and only
+    then is each run listed, once, and a job directory two runs' entries (or two of one's) hold, by any link,
+    refused (`ReusedJob`) before any job is read; then every run's jobs are listed and their job.json read
+    (`run_jobs`), and a process file two listed jobs hold (read or not), by any link, refused (`ReusedProcess`)
+    before any other record is read. Every gap is open but those an excuse names, and an excuse that names none is
+    refused (`UnusedExcuses`)."""
     named, keys = [], set()
     for path in paths:
         resolved, key = resolved_run(path)
@@ -1238,6 +1239,10 @@ def decided(paths, excuses=()):
         keys.add(key)
         named.append((path, resolved, key))
     excuses = [resolved_excuse(e) for e in excuses]
+    given = {resolved for _, resolved, _ in named}
+    elsewhere = tuple(e for e in excuses if e.run not in given)
+    if elsewhere:
+        raise UnusedExcuses(elsewhere)
     runs = [run_listing(path, resolved, key) for path, resolved, key in named]
     held = {}
     for run in runs:
@@ -2171,6 +2176,18 @@ def decisions_selftest(root, write, suite, names):
                 listed == [], (error, listed)
         else:
             raise AssertionError('an excuse of no run must be refused')
+        # an excuse of a run not given names no gap, and is refused before any run is listed or file read
+        opened[:] = []
+        builtins.open = counted_open
+        try:
+            decided([run_a], [excused(Scope.JOB, run_b, 'gas-123', 'unread-job')])
+        except UnusedExcuses as error:
+            assert error == UnusedExcuses((Excuse(run_b, 'gas-123', None, None, Missing.UNREAD_JOB),)) and listed == [] and \
+                opened == [], (error, listed, opened)
+        else:
+            raise AssertionError('an excuse of a run not given names no gap')
+        finally:
+            builtins.open = real_open
         os.symlink(run_a, os.path.join(root, 'link'))
         for again in (os.path.join(root, 'run-a', '.'), os.path.join(root, 'link')):
             try:
