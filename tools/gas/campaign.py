@@ -909,6 +909,18 @@ class UnreadableRun(CampaignError):
 
 
 @dataclass
+class JobAsRun(CampaignError):
+    """A job's directory (one `gas-<id>` artifact) given as a run: a run is the directory of its jobs' directories."""
+    path: str
+
+
+@dataclass
+class EmptyRun(CampaignError):
+    """A run directory that holds no job directory."""
+    path: str
+
+
+@dataclass
 class DuplicateRun(CampaignError):
     """A run directory given twice, by any path: its readings would count as two runs' (rule 1's independent runs)."""
     path: str
@@ -996,12 +1008,18 @@ def resolved_run(path):
 
 def run_listing(path, resolved, key):
     """A run directory (`Run`), from its path as given and as `resolved_run` resolved it, listed once; refused
-    (`UnreadableRun`, its OSError kept) when it is no directory or cannot be listed."""
+    (`UnreadableRun`, its OSError kept) when it is no directory or cannot be listed, and from its listing alone when it
+    is a job's directory, holding a job.json (`JobAsRun`), or holds no directory (`EmptyRun`): its jobs would be
+    skipped, and it would add no row and no gap."""
     try:
         with os.scandir(resolved) as entries:
             listed = tuple((e.name, e.is_dir()) for e in entries)
     except OSError as error:
         raise UnreadableRun(path) from error
+    if any(name == 'job.json' for name, _ in listed):
+        raise JobAsRun(path)
+    if not any(is_dir for _, is_dir in listed):
+        raise EmptyRun(path)
     return Run(resolved, key, listed)
 
 
@@ -1025,13 +1043,13 @@ def identity(checked, job_name, line):
 
 def absence(j, process):
     """Why a planned process has no complete file, as far as its job recorded it: the process's exit `Status`, or, for
-    a process its job never started, `Unconfirmed.CHECK_FAILED` when its check's recorded outcome is a failure, else
-    None (a job stopped before its check recorded one, or before the process)."""
+    a process its job never started, `Unconfirmed.CHECK_FAILED` when its backend's check or the check's exact outcomes
+    recorded a failure, else None (a job stopped before either recorded one, or before the process)."""
     status = j.statuses.get(Label(Command.PROCESS, int(process.number)))
     if status is not None:
         return Status.of(status[0])
-    exact = j.statuses.get(EXACT)
-    return Unconfirmed.CHECK_FAILED if exact is not None and exact[0] != 0 else None
+    failed = any(j.statuses.get(c, (0, 0))[0] != 0 for c in (CHECK, EXACT))
+    return Unconfirmed.CHECK_FAILED if failed else None
 
 
 def decision_row(run, j, process, checked, case_identity, anchor, result):
@@ -1258,10 +1276,12 @@ def decisions_arguments(args):
         return None
     out, rest, excuses = args[0], args[1:], []
     while rest[:1] == ['--excuse']:
+        if len(rest) < 2:
+            raise MalformedExcuse(())
         try:
-            scope = Scope(rest[1] if len(rest) > 1 else '')
+            scope = Scope(rest[1])
         except ValueError as error:
-            raise MalformedExcuse(tuple(rest[1:2])) from error
+            raise MalformedExcuse((rest[1],)) from error
         fields = rest[2:2 + EXCUSE_FIELDS[scope]]
         if len(fields) != EXCUSE_FIELDS[scope]:
             raise MalformedExcuse((scope.value,) + tuple(fields))
@@ -1837,6 +1857,12 @@ def decisions_selftest(root, write, suite, names):
     # a job stopped before its check recorded an outcome: its status.tsv has its header alone
     interrupted = dict(suite, id='009-measure-jvm-suite-map-bound-h4-j5')
     os.remove(os.path.join(write(os.path.join(run_a, 'i-interrupted'), spec=interrupted, statuses=()), 'jvm-1.tsv'))
+    # a measuring job that plans no process, and one stopped after its backend's check failed and before its exact
+    # outcomes were recorded
+    none = dict(suite, processes=0, id='010-measure-jvm-suite-map-bound-h4-j6')
+    os.remove(os.path.join(write(os.path.join(run_a, 'j-none'), spec=none, statuses=ok), 'jvm-1.tsv'))
+    stopped = dict(suite, id='011-measure-jvm-suite-map-bound-h4-j7')
+    os.remove(os.path.join(write(os.path.join(run_a, 'k-stopped'), spec=stopped, statuses=(('jvm-check', 124),)), 'jvm-1.tsv'))
     with open(os.path.join(run_a, 'done'), 'w') as f:
         f.write('a run directory\'s files that are no job directory are not read\n')
     mixed = text((60300.0,) * 3, mixed=(2,))
@@ -1866,7 +1892,7 @@ def decisions_selftest(root, write, suite, names):
         os.scandir, builtins.open, glob.glob, ratios.load, ratios.measured = \
             real_scandir, real_open, real_glob, real_load, real_measured
     dirs = ['a-map', 'b-indicative', 'c-twin', 'd-twin', 'e-unread', 'f-undigested', 'g-bindings', 'h-capacity',
-            'i-interrupted']
+            'i-interrupted', 'j-none', 'k-stopped']
     assert listed == [run_a, run_b] + [os.path.join(run_a, d) for d in dirs] + [os.path.join(run_b, 'a-map')], listed
     machine = ('job.json', 'environment.txt', 'cpu-model', 'libc', 'status.tsv', 'stat.tsv')
     checked = machine + ('cases.tsv', 'jvm-check.log')
@@ -1874,7 +1900,8 @@ def decisions_selftest(root, write, suite, names):
         [os.path.join(run_a, 'b-indicative', f) for f in checked + ('jvm-1.tsv',)] + \
         [os.path.join(run_a, d, 'job.json') for d in ('c-twin', 'd-twin')] + \
         [os.path.join(run_a, 'f-undigested', f) for f in checked + ('jvm-1.tsv',)] + \
-        [os.path.join(run_a, d, f) for d in ('g-bindings', 'h-capacity', 'i-interrupted') for f in machine] + \
+        [os.path.join(run_a, d, f) for d in ('g-bindings', 'h-capacity', 'i-interrupted', 'j-none', 'k-stopped')
+         for f in machine] + \
         [os.path.join(run_b, 'a-map', f) for f in checked + ('jvm-1.tsv',)]
     assert Counter(opened) == Counter(expected), sorted((Counter(opened) - Counter(expected)).items())
     confirmed = [os.path.join(run_a, 'a-map', 'jvm-1.tsv'), os.path.join(run_a, 'a-map', 'jvm-3.tsv'),
@@ -1903,6 +1930,8 @@ def decisions_selftest(root, write, suite, names):
         Gap(run_a, 'h-capacity', capacity['id'], ProcessName(jvm, '1'), None, Missing.REFUSED,
             NotConfirmed(path(run_a, 'h-capacity', 'jvm-1.tsv'), Unconfirmed.UNPLANNED)),
         Gap(run_a, 'i-interrupted', interrupted['id'], ProcessName(jvm, '1'), None, Missing.NO_FILE, None),
+        Gap(run_a, 'j-none', none['id'], None, None, Missing.NO_PROCESS),
+        Gap(run_a, 'k-stopped', stopped['id'], ProcessName(jvm, '1'), None, Missing.NO_FILE, Unconfirmed.CHECK_FAILED),
     ]
     assert got.gaps == [(g, Standing.OPEN) for g in gaps], got.gaps
     assert got.gaps[0][0].cause.__cause__ is None and got.gaps[0][0].cause.__traceback__ is None, got.gaps[0][0].cause
@@ -1989,13 +2018,14 @@ def decisions_selftest(root, write, suite, names):
                excused(Scope.JOB, via, undigested['id'], 'undigested'),
                excused(Scope.PROCESS, via, bindings['id'], 'jvm-1', 'no-file'),
                excused(Scope.PROCESS, via, capacity['id'], 'jvm-1', 'refused'),
-               excused(Scope.PROCESS, via, interrupted['id'], 'jvm-1', 'no-file')]
+               excused(Scope.PROCESS, via, interrupted['id'], 'jvm-1', 'no-file'),
+               excused(Scope.JOB, via, none['id'], 'no-process'), excused(Scope.PROCESS, via, stopped['id'], 'jvm-1', 'no-file')]
     # an excuse as parsed names its run as given; resolved, as `decided` resolves it, by its directory
     assert excuses[4] == Excuse(via, a_id, ProcessName(jvm, '3'), names[1], Missing.NO_ACCEPTED_ROUND), excuses[4]
     assert resolved_excuse(excuses[4]) == Excuse(run_a, a_id, ProcessName(jvm, '3'), names[1], Missing.NO_ACCEPTED_ROUND)
     assert decided([run_a, run_b], excuses).gaps == [(g, Standing.EXCUSED) for g in gaps]
     # one excuse covers both twins, which share their id
-    assert [s for _, s in decided([run_a, run_b], excuses[:5]).gaps] == [Standing.EXCUSED] * 5 + [Standing.OPEN] * 6
+    assert [s for _, s in decided([run_a, run_b], excuses[:5]).gaps] == [Standing.EXCUSED] * 5 + [Standing.OPEN] * 8
     stray = excused(Scope.PROCESS, via, a_id, 'jvm-2', 'refused')
     try:
         decided([run_a, run_b], excuses + [stray])
@@ -2028,13 +2058,13 @@ def decisions_selftest(root, write, suite, names):
         table_of('excluded.tsv')
     assert table_of('identities.tsv') == [list(IDENTITIES)] + [[name, h, run, f'[{", ".join(jobs)}]']
                                                                for name, h, run, jobs in got.identities], table_of('identities.tsv')
-    assert printed.getvalue().splitlines()[:4] == ['decisions.tsv\t12', 'gaps.tsv\t11', 'excluded.tsv\t1',
+    assert printed.getvalue().splitlines()[:4] == ['decisions.tsv\t12', 'gaps.tsv\t13', 'excluded.tsv\t1',
                                                    'identities.tsv\t4'], printed.getvalue()
     assert printed.getvalue().splitlines()[4:] == ['\t'.join(cell(x) for x in gap_cells(g, Standing.OPEN)) for g in gaps], \
         printed.getvalue()
     with contextlib.redirect_stdout(io.StringIO()) as printed:
         assert decisions(os.path.join(root, 'excused'), [run_a, run_b], excuses) == 0
-    assert printed.getvalue().splitlines() == ['decisions.tsv\t12', 'gaps.tsv\t11', 'excluded.tsv\t1', 'identities.tsv\t4'], \
+    assert printed.getvalue().splitlines() == ['decisions.tsv\t12', 'gaps.tsv\t13', 'excluded.tsv\t1', 'identities.tsv\t4'], \
         printed.getvalue()
 
     # cheapest first: the arguments' shape, then an existing output, refused before an excuse's run is resolved or any
@@ -2066,6 +2096,18 @@ def decisions_selftest(root, write, suite, names):
                 raise AssertionError(f'{again} is run a again')
     finally:
         os.scandir = real_scandir
+    # a job's directory given as a run, or a directory of no job, is refused from its listing, before any job is read
+    for bad, refused in ((os.path.join(run_b, 'a-map'), JobAsRun), (os.path.join(root, 'link', 'e-unread'), EmptyRun)):
+        listed[:], opened[:] = [], []
+        try:
+            os.scandir, builtins.open = counted_scandir, counted_open
+            decided([run_a, bad])
+        except refused as error:
+            assert error == refused(bad) and listed == [run_a, os.path.realpath(bad)] and opened == [], (error, listed, opened)
+        else:
+            raise AssertionError(f'{bad} is no run directory')
+        finally:
+            os.scandir, builtins.open = real_scandir, real_open
     # a path that is no directory is refused, its OSError kept; so is an output that cannot be made
     for bad, cause in ((os.path.join(run_a, 'done'), NotADirectoryError), (os.path.join(root, 'absent'), FileNotFoundError)):
         try:
@@ -2091,7 +2133,7 @@ def decisions_selftest(root, write, suite, names):
     assert decisions_arguments(['o', '--excuse', 'job', os.path.join(root, 'absent'), a_id, 'no-process', run_a]) == (
         'o', [run_a], [Excuse(os.path.join(root, 'absent'), a_id, None, None, Missing.NO_PROCESS)])
     for args, fields, cause in [(['--excuse', 'stage', via], ('stage',), ValueError),
-                                (['--excuse'], (), ValueError),
+                                (['--excuse'], (), None),
                                 (['--excuse', 'job', via, a_id, 'gone', run_a], ('job', via, a_id, 'gone'), ValueError),
                                 (['--excuse', 'process', via, a_id, 'jvm-x', 'no-file', run_a],
                                  ('process', via, a_id, 'jvm-x', 'no-file'), None),

@@ -284,6 +284,9 @@ its `environment.txt`):
 
     python3 tools/gas/campaign.py --decisions <out> <run a> <run b> ...
 
+Each run is the directory its download fills, holding its jobs' directories: a job's own directory (`gas-<id>`), or a
+directory that holds none, is refused, before any job is read.
+
 `<out>/decisions.tsv` holds one row per case of each process its job vouches for, each value unrounded. Its `identity`
 is the case's: the SHA-256 of its program's, baseline's and data's digests and its adjustment, from the cases file the
 job uploaded, so rows of one name and two identities are two cases, and `identities.tsv` lists every name that has more
