@@ -44,10 +44,11 @@ cross-check, rounds, accepted and rejected rounds, baseline, probe and collectio
 passes each condition of convergence (`ratios.Condition`), and whether it converged. `gaps.tsv` reconciles each run with
 its plan (a hosted run's plan.json, against which each job.json is checked; a local run's, as its job records carry it):
 every planned job of a hosted run that no job.json records, every job directory whose records cannot be read or whose id
-another directory records too, every planned process without a complete file or whose file is refused, every process
-file its job does not plan (another backend's, an alias, a capacity job's), every confirmed job whose cases file holds
-no digests, and every case of a `required` job that a confirmed process does not price, each with its typed reason
-(`Missing`) and cause. `excluded.tsv` lists the cases each run's shapes never time, with why; `identities.tsv` each case
+another directory records too, or (hosted) whose bundle another commit built (`OtherCommit`), every planned process
+without a complete file or whose file is refused, every process file its job does not plan (another backend's, an alias,
+a capacity job's), every confirmed job whose cases file holds no digests, and every case of a `required` job that a
+confirmed process does not price, each with its typed reason (`Missing`) and cause. `excluded.tsv` lists the cases each
+run's measured shapes never time (a hosted run's: every planned measuring job's), with why; `identities.tsv` each case
 name that has more than one identity among the jobs with rows (a confirmed process: its cases' and units' identities),
 one row for each identity, run and job that holds it, so rows of one name that are different cases are never read as
 one. Each run directory and job directory is listed once and each file read once, cheapest check first (`decided`). It
@@ -228,6 +229,7 @@ class Job:
     statuses: dict  # Label -> (exit status, seconds)
     steal: float  # the largest share of the pinned CPU's time stolen during a process, or NaN
     snapshots: frozenset  # processes with both /proc/stat snapshots of the pinned CPU
+    commit: object = None  # the commit its bundle was built from (environment.txt's first line), or None
 
 
 def read(job_dir, name):
@@ -366,12 +368,14 @@ def job(job_dir, planned=None, spec=None):
     as `recorded` has read it, which is then not read again."""
     name = os.path.basename(job_dir)
     r = recorded(job_dir, planned) if spec is None else spec
-    pinned = re.search(r' cpu=(\d+)', read(job_dir, 'environment.txt'))
+    environment = read(job_dir, 'environment.txt')
+    pinned = re.search(r' cpu=(\d+)', environment)
     if not pinned:
         raise MalformedRecord(name, 'environment.txt', 2)
+    built = re.match(r'commit ([0-9a-f]{40})\n', environment)
     return Job(job_dir, r.id, r.mode, r.backend, r.shape, r.heap, r.rounds, r.processes, r.pricing,
                read(job_dir, 'cpu-model').strip(), read(job_dir, 'libc').strip(), statuses(job_dir, r.backend),
-               *steal(job_dir, f'cpu{pinned.group(1)}'))
+               *steal(job_dir, f'cpu{pinned.group(1)}'), built and built.group(1))
 
 
 def collections(job_dir, name):
@@ -1056,6 +1060,15 @@ class UnreadablePlan(CampaignError):
 
 
 @dataclass
+class OtherCommit(CampaignError):
+    """A hosted job whose bundle was built from a commit (environment.txt's first line; None when it names none) that is
+    not its run's (run.tsv): its readings would be counted against the wrong code (jlvm.md §7, rule 3)."""
+    job: str
+    bundle: object
+    run: str
+
+
+@dataclass
 class RepeatedRun(CampaignError):
     """Two run directories that record one hosted run: its readings would count as two runs'."""
     run_id: int
@@ -1117,8 +1130,9 @@ class UnwritableOutput(CampaignError):
 
 
 # the decision table's columns, each header once (a reader keys a row by its headers)
-DECISIONS = (('run directory', 'hosting', 'run', 'attempt', 'commit', 'job', 'backend', 'heap', 'libc', 'cpu', 'process', 'pricing', 'case', 'group', 'identity', 'gas',
-              'charge', 'gas/charge', 'unpriced', 'interval', 'cross', 'rounds', 'accepted')
+DECISIONS = (('run directory', 'hosting', 'run', 'attempt', 'commit', 'job', 'backend', 'heap', 'libc', 'cpu', 'process',
+              'pricing', 'case', 'group', 'identity', 'gas', 'charge', 'gas/charge', 'unpriced', 'interval', 'cross', 'rounds',
+              'accepted')
              + tuple(f'rejected {r.value}' for r in ratios.Rejection)
              + ('baseline share', 'probe share', 'collection share')
              + tuple(f'condition {c.value}' for c in ratios.Condition) + ('converged',))
@@ -1226,8 +1240,9 @@ def decision_row(run, origin, j, process, checked, case_identity, anchor, result
         reading = [gas, charge, gas / charge if charge > 0 else math.inf, None, result['half'], result['cross']]
     failed = ratios.conditions(result)
     probe = (rejected[ratios.Rejection.MIGRATION] + rejected[ratios.Rejection.PROBE]) / rounds
-    return ([run.path, origin.hosting, origin.run, origin.attempt, origin.commit, j.id, j.backend, j.heap, j.libc, j.cpu, process.render(), j.pricing, checked.case.name,
-             checked.case.group, case_identity.hex] + reading + [rounds, result['accepted']]
+    return ([run.path, origin.hosting, origin.run, origin.attempt, origin.commit, j.id, j.backend, j.heap, j.libc, j.cpu,
+             process.render(), j.pricing, checked.case.name, checked.case.group, case_identity.hex] + reading +
+            [rounds, result['accepted']]
             + [rejected[r] for r in ratios.Rejection] + [result['baseline_share'], probe, result['collection_share']]
             + [Verdict.FAIL if c in failed else Verdict.PASS for c in ratios.Condition]
             + [Convergence.UNCONVERGED if failed else Convergence.CONVERGED])
@@ -1419,13 +1434,14 @@ def run_decisions(run, jobs, run_provenance):
     rows, seen = [], []
     gaps = [Gap(run.path, name, job_id, None, None, Missing.DUPLICATE_JOB if ids[job_id] > 1 else Missing.UNREAD_JOB,
                 error) for name, job_id, error in jobs.unread]
-    shapes_measured = {spec.shape for _, _, _, spec in readable if spec.mode == plan.Mode.MEASURE}
     for name, d, names, spec in readable:
         if ids[spec.id] > 1:
             gaps.append(Gap(run.path, name, spec.id, None, None, Missing.DUPLICATE_JOB))
             continue
         try:
             j = job(d, spec=spec)
+            if run_provenance.hosting == Hosting.HOSTED and j.commit != run_provenance.commit:
+                raise OtherCommit(name, j.commit, run_provenance.commit)
         except CampaignError as error:
             gaps.append(Gap(run.path, name, spec.id, None, None, Missing.UNREAD_JOB, detached(error)))
             continue
@@ -1433,8 +1449,8 @@ def run_decisions(run, jobs, run_provenance):
         rows, gaps, seen = rows + r, gaps + g, seen + s
     gaps += [Gap(run.path, None, job_id, None, None, Missing.NO_JOB) for job_id in run_provenance.planned or ()
              if job_id not in ids]
-    excluded = [[run.path, shape.render(), e.case.name, why]
-                for shape in sorted(shapes_measured, key=lambda s: s.render()) for e, why in shape.excluded()]
+    # the shapes of its jobs read and, in a hosted run, of every planned measuring job, read or not (as the summary's)
+    excluded = [[run.path] + e for e in excluded_rows([spec for _, _, _, spec in readable], run_provenance.planned)]
     return rows, gaps, excluded, seen
 
 
@@ -1492,9 +1508,10 @@ def decided(paths, excuses=()):
             if run_provenance.run in hosted:
                 raise RepeatedRun(run_provenance.run, hosted[run_provenance.run], run.path)
             hosted[run_provenance.run] = run.path
+    found = [run_jobs(listed, run_provenance) for listed, run_provenance in zip(listings, provenances)]
     rows, gaps, excluded, seen = [], [], [], []
-    for run, listed, run_provenance in zip(runs, listings, provenances):
-        r, g, x, s = run_decisions(run, run_jobs(listed, run_provenance), run_provenance)
+    for run, jobs, run_provenance in zip(runs, found, provenances):
+        r, g, x, s = run_decisions(run, jobs, run_provenance)
         rows, gaps, excluded, seen = rows + r, gaps + g, excluded + x, seen + s
     unused = tuple(e for e in excuses if not any(e.covers(g) for g in gaps))
     if unused:
@@ -1530,11 +1547,15 @@ def decisions(out, paths, excuses=()):
     no directory, is refused before any run is read."""
     if os.path.lexists(out):
         raise OutputExists(out)
-    above = os.path.dirname(os.path.abspath(out))
-    while not os.path.lexists(above):
-        above = os.path.dirname(above)
-    if not os.path.isdir(above):
-        raise UnwritableOutput(out) from NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), above)
+    # each of its ancestors as given, unnormalised, in the order the filesystem traverses them (`a/file/../b` passes
+    # through `a/file`), up to the first that does not exist
+    parts = out.split(os.sep)
+    for i in range(1, len(parts)):
+        above = os.sep.join(parts[:i]) or os.sep
+        if not os.path.lexists(above):
+            break
+        if not os.path.isdir(above):
+            raise UnwritableOutput(out) from NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), above)
     d = decided(paths, excuses)
     tables = (('decisions.tsv', DECISIONS, d.rows), ('gaps.tsv', GAPS, [gap_cells(g, s) for g, s in d.gaps]),
               ('excluded.tsv', EXCLUSIONS, d.excluded), ('identities.tsv', IDENTITIES, d.identities))
@@ -2503,7 +2524,8 @@ def decisions_selftest(root, write, suite, names):
     assert twins.rows == [] and twins.gaps == [
         (Gap(run_h, 'q', twin_id, None, None, Missing.DUPLICATE_JOB, MalformedRecord('q', 'job.json', 1)), Standing.OPEN),
         (Gap(run_h, 'p', twin_id, None, None, Missing.DUPLICATE_JOB), Standing.OPEN)], twins.gaps
-    assert isinstance(twins.gaps[0][0].cause.__cause__, shapes.ShapeError), repr(twins.gaps[0][0].cause.__cause__)
+    kept = twins.gaps[0][0].cause.__cause__
+    assert kept == shapes.Malformed('suite:typo') and type(kept.__cause__) is ValueError, (repr(kept), repr(kept.__cause__))
     assert sorted(opened) == [os.path.join(run_h, 'p', 'job.json'), os.path.join(run_h, 'q', 'job.json')], opened
     # a job's directory named job.json is a job's directory like any other (here one that records nothing)
     run_d = os.path.realpath(os.path.join(root, 'run-d'))
@@ -2545,6 +2567,16 @@ def decisions_selftest(root, write, suite, names):
             raise AssertionError('an output under a file must be refused')
     finally:
         os.scandir, builtins.open = real_scandir, real_open
+    # so is one whose path as given passes through a file, though it normalises to none (`done/../prices`), before any run
+    # is resolved
+    through = os.path.join(run_a, 'done', '..', 'prices')
+    try:
+        decisions(through, [os.path.join(root, 'absent')])
+    except UnwritableOutput as error:
+        assert error == UnwritableOutput(through) and type(error.__cause__) is NotADirectoryError and \
+            error.__cause__.filename == os.path.join(run_a, 'done'), repr(error.__cause__)
+    else:
+        raise AssertionError('an output through a file must be refused')
     # an output whose ancestors are missing directories is made, with them
     with contextlib.redirect_stdout(io.StringIO()):
         assert decisions(os.path.join(root, 'made', 'deeper', 'out'), [run_b]) == 0
@@ -2606,12 +2638,13 @@ def decisions_selftest(root, write, suite, names):
     def recorded_run(run_id, attempt, at=commit):
         return f'run\tattempt\tcommit\n{run_id}\t{attempt}\t{at}\n'
 
-    def hosted(run_dir, run_id, entries, text=plan_text):
+    def hosted(run_dir, run_id, entries, text=plan_text, built=f'commit {commit}\n'):
         """A hosted run's job directories, as `gh run download` leaves them: one `gas-<id>` per (planned entry, attempt),
-        each job's job.json its entry."""
+        each job's job.json its entry, its environment.txt opening with its bundle's commit (`built`), as job.sh's."""
         for entry, attempt in entries:
-            mapped(os.path.join(run_dir, f"gas-{entry['id']}"), entry, {'jvm-1.tsv': priced, 'run.tsv': recorded_run(run_id, attempt),
-                                                                       'plan.json': text}, ok + (('jvm-1', 0),))
+            mapped(os.path.join(run_dir, f"gas-{entry['id']}"), entry,
+                   {'jvm-1.tsv': priced, 'run.tsv': recorded_run(run_id, attempt), 'plan.json': text,
+                    'environment.txt': built + 'job x cpu=0\n'}, ok + (('jvm-1', 0),))
         return os.path.realpath(run_dir)
     # run 101 ran its plan's first two jobs, the second in a re-run's attempt, and uploaded nothing for its third; run 202
     # ran a one-job plan; run 303 holds a job whose record differs from its planned entry (its heap) and one its plan
@@ -2632,10 +2665,12 @@ def decisions_selftest(root, write, suite, names):
     assert listed == [h1, h2, h3] + [os.path.join(r, d) for r in (h1, h2, h3) for d in jobs_of[r]], listed
     provenance_reads = [os.path.join(r, d, f) for r in (h1, h2, h3) for d in jobs_of[r] for f in ('run.tsv', 'plan.json')]
     # each job's run.tsv and plan.json once, then its job.json once, and only then a confirmed job's other records
-    job_reads = [os.path.join(r, d, 'job.json') for r in (h1, h2, h3) for d in jobs_of[r]] + \
-        [os.path.join(r, d, f) for r in (h1, h2) for d in jobs_of[r] for f in checked[1:] + ('jvm-1.tsv',)]
+    specs_read = [os.path.join(r, d, 'job.json') for r in (h1, h2, h3) for d in jobs_of[r]]
+    job_reads = specs_read + [os.path.join(r, d, f) for r in (h1, h2) for d in jobs_of[r] for f in checked[1:] + ('jvm-1.tsv',)]
     assert Counter(opened) == Counter(provenance_reads + job_reads), sorted((Counter(opened) - Counter(provenance_reads)).items())
     assert set(opened[:len(provenance_reads)]) == set(provenance_reads), opened
+    # every run's job.json, read or refused, before any other job record of any run
+    assert len(specs_read) == 5 and set(opened[len(provenance_reads):len(provenance_reads) + 5]) == set(specs_read), opened
     hosted_rows = [dict(zip(DECISIONS, r)) for r in got.rows]
     assert [(r['run directory'], r['hosting'], r['run'], r['attempt'], r['commit'], r['job'], r['case']) for r in hosted_rows] == [
         (run, Hosting.HOSTED, run_id, attempt, commit, entry['id'], name)
@@ -2656,6 +2691,23 @@ def decisions_selftest(root, write, suite, names):
         assert error == MalformedExcuse(('process', h1, planned[2]['id'], 'jvm-1', 'no-job')) and error.__cause__ is None, error
     else:
         raise AssertionError('a planned job that no job.json records is no process\'s gap')
+    # a hosted job whose bundle was built from another commit than its run's, or names none, is not read past its records;
+    # a hosted run's exclusions are its plan's, so a planned shape no artifact holds still lists its exclusion
+    h4 = hosted(os.path.join(root, 'hosted-4'), 404, [(planned[0], 1)], built='commit ' + 'f' * 40 + '\n')
+    hosted(h4, 404, [(planned[1], 1)], built=f'uname\ncommit {commit}\n')  # its first line names none
+    two_suites = json.dumps(dict(suites=[dict(campaign['suites'][0], suites=['map-bound', 'bindings'], jobs=1)]))
+    both = plan.matrix(json.loads(two_suites))
+    assert [p['id'] for p in both] == ['001-measure-jvm-suite-map-bound-h4-j1', '002-measure-jvm-suite-bindings-h4-j1'], both
+    h5 = hosted(os.path.join(root, 'hosted-5'), 505, [(both[0], 1)], two_suites)
+    other = decided([h4, h5])
+    assert len(other.rows) == len(names) and {r[0] for r in other.rows} == {h5}, other.rows
+    assert other.gaps == [(Gap(h4, f"gas-{planned[0]['id']}", planned[0]['id'], None, None, Missing.UNREAD_JOB,
+                               OtherCommit(f"gas-{planned[0]['id']}", 'f' * 40, commit)), Standing.OPEN),
+                          (Gap(h4, f"gas-{planned[1]['id']}", planned[1]['id'], None, None, Missing.UNREAD_JOB,
+                               OtherCommit(f"gas-{planned[1]['id']}", None, commit)), Standing.OPEN),
+                          (Gap(h4, None, planned[2]['id'], None, None, Missing.NO_JOB), Standing.OPEN),
+                          (Gap(h5, None, both[1]['id'], None, None, Missing.NO_JOB), Standing.OPEN)], other.gaps
+    assert other.excluded == [[h5, 'suite-bindings', 'let: one binding', shapes.Unmeasurable.NONPOSITIVE_NET]], other.excluded
     # as written: a hosted row's run, attempt and commit, a local row's none
     out_h = os.path.join(root, 'out-hosted')
     with contextlib.redirect_stdout(io.StringIO()):

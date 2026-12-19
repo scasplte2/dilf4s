@@ -306,16 +306,17 @@ process has a row with its reason (`unpriced`) and no reading: it neither trigge
 whether it passes all.
 
 `<out>/gaps.tsv` reconciles each run with its plan. A hosted run's plan is its `plan.json`: each job's job.json must be
-its planned entry, or the job is not read past it, and each planned job that no job.json records is a gap (`no-job`: the
-job uploaded no artifact, or its directory's job.json cannot be read, which is that directory's gap too). A local run's
-plan is what its jobs' records carry. In either: a job whose records cannot be read or whose id another directory
-records too, a planned process without a complete file or whose file is refused, a process file its job does not plan, a
-job whose cases file holds no digests, and a case of a `required` job a confirmed process does not price, each with its
-typed reason and cause. The command exits 1 while any gap is open. Investigate each; one may be excused only by naming
-it (`--excuse job <run directory> <job> <missing>`, `--excuse process <run directory> <job> <process> <missing>` or
-`--excuse case <run directory> <job> <process> <case>`; an `unread-job` gap's job is its directory, any other's its id),
-and an excuse that names no gap is refused. A local job's cases file holds the cases' texts: digest it first (`shape.py
---digest`), as the workflow does.
+its planned entry, and its bundle (environment.txt's first line) built from its run's commit, or the job is not read
+past it, and each planned job that no job.json records is a gap (`no-job`: the job uploaded no artifact, or its
+directory's job.json cannot be read, which is that directory's gap too). A local run's plan is what its jobs' records
+carry. In either: a job whose records cannot be read or whose id another directory records too, a planned process
+without a complete file or whose file is refused, a process file its job does not plan, a job whose cases file holds no
+digests, and a case of a `required` job a confirmed process does not price, each with its typed reason and cause. The
+command exits 1 while any gap is open. Investigate each; one may be excused only by naming it (`--excuse job <run
+directory> <job> <missing>`, `--excuse process <run directory> <job> <process> <missing>` or `--excuse case <run
+directory> <job> <process> <case>`; an `unread-job` gap's job is its directory, any other's its id), and an excuse that
+names no gap is refused. A local job's cases file holds the cases' texts: digest it first (`shape.py --digest`), as the
+workflow does.
 
 Then, case by case (one identity), over the hosted rows (`hosting` hosted) of every run given, each backend's rows of
 the case decide on their own whether it rises (rule 1):
@@ -331,5 +332,6 @@ either backend in every run of the code it prices (each row's `commit` is its ru
 rounded up. A backend's unconverged readings that triggered nothing still bound the raise. Which coefficient of the
 charge rises is a fitting choice made against the rate's other cases and their highest readings, and a new unit or a
 split is rule 5's lowering, never a raise. Rule 1's exception stands: the result's chains of nested arrays raise neither
-`resultNode` nor `resultByte`. A case `shape.py` excludes (`excluded.tsv`) is never timed, so it has no row and decides
+`resultNode` nor `resultByte`. A case `shape.py` excludes (`excluded.tsv`: those of each shape the run's jobs measure,
+and in a hosted run those of every planned measuring job's, read or not) is never timed, so it has no row and decides
 nothing.
