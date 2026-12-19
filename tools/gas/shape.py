@@ -975,15 +975,19 @@ def selftest():
                 ('dedup:int:065536:permuted:unique', Malformed('dedup:int:065536:permuted:unique')),
                 ('dedup:int:16777216:permuted:unique', CountRange(16777216)),
                 ('dedup:int:104729:permuted:unique', NonBijective(104729)),
-                ('dedup:float:5:permuted:unique', Malformed('dedup:float:5:permuted:unique')),
-                ('suite:io', Malformed('suite:io')), ('suite:io-decode:x', Malformed('suite:io-decode:x')),
-                ('suite:rest', Malformed('suite:rest')), ('rest:1', Malformed('rest:1')), ('REST', Malformed('REST')),
+                ('dedup:float:5:permuted:unique', Malformed('dedup:float:5:permuted:unique'), ValueError),
+                ('suite:io', Malformed('suite:io'), ValueError), ('suite:io-decode:x', Malformed('suite:io-decode:x')),
+                ('suite:rest', Malformed('suite:rest'), ValueError),
+                ('rest:1', Malformed('rest:1')), ('REST', Malformed('REST')),
                 ('', Malformed('')), (None, Malformed('None'))]
-    for token, expected in refusals:
+    # each refusal with its retained cause: the enum parse it came from, or none
+    for token, expected, *cause in refusals:
         try:
             parse(token)
         except ShapeError as error:
             assert error == expected, f'{error!r} != {expected!r}'
+            assert (type(error.__cause__) is cause[0]) if cause else error.__cause__ is None, \
+                f'{expected!r}: cause {error.__cause__!r}'
         else:
             raise AssertionError(f'expected {expected!r}')
     assert row(parse('dedup:int:5:repeated:unique')) == (

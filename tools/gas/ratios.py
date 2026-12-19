@@ -799,11 +799,11 @@ def load(path):
             if declared is not None:
                 raise Duplicate(path, line_number, Declaration.BACKEND)
             engine, declared = Engine(m.group(1)), (int(m.group(2)), int(m.group(3)))
-        elif text.startswith('# configuration '):
+        elif re.match(r'# configuration(\s|$)', text):
             if configuration is not None:
                 raise Duplicate(path, line_number, Declaration.CONFIGURATION)
-            configuration = text[len('# configuration '):].strip()
-            # a configuration line names one: a blank one is malformed, never a configuration of its own
+            configuration = text[len('# configuration'):].strip()
+            # a configuration line names one: a bare or blank one is malformed, never a configuration of its own
             if not configuration:
                 raise MalformedHeader(path, line_number)
         elif text.startswith('# protocol '):
@@ -1181,29 +1181,39 @@ def combined(runs):
     return runs[0][0], results, runs[0][2]
 
 
+# each backend's file and column label (`analyse`, `main`)
+FILE_LABEL = {Engine.JVM: 'jvm', Engine.RUST: 'rust'}
+
+
+def admitted_result(path, engine, admitted, named):
+    """One process file, loaded once: its backend, its protocol and (JVM) the configuration of every file so far,
+    appended to `named`, are checked before its rounds are priced from that reading. Only the priced results outlive the
+    call, so no file's rounds are held while the next one loads."""
+    raw = load(path)
+    if raw.engine != engine:
+        raise EngineMismatch(path, raw.engine)
+    if raw.protocol != PROTOCOL and raw.protocol not in admitted:
+        raise Unadmitted(path, raw.protocol)
+    named.append(raw.configuration)
+    if engine == Engine.JVM:
+        configured(named)
+    return measured(raw)
+
+
 def analyse(d, admitted=()):
     """Every case of both backends; files of an earlier protocol only when `admitted` names it, their cases flagged."""
     results = defaultdict(dict)
     anchors, configs, protocols = {}, {}, set()
-    for be in ('jvm', 'rust'):
+    for engine in Engine:
+        # the label names the backend's files and its columns, never what is done with them
+        be = FILE_LABEL[engine]
         # the directory is a path, not a pattern: `x[2]` reads its own files, never `x2`'s
         paths = sorted(glob.glob(f'{glob.escape(d)}/{be}-*.tsv'))
         if not paths:
             continue
-        named, runs = [], []
-        for p in paths:
-            # each file loaded once: its own declarations, and the JVM configuration of every file so far, are checked
-            # before its rounds are priced, from that one reading; only the priced results are kept
-            raw = load(p)
-            if raw.engine != {'jvm': Engine.JVM, 'rust': Engine.RUST}[be]:
-                raise EngineMismatch(p, raw.engine)
-            if raw.protocol != PROTOCOL and raw.protocol not in admitted:
-                raise Unadmitted(p, raw.protocol)
-            named.append(raw.configuration)
-            if be == 'jvm':
-                configured(named)
-            runs.append(measured(raw))
-        if be == 'jvm':
+        named = []
+        runs = [admitted_result(p, engine, admitted, named) for p in paths]
+        if engine == Engine.JVM:
             configs[be] = configured(named)
         anchors[be], per_case, protocol = combined(runs)
         protocols.add(protocol)
@@ -1223,7 +1233,7 @@ def analyse(d, admitted=()):
 def main(d, filt='', admitted=()):
     anchors, configs, results = analyse(d, admitted)
     cols = ['name', 'group', 'charged']
-    for be in ('jvm', 'rust'):
+    for be in FILE_LABEL.values():
         cols += [f'{be}_gas', f'{be}_ci%', f'{be}_agree%', f'{be}_cross%', f'{be}_clusters', f'{be}_rej/acc', f'{be}_us',
                  f'{be}_2nd', f'{be}_near', f'{be}_rej_m/p/b/c', f'{be}_settle%', f'{be}_gc_a/x/r']
     cols += ['worst', 'worst/charged', 'flags']
@@ -1238,7 +1248,7 @@ def main(d, filt='', admitted=()):
             continue
         row = [meta['name'], meta['group'], str(meta['charged'])]
         worst, flags = None, []
-        for be in ('jvm', 'rust'):
+        for be in FILE_LABEL.values():
             x = e.get(be)
             if not x:
                 row += ['-'] * 12
@@ -2034,19 +2044,50 @@ def selftest():
             here.update(real)
         assert calls == [('load', once), ('measured', once)], calls
         assert configs == {'jvm': '-Xms4g'} and results['2']['jvm']['ratio'] is not None, (configs, results)
-        # a blank configuration line is refused where it stands, never read as a configuration named ''
-        os.mkdir(f'{d}/blank')
-        blank_text = late.replace('# configuration -Xms4g\n', '# configuration \n', 1)
-        blank = f'{d}/blank/jvm-1.tsv'
-        with open(blank, 'w') as f:
-            f.write(blank_text)
-        at = blank_text.split('\n').index('# configuration ') + 1
+        # a bare or blank configuration line is refused where it stands, never read as a configuration named '', nor
+        # passed over as a comment
+        for k, spelling in enumerate(('# configuration ', '# configuration', '# configuration \t ')):
+            os.mkdir(f'{d}/blank{k}')
+            blank_text = late.replace('# configuration -Xms4g\n', spelling + '\n', 1)
+            blank = f'{d}/blank{k}/jvm-1.tsv'
+            with open(blank, 'w') as f:
+                f.write(blank_text)
+            at = blank_text.split('\n').index(spelling) + 1
+            try:
+                analyse(f'{d}/blank{k}')
+            except MalformedHeader as error:
+                assert error == MalformedHeader(blank, at), (spelling, repr(error))
+            else:
+                raise AssertionError(f'{spelling!r}: expected a blank configuration to be refused')
+        # nor is a bare one before a named one read as a comment: the second is a duplicate's place, the first malformed
+        os.mkdir(f'{d}/bare-first')
+        bare_first = f'{d}/bare-first/jvm-1.tsv'
+        with open(bare_first, 'w') as f:
+            f.write('# configuration\n' + late)
         try:
-            analyse(f'{d}/blank')
+            analyse(f'{d}/bare-first')
         except MalformedHeader as error:
-            assert error == MalformedHeader(blank, at), repr(error)
+            assert error == MalformedHeader(bare_first, 1), repr(error)
         else:
-            raise AssertionError('expected a blank configuration to be refused')
+            raise AssertionError('expected a bare configuration line to be refused')
+        # no process's rounds are held while the next file loads: two files, the first's Raw gone by the second load
+        import weakref
+        os.mkdir(f'{d}/two')
+        for i in (1, 2):
+            with open(f'{d}/two/jvm-{i}.tsv', 'w') as f:
+                f.write(late)
+        held, alive = [], []
+        def tracked(p):
+            alive.append([r() is not None for r in held])
+            raw = real['load'](p)
+            held.append(weakref.ref(raw))
+            return raw
+        here.update(load=tracked)
+        try:
+            analyse(f'{d}/two')
+        finally:
+            here.update(real)
+        assert alive == [[], [False]], alive
     # one process's conditions of convergence: each failing one by itself, at its bound and past it, then all at once
     settled = WarmUp(Settling.SETTLED, 16384, 21 * 10 ** 9, 180000)
     priced = dict(ratio=2.0, half=CONVERGED, cross=CONVERGED, baseline_share=SHARE, collection_share=SHARE,

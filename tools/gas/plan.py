@@ -320,15 +320,15 @@ def selftest():
         (dict(measure=[dict(group, kinds=['prefix'], counts=[16242])]), InvalidField(0, 'counts')),
         (dict(measure=[dict(group, counts=[4194305])]), InvalidField(0, 'counts')),
         (dict(measure=[dict(group, counts=[104729])]), InvalidField(0, 'counts')),
-        (dict(measure=[dict(group, orders=['sorted'])]), InvalidField(0, 'orders')),
+        (dict(measure=[dict(group, orders=['sorted'])]), InvalidField(0, 'orders'), ValueError),
         (dict(measure=[dict(group, rounds=0)]), InvalidField(0, 'rounds')),
         (dict(measure=[dict(group, heap=True)]), InvalidField(0, 'heap')),
-        (dict(measure=[dict(group, runner='macos-latest')]), InvalidField(0, 'runner')),
-        (dict(measure=[dict(group, pricing='optional')]), InvalidField(0, 'pricing')),
-        (dict(suites=[dict(named, pricing=None)]), InvalidField(0, 'pricing')),
+        (dict(measure=[dict(group, runner='macos-latest')]), InvalidField(0, 'runner'), ValueError),
+        (dict(measure=[dict(group, pricing='optional')]), InvalidField(0, 'pricing'), ValueError),
+        (dict(suites=[dict(named, pricing=None)]), InvalidField(0, 'pricing'), ValueError),
         # a scalar field is refused before the group's collections are read
-        (dict(suites=[dict(named, pricing='optional', suites=[None])]), InvalidField(0, 'pricing')),
-        (dict(measure=[dict(group, pricing='optional', kinds=[None])]), InvalidField(0, 'pricing')),
+        (dict(suites=[dict(named, pricing='optional', suites=[None])]), InvalidField(0, 'pricing'), ValueError),
+        (dict(measure=[dict(group, pricing='optional', kinds=[None])]), InvalidField(0, 'pricing'), ValueError),
         # a capacity group takes no pricing, refused before any of its values is read
         (dict(capacity=[dict(kinds=['int'], counts=[5], orders=['permuted'], ops=['unique'], heaps=[4],
                              pricing='indicative')]), UnknownField(0, 'pricing')),
@@ -345,10 +345,10 @@ def selftest():
         (dict(measure=[None]), InvalidField(-1, 'plan')),
         (dict(measure=None), InvalidField(-1, 'plan')),
         (dict(measure={}), InvalidField(-1, 'plan')),
-        (dict(suites=[dict(named, suites=['io'])]), InvalidField(0, 'suites')),
+        (dict(suites=[dict(named, suites=['io'])]), InvalidField(0, 'suites'), ValueError),
         (dict(suites=[dict(named, suites=[])]), InvalidField(0, 'suites')),
         (dict(suites=[dict(named, suites=['io'], rounds=0)]), InvalidField(0, 'rounds')),
-        (dict(measure=[group], suites=[dict(named, backends=['go'])]), InvalidField(1, 'backends')),
+        (dict(measure=[group], suites=[dict(named, backends=['go'])]), InvalidField(1, 'backends'), ValueError),
         (dict(suites=[named], capacity=[dict(kinds=['int'], counts=[5], orders=['permuted'], ops=['unique'], heaps=[])]),
          InvalidField(1, 'heaps')),
         (dict(suites=None), InvalidField(-1, 'plan')),
@@ -364,8 +364,8 @@ def selftest():
         (dict(suites=[dict(named, suites=['trim'], backends=['jvm'], jobs=64)] * 3, rest=[dict(rest, jobs=33)]),
          TooManyJobs(258)),
         (dict(rest=[dict(rest, rounds=0)]), InvalidField(0, 'rounds')),
-        (dict(rest=[dict(rest, backends=['go'])]), InvalidField(0, 'backends')),
-        (dict(rest=[dict(rest, pricing='optional')]), InvalidField(0, 'pricing')),
+        (dict(rest=[dict(rest, backends=['go'])]), InvalidField(0, 'backends'), ValueError),
+        (dict(rest=[dict(rest, pricing='optional')]), InvalidField(0, 'pricing'), ValueError),
         (dict(rest=[dict(rest, heap=None)]), InvalidField(0, 'heap')),
         (dict(suites=[named], rest=[dict(rest, jobs=0)]), InvalidField(1, 'jobs')),
         (dict(rest=None), InvalidField(-1, 'plan')),
@@ -393,11 +393,14 @@ def selftest():
         (dict(suites=[dict(named, **{'max-parallel': 2})]), UnknownField(0, 'max-parallel')),
         (dict(suites=[dict(named, **{'y' * 100: 1})]), UnknownField(0, 'y' * 64)),
     ]
-    for plan, expected in refusals:
+    # each refusal with its retained cause: the parse error it came from, or none
+    for plan, expected, *cause in refusals:
         try:
             matrix(plan)
         except PlanError as error:
             assert error == expected, f'{error!r} != {expected!r}'
+            assert (type(error.__cause__) is cause[0]) if cause else error.__cause__ is None, \
+                f'{expected!r}: cause {error.__cause__!r}'
         else:
             raise AssertionError(f'expected {expected!r}')
     print('selftest ok')
