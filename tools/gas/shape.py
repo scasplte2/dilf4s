@@ -20,10 +20,14 @@ each the file that group's hosted job times (`lines`), in `<out dir>/<group>/cas
 line. With a filter, `|`-separated substrings (the Rust harness's), each group's file holds only the cases whose names
 contain one, and a group with none is left out; a filter no timed case's name meets is refused (`NoMatchingCases`).
 
+`--digest` rewrites a job's cases file as a hosted job uploads it (`digested`): each case's program, baseline and data
+become their SHA-256, its name, group, adjustment and work kept, so the campaign's summary holds no job's texts.
+
 usage: shape.py <all cases> <out cases> <shape> | shape.py --outcomes <shape> | shape.py --verify <all cases> |
-  shape.py --partition <all cases> <out dir> [substrings] | shape.py --selftest
+  shape.py --partition <all cases> <out dir> [substrings] | shape.py --digest <cases> | shape.py --selftest
 """
 import enum
+import hashlib
 import json
 import os
 import sys
@@ -873,6 +877,24 @@ def outcomes(shape):
     return [e.outcome for e in UNITS + tuple(shape.expected())]
 
 
+# a cases line's program, baseline and data: the fields `digested` replaces, which the bundle's export holds
+DIGESTED = (3, 4, 5)
+
+
+def digested(cases):
+    """A cases file's lines with each line's program, baseline and data (`DIGESTED`) replaced by `sha256:` and the
+    SHA-256 of its UTF-8, its name, group, adjustment and work kept: the file a hosted job uploads. The summary reads
+    only those (`campaign.case_line`), and a `rest` job's data alone is 228 MB, so 128 jobs' would not fit its runner. A
+    line that is not a case (`identity`) is refused (`MalformedLine`)."""
+    out = []
+    for line in cases:
+        if identity(line) is None:
+            raise MalformedLine(line.split('\t', 1)[0][:64])
+        out.append('\t'.join('sha256:' + hashlib.sha256(x.encode('utf-8')).hexdigest() if i in DIGESTED else x
+                             for i, x in enumerate(line.split('\t'))))
+    return out
+
+
 def verify(all_cases):
     """The export, cheap checks first: its anchor and reference; every line after them a case (`MalformedLine`); every
     suite's cases, excluded ones included, and `REST`'s resolved in it; every case it holds of a Merkle or trie
@@ -1339,6 +1361,26 @@ def selftest():
     assert [e.case.work for e in SUITES[Suite.IO_EXPONENT]] == [Work.PARSE_PROGRAM] * 5 + [Work.PARSE_DATA]
     assert Dedup(Kind.INT, 5, Order.PERMUTED, Operation.INTERSECT).expected() == [
         Expected(Case('dedup/int-5-permuted-intersect', 'intersect', Work.EVALUATE), Outcome.OK)]
+    # a hosted job's uploaded cases file: its texts as their SHA-256, every other field as it was
+    assert digested(['n\tg\t-3\tp\tb\tnull\tparse-data']) == [
+        'n\tg\t-3\tsha256:148de9c5a7a44d19e56cd9ae1a554bf67847afb0c58f6e12fa29ac7ddfca9940'
+        '\tsha256:3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d'
+        '\tsha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b\tparse-data']
+    assert [identity(x) for x in digested([line(last)])] == [last]
+    for bad in (line(last).rsplit('\t', 1)[0], line(last).rsplit('\t', 1)[0] + '\tencode'):
+        try:
+            digested([line(last), bad])
+        except MalformedLine as error:
+            assert error == MalformedLine(last.name[:64]), error
+        else:
+            raise AssertionError('a line that is not a case must be refused')
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'cases.tsv')
+        with open(path, 'w', encoding='utf-8', newline='') as f:
+            f.write(line(last) + '\n' + 'n\tg\t0\tp\tb\tnull\tevaluate\n')
+        main(['--digest', path])
+        assert read_lines(path) == digested([line(last), 'n\tg\t0\tp\tb\tnull\tevaluate']), read_lines(path)
     print('selftest ok')
 
 
@@ -1362,6 +1404,12 @@ def main(args):
                 with open(os.path.join(args[2], group.value, 'cases.tsv'), 'w', encoding='utf-8', newline='') as f:
                     f.write(''.join(line + '\n' for line in out))
             print(''.join(group.value + '\n' for group, _ in groups), end='')
+            return
+        if len(args) == 2 and args[0] == '--digest':
+            out = digested(read_lines(args[1]))
+            with open(args[1] + '.digest', 'w', encoding='utf-8', newline='') as f:
+                f.write(''.join(line + '\n' for line in out))
+            os.replace(args[1] + '.digest', args[1])
             return
         if len(args) != 3:
             sys.exit(__doc__.split('usage: ')[1])

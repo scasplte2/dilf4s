@@ -120,7 +120,8 @@ round is accepted, and a tie would be a nonpositive cost). The JVM can price tha
 varying keys do not, so it is excluded there too. A job never times an excluded case: its cases file holds the suite's
 other cases, in order, so `ratios.py` never reads one and no round is dropped to price it. `campaign.py --confirm`
 lists each excluded case as excused with its reason, refuses a process file that holds one (`Unconfirmed.CASES`), and
-still fails on any other case without an accepted round; the summary lists them in its `excluded` table and never
+under `required` still fails on any other case without an accepted round (`indicative` lists it as excused); the
+summary lists them in its `excluded` table and never
 prices one. `calibrate.sh` times the same files.
 
 A case's seventh field names the work it times (`GasCases.Work`): an evaluation (`evaluate`), or a node's work on an
@@ -227,8 +228,10 @@ process fails a condition of `ratios.py`'s `conditions`: every process has an ac
 its cross-check are within ±5%; its baselines disagree in at most 5% of all its rounds, and a collection runs outside
 the case's program batches in at most 5%, each share counted whatever else rejected those rounds; its clean levels are
 verified and above its rounds' level by at most 5% of the unit's cost; and its warm-up settled. Otherwise it is flagged
-`unconverged`, with the flag of each condition it fails. A one-process exploratory result is not a completed
-calibration. Nonpositive or nonfinite timings, and a nonpositive
+`unconverged`, with the flag of each failed condition that has one (`no-accepted`, `baseline`, `collections`, `clean`,
+`warm-up`). An interval or cross-check beyond ±5% has no flag of its own: a row flagged `unconverged` and nothing
+else failed one, and its interval and cross-check columns show which. A one-process exploratory result is not a
+completed calibration. Nonpositive or nonfinite timings, and a nonpositive
 cost in an accepted round, fail analysis explicitly: preserve the failed run and investigate its baseline and
 measurement conditions before collecting a replacement. Do not drop those rounds to produce a price. Compare sorted,
 reversed and permuted inputs, and separately assess duplicate-heavy inputs before setting prices.

@@ -133,6 +133,20 @@ class MalformedRecord(CampaignError):
 
 
 @dataclass
+class UnreadableRecord(CampaignError):
+    """A job's record that cannot be read as the UTF-8 its writer writes; its cause (the decoding or I/O error) kept."""
+    job: str
+    record: str
+
+
+def unreadable(job_dir, record, cause):
+    """An `UnreadableRecord` with its cause, for a refusal returned rather than raised."""
+    error = UnreadableRecord(os.path.basename(job_dir), record)
+    error.__cause__ = cause
+    return error
+
+
+@dataclass
 class HeapMismatch(ratios.AnalysisError):
     """A JVM process file whose configuration names another heap than its job's."""
     path: str
@@ -177,8 +191,19 @@ def read(job_dir, name):
     path = os.path.join(job_dir, name)
     if not os.path.exists(path):
         raise MissingRecord(os.path.basename(job_dir), name)
-    with open(path) as f:
-        return f.read()
+    try:
+        with open(path, encoding='utf-8') as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError) as error:
+        raise UnreadableRecord(os.path.basename(job_dir), name) from error
+
+
+def record_lines(job_dir, name):
+    """A cases file or check log's lines (`shapes.read_lines`), or `UnreadableRecord`."""
+    try:
+        return shapes.read_lines(os.path.join(job_dir, name))
+    except (OSError, UnicodeDecodeError) as error:
+        raise UnreadableRecord(os.path.basename(job_dir), name) from error
 
 
 def statuses(job_dir, backend):
@@ -270,18 +295,20 @@ def job(job_dir, planned=None):
                read(job_dir, 'libc').strip(), statuses(job_dir, backend), *steal(job_dir, f'cpu{pinned.group(1)}'))
 
 
-def collections(gc_log):
-    """(full collections, their total pause in ms, young collections) in a -Xlog:gc file."""
+def collections(job_dir, name):
+    """(full collections, their total pause in ms, young collections) in a job's -Xlog:gc file, or
+    `UnreadableRecord`."""
     full = young = 0
     pause = 0.0
-    if os.path.exists(gc_log):
-        for line in open(gc_log):
-            m = re.search(r'Pause (Full|Young).* ([\d.]+)ms$', line.rstrip())
-            if m and m.group(1) == 'Full':
-                full += 1
-                pause += float(m.group(2))
-            elif m:
-                young += 1
+    if not os.path.exists(os.path.join(job_dir, name)):
+        return full, pause, young
+    for line in read(job_dir, name).splitlines():
+        m = re.search(r'Pause (Full|Young).* ([\d.]+)ms$', line.rstrip())
+        if m and m.group(1) == 'Full':
+            full += 1
+            pause += float(m.group(2))
+        elif m:
+            young += 1
     return full, pause, young
 
 
@@ -363,11 +390,11 @@ def check_rows(j):
     """The check's exact rows, one `Checked` per case of `cases.tsv` in order, each case with the outcome its row printed,
     or None unless the check exited 0 with exactly one row per case, in its order, each an outcome (`ok` or `false`; an
     evaluation's error is none a job vouches for), and every case line is well formed."""
-    log, cases = os.path.join(j.path, f'{j.backend.value}-check.log'), os.path.join(j.path, 'cases.tsv')
-    if j.statuses.get(CHECK, (1, 0))[0] != 0 or not os.path.exists(log) or not os.path.exists(cases):
+    log, cases = f'{j.backend.value}-check.log', 'cases.tsv'
+    if j.statuses.get(CHECK, (1, 0))[0] != 0 or not all(os.path.exists(os.path.join(j.path, r)) for r in (log, cases)):
         return None
-    named = [case_line(line) for line in shapes.read_lines(cases)]
-    rows = [line.split('\t') for line in shapes.read_lines(log)]
+    named = [case_line(line) for line in record_lines(j.path, cases)]
+    rows = [line.split('\t') for line in record_lines(j.path, log)]
     outcomes = {o.value: o for o in shapes.Outcome}
     if None in named or len(rows) != len(named) or any(
             len(f) != 3 or f[0] != c.name or f[2] not in outcomes or not re.fullmatch(r'-?[0-9]{1,19}', f[1])
@@ -390,7 +417,10 @@ def refusal(j, path, protocols=(ratios.PROTOCOL,)):
     if digits != str(number):
         return NotConfirmed(path, Unconfirmed.NAME)
     process = Label(Command.PROCESS, number)
-    checked = check_rows(j)
+    try:
+        checked = check_rows(j)
+    except UnreadableRecord as error:
+        return error
     if j.statuses.get(EXACT, (1, 0))[0] != 0 or checked is None:
         return NotConfirmed(path, Unconfirmed.CHECK_FAILED)
     if not 1 <= number <= j.processes:
@@ -416,6 +446,8 @@ def refusal(j, path, protocols=(ratios.PROTOCOL,)):
         raw = ratios.load(path)
     except ratios.AnalysisError as error:
         return error
+    except (OSError, UnicodeDecodeError) as error:
+        return unreadable(j.path, os.path.basename(path), error)
     if raw.protocol not in protocols:
         return NotConfirmed(path, Unconfirmed.PROTOCOL)
     if raw.engine != ENGINES[j.backend]:
@@ -567,12 +599,18 @@ def capacity_rows(jobs):
             # a capacity job's result is its check; any JVM command that exhausted its heap is a capacity result too
             if key == EXACT or not ((j.mode == plan.Mode.CAPACITY and key == CHECK) or Status.of(code) == Status.HEAP_EXHAUSTED):
                 continue
-            exact = key != CHECK or (j.statuses.get(EXACT, (1, 0))[0] == 0 and check_rows(j) is not None)
             name = key.render(j.backend)
-            full, pause, young = collections(os.path.join(j.path, f'{name}.gc'))
-            rows.append([j.shape.render(), j.heap, j.mode.value, name, j.cpu, j.libc, Status.of(code).value, code,
-                         'exact' if code == 0 and exact else 'no result', f'{seconds:.0f}', young, full, f'{pause / 1000:.1f}'])
-    return sorted(rows)
+            base = [j.shape.render(), j.heap, j.mode.value, name, j.cpu, j.libc, Status.of(code).value, code]
+            try:
+                exact = key != CHECK or (j.statuses.get(EXACT, (1, 0))[0] == 0 and check_rows(j) is not None)
+                full, pause, young = collections(j.path, f'{name}.gc')
+            except UnreadableRecord as error:
+                # its outcome cell is the record it could not read
+                rows.append(base + [error, f'{seconds:.0f}', '-', '-', '-'])
+                continue
+            rows.append(base + ['exact' if code == 0 and exact else 'no result', f'{seconds:.0f}', young, full,
+                               f'{pause / 1000:.1f}'])
+    return sorted(rows, key=lambda r: [cell(x) for x in r])
 
 
 def main(root, campaign=None, admitted=()):
@@ -1032,6 +1070,46 @@ def selftest():
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             main(root)
+        # a record that is no UTF-8 is refused, its cause kept: a GC log's in its capacity row
+        with open(os.path.join(oom.path, 'jvm-check.gc'), 'wb') as f:
+            f.write(b'Pause Young \xff 1.0ms\n')
+        rows = capacity_rows([oom])
+        assert rows == [['int-5-permuted-unique', 4, 'measure', 'jvm-check', 'model', 'glibc 2.39', 'heap-exhausted', 3,
+                         UnreadableRecord('oom', 'jvm-check.gc'), '1', '-', '-', '-']], rows
+        assert isinstance(rows[0][8].__cause__, UnicodeDecodeError), repr(rows[0][8].__cause__)
+        # a check log's or a process file's as that process's refusal
+        for record in ('jvm-check.log', 'cases.tsv', 'jvm-1.tsv'):
+            j = job(write(os.path.join(root, f'undecodable-{record}')))
+            with open(os.path.join(j.path, record), 'ab') as f:
+                f.write(b'\xff\n')
+            got = refusal(j, os.path.join(j.path, 'jvm-1.tsv'))
+            assert got == UnreadableRecord(f'undecodable-{record}', record), (record, got)
+            assert isinstance(got.__cause__, UnicodeDecodeError), (record, repr(got.__cause__))
+        # a job's own record's as the job's: confirm prints that refusal alone, and the summary lists the job and reads
+        # the next
+        decode = os.path.join(root, 'decode')
+        bad = write(os.path.join(decode, 'unreadable'))
+        with open(os.path.join(bad, 'status.tsv'), 'ab') as f:
+            f.write(b'\xff\n')
+        try:
+            job(bad)
+        except UnreadableRecord as error:
+            assert error == UnreadableRecord('unreadable', 'status.tsv'), error
+            assert isinstance(error.__cause__, UnicodeDecodeError), repr(error.__cause__)
+        else:
+            raise AssertionError('an undecodable record must be refused')
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            assert confirm(bad) == 1
+        assert printed.getvalue() == f'{bad}\tUnreadableRecord(job=unreadable, record=status.tsv)\n', printed.getvalue()
+        write(os.path.join(decode, 'readable'))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            main(decode)
+        sections = printed.getvalue().split('## ')
+        assert sections[1].splitlines()[:3] == ['missing jobs', 'job\tmissing',
+                                                'unreadable\tUnreadableRecord(job=unreadable, record=status.tsv)'], \
+            sections[1]
+        assert [r.split('\t')[0] for r in sections[3].splitlines()[2:] if r] == \
+            ['001-measure-jvm-int-5-permuted-unique-h4-j1'], sections[3]
         assert median_interval(list(range(5))) is None and median_interval(list(range(6))) == (0, 5, 0.96875)
     finally:
         shutil.rmtree(root)

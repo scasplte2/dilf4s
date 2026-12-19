@@ -669,8 +669,9 @@ def warm_up_positive(settling, windows):
 
 
 def warm_up_candidates(settling, steps, level):
-    """The least nanoseconds a warm-up of `steps` whose last windows reached `level` took, in all and before its last
-    window, for each of the two ways its last window can be (`warm_up_positive`): [(in all, before its last)]. Its
+    """Lower bounds on the nanoseconds a warm-up of `steps` whose last windows reached `level` took, in all and before
+    its last window, for each of the two ways its last window can be (`warm_up_positive`): [(in all, before its last)].
+    They count only which windows had a positive level, not the levels themselves, so a warm-up may need more. Its
     level is the upper median of its last min(4, windows) window levels, so at least that many less half of them,
     rounded down, are at or above it, and each such window's level is the upper median of its probes, so 512 of them
     are at or above it too. A settled one's 4 windows before those had a level within 1% of it, at least
@@ -692,15 +693,15 @@ def warm_up_candidates(settling, steps, level):
 
 
 def warm_up_floor_nanos(settling, steps, level):
-    """The least time a warm-up of `steps` whose last windows reached `level` (whole nanoseconds) can have taken
-    (`warm_up_candidates`)."""
+    """A lower bound on the time a warm-up of `steps` whose last windows reached `level` (whole nanoseconds) took, by
+    which of its windows had a positive level (`warm_up_candidates`)."""
     return min(total for total, _ in warm_up_candidates(settling, steps, level))
 
 
 def warm_up_capped_before(steps, level, nanos):
-    """The least time a capped warm-up's windows before its last took, of the ways its windows can be that take no
-    more than its `nanos` in all (`warm_up_candidates`); None when none does. The harness checks the cap at each
-    window's end, so this is below WARM_UP_CAP."""
+    """A lower bound on the time a capped warm-up's windows before its last took, over the ways its windows can be
+    whose bound in all is no more than its `nanos` (`warm_up_candidates`); None when none is. The harness checks the
+    cap at each window's end, so a printed row's is below WARM_UP_CAP."""
     before = [b for total, b in warm_up_candidates(Settling.CAPPED, steps, level) if total <= nanos]
     return min(before) if before else None
 
@@ -718,7 +719,7 @@ def parse_warm_up(path, line_number, f):
     # its level as they print it, with one decimal: its text, never its float, says whether it is whole
     decimal = re.fullmatch(r'(0|[1-9][0-9]{0,18})\.([0-9])', f[4])
     if decimal is None or int(decimal.group(1)) == int(decimal.group(2)) == 0 or \
-            int(decimal.group(1)) > WARM_UP_LEVEL_LIMIT:
+            (int(decimal.group(1)), int(decimal.group(2))) > (WARM_UP_LEVEL_LIMIT, 0):
         raise InvalidTiming(path, line_number, ('warm-up.level',))
     if steps % WARM_UP_WINDOW:
         raise ImpossibleWarmUp(path, line_number, WarmUpFault.PARTIAL_WINDOW)
@@ -786,7 +787,7 @@ def parse_round(path, line_number, f, protocol):
 def load(path):
     protocol, anchor, reference, configuration, declared, engine, sizes, meta = None, None, None, None, None, None, {}, {}
     rounds, clean, warm_up = defaultdict(list), defaultdict(list), None
-    for line_number, line in enumerate(open(path), start=1):
+    for line_number, line in enumerate(open(path, encoding='utf-8'), start=1):
         text = line.rstrip('\n')
         f = text.split('\t')
         if text.startswith('# backend '):
@@ -1917,6 +1918,8 @@ def selftest():
                               ('W\tsettled\t16384\t21000000000\tnan\n', InvalidTiming(path, 6, ('warm-up.level',))),
                               # above 2^53, a level no binary64 holds and one that both harnesses no longer print alike
                               ('W\tcapped\t1024\t4611686018427388416\t9007199254740993.0\n',
+                               InvalidTiming(path, 6, ('warm-up.level',))),
+                              ('W\tcapped\t1024\t4611686018427388416\t9007199254740992.1\n',
                                InvalidTiming(path, 6, ('warm-up.level',))),
                               ('W\tcapped\t1024\t4611686018427389440\t9007199254740994.0\n',
                                InvalidTiming(path, 6, ('warm-up.level',)))):
