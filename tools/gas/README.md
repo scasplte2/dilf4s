@@ -275,17 +275,26 @@ its artifacts are downloaded.
 
 ## Deciding a rate
 
-A rate is decided from `campaign.py --decisions`, never from the summary, which rounds `highest/charged` to two
-decimals and flags convergence per cohort of processes: `docs/specs/jlvm.md` §7's rules 1 and 3 are per process, per
-case and strict. Download each hosted run's job artifacts into a directory of its own, named for its run id, as the
-summary job does (`gh run download <run id> --pattern 'gas-[0-9]*' --dir <run id>`), and give every hosted run of the
-code the rate's cases time, each once (rule 3's runs; the commit each job's bundle was built from is the first line of
-its `environment.txt`):
+A rate is decided from `campaign.py --decisions`, never from the summary, which rounds `highest/charged` to two decimals
+and flags convergence per cohort of processes: `docs/specs/jlvm.md` §7's rules 1 and 3 are per process, per case and
+strict. Download each hosted run's job artifacts into a directory of its own, as the summary job does (`gh run download
+<run id> --pattern 'gas-[0-9]*' --dir <run directory>`), and give every hosted run of the code the rate's cases time
+(rule 3's runs):
 
-    python3 tools/gas/campaign.py --decisions <out> <run a> <run b> ...
+    python3 tools/gas/campaign.py --decisions <out> <run directory> ...
 
 Each run is the directory its download fills, holding its jobs' directories: a job's own directory (`gas-<id>`), or a
 directory that holds none, is refused, before any job is read.
+
+**Where a run ran.** A hosted job's directory holds `run.tsv` (its run's id, its own attempt and the commit pushed) and
+`plan.json` (the `campaign.json` it ran under). A run directory none of whose jobs holds a `run.tsv` is local, and one
+only some of whose jobs hold one is refused. In a hosted run, each `run.tsv` must be its header and one row (the run's
+id and the attempt positive integers, the commit 40 lowercase hexadecimal digits), every job must record one run id and
+one commit (attempts may differ: a re-run job's is its own), and every `plan.json` must be the same bytes, a plan
+`plan.py` accepts; and two run directories that record one run id are refused, as one run counted twice. Each is checked
+before any job.json is read. Each row says where its job ran: `hosting`, and for a hosted job its `run`, `attempt` and
+`commit`. A local run's rows are written to be read, and decide nothing: they trigger no raise, count as no run for T2
+and bound no raise.
 
 `<out>/decisions.tsv` holds one row per case of each process its job vouches for, each value unrounded. Its `identity`
 is the case's: the SHA-256 of its program's, baseline's and data's digests and its adjustment, from the cases file the
@@ -296,31 +305,31 @@ process has a row with its reason (`unpriced`) and no reading: it neither trigge
 `condition` column says whether that process passes that condition of convergence (`ratios.Condition`), and `converged`
 whether it passes all.
 
-`<out>/gaps.tsv` reconciles each run with its plan as its job records carry it: a job whose records cannot be read or
-whose id another directory records too, a planned process without a complete file or whose file is refused, a process
-file its job does not plan, a job whose cases file holds no digests, and a case of a `required` job a confirmed process
-does not price, each with its typed reason and cause. The command exits 1 while any gap is open. Investigate each; one
-may be excused only by naming it (`--excuse job <run> <job> <missing>`, `--excuse process <run> <job> <process>
-<missing>` or `--excuse case <run> <job> <process> <case>`; an `unread-job` gap's job is its directory, any other's
-its id), and an excuse that names no gap is refused. A job that
-uploaded no artifact leaves no record in its run: the summary job's `missing jobs` table, which reads the run's plan,
-lists it. A local job's cases file holds the cases' texts: digest it first (`shape.py --digest`), as the workflow does,
-although only hosted runs raise a rate.
+`<out>/gaps.tsv` reconciles each run with its plan. A hosted run's plan is its `plan.json`: each job's job.json must be
+its planned entry, or the job is not read past it, and each planned job that no job.json records is a gap (`no-job`: the
+job uploaded no artifact, or its directory's job.json cannot be read, which is that directory's gap too). A local run's
+plan is what its jobs' records carry. In either: a job whose records cannot be read or whose id another directory
+records too, a planned process without a complete file or whose file is refused, a process file its job does not plan, a
+job whose cases file holds no digests, and a case of a `required` job a confirmed process does not price, each with its
+typed reason and cause. The command exits 1 while any gap is open. Investigate each; one may be excused only by naming
+it (`--excuse job <run directory> <job> <missing>`, `--excuse process <run directory> <job> <process> <missing>` or
+`--excuse case <run directory> <job> <process> <case>`; an `unread-job` gap's job is its directory, any other's its id),
+and an excuse that names no gap is refused. A local job's cases file holds the cases' texts: digest it first (`shape.py
+--digest`), as the workflow does.
 
-Then, case by case (one identity), over every run given, each backend's rows of the case decide on their own whether
-it rises (rule 1):
+Then, case by case (one identity), over the hosted rows (`hosting` hosted) of every run given, each backend's rows of
+the case decide on their own whether it rises (rule 1):
 
-- **T1.** Some row of the case whose `converged` is `converged` has `gas/charge` above 1.05 (strictly: 1.05 itself
-  stays).
-- **T2.** On some backend, no row of the case has converged, in any run, and that backend's rows above 1.05 come from
-  two independent runs: two hosted run ids. The tool refuses a directory given twice, by any path to it, and a job
-  directory or process file that two runs hold through a link, but cannot tell two downloads of one hosted run apart,
-  so each directory is one run id, given once. Unconverged rows of a case on a backend that has converged rows of it
-  trigger nothing.
+- **T1.** Some hosted row of the case whose `converged` is `converged` has `gas/charge` above 1.05 (strictly: 1.05
+  itself stays).
+- **T2.** On some backend, no hosted row of the case has converged, in any run, and that backend's hosted rows above
+  1.05 come from two independent runs: two `run` values. Unconverged rows of a case on a backend that has converged
+  rows of it trigger nothing.
 
-Once T1 or T2 holds on either backend, rule 3 sets the raise, over both: the highest `gas` of the case's rows on either
-backend in every run given, at any heap, converged or not, rounded up. A backend's unconverged readings that triggered
-nothing still bound the raise. Which coefficient of the charge rises is a fitting choice made against the rate's other
-cases and their highest readings, and a new unit or a split is rule 5's lowering, never a raise. Rule 1's exception
-stands: the result's chains of nested arrays raise neither `resultNode` nor `resultByte`. A case `shape.py` excludes
-(`excluded.tsv`) is never timed, so it has no row and decides nothing.
+Once T1 or T2 holds on either backend, rule 3 sets the raise, over both: the highest `gas` of the case's hosted rows on
+either backend in every run of the code it prices (each row's `commit` is its run's), at any heap, converged or not,
+rounded up. A backend's unconverged readings that triggered nothing still bound the raise. Which coefficient of the
+charge rises is a fitting choice made against the rate's other cases and their highest readings, and a new unit or a
+split is rule 5's lowering, never a raise. Rule 1's exception stands: the result's chains of nested arrays raise neither
+`resultNode` nor `resultByte`. A case `shape.py` excludes (`excluded.tsv`) is never timed, so it has no row and decides
+nothing.
