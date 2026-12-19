@@ -38,9 +38,10 @@ its own versions, so the six renamed files take different numbers: `jlvm` and `z
 
 Three schemas change beside the version literals: `zk-vectors.cddl` adds the `groth16` section, its public inputs
 typed as 32-byte words (`zk-word`, 64 hex digits); `zk-jlvm-vectors.cddl` types `programVKey` as SP1's 32 bytes
-(`zk-jlvm-program-vkey`, 64 hex digits), which the file already held; and `crypto-errors.cddl`'s `vrf-error` gains
-`ZeroNonce` (#297), appended last so every other kind keeps its index. No vector row holds `ZeroNonce`: it is a
-prover's refusal, and no input is known that reaches it (`vrf.md` §3, `conformance.md` §6).
+(`zk-jlvm-program-vkey`, 64 hex digits) and a call's `proofBytes` as SP1's 356-byte proof (`zk-jlvm-sp1-proof`, 712
+hex digits), the widths the file already held; and `crypto-errors.cddl`'s `vrf-error` gains `ZeroNonce` (#297),
+appended last so every other kind keeps its index. No vector row holds `ZeroNonce`: it is a prover's refusal, and no
+input is known that reaches it (`vrf.md` §3, `conformance.md` §6).
 
 ## `jlvm_v5.json`: 40 changed outcomes
 

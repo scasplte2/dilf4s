@@ -29,7 +29,7 @@ pub struct ZkJlvmCall {
     /// The `publicValues` entry.
     pub public_values: Hex,
     /// The `proofBytes` entry.
-    pub proof_bytes: Option<Hex>,
+    pub proof_bytes: Option<ZkJlvmSp1Proof>,
 }
 
 impl c::Model for ZkJlvmCall {
@@ -43,7 +43,7 @@ impl c::Model for ZkJlvmCall {
             c::field("gasLimit", &c::UINT, &self.gas_limit, inner)?,
             c::field("statement", &c::ModelOf::<ZkJlvmStatementHex>::NEW, &self.statement, inner)?,
             c::field("publicValues", &HEX, &self.public_values, inner)?,
-            c::optional_field("proofBytes", &HEX, self.proof_bytes.as_ref(), inner)?,
+            c::optional_field("proofBytes", &ZK_JLVM_SP1_PROOF, self.proof_bytes.as_ref(), inner)?,
         ])
     }
 
@@ -56,7 +56,7 @@ impl c::Model for ZkJlvmCall {
         let f4 = fields.required("gasLimit", &c::UINT)?;
         let f5 = fields.required("statement", &c::ModelOf::<ZkJlvmStatementHex>::NEW)?;
         let f6 = fields.required("publicValues", &HEX)?;
-        let f7 = fields.optional("proofBytes", &HEX)?;
+        let f7 = fields.optional("proofBytes", &ZK_JLVM_SP1_PROOF)?;
         Ok(Self { name: f0, program: f1, data: f2, env: f3, gas_limit: f4, statement: f5, public_values: f6, proof_bytes: f7 })
     }
 }
@@ -116,6 +116,15 @@ impl c::Model for ZkJlvmResultHex {
         Ok(Self { result: f0 })
     }
 }
+
+/// `zk-jlvm-sp1-proof` (`shared/schemas/zk-jlvm-vectors.cddl`).
+///
+/// A call's SP1 Groth16 proof, 356 bytes (crypto.cddl `sp1-proof`), as its 712 hex digits: its width is the schema's,
+/// so every consumer reads the same 356 bytes.
+pub type ZkJlvmSp1Proof = String;
+
+/// The codec of [`ZkJlvmSp1Proof`].
+pub const ZK_JLVM_SP1_PROOF: c::SizedMatching = c::SizedMatching { pattern: c::TextPattern::Hex, lo: 712, hi: Some(712) };
 
 /// `zk-jlvm-statement-hex` (`shared/schemas/zk-jlvm-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]

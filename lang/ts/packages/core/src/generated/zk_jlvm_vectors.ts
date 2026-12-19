@@ -16,7 +16,7 @@ export interface ZkJlvmCall {
   readonly gasLimit: bigint;
   readonly statement: ZkJlvmStatementHex;
   readonly publicValues: Hex;
-  readonly proofBytes?: Hex;
+  readonly proofBytes?: ZkJlvmSp1Proof;
 }
 
 export const ZkJlvmCall: c.Codec<ZkJlvmCall> = c.record<ZkJlvmCall>({
@@ -27,7 +27,7 @@ export const ZkJlvmCall: c.Codec<ZkJlvmCall> = c.record<ZkJlvmCall>({
   gasLimit: c.required("gasLimit", c.uint),
   statement: c.required("statement", c.defer(() => ZkJlvmStatementHex)),
   publicValues: c.required("publicValues", c.defer(() => Hex)),
-  proofBytes: c.optional("proofBytes", c.defer(() => Hex)),
+  proofBytes: c.optional("proofBytes", c.defer(() => ZkJlvmSp1Proof)),
 });
 
 /** `zk-jlvm-outcome-hex` (`shared/schemas/zk-jlvm-vectors.cddl`). */
@@ -56,6 +56,16 @@ export interface ZkJlvmResultHex {
 export const ZkJlvmResultHex: c.Codec<ZkJlvmResultHex> = c.record<ZkJlvmResultHex>({
   result: c.required("result", c.defer(() => Hex)),
 });
+
+/**
+ * `zk-jlvm-sp1-proof` (`shared/schemas/zk-jlvm-vectors.cddl`).
+ *
+ * A call's SP1 Groth16 proof, 356 bytes (crypto.cddl `sp1-proof`), as its 712 hex digits: its width is the schema's,
+ * so every consumer reads the same 356 bytes.
+ */
+export type ZkJlvmSp1Proof = string;
+
+export const ZkJlvmSp1Proof: c.Codec<ZkJlvmSp1Proof> = c.sizedMatching("([0-9a-f]{2})*", 712, 712);
 
 /** `zk-jlvm-statement-hex` (`shared/schemas/zk-jlvm-vectors.cddl`). */
 export interface ZkJlvmStatementHex {

@@ -61,7 +61,7 @@ type ZkJlvmCall struct {
 	PublicValues Hex
 
 	// ProofBytes is the `proofBytes` entry.
-	ProofBytes core.Optional[Hex]
+	ProofBytes core.Optional[ZkJlvmSp1Proof]
 }
 
 // EncodeZkJlvmCall is the canonical value of x, encoded at at.
@@ -98,7 +98,7 @@ func EncodeZkJlvmCall(x ZkJlvmCall, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f7, err := core.EncodeOptional(x.ProofBytes, inner, HexCodec{})
+	f7, err := core.EncodeOptional(x.ProofBytes, inner, ZkJlvmSp1ProofCodec{})
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -139,7 +139,7 @@ func DecodeZkJlvmCall(v core.Value) (ZkJlvmCall, error) {
 	if err != nil {
 		return ZkJlvmCall{}, err
 	}
-	f7, err := core.OptionalField(f, "proofBytes", HexCodec{})
+	f7, err := core.OptionalField(f, "proofBytes", ZkJlvmSp1ProofCodec{})
 	if err != nil {
 		return ZkJlvmCall{}, err
 	}
@@ -318,6 +318,38 @@ func (ZkJlvmResultHexCodec) Decode(v core.Value) (ZkJlvmResultHex, error) {
 
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *ZkJlvmResultHexCodec) IsNil() bool { return c == nil }
+
+// ZkJlvmSp1Proof is `zk-jlvm-sp1-proof` (shared/schemas/zk-jlvm-vectors.cddl).
+//
+// A call's SP1 Groth16 proof, 356 bytes (crypto.cddl `sp1-proof`), as its 712 hex digits: its width is the schema's,
+// so every consumer reads the same 356 bytes.
+type ZkJlvmSp1Proof = string
+
+// EncodeZkJlvmSp1Proof is the canonical value of x, encoded at at.
+func EncodeZkJlvmSp1Proof(x ZkJlvmSp1Proof, at core.Encoding) (core.Value, error) {
+	return core.SizedMatching{Pattern: core.PatternHex, Lo: 712, Hi: core.Some(712)}.Encode(x, at)
+}
+
+// DecodeZkJlvmSp1Proof is the ZkJlvmSp1Proof of v.
+func DecodeZkJlvmSp1Proof(v core.Value) (ZkJlvmSp1Proof, error) {
+	return core.SizedMatching{Pattern: core.PatternHex, Lo: 712, Hi: core.Some(712)}.Decode(v)
+}
+
+// ZkJlvmSp1ProofCodec is ZkJlvmSp1Proof's codec (EncodeZkJlvmSp1Proof, DecodeZkJlvmSp1Proof), as composites and entry points take it.
+type ZkJlvmSp1ProofCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkJlvmSp1Proof.
+func (ZkJlvmSp1ProofCodec) Encode(x ZkJlvmSp1Proof, at core.Encoding) (core.Value, error) {
+	return EncodeZkJlvmSp1Proof(x, at)
+}
+
+// Decode is DecodeZkJlvmSp1Proof.
+func (ZkJlvmSp1ProofCodec) Decode(v core.Value) (ZkJlvmSp1Proof, error) {
+	return DecodeZkJlvmSp1Proof(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmSp1ProofCodec) IsNil() bool { return c == nil }
 
 // ZkJlvmStatementHex is `zk-jlvm-statement-hex` (shared/schemas/zk-jlvm-vectors.cddl).
 type ZkJlvmStatementHex struct {

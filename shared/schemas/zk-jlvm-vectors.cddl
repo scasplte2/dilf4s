@@ -27,7 +27,7 @@ zk-jlvm-call = {
   "gasLimit": uint,
   "statement": zk-jlvm-statement-hex,
   "publicValues": hex,
-  ? "proofBytes": hex,
+  ? "proofBytes": zk-jlvm-sp1-proof,
 }
 
 zk-jlvm-statement-hex = {
@@ -48,5 +48,9 @@ zk-jlvm-result-hex = { "result": hex }
 ; The guest's SP1 verifying-key hash, bytes32 (crypto.cddl `sp1-program-vkey`), as its 64 hex digits: its width is
 ; the schema's, so every consumer reads the same 32 bytes.
 zk-jlvm-program-vkey = (text .size (64..64)) .regexp "([0-9a-f]{2})*"
+
+; A call's SP1 Groth16 proof, 356 bytes (crypto.cddl `sp1-proof`), as its 712 hex digits: its width is the schema's,
+; so every consumer reads the same 356 bytes.
+zk-jlvm-sp1-proof = (text .size (712..712)) .regexp "([0-9a-f]{2})*"
 
 hex = text .regexp "([0-9a-f]{2})*"

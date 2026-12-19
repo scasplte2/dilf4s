@@ -6,7 +6,7 @@
  * by the proofs package's verifier and through the JLVM's `groth16_verify`, and claims nothing else (other public
  * values, another key).
  */
-import { cbor, json, models, Preview, Value } from "@kd5ujc/dilf4s-core";
+import { cbor, json, models, type PathSegment, Preview, Value } from "@kd5ujc/dilf4s-core";
 import { zk } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
@@ -242,17 +242,22 @@ describe("zk_jlvm_v5.json", { timeout: 120_000 }, () => {
     }
   });
 
-  it("the program key is SP1's 32 bytes in the schema: any other width is refused at programVKey, by its length", () => {
+  it("the program key and a proof are SP1's 32 and 356 bytes in the schema: any other width is refused at its path, by its length", () => {
     const { ZkJlvmVectors } = models.zkJlvmVectors;
     const text = expectOk(json.renderWithin(expectOk(ZkJlvmVectors.encode(file), "the file"), json.MAX_RENDER_BYTES), "renders");
-    const committed = `"programVKey":"${file.programVKey}"`;
-    expect(text).toContain(committed);
+    const decoded = (from: string, to: string) => {
+      expect(text).toContain(from);
+      return ZkJlvmVectors.decode(expectOk(json.parse(text.replace(from, to)), "canonical JSON"));
+    };
+    const byLength = (path: readonly PathSegment[], actual: number, width: number) => ({ ok: false, error: { path, reason: { kind: "TextLength", actual, lower: width, upper: width } } });
+    const at = (key: string): PathSegment => ({ kind: "Key", key: Preview.of(key) });
     for (const digits of [2, 62, 66]) {
-      const changed = expectOk(json.parse(text.replace(committed, `"programVKey":"${"0".repeat(digits)}"`)), "canonical JSON");
-      expect(ZkJlvmVectors.decode(changed), `${String(digits)} hex digits`).toEqual({
-        ok: false,
-        error: { path: [{ kind: "Key", key: Preview.of("programVKey") }], reason: { kind: "TextLength", actual: digits, lower: 64, upper: 64 } },
-      });
+      expect(decoded(`"programVKey":"${file.programVKey}"`, `"programVKey":"${"0".repeat(digits)}"`), `a key of ${String(digits)} hex digits`).toEqual(byLength([at("programVKey")], digits, 64));
+    }
+    const proof = file.calls[0]?.proofBytes;
+    if (proof === undefined) throw new Error("zk_jlvm_v5.json's first call has a proof");
+    for (const changed of [`${proof}00`, proof.slice(0, 710)]) {
+      expect(decoded(`"proofBytes":"${proof}"`, `"proofBytes":"${changed}"`), `a proof of ${String(changed.length)} hex digits`).toEqual(byLength([at("calls"), { kind: "Index", index: 0 }, at("proofBytes")], changed.length, 712));
     }
     expect(ZkJlvmVectors.decode(expectOk(json.parse(text), "canonical JSON"))).toEqual({ ok: true, value: file });
   });

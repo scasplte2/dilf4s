@@ -308,30 +308,41 @@ fn each_calls_program_read_from_its_canonical_form_has_the_statements_identity()
     }
 }
 
-/// The file's `programVKey` is SP1's bytes32 in the schema: a key of any other width does not decode, refused whole at
-/// `programVKey` by its length, before any reader takes it as a key.
+/// The file's `programVKey` and a call's `proofBytes` are SP1's 32-byte key and 356-byte proof in the schema: a value of
+/// any other width does not decode, refused whole at its path by its length, before any reader takes it as bytes.
 #[test]
-fn the_program_key_is_32_bytes_in_the_schema() {
+fn the_program_key_and_a_proof_are_their_widths_in_the_schema() {
     use dilf4s_core::error::PathSegment;
     let v = load();
-    let Value::Map(fields) = v.to_value().unwrap() else { panic!("the file is a map") };
-    for digits in [2u64, 62, 66] {
-        let key = Value::text("0".repeat(usize::try_from(digits).unwrap()));
-        let entries = fields
-            .clone()
-            .into_entries()
-            .into_iter()
-            .map(|(k, x)| if k == "programVKey" { (k, key.clone()) } else { (k, x) });
+    let text = json::render_within(&v.to_value().unwrap(), usize::MAX).unwrap();
+    let decoded = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        ZkJlvmVectors::from_value(&json::parse(&text.replacen(from, to, 1)).unwrap())
+    };
+    let key = |path: Vec<PathSegment>, actual: usize, width: u32| DecodeFailure {
+        path,
+        reason: DecodeReason::TextLength { actual: u64::try_from(actual).unwrap(), lower: width, upper: Some(width) },
+    };
+    let at = |k: &str| PathSegment::Key { key: Preview::of(k) };
+    let committed = format!(r#""programVKey":"{}""#, v.program_vkey);
+    for digits in [2, 62, 66] {
         assert_eq!(
-            ZkJlvmVectors::from_value(&Value::map(entries).unwrap()),
-            Err(DecodeFailure {
-                path: vec![PathSegment::Key { key: Preview::of("programVKey") }],
-                reason: DecodeReason::TextLength { actual: digits, lower: 64, upper: Some(64) },
-            }),
+            decoded(&committed, &format!(r#""programVKey":"{}""#, "0".repeat(digits))),
+            Err(key(vec![at("programVKey")], digits, 64)),
             "a key of {digits} hex digits"
         );
     }
-    assert_eq!(ZkJlvmVectors::from_value(&Value::Map(fields)), Ok(v), "the file as committed");
+    let proof = v.calls[0].proof_bytes.clone().expect("the first call's proof");
+    let committed = format!(r#""proofBytes":"{proof}""#);
+    for changed in [format!("{proof}00"), proof[..710].to_owned()] {
+        assert_eq!(
+            decoded(&committed, &format!(r#""proofBytes":"{changed}""#)),
+            Err(key(vec![at("calls"), PathSegment::Index { index: 0 }, at("proofBytes")], changed.len(), 712)),
+            "a proof of {} hex digits",
+            changed.len()
+        );
+    }
+    assert_eq!(ZkJlvmVectors::from_value(&json::parse(&text).unwrap()), Ok(v), "the file as committed");
 }
 
 fn run(jlvm: &Jlvm<Native>, vkey: &str, public: &str, proof: &str) -> Result<Value, JlvmError> {
