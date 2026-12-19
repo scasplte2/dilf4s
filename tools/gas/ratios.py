@@ -20,9 +20,10 @@ case must have exactly its declared rounds and its clean batches, each numbered 
 admitted (`--gross-1`, `--gross-2`, `--gross-3`), and its rows are flagged. A `W` row no harness can print is refused
 (`ImpossibleWarmUp`: steps that are not whole windows, a level that is no whole nanosecond, a settling before the floor
 or after the cap, a cap before its time or after a window that had already reached it, or less time than its probes at
-or above its level and the stability checks it failed before took), and so is one whose counts or level are not spelt
-as the harnesses print them (`MalformedRow`, `InvalidTiming`). A process whose warm-up was capped (its probe still moving at the cap) has every case fail
-`Condition.WARM_UP`: flagged `warm-up` and unconverged, never refused.
+or above its level took, with the fewest other windows of positive level its failed stability checks need), and so is
+one whose counts or level are not spelt as the harnesses print them (`MalformedRow`, `InvalidTiming`). A process whose
+warm-up was capped (its probe still moving at the cap) has every case fail `Condition.WARM_UP`: flagged `warm-up` and
+unconverged, never refused.
 
 - an occurrence's cost per evaluation is program + settle / n less the mean of its baselines, each + settle / n_base:
   deferred work is charged to the batch that left it, never to the next one;
@@ -80,6 +81,7 @@ charge is beside it.
 usage: ratios.py [--gross-1] [--gross-2] [--gross-3] <dir with jvm-*.tsv and rust-*.tsv> [regex] | ratios.py --selftest
 """
 import enum
+import functools
 import glob
 import itertools
 import math
@@ -596,18 +598,65 @@ def parse_batch(path, line_number, name, columns, invalid):
 W_FIELDS = 5
 
 
-def warm_up_failed_checks(settling, windows):
-    """How many stability checks a warm-up of `windows` windows had failed, on windows apart from each other and from
-    those its level reads (a settled one's last 8, a capped one's last min(4, windows)), each the 8 windows before a
-    check's window: every check from the floor on, before its last window, failed, or it would have settled there."""
-    read = 2 * WARM_UP_WINDOWS if settling == Settling.SETTLED else min(WARM_UP_WINDOWS, windows)
-    first = windows - read  # the latest check whose 8 windows precede those read: then every 8th before it
-    return 0 if first < WARM_UP_FLOOR else (first - WARM_UP_FLOOR) // (2 * WARM_UP_WINDOWS) + 1
+# a warm-up's windows as the cover below follows them: the last 8 (a stability check's: the 4 before, then the last
+# 4), each a bit, 1 when its level is positive, the latest lowest
+WARM_UP_BITS = (1 << 2 * WARM_UP_WINDOWS) - 1
+WARM_UP_HALF = (1 << WARM_UP_WINDOWS) - 1
+WARM_UP_HEAVY = WARM_UP_WINDOWS - WARM_UP_WINDOWS // 2  # of four window levels, at or above their upper median
 
 
-# the least time one failed stability check's windows took: two equal levels pass it (both 0 included), so one of its
-# two levels is at least 1 ns, and so are two of the 4 window levels it is the upper median of, each with 512 probes
-WARM_UP_FAILED_CHECK = (WARM_UP_WINDOWS - WARM_UP_WINDOWS // 2) * (WARM_UP_WINDOW // 2)
+def warm_up_next(states, checked):
+    """Each state of a warm-up's last 8 windows after one more window, with the fewest positive windows that reach it,
+    from the states before and their fewest. When `checked`, the stability check at the new window's end failed: two
+    equal levels pass it (both 0 included), so one of its two levels is positive, and with it two of the four window
+    levels that level is the upper median of."""
+    out = {}
+    for state, count in states.items():
+        for last in (0, 1):
+            s = (state << 1 | last) & WARM_UP_BITS
+            if not checked or (s & WARM_UP_HALF).bit_count() >= WARM_UP_HEAVY or \
+                    (s >> WARM_UP_WINDOWS).bit_count() >= WARM_UP_HEAVY:
+                out[s] = min(out.get(s, count + last), count + last)
+    return out
+
+
+@functools.cache
+def warm_up_prefixes():
+    """The states (`warm_up_next`) after each count of windows whose every check from the floor on failed, until they
+    repeat: (the states by count, the count `i` at which they first repeat those `period` windows before, the fewest
+    positive windows a period adds). The states after a window are a function of those before, and every count from
+    the floor on is checked alike, so from `i` on each count's states are those a period before, `step` more each."""
+    states = [{0: 0}]
+    while True:
+        states.append(warm_up_next(states[-1], len(states) >= WARM_UP_FLOOR))
+        i = len(states) - 1
+        low = min(states[i].values())
+        for period in range(1, i - WARM_UP_FLOOR + 1):
+            earlier = states[i - period]
+            base = min(earlier.values())
+            if {k: v - low for k, v in states[i].items()} == {k: v - base for k, v in earlier.items()}:
+                return states, i, period, low - base
+
+
+def warm_up_positive(settling, windows):
+    """The fewest of a warm-up's `windows` windows whose level is positive: every stability check from the floor on,
+    before its last window, failed (or it would have settled there; `warm_up_next`); a settled one's last 4 windows and
+    the 4 before have a positive level, two of each four; a capped one's last min(4, windows) have its level, half of
+    them rounded up. Exact over which windows are positive, whatever their levels (`warm_up_prefixes`)."""
+    states, i, period, step = warm_up_prefixes()
+    before = windows - 1  # its last window's check ended it: none of the others did
+    repeats = max(0, -(-(before - i) // period))
+    last = min(WARM_UP_WINDOWS, windows)
+
+    def ended(state):
+        match settling:
+            case Settling.SETTLED:
+                return (state & WARM_UP_HALF).bit_count() >= WARM_UP_HEAVY and \
+                    (state >> WARM_UP_WINDOWS).bit_count() >= WARM_UP_HEAVY
+            case Settling.CAPPED:
+                return (state & ((1 << last) - 1)).bit_count() >= last - last // 2
+    return min(c for state, c in warm_up_next(states[before - repeats * period], False).items() if ended(state)) + \
+        repeats * step
 
 
 def warm_up_floor_nanos(settling, steps, level):
@@ -615,29 +664,32 @@ def warm_up_floor_nanos(settling, steps, level):
     level is the upper median of its last min(4, windows) window levels, so at least that many less half of them,
     rounded down, are at or above it, and each such window's level is the upper median of its probes, so 512 of them
     are at or above it too. A settled one's 4 windows before those had a level within 1% of it, at least
-    ceil(100 * level / 101), with as many probes at or above that. Each check it failed before, on windows apart from
-    those (`warm_up_failed_checks`), took at least `WARM_UP_FAILED_CHECK`."""
+    ceil(100 * level / 101), with as many probes at or above that. Every other window of positive level its failed
+    checks need (`warm_up_positive`) took 512 probes of at least 1 ns."""
     windows = steps // WARM_UP_WINDOW
     last = min(WARM_UP_WINDOWS, windows)
     probes = (last - last // 2) * (WARM_UP_WINDOW // 2)
-    failed = warm_up_failed_checks(settling, windows) * WARM_UP_FAILED_CHECK
+    half = WARM_UP_WINDOWS - WARM_UP_WINDOWS // 2
     match settling:
         case Settling.SETTLED:
             before = -(-100 * level // (100 + WARM_UP_PERCENT))
-            return probes * level + (WARM_UP_WINDOWS - WARM_UP_WINDOWS // 2) * (WARM_UP_WINDOW // 2) * before + failed
+            others = warm_up_positive(settling, windows) - 2 * half
+            return probes * level + half * (WARM_UP_WINDOW // 2) * before + others * (WARM_UP_WINDOW // 2)
         case Settling.CAPPED:
-            return probes * level + failed
+            others = warm_up_positive(settling, windows) - (last - last // 2)
+            return probes * level + others * (WARM_UP_WINDOW // 2)
 
 
 def warm_up_capped_before(steps, level):
     """The least time a capped warm-up's windows before its last took: of its last min(4, windows) windows, at least
     that many less half of them, rounded down, have their level at or above its own (its 512 probes too), and all but
-    the last of those precede it, as do the windows of the checks it failed (`warm_up_failed_checks`). The harness
-    checks the cap at each window's end, so this is below WARM_UP_CAP."""
+    the last of those precede it, as do the other windows of positive level its failed checks need (`warm_up_positive`),
+    512 probes of at least 1 ns each, should its last window be one of them (whose level is at least 1, so the fewer
+    nanoseconds it leaves before). The harness checks the cap at each window's end, so this is below WARM_UP_CAP."""
     windows = steps // WARM_UP_WINDOW
     last = min(WARM_UP_WINDOWS, windows)
-    return ((last - last // 2 - 1) * (WARM_UP_WINDOW // 2) * level
-            + warm_up_failed_checks(Settling.CAPPED, windows) * WARM_UP_FAILED_CHECK)
+    others = warm_up_positive(Settling.CAPPED, windows) - (last - last // 2)
+    return (last - last // 2 - 1) * (WARM_UP_WINDOW // 2) * level + others * (WARM_UP_WINDOW // 2)
 
 
 def parse_warm_up(path, line_number, f):
@@ -1720,8 +1772,9 @@ def selftest():
                               # and 2 of the 4 before's at or above theirs, within 1% of it
                               ('W\tsettled\t16384\t2048\t1.0\n', WarmUp(Settling.SETTLED, 16384, 2048, 1)),
                               ('W\tsettled\t16384\t411648\t202.0\n', WarmUp(Settling.SETTLED, 16384, 411648, 202)),
-                              # and with the checks it failed: none apart from its last 8 windows after 23, one after 24
-                              ('W\tsettled\t23552\t2048\t1.0\n', WarmUp(Settling.SETTLED, 23552, 2048, 1)),
+                              # and with the windows its failed checks need: one more after 23, two after 24
+                              ('W\tsettled\t22528\t2048\t1.0\n', WarmUp(Settling.SETTLED, 22528, 2048, 1)),
+                              ('W\tsettled\t23552\t2560\t1.0\n', WarmUp(Settling.SETTLED, 23552, 2560, 1)),
                               ('W\tsettled\t24576\t3072\t1.0\n', WarmUp(Settling.SETTLED, 24576, 3072, 1)),
                               # a window short of the cap before its last
                               ('W\tcapped\t3072\t250000000000\t234374999.0\n',
@@ -1748,8 +1801,11 @@ def selftest():
                            ('W\tsettled\t16384\t2047\t1.0\n', WarmUpFault.TOO_FAST),
                            ('W\tsettled\t16384\t411647\t202.0\n', WarmUpFault.TOO_FAST),
                            ('W\tsettled\t16384\t21000000000\t0.5\n', WarmUpFault.FRACTIONAL_LEVEL),
-                           # a settling after 24 windows failed its check after 16, on the 8 windows before the last 8:
-                           # two of them took 512 probes of at least 1 ns each
+                           # a settling after 23 windows failed its check after 16, whose 8 windows share one with
+                           # the last 8: one more of them had a positive level, 512 probes of at least 1 ns; after 24,
+                           # two more
+                           ('W\tsettled\t23552\t2048\t1.0\n', WarmUpFault.TOO_FAST),
+                           ('W\tsettled\t23552\t2559\t1.0\n', WarmUpFault.TOO_FAST),
                            ('W\tsettled\t24576\t2048\t1.0\n', WarmUpFault.TOO_FAST),
                            ('W\tsettled\t24576\t3071\t1.0\n', WarmUpFault.TOO_FAST),
                            # a cap after one window of 120 s probes: half its probes at or above the level
@@ -1774,15 +1830,39 @@ def selftest():
                              ('16384', '+21000000000'), ('0', '21000000000'), ('16384', '0'), ('16384', '-1'),
                              ('16384.0', '21000000000'), ('１6384', '21000000000')):
             refused(body, MalformedRow(path, 6, 5), head=no_w + f'W\tsettled\t{steps}\t{nanos}\t180000.0\n')
-        # the checks a warm-up failed, on windows apart from each other and from those its level reads
-        assert [warm_up_failed_checks(Settling.SETTLED, w) for w in (16, 23, 24, 31, 32, 40, 1024)] == \
-            [0, 0, 1, 1, 2, 3, 126]
-        assert [warm_up_failed_checks(Settling.CAPPED, w) for w in (1, 3, 16, 19, 20, 27, 28, 120)] == \
-            [0, 0, 0, 0, 1, 1, 2, 13]
-        assert WARM_UP_FAILED_CHECK == 1024
-        assert warm_up_floor_nanos(Settling.SETTLED, 24 * WARM_UP_WINDOW, 1) == 3072
-        assert warm_up_floor_nanos(Settling.CAPPED, 120 * WARM_UP_WINDOW, 181000) == 2 * 512 * 181000 + 13 * 1024
-        assert warm_up_capped_before(120 * WARM_UP_WINDOW, 181000) == 512 * 181000 + 13 * 1024
+        # the fewest windows of positive level a warm-up's failed checks and its end need, against a second count of
+        # them, by the windows' positive-or-not alone (their last 8 as a tuple), each count from scratch
+        def fewest(settling, windows):
+            best = {(): 0}
+            for w in range(windows):
+                step = {}
+                for state, count in best.items():
+                    for bit in (0, 1):
+                        tail = (state + (bit,))[-8:]
+                        if w + 1 < windows and w + 1 >= WARM_UP_FLOOR and sum(tail[:4]) < 2 and sum(tail[4:]) < 2:
+                            continue  # the check after window w + 1 passed: it would have settled there
+                        step[tail] = min(step.get(tail, count + bit), count + bit)
+                best = step
+            last = min(4, windows)
+            return min(c for t, c in best.items()
+                       if (sum(t[-4:]) >= 2 and sum(t[-8:-4]) >= 2 if settling == Settling.SETTLED
+                           else sum(t[-last:]) >= last - last // 2))
+        for settling in Settling:
+            for windows in range(WARM_UP_FLOOR if settling == Settling.SETTLED else 1, 64):
+                assert warm_up_positive(settling, windows) == fewest(settling, windows), (settling, windows)
+        assert warm_up_prefixes()[1:] == (46, 14, 5), warm_up_prefixes()[1:]
+        assert [warm_up_positive(Settling.SETTLED, w) - 4 for w in (16, 22, 23, 24, 27, 31, 46, 60, 74)] == \
+            [0, 0, 1, 2, 3, 4, 9, 14, 19]
+        # past the repeat, 5 more a period, however many windows
+        for settling in Settling:
+            for windows in (46, 59, 60, 10 ** 6, 10 ** 15 + 3):
+                assert warm_up_positive(settling, windows + 14 * 10 ** 9) == \
+                    warm_up_positive(settling, windows) + 5 * 10 ** 9, (settling, windows)
+        extra = warm_up_positive(Settling.CAPPED, 120) - 2
+        assert extra == 37, extra
+        assert warm_up_floor_nanos(Settling.SETTLED, 23 * WARM_UP_WINDOW, 1) == 2560
+        assert warm_up_floor_nanos(Settling.CAPPED, 120 * WARM_UP_WINDOW, 181000) == 2 * 512 * 181000 + extra * 512
+        assert warm_up_capped_before(120 * WARM_UP_WINDOW, 181000) == 512 * 181000 + extra * 512
         # before the first case and after both units, once
         refused(body, LateWarmUp(path, 6), head=no_w)
         refused(body.replace('\nG\t', '\n' + w_row + 'G\t', 1), LateWarmUp(path, 6), head=no_w)

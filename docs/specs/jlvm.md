@@ -805,11 +805,12 @@ by `GasRatios export`), through the evaluator on the direct driver:
   case with such rounds in more than 5% of a process's rounds is unconverged.
 - **Probes.** The probe is a fixed compute-bound kernel (a chain of 2^17 xorshift steps). Before its first case, each
   process warms up the probe and the anchor, a probe and an anchor occurrence a step, judged in windows of 1024 steps
-  by their median probe, for at least 16 windows, until the median of its last 4 windows' levels is within 1% of the
-  median of the 4 before, so its first cases' rounds are not judged against a probe still compiling. A process that has
-  not settled in a window ending by 120 s stops warming up and is recorded as capped: its rounds are kept, but none of
-  its cases converges. A round whose two probes differ by more than 10% (a migration or a clock change inside it) is
-  rejected; so is one whose probe is more than 3 MADs from its cluster's median.
+  by their median probe. It settles after at least 16 windows, once the median of its last 4 windows' levels is within
+  1% of the median of the 4 before, so its first cases' rounds are not judged against a probe still compiling. A
+  process that has not settled in a window ending by 120 s (checked as each window ends, from the first) stops warming
+  up and is recorded as capped: its rounds are kept, but none of its cases converges. A round whose two probes differ
+  by more than 10% (a migration or a clock change inside it) is rejected; so is one whose probe is more than 3 MADs
+  from its cluster's median.
 - **Clusters.** Rounds are split by probe time into two clusters when their centres differ by more than 10%
   (performance and efficiency cores), and a case's ratio is the higher of its clusters'.
 - **Batches.** Each of anchor, case and reference is timed in batches of at least 250 µs. A batch's size doubles from

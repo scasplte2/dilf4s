@@ -967,8 +967,8 @@ def selftest():
         assert [r.split('\t')[0] for r in measured] == timed, measured
         # `rest` is a shape a job records by its token: every case of REST, labelled by name, none excluded
         assert recorded_shape(dict(shape='rest')) == shapes.Remainder()
-        assert [n for _, n, _ in labelled(shapes.Remainder())] == [e.case.name for e in shapes.REST]
-        assert [i for i, _, _ in labelled(shapes.Remainder())][:2] == ['2', '3'] and len(labelled(shapes.Remainder())) == 288
+        assert labelled(shapes.Remainder()) == [(str(i), e.case.name, e.case.name) for i, e in enumerate(shapes.REST, start=2)]
+        assert len(shapes.REST) == 288
         # a recorded pricing must be the planned one, and one it names; an earlier job.json without one was held to
         # every price, so it matches a plan of required jobs and no other
         def written(name, spec):

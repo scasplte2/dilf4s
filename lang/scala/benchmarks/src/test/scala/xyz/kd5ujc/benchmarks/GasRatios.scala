@@ -3,6 +3,7 @@ package xyz.kd5ujc.benchmarks
 import java.lang.management.{GarbageCollectorMXBean, ManagementFactory}
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
+import java.util.Locale
 import java.util.concurrent.Executors
 
 import cats.data.NonEmptyList
@@ -158,8 +159,14 @@ object GasRatios extends IOApp {
 
   /** A process's warm-up: how it ended, its steps, its nanoseconds and the level its last windows reached. */
   final case class WarmedUp(settling: Settling, steps: Long, nanos: Long, level: Double) {
-    def row: String = f"W\t${settling.label}\t$steps\t$nanos\t$level%.1f"
+    def row: String = s"W\t${settling.label}\t$steps\t$nanos\t${tenths(level)}"
   }
+
+  /**
+   * A number of a raw row, with one decimal, as `gas_ratios.rs` prints it and `ratios.py` reads it: in the root locale,
+   * whatever the JVM's default, so no locale's decimal comma or digits reach a row.
+   */
+  private[benchmarks] def tenths(x: Double): String = "%.1f".formatLocal(Locale.ROOT, x)
 
   /** A median: the upper of the middle two of an even count (`level` in `gas_ratios.rs`). */
   private[benchmarks] def level(xs: Vector[Double]): Double = xs.sorted.apply(xs.size / 2)
@@ -610,7 +617,7 @@ object GasRatios extends IOApp {
   final case class Batch(perEval: Double, collections: Long, sink: Long) {
 
     /** `program settle collections`, as `ratios.py` reads it: the JVM leaves deferred work to its collector, so no settle. */
-    def columns: String = f"$perEval%.1f\t0.0\t$collections"
+    def columns: String = s"${tenths(perEval)}\t0.0\t$collections"
   }
 
   /** A batch of `n` runs of `p` ([[runs]]), each run [[perform]]ed with its number. */
@@ -670,7 +677,7 @@ object GasRatios extends IOApp {
       p  <- probe
       bs <- units.traverse(t => batch(b, t.c, t.c.baseline, t.nBase))
       c1 <- b.collectors.count
-    } yield (f"$p%.1f" :: bs.map(_.columns) ::: List((c1 - c0).toString)).mkString("\t")
+    } yield (tenths(p) :: bs.map(_.columns) ::: List((c1 - c0).toString)).mkString("\t")
 
   /**
    * Before a process's first case: windows of [[WarmUpWindow]] steps, each a probe and then an anchor occurrence timed
@@ -715,7 +722,7 @@ object GasRatios extends IOApp {
       c1 <- b.collectors.count
     } yield {
       val (anchor, cs) = if (anchorFirst) (List(u1, v1), List(u2, v2)) else (List(u2, v2), List(u1, v1))
-      (List(f"$p1%.1f", f"$p2%.1f") ++ (anchor ++ cs :+ rf).map(_.columns) :+ (c1 - c0).toString).mkString("\t")
+      (List(tenths(p1), tenths(p2)) ++ (anchor ++ cs :+ rf).map(_.columns) :+ (c1 - c0).toString).mkString("\t")
     }
   }
 
@@ -848,7 +855,7 @@ object GasRatios extends IOApp {
           _ <- IO.println(s"# configuration ${configuration.label}")
           _ <- IO.println(s"# warm-up ${warmUp.label}; ${mix.size} mixed cases first")
           _ <- IO.println(
-            f"# protocol $Protocol; target $Target%.0f ns; warm-up of a probe and an anchor occurrence per step, in windows of $WarmUpWindow, for at least $WarmUpFloor windows and until the median probe of the last $WarmUpWindows windows is within $WarmUpPercent%% of the $WarmUpWindows before, in a window ending by ${WarmUpCap / 1e9}%.0f s; $CleanBatches clean baselines per unit after $ProbeWarmup probes before each case's rounds; program, baseline, baseline per occurrence; no settle, collections counted per batch"
+            s"# protocol $Protocol; target ${Target.round} ns; warm-up of a probe and an anchor occurrence per step, in windows of $WarmUpWindow, for at least $WarmUpFloor windows and until the median probe of the last $WarmUpWindows windows is within $WarmUpPercent% of the $WarmUpWindows before, in a window ending by ${WarmUpCap / 1000000000L} s; $CleanBatches clean baselines per unit after $ProbeWarmup probes before each case's rounds; program, baseline, baseline per occurrence; no settle, collections counted per batch"
           )
           // the anchor's charge first, and the reference's only once the anchor's holds (as gas_ratios.rs's `?`)
           charges <- anchor.charged(jlvm).flatMap(a => reference.charged(jlvm).map((a, _))).leftMap(Failure(_)).liftTo[IO]
@@ -869,7 +876,7 @@ object GasRatios extends IOApp {
               w <- warmUntilSettled(b, a)
               _ <- IO.println(w.row)
               _ <- chosen.foldLeftM(0x2545f4914f6cdd1dL) { case (seed, (c, i)) => measure(b, a, r, i, c, rounds, seed) }
-              _ <- sink.get.flatMap(s => IO.println(f"# sink ${s.total}%016x"))
+              _ <- sink.get.flatMap(s => IO.println("# sink %016x".formatLocal(Locale.ROOT, s.total)))
             } yield ()).evalOn(ec)
           }
         } yield ExitCode.Success

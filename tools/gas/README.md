@@ -163,15 +163,18 @@ as a capacity limit, never a timing result.
 Both harnesses print protocol `gross 4`. Before the first case, after sizing the anchor and the reference, each process
 warms up and records only how (its `W` row: `settled` or `capped`, its steps, its nanoseconds and the median probe its
 last windows reached). Each step is a probe and an anchor occurrence, its program once and its baseline twice, timed as
-a round times them, and the steps are judged in windows of 1024 by their median probe. The warm-up runs at least 16
-windows (16,384 probes) and settles once the median of its last 4 windows' levels is within 1% of the median of the 4
-before. The cap is checked as each window ends: a warm-up that has not settled in a window ending by 120 s is recorded
-as `capped`, so it overruns the cap by less than one window (about 1 s). `ratios.py` refuses a `W` row no harness can
-print (`ImpossibleWarmUp`: counts or a level not spelt as the harnesses print them, steps that are not whole windows, a
-level that is no whole nanosecond, a settling before the floor or after the cap, a cap before its time or after a
-window that had already reached it, or less time than its probes at or above its level and the stability checks it
-failed before took). A capped process is flagged, not refused: every one of its cases fails the
-`warm-up` condition, so none converges, but its rounds stay priced and readable. On the local JVM rounding run of
+a round times them, and the steps are judged in windows of 1024 by their median probe. The warm-up settles after at
+least 16 windows (16,384 probes), once the median of its last 4 windows' levels is within 1% of the median of the 4
+before. The cap is checked as each window ends, from the first: a warm-up that has not settled in a window ending by
+120 s is recorded as `capped`, so it overruns the cap by less than one window (about 1 s). `ratios.py` reads a `W` row
+only as the harnesses print it: counts that are positive decimal integers without a sign or a leading zero
+(`MalformedRow` otherwise), and a positive level with one decimal (`InvalidTiming` otherwise, as for a zero level). It
+refuses one no harness can print (`ImpossibleWarmUp`): steps that are not whole windows, a level whose decimal is not
+0 (no whole nanosecond), a settling before the floor or after the cap, a cap before its time or after a window that
+had already reached it, or less time than its probes at or above its level took, with the fewest other windows of
+positive level that the stability checks it failed before need (`warm_up_positive`). A capped process is flagged, not
+refused: every one of its cases fails the `warm-up` condition, so none converges, but its rounds stay priced and
+readable. On the local JVM rounding run of
 `gross 3`, which had no warm-up, the probe stepped from 258 to 229 and then to 222 µs over the first four cases (about
 5,500 probes, 15-20 s, when HotSpot compiled it at the speed it keeps), so every round of the first three cases was
 rejected by its probe against the process's later speed; the floor runs three times as many probes before the first

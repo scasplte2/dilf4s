@@ -289,7 +289,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   }
 
   pureTest("the process's warm-up settles after its floor once its last windows' level holds, and is capped otherwise") {
-    import GasRatios.{settling, level, Settling, WarmedUp}
+    import GasRatios.{settling, level, tenths, Settling, WarmedUp}
     val Cap = GasRatios.WarmUpCap
     val steady = Vector.fill(12)(100.0)
     expect
@@ -323,6 +323,10 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       .and(expect.same(List("settled", "capped"), Settling.values.toList.map(_.label)))
       .and(expect.same("W\tsettled\t16384\t16123456789\t221612.0", WarmedUp(Settling.Settled, 16384, 16123456789L, 221612.0).row))
       .and(expect.same("W\tcapped\t122880\t120000000001\t229000.0", WarmedUp(Settling.Capped, 122880, 120000000001L, 229000.0).row))
+      // a raw row's numbers in the root locale: a comma-decimal locale would print the level `221612,0`, which
+      // `ratios.py` refuses; the JVM's default locale is global state no test sets, so the formatter's own is pinned
+      .and(expect.same("221612,0", "%.1f".formatLocal(java.util.Locale.GERMANY, 221612.0)))
+      .and(expect.same(List("221612.0", "1234.6", "0.1", "1000000.0"), List(221612.0, 1234.56, 0.05, 1e6).map(tenths)))
   }
 
   pureTest("a warm-up argument is chosen or mixed, refused with its exact text otherwise") {
