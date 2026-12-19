@@ -36,7 +36,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     )
 
   test(
-    "the export holds exactly 621 cases, both nested results are 1024 chains of 250 arrays, both trees [tree(17)], " +
+    "the export holds exactly 637 cases, both nested results are 1024 chains of 250 arrays, both trees [tree(17)], " +
     "the 32-segment path walks 31 levels of its data, against 1"
   ) {
     // 1024 chains in an array (a 3-byte head), each 250 one-element arrays around a zero: 251 one-byte heads, 1 + 1024
@@ -72,7 +72,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           }
         }
         expect
-          .same(621, cases.size)
+          .same(637, cases.size)
           .and(expect.same(List(Right(List(Right(deep(1)), Right(deep(31))))), path))
           .and(expect.same((257027L, 262144L), (chains.size, tree.size)))
           .and(
@@ -286,6 +286,43 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       .and(expect.same(Left(GasRatios.Error.HeapArgument(Preview.of("0"))), GasRatios.Heap.parse("0")))
       .and(expect.same(Left(GasRatios.Error.HeapArgument(Preview.of("65"))), GasRatios.Heap.parse("65")))
       .and(expect.same(Left(GasRatios.Error.HeapArgument(Preview.of("12g"))), GasRatios.Heap.parse("12g")))
+  }
+
+  pureTest("the process's warm-up settles after its floor once its last windows' level holds, and is capped otherwise") {
+    import GasRatios.{settling, level, Settling, WarmedUp}
+    val Cap = GasRatios.WarmUpCap
+    val steady = Vector.fill(12)(100.0)
+    expect
+      .same(
+        (1024, 16, 4, 1, 120_000_000_000L, "gross 4"),
+        (GasRatios.WarmUpWindow, GasRatios.WarmUpFloor, GasRatios.WarmUpWindows, GasRatios.WarmUpPercent, Cap, GasRatios.Protocol)
+      )
+      .and(expect.same(3.0, level(Vector(4.0, 1.0, 3.0, 2.0))))
+      .and(expect.same(2.0, level(Vector(3.0, 1.0, 2.0))))
+      // before the floor: still warming, however steady, until the cap
+      .and(expect.same(None, settling(Vector.fill(15)(100.0), 0L)))
+      .and(expect.same(Some(Settling.Capped), settling(Vector.fill(15)(100.0), Cap)))
+      .and(expect.same(Some(Settling.Settled), settling(Vector.fill(16)(100.0), 0L)))
+      // the last four windows' level within 1% of the four before's, either way, exactly 1% included
+      .and(expect.same(Some(Settling.Settled), settling(steady ++ Vector.fill(4)(101.0), 0L)))
+      .and(expect.same(Some(Settling.Settled), settling(steady ++ Vector.fill(4)(99.0), 0L)))
+      .and(expect.same(Some(Settling.Settled), settling(Vector.fill(12)(200000.0) ++ Vector.fill(4)(202000.0), 0L)))
+      .and(expect.same(None, settling(Vector.fill(12)(200000.0) ++ Vector.fill(4)(202001.0), 0L)))
+      .and(expect.same(None, settling(Vector.fill(12)(200000.0) ++ Vector.fill(4)(197999.0), 0L)))
+      .and(expect.same(None, settling(steady ++ Vector.fill(4)(101.5), 0L)))
+      .and(expect.same(None, settling(steady ++ Vector.fill(4)(98.5), 0L)))
+      // one slow window of the last four does not move their level; two do
+      .and(expect.same(Some(Settling.Settled), settling(steady ++ Vector(100.0, 130.0, 100.0, 100.0), 0L)))
+      .and(expect.same(None, settling(steady ++ Vector(100.0, 130.0, 130.0, 100.0), 0L)))
+      // a level still moving at the cap is capped; one that first holds in a window ending at the cap is settled, and
+      // in one ending after it capped
+      .and(expect.same(None, settling(steady ++ Vector.fill(4)(98.5), Cap - 1)))
+      .and(expect.same(Some(Settling.Capped), settling(steady ++ Vector.fill(4)(98.5), Cap)))
+      .and(expect.same(Some(Settling.Settled), settling(Vector.fill(16)(100.0), Cap)))
+      .and(expect.same(Some(Settling.Capped), settling(Vector.fill(16)(100.0), Cap + 1)))
+      .and(expect.same(List("settled", "capped"), Settling.values.toList.map(_.label)))
+      .and(expect.same("W\tsettled\t16384\t16123456789\t221612.3", WarmedUp(Settling.Settled, 16384, 16123456789L, 221612.34).row))
+      .and(expect.same("W\tcapped\t122880\t120000000001\t229000.0", WarmedUp(Settling.Capped, 122880, 120000000001L, 229000.0).row))
   }
 
   pureTest("a warm-up argument is chosen or mixed, refused with its exact text otherwise") {

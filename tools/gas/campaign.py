@@ -2,8 +2,8 @@
 """A calibration campaign's results across runner jobs (`gas-calibration.yml`): one directory per job, as job.sh
 leaves it.
 
-Prints five tables. `missing jobs`: planned jobs (from the plan, when given) without a directory, and directories
-without a complete record, each with what is missing. `refused processes`: complete process files ratios.py refuses,
+Prints six tables, each cell rendered by value (`cell`). `missing jobs`: planned jobs (from the plan, when given)
+without a directory, and directories without a complete record, each with what is missing. `refused processes`: complete process files ratios.py refuses,
 with the refusal; they are kept out of the measurements, which are flagged `refused`, and investigated. `jobs`: each
 job's machine (CPU model, C library), check and process statuses, and the most CPU time stolen from its pinned CPU
 during any process. `capacity`: whether each shape evaluated in each JVM heap, with its collections, recorded as a
@@ -13,21 +13,30 @@ models together and for each alone, ratios.py over every complete process: the h
 process's gas and its 95% interval, the median over jobs of each job's median process with a bootstrap 95% interval
 over jobs (processes on one VM are not independent samples), the spread across processes, within jobs (the median
 over jobs with two or more processes) and between jobs (the spread of the job medians), the widest per-process
-interval and cross-check, rejected rounds (migration/probe/baseline/collection), and ratios.py's flags.
+interval and cross-check, rejected rounds (migration/probe/baseline/collection), and ratios.py's flags. `excluded`:
+the cases each measured shape never times (shape.py's `EXCLUDED`), with why; no row of `measure` names one.
 
-Every priced process must be protocol `gross 3`, whose clean baselines, recorded before a case's first round, set each
-unit's baseline level independently of the rounds judged against it. `--gross-2` admits files of the earlier protocol
-that learns that level from the rounds themselves, and `--gross-1` those of the one before, which also lacks the
-round's collection count (collections between batches); their rows are flagged `gross-2` and `gross-1`.
+Every priced process must be protocol `gross 4`, which records the process's warm-up before its first case (its `W`
+row), and whose clean baselines, recorded before a case's first round, set each unit's baseline level independently of
+the rounds judged against it. `--gross-3` admits files of the protocol before the warm-up, `--gross-2` those of the one
+that learns the baseline level from the rounds themselves, and `--gross-1` those of the one before that, which also
+lacks the round's collection count (collections between batches); their rows are flagged `gross-3`, `gross-2` and
+`gross-1`. A job's cases are today's plan's for its shape, whatever its protocol: a run of a shape whose cases have
+changed since (as `rounding`, `bindings` and `lookups` did when their exclusions were declared) is not confirmed
+(`Unconfirmed.CASES`), and is read by the revision that planned it.
 
 `--confirm <job directory>` applies the same confirmation to one job and exits 1 unless every planned process is
-priced (job.sh's last step). A job whose group is `"pricing": "indicative"` instead lists its cases with no accepted
-round as excused, and fails only for a process with no file or a refused one.
+priced (job.sh's last step). A job whose group is
+`"pricing": "indicative"` instead lists its cases with no accepted round as excused, and fails only for a process with
+no file or a refused one. It lists the cases its shape never times (`EXCLUDED`) as excused too, each with its typed
+reason: a process file that holds one is refused (`Unconfirmed.CASES`), as is any other case its shape does not time.
 
-usage: campaign.py [--gross-1] [--gross-2] <directory of job directories> [campaign.json]
+usage: campaign.py [--gross-1] [--gross-2] [--gross-3] <directory of job directories> [campaign.json]
        | campaign.py --confirm <job directory>
        | campaign.py --selftest
 """
+import csv
+import dataclasses
 import enum
 import glob
 import json
@@ -289,11 +298,41 @@ def median_interval(xs, confidence=0.95):
     return best
 
 
+def cell(x):
+    """A value as one TSV cell, for people to read: an enum by its value; a record (a typed error, refusal or reason) by
+    its type and its fields, each so rendered; an exception that is no record by its type and arguments; a sequence by
+    its items, a set's sorted; text with its backslashes, tabs and line breaks escaped, so the cell stays one. Every
+    table and line the campaign writes renders its values so (`line`), and no tool reads a cell back."""
+    match x:
+        case enum.Enum():
+            return cell(x.value)
+        case _ if dataclasses.is_dataclass(x) and not isinstance(x, type):
+            return f'{type(x).__name__}(' + ', '.join(f'{f.name}={cell(getattr(x, f.name))}'
+                                                      for f in dataclasses.fields(x)) + ')'
+        case BaseException():
+            return f'{type(x).__name__}(' + ', '.join(cell(a) for a in x.args) + ')'
+        case tuple() | list():
+            return '[' + ', '.join(cell(i) for i in x) + ']'
+        case set() | frozenset():
+            return '{' + ', '.join(sorted(cell(i) for i in x)) + '}'
+        case str():
+            return x.replace('\\', '\\\\').replace('\t', '\\t').replace('\n', '\\n').replace('\r', '\\r')
+        case _:
+            return str(x)
+
+
+def line(fields):
+    """One TSV line: each field rendered once, as its `cell`, then written as the csv module writes a tab-separated
+    row, so a field holding a double quote is quoted (its quotes doubled) and a csv reader reads every cell back as
+    rendered."""
+    csv.writer(sys.stdout, delimiter='\t', lineterminator='\n').writerow([cell(x) for x in fields])
+
+
 def table(name, header, rows):
     print(f'## {name}')
-    print('\t'.join(header))
+    line(header)
     for r in rows:
-        print('\t'.join(str(x) for x in r))
+        line(r)
     print()
 
 
@@ -407,7 +446,8 @@ def missing_processes(j):
 
 
 def process_files(j):
-    return [p for p in sorted(glob.glob(os.path.join(j.path, f'{j.backend.value}-*.tsv')))
+    """The job's complete process files of its backend, by name; its directory is a path, never a pattern."""
+    return [p for p in sorted(glob.glob(os.path.join(glob.escape(j.path), f'{j.backend.value}-*.tsv')))
             if re.fullmatch(rf'{j.backend.value}-[0-9]+\.tsv', os.path.basename(p))]
 
 
@@ -508,6 +548,15 @@ def case_row(c, index, key):
         f'{100 * max(steals):.2f}' if steals else '-', rej, flags, charged]
 
 
+def excluded_rows(jobs, planned=None):
+    """The cases each measured shape never times (`shapes.EXCLUDED`), with why, in its suite's order: of the jobs read
+    and, with a plan, of every planned measuring job, read or not, each shape once."""
+    shapes_measured = {j.shape for j in jobs if j.mode == plan.Mode.MEASURE} | {
+        shapes.parse(p['shape']) for p in (planned or {}).values() if plan.Mode(p['mode']) == plan.Mode.MEASURE}
+    return [[shape.render(), e.case.name, why] for shape in sorted(shapes_measured, key=lambda s: s.render())
+            for e, why in shape.excluded()]
+
+
 def capacity_rows(jobs):
     """Every JVM check of a capacity job, and every JVM check or process of a measuring job that exhausted its heap."""
     rows = []
@@ -537,7 +586,7 @@ def main(root, campaign=None, admitted=()):
             try:
                 jobs.append(job(d, planned))
             except CampaignError as error:
-                unread.append([os.path.basename(d), repr(error)])
+                unread.append([os.path.basename(d), error])
     duplicates = {j.id for j in jobs if sum(k.id == j.id for k in jobs) > 1}
     unread += [[j.id, 'duplicate job'] for j in jobs if j.id in duplicates]
     jobs = [j for j in jobs if j.id not in duplicates]
@@ -549,7 +598,7 @@ def main(root, campaign=None, admitted=()):
     accepted = (ratios.PROTOCOL,) + tuple(admitted)
     refused = {p: e for j in jobs for p in process_files(j) if (e := refusal(j, p, accepted)) is not None}
     protocols = {p: ratios.load(p).protocol for j in jobs for p in process_files(j) if p not in refused}
-    table('refused processes', ['file', 'refusal'], [[os.path.relpath(p, root), repr(e)] for p, e in refused.items()])
+    table('refused processes', ['file', 'refusal'], [[os.path.relpath(p, root), e] for p, e in refused.items()])
     table('jobs', ['id', 'cpu', 'libc', 'statuses', 'max steal %'],
           [[j.id, j.cpu, j.libc, ' '.join(f'{k.render(j.backend)}:{Status.of(v[0]).value}/{v[1]:.0f}s'
                                           for k, v in j.statuses.items()),
@@ -561,6 +610,7 @@ def main(root, campaign=None, admitted=()):
                       'within-job%', 'between-job%', 'widest ci%/cross%', 'highest/charged', 'max steal%',
                       'rej m/p/b/c', 'flags', 'charged'],
           measure_rows(jobs, refused, protocols))
+    table('excluded', ['shape', 'case', 'reason'], excluded_rows(jobs, planned))
 
 
 class Unpriced(enum.Enum):
@@ -569,10 +619,19 @@ class Unpriced(enum.Enum):
     NO_ACCEPTED_ROUND = 'no-accepted-round'
 
 
+class Excused(enum.Enum):
+    """Why `--confirm` lists a case and confirms its job all the same: the job's group is indicative (`plan.Pricing`), or
+    shape.py's `EXCLUDED` declares the case unmeasurable, so the job never times it."""
+    INDICATIVE = 'indicative'
+    EXCLUDED = 'excluded'
+
+
 def confirm(job_dir):
     """One job's confirmation: 0 when every planned process has a complete, vouched-for file with a price for each of
     its cases, else 1, with each process that does not and why. An indicative job's cases with no accepted round are
-    listed as excused, and confirm it all the same; its missing and refused files do not."""
+    listed as excused, and confirm it all the same; its missing and refused files do not. The cases its shape excludes
+    are listed as excused, each with its reason (`shapes.Unmeasurable`): its process files hold none of them, since a
+    file with any is refused (`Unconfirmed.CASES`)."""
     j = job(job_dir)
     problems, excused = [], []
     for i in range(1, j.processes + 1):
@@ -583,17 +642,19 @@ def confirm(job_dir):
             problems.append((path, e))
         else:
             results = ratios.process(path)[1]
-            unpriced = [(f'{path}\t{name}', Unpriced.NO_ACCEPTED_ROUND) for i, name, _ in labelled(j.shape)
+            unpriced = [(path, name, Unpriced.NO_ACCEPTED_ROUND) for i, name, _ in labelled(j.shape)
                         if results[i]['ratio'] is None]
             match j.pricing:
                 case plan.Pricing.REQUIRED:
                     problems += unpriced
                 case plan.Pricing.INDICATIVE:
                     excused += unpriced
-    for where, what in problems:
-        print(f'{where}\t{what!r}')
-    for where, what in excused:
-        print(f'{where}\t{what!r}\t{plan.Pricing.INDICATIVE.value}')
+    for fields in problems:
+        line(fields)
+    for fields in excused:
+        line(fields + (Excused.INDICATIVE,))
+    for e, why in j.shape.excluded():
+        line((j.path, e.case.name, why, Excused.EXCLUDED))
     return 1 if problems or j.processes < 1 else 0
 
 
@@ -632,6 +693,17 @@ def selftest():
                 f.write(text)
         return d
 
+    # a cell is its value: an enum's value, a record's fields, an exception's arguments, a sequence's items, a set's
+    # sorted, text with its backslashes, tabs and line breaks escaped; a line quotes a cell with a double quote
+    assert [cell(x) for x in (Unpriced.NO_ACCEPTED_ROUND, shapes.Unmeasurable.NONPOSITIVE_NET, 4, 'a\tb\nc\rd\\',
+                              MissingRecord('j', 'job.json'), ValueError('x', 2), ('a', Excused.EXCLUDED),
+                              frozenset({'b', 'a'}), NotConfirmed('p\t', Unconfirmed.CASES))] == [
+        'no-accepted-round', 'nonpositive-net', '4', 'a\\tb\\nc\\rd\\\\', 'MissingRecord(job=j, record=job.json)',
+        'ValueError(x, 2)', '[a, excluded]', '{a, b}', 'NotConfirmed(path=p\\t, reason=cases)'], [
+        cell(x) for x in (Unpriced.NO_ACCEPTED_ROUND,)]
+    with contextlib.redirect_stdout(io.StringIO()) as printed:
+        line(('a"b', 'c\td', Excused.INDICATIVE))
+    assert printed.getvalue() == '"a""b"\tc\\td\tindicative\n', printed.getvalue()
     root = tempfile.mkdtemp()
     try:
         good = job(write(os.path.join(root, 'good')), {spec['id']: spec})
@@ -642,6 +714,15 @@ def selftest():
             # a planned second process without a complete file: the job is not confirmed
             assert confirm(write(os.path.join(root, 'half'), spec=dict(spec, processes=2),
                                  statuses=(('jvm-check', 0), ('check-exact', 0), ('jvm-1', 0), ('jvm-2', 124)))) == 1
+        # a path's tabs, line breaks, backslashes and glob characters stay inside its one cell of the one line, and the
+        # summary lists a directory's process files by its own name, never as a pattern
+        odd = os.path.join(root, 'odd\tdir\\x\ny[1]')
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            assert confirm(write(odd, spec=dict(spec, processes=2),
+                                 statuses=(('jvm-check', 0), ('check-exact', 0), ('jvm-1', 0), ('jvm-2', 124)))) == 1
+        assert printed.getvalue() == cell(os.path.join(odd, 'jvm-2.tsv')) + '\tno-file\n', printed.getvalue()
+        assert cell(odd).endswith('odd\\tdir\\\\x\\ny[1]'), cell(odd)
+        assert process_files(job(odd)) == [os.path.join(odd, 'jvm-1.tsv')], process_files(job(odd))
         cases = [
             (dict(statuses=(('jvm-check', 3), ('check-exact', 1), ('jvm-1', 0))), Unconfirmed.CHECK_FAILED),
             (dict(statuses=(('jvm-check', 0), ('check-exact', 0), ('jvm-1', 1))), Unconfirmed.EXIT),
@@ -707,7 +788,7 @@ def selftest():
         assert refusal(j, os.path.join(j.path, 'jvm-1.tsv')) is None
         rows = measure_rows([j], {}, {os.path.join(j.path, 'jvm-1.tsv'): ratios.PROTOCOL})
         assert rows == [['int-5-permuted-unique', 'jvm', 4, 'glibc 2.39', 'model', 1, '0/0/1', 0] + ['-'] * 10 +
-                        ['0/0/20/0', 'procs,no-accepted,baseline,single-job', 6000]], rows
+                        ['0/0/20/0', 'procs,no-accepted,baseline,unconverged,single-job', 6000]], rows
         legacy_spec = {k: v for k, v in spec.items() if k != 'shape'} | dict(kind='int', count=5, order='permuted', op='unique')
         for k, (kwargs, record) in enumerate([(dict(spec=[]), 'job.json'),
                                               (dict(spec=dict(spec, shape='dedup:bad-kind:5:permuted:unique')), 'job.json'),
@@ -746,18 +827,20 @@ def selftest():
             every round for the cases at `broken`)."""
             order = range(len(names)) if order is None else order
             charges = charges or [6000] * len(names)
+            groups = [group] * len(names) if isinstance(group, str) else group
             def rounds(i):
                 b1 = 30300.0 if i in broken else 300.0
                 return ''.join(ratios.g_row(2 + i, k, 180000, [((60300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
                                             [((60300.0, 0.0, 0), (b1, 0.0, 0), (300.0, 0.0, 0))] * 2 +
                                             [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))]) for k in range(20))
             return (ratios.header(20, cases=len(order)).replace('# protocol', f'# configuration {reference_label(4)}\n# protocol')
-                    + ''.join(f'C\t{2 + i}\t{names[i]}\t{group}\t{charges[i]}\t1\t512\n' + ratios.clean_rows(2 + i) + rounds(i)
-                              for i in order))
+                    + ''.join(f'C\t{2 + i}\t{names[i]}\t{groups[i]}\t{charges[i]}\t1\t512\n' + ratios.clean_rows(2 + i)
+                              + rounds(i) for i in order))
 
         def suite_job(name, text=None, check=None, spec=suite, names=names, group='map', work='evaluate', adjust=0):
+            groups = [group] * len(names) if isinstance(group, str) else group
             return job(write(os.path.join(root, name), spec=spec, check=check or (6000, 1000) + (6000,) * len(names),
-                             cases=tuple((n, group) for n in names), extra={'jvm-1.tsv': text or suite_text(names, group)},
+                             cases=tuple(zip(names, groups)), extra={'jvm-1.tsv': text or suite_text(names, group)},
                              work=work, adjust=adjust), {spec['id']: spec})
         s = suite_job('suite')
         assert s.shape == shapes.Named(shapes.Suite.MAP_BOUND) and refusal(s, os.path.join(s.path, 'jvm-1.tsv')) is None
@@ -811,25 +894,64 @@ def selftest():
             assert confirm(s.path) == 0
             # one case without an accepted round leaves the job unconfirmed, naming that case
             assert confirm(suite_job('suite-unpriced', suite_text(broken=(1,))).path) == 1
-        assert printed.getvalue().endswith(f'jvm-1.tsv\t{names[1]}\t<Unpriced.NO_ACCEPTED_ROUND: \'no-accepted-round\'>\n'), \
-            printed.getvalue()
+        assert printed.getvalue().endswith(f'jvm-1.tsv\t{names[1]}\tno-accepted-round\n'), printed.getvalue()
         # an indicative job excuses that case, and lists it; it does not excuse a planned process with no file
         loose = dict(suite, pricing='indicative')
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             assert confirm(suite_job('suite-indicative', suite_text(broken=(1,)), spec=loose).path) == 0
         assert printed.getvalue() == (f'{os.path.join(root, "suite-indicative", "jvm-1.tsv")}\t{names[1]}'
-                                      f'\t<Unpriced.NO_ACCEPTED_ROUND: \'no-accepted-round\'>\tindicative\n'), printed.getvalue()
+                                      f'\tno-accepted-round\tindicative\n'), printed.getvalue()
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             assert confirm(suite_job('suite-indicative-half', spec=dict(loose, processes=2)).path) == 1
-        assert printed.getvalue() == (f'{os.path.join(root, "suite-indicative-half", "jvm-2.tsv")}'
-                                      f'\t<Unpriced.NO_FILE: \'no-file\'>\n'), printed.getvalue()
+        assert printed.getvalue() == f'{os.path.join(root, "suite-indicative-half", "jvm-2.tsv")}\tno-file\n', \
+            printed.getvalue()
         # nor a present file that is refused: its cases out of the planned order
         refused = suite_job('suite-indicative-refused', suite_text(order=(1, 0, 2)), spec=loose).path
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             assert confirm(refused) == 1
         refused_file = os.path.join(refused, 'jvm-1.tsv')
-        assert printed.getvalue() == f'{refused_file}\t{NotConfirmed(refused_file, Unconfirmed.CASES)!r}\n', \
+        assert printed.getvalue() == f'{refused_file}\tNotConfirmed(path={refused_file}, reason=cases)\n', \
             printed.getvalue()
+        # a suite with an exclusion: its job times the others, in its order, and confirms listing the excluded case as
+        # excused with its typed reason; a job that timed the excluded case too is refused, whatever its prices
+        bindings = dict(spec, shape='suite:bindings', id='005-measure-jvm-suite-bindings-h4-j1')
+        timed = shapes.Named(shapes.Suite.BINDINGS).cases()
+        assert timed == [e.case.name for e in shapes.SUITES[shapes.Suite.BINDINGS] if e.case.name != 'let: one binding']
+        b = suite_job('bindings', spec=bindings, names=timed, group='varAccess')
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            assert confirm(b.path) == 0
+        assert printed.getvalue() == f'{b.path}\tlet: one binding\tnonpositive-net\texcluded\n', printed.getvalue()
+        every = [e.case for e in shapes.SUITES[shapes.Suite.BINDINGS]]
+        held = suite_job('bindings-held', spec=bindings, names=[c.name for c in every], group=[c.group for c in every])
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            assert confirm(held.path) == 1
+        held_file = os.path.join(held.path, 'jvm-1.tsv')
+        assert printed.getvalue() == (f'{held_file}\tNotConfirmed(path={held_file}, reason=cases)\n'
+                                      f'{held.path}\tlet: one binding\tnonpositive-net\texcluded\n'), printed.getvalue()
+        # the summary never prices an excluded case: it lists it, of each shape read or planned, once
+        rows = measure_rows([b], {}, {os.path.join(b.path, 'jvm-1.tsv'): ratios.PROTOCOL})
+        assert [r[0] for r in rows] == timed, rows
+        assert excluded_rows([b, held]) == [['suite-bindings', 'let: one binding', shapes.Unmeasurable.NONPOSITIVE_NET]]
+        rounding_plan = {j['id']: j for j in plan.matrix(dict(suites=[dict(backends=['jvm', 'rust'], suites=['rounding'],
+                                                                            jobs=1, processes=1, rounds=201, heap=4)]))}
+        assert excluded_rows([b], rounding_plan) == [['suite-bindings', 'let: one binding', shapes.Unmeasurable.NONPOSITIVE_NET]] + [
+            ['suite-rounding', f'{o}: a 2000-bit rational', shapes.Unmeasurable.DOMINANT_BASELINE]
+            for o in ('floor', 'ceil', 'round', 'round_half_up')]
+        assert excluded_rows([], {}) == [] and excluded_rows([s]) == []
+        summary_root = os.path.join(root, 'summary-root')
+        shutil.copytree(b.path, os.path.join(summary_root, 'bindings'))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            main(summary_root)
+        sections = printed.getvalue().split('## ')
+        assert [x.split('\n', 1)[0] for x in sections[1:]] == ['missing jobs', 'refused processes', 'jobs', 'capacity',
+                                                                'measure', 'excluded'], sections
+        assert sections[-1] == 'excluded\nshape\tcase\treason\nsuite-bindings\tlet: one binding\tnonpositive-net\n\n', \
+            sections[-1]
+        assert [r.split('\t')[0] for r in sections[5].splitlines()[2:] if r] == timed, sections[5]
+        # `rest` is a shape a job records by its token: every case of REST, labelled by name, none excluded
+        assert recorded_shape(dict(shape='rest')) == shapes.Remainder()
+        assert [n for _, n, _ in labelled(shapes.Remainder())] == [e.case.name for e in shapes.REST]
+        assert [i for i, _, _ in labelled(shapes.Remainder())][:2] == ['2', '3'] and len(labelled(shapes.Remainder())) == 288
         # a recorded pricing must be the planned one, and one it names; an earlier job.json without one was held to
         # every price, so it matches a plan of required jobs and no other
         def written(name, spec):
@@ -883,7 +1005,8 @@ if __name__ == '__main__':
             sys.exit(f'refused: {error!r}')
     admitted, args = ratios.admissions(sys.argv[1:])
     if not args:
-        sys.exit('usage: campaign.py [--gross-1] [--gross-2] <directory> [campaign.json] | --confirm <job> | --selftest')
+        sys.exit('usage: campaign.py [--gross-1] [--gross-2] [--gross-3] <directory> [campaign.json] | --confirm <job> '
+                 '| --selftest')
     try:
         main(args[0], args[1] if len(args) > 1 else None, admitted)
     except (CampaignError, ratios.AnalysisError, plan.PlanError) as error:

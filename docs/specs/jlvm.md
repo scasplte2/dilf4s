@@ -803,9 +803,13 @@ by `GasRatios export`), through the evaluator on the direct driver:
   are counted. A round whose two baselines of one occurrence differ by more than 5% of that unit's cost, or with a
   collection anywhere but in the case's own program batches, is rejected and counted and never sets a price, and a
   case with such rounds in more than 5% of a process's rounds is unconverged.
-- **Probes.** The probe is a fixed compute-bound kernel (a chain of 2^17 xorshift steps). A round whose two probes
-  differ by more than 10% (a migration or a clock change inside it) is rejected; so is one whose probe is more than 3
-  MADs from its cluster's median.
+- **Probes.** The probe is a fixed compute-bound kernel (a chain of 2^17 xorshift steps). Before its first case, each
+  process warms up the probe and the anchor, a probe and an anchor occurrence a step, judged in windows of 1024 steps
+  by their median probe, for at least 16 windows, until the median of its last 4 windows' levels is within 1% of the
+  median of the 4 before, so its first cases' rounds are not judged against a probe still compiling. A process that has
+  not settled in a window ending by 120 s stops warming up and is recorded as capped: its rounds are kept, but none of
+  its cases converges. A round whose two probes differ by more than 10% (a migration or a clock change inside it) is
+  rejected; so is one whose probe is more than 3 MADs from its cluster's median.
 - **Clusters.** Rounds are split by probe time into two clusters when their centres differ by more than 10%
   (performance and efficiency cores), and a case's ratio is the higher of its clusters'.
 - **Batches.** Each of anchor, case and reference is timed in batches of at least 250 µs. A batch's size doubles from
@@ -822,8 +826,10 @@ by `GasRatios export`), through the evaluator on the direct driver:
   serial collector runs every collection on the measuring core, inside the round of the allocation that caused it, so
   collection is paid by the work that allocated and no collector thread competes with a round. The heap is fixed and
   touched in full at start, so it never resizes and no round meets a first-touch page fault. A process times one group
-  of cases from its own cases file, so it holds that group's live set alone: a `tools/gas/shape.py` suite, as each
-  hosted campaign job does, or in `calibrate.sh` also the cases no suite names. 4 GiB holds each group's in the old
+  of cases from its own cases file, so it holds that group's live set alone: a `tools/gas/shape.py` suite, or `rest`,
+  the cases no suite names, as each hosted campaign job and `calibrate.sh` do. The cases `shape.py`'s `EXCLUDED`
+  declares, which the rounds cannot price on a backend (a baseline whose work dwarfs the case's, or a case that costs
+  no more than its baseline), are timed by neither harness. 4 GiB holds each group's in the old
   generation (2.67 GiB) with room. Measured with these flags, the most left after a young collection while rounds were
   timed was about 1.6 GiB (the unnamed cases'; the lookups over maps of 2^20 entries about 1.1 GiB), and no full
   collection ran inside any group's rounds. Every case in one process held about 4.0 GiB, which this old generation
@@ -838,8 +844,10 @@ by `GasRatios export`), through the evaluator on the direct driver:
   percentile: a state seen in one start of ten is a state about one node in ten is in. `ratios.py` also reports the
   second-highest process and how many lie within 5% of the highest, so a lone slow process stands out. A slow
   result is kept even when the case is cheaper re-run alone, for the same reason. Re-runs alone only add
-  measurements, for cases added after a full run. A case is converged when its interval is within ±5% and the
-  cross-check agrees within 5%.
+  measurements, for cases added after a full run. A case is converged when every process has an accepted round, with
+  its interval within ±5% and its cross-check agreeing within 5%, at most 5% of its rounds rejected for their
+  baselines or for collections, its clean baselines verified and not above its rounds' level, and its warm-up
+  settled.
 - **Pricing.** A base and per-unit rates are fitted to cases at small and large sizes and at adversarial shapes (keys
   sharing long prefixes, deep maps, trees whose nodes lie scattered in memory, worst-case substring searches, long trie
   keys, ground VRF counters), so that each charge is at least the measured cost, within the 5% at which a rate stays
