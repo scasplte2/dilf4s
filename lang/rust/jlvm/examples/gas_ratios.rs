@@ -111,9 +111,15 @@ impl Settling {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct WarmedUp {
     settling: Settling,
-    steps: usize,
-    nanos: u128,
+    steps: i64,
+    nanos: i64,
     level: f64,
+}
+
+/// A `W` row's count, its steps or its nanoseconds, as the row holds it: the JVM's `Long` (`ratios.py`'s
+/// `WARM_UP_COUNT_LIMIT`), so a larger count is refused, never printed.
+fn wire_count(n: u128) -> Result<i64, UsageError> {
+    i64::try_from(n).map_err(|_| UsageError::WarmUpCount(n))
 }
 
 impl WarmedUp {
@@ -271,6 +277,8 @@ enum UsageError {
     FailedBaseline(String, Box<JlvmError>),
     ChargeRange(String),
     Native(CryptoFailure),
+    // a warm-up count past a `W` row's (`wire_count`)
+    WarmUpCount(u128),
 }
 
 /// A deduplication case whose program did not evaluate to its exact expected outcome.
@@ -624,7 +632,7 @@ impl Bench {
     /// Before a process's first case: windows of [`WARM_UP_WINDOW`] steps, each a probe and then an anchor occurrence
     /// timed as a round times it, until [`settling`] says the warm-up is done (`GasRatios.warmUntilSettled`). Nothing
     /// it times is recorded but its `W` row.
-    fn warm_up(&self, a: &Timed<'_>) -> WarmedUp {
+    fn warm_up(&self, a: &Timed<'_>) -> Result<WarmedUp, UsageError> {
         let start = Instant::now();
         let mut levels = Vec::new();
         loop {
@@ -640,7 +648,8 @@ impl Bench {
             levels.push(level(&probes));
             if let Some(settling) = settling(&levels, elapsed) {
                 let last = &levels[levels.len().saturating_sub(WARM_UP_WINDOWS)..];
-                return WarmedUp { settling, steps: levels.len() * WARM_UP_WINDOW, nanos: elapsed, level: level(last) };
+                let steps = wire_count((levels.len() * WARM_UP_WINDOW) as u128)?;
+                return Ok(WarmedUp { settling, steps, nanos: wire_count(elapsed)?, level: level(last) });
             }
         }
     }
@@ -752,7 +761,7 @@ fn measure(b: &Bench, cases: &[Case], rounds: usize, filter: &str) -> Result<(),
     println!("U\tanchor\t{}\t{}", a.n, a.n_base);
     println!("U\treference\t{}\t{}", r.n, r.n_base);
     // after both units are sized, before the first case: its rounds meet the probe at the speed it keeps
-    println!("{}", b.warm_up(&a).row());
+    println!("{}", b.warm_up(&a)?.row());
     let mut state: u64 = 0x2545_f491_4f6c_dd1d;
     for (i, c) in chosen {
         // the charge evaluates the case outside any batch: before sizing, whose batches settle what it leaves
@@ -1170,6 +1179,11 @@ mod tests {
         assert_eq!(settled.row(), "W\tsettled\t16384\t16123456789\t221612.0");
         let capped = WarmedUp { settling: Settling::Capped, steps: 122_880, nanos: 120_000_000_001, level: 229_000.0 };
         assert_eq!(capped.row(), "W\tcapped\t122880\t120000000001\t229000.0");
+        // a row's counts are a Long's: its most is printed, one more refused
+        assert_eq!(wire_count(i64::MAX as u128).ok(), Some(i64::MAX));
+        assert!(matches!(wire_count(i64::MAX as u128 + 1), Err(UsageError::WarmUpCount(n)) if n == 1 << 63));
+        let longest = WarmedUp { settling: Settling::Capped, steps: 1024, nanos: i64::MAX, level: 1.0 };
+        assert_eq!(longest.row(), "W\tcapped\t1024\t9223372036854775807\t1.0");
     }
 
     #[test]

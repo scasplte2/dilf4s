@@ -23,7 +23,7 @@ the floor or after the cap, a cap before its time or after a window that had alr
 probes at or above its level took, with the fewest other windows of positive level its failed stability checks need.
 That time is a lower bound, exact over which windows had a positive level but not over the levels themselves, so a row
 above it can still be one no harness prints. A row whose counts or level are not spelt as the harnesses print them,
-or whose level is above 2^53, is refused too (`MalformedRow`, `InvalidTiming`). A process whose
+whose counts pass a Long (2^63 - 1), or whose level is above 2^53, is refused too (`MalformedRow`, `InvalidTiming`). A process whose
 warm-up was capped (its probe still moving at the cap) has every case fail `Condition.WARM_UP`: flagged `warm-up` and
 unconverged, never refused.
 
@@ -135,6 +135,8 @@ WARM_UP_WINDOW, WARM_UP_FLOOR, WARM_UP_CAP = 1024, 16, 120 * 10 ** 9
 # the highest level a W row can hold: a binary64 holds every whole nanosecond up to it and not every one above it, where
 # the harnesses' formatters no longer print a level alike (the JVM's prints the fewest digits that identify it)
 WARM_UP_LEVEL_LIMIT = 2 ** 53
+# the highest count a W row can hold, its steps and its nanoseconds: the JVM's Long, past which the Rust harness refuses
+WARM_UP_COUNT_LIMIT = 2 ** 63 - 1
 WARM_UP_WINDOWS, WARM_UP_PERCENT = 4, 1  # each side of the stability test, and how far its levels may move
 CLEAN_QUORUM = CLEAN_BATCHES // 2 + 1  # matched collection-free clean batches a unit needs in a cluster: a majority
 
@@ -712,8 +714,8 @@ def parse_warm_up(path, line_number, f):
     if len(f) != W_FIELDS or f[1] not in {s.value for s in Settling}:
         raise MalformedRow(path, line_number, len(f))
     settling = Settling(f[1])
-    # its counts as the harnesses print them: positive, in decimal, without a sign or a leading zero
-    if not all(re.fullmatch(r'[1-9][0-9]{0,18}', x) for x in f[2:4]):
+    # its counts as the harnesses print them: positive, in decimal, without a sign or a leading zero, and a Long's
+    if not all(re.fullmatch(r'[1-9][0-9]{0,18}', x) and int(x) <= WARM_UP_COUNT_LIMIT for x in f[2:4]):
         raise MalformedRow(path, line_number, len(f))
     steps, nanos = int(f[2]), int(f[3])
     # its level as they print it, with one decimal: its text, never its float, says whether it is whole
@@ -912,8 +914,14 @@ def unpriced(raw, idx, rejected, baseline, foreign, clean, flags):
 
 
 def process(path):
-    """Per case: its ratio and diagnostics in this process (ratio None when it has no price here)."""
-    raw = load(path)
+    """Per case: its ratio and diagnostics in this process (ratio None when it has no price here; `measured`)."""
+    return measured(load(path))
+
+
+def measured(raw):
+    """Per case: its ratio and diagnostics in the process `raw` loaded (`load`), so a caller that has loaded and checked
+    a file analyses it without reading it again."""
+    path = raw.path
     an, anb = raw.sizes.get(Unit.ANCHOR, (1, 1))
     rn, rnb = raw.sizes.get(Unit.REFERENCE, (1, 1))
 
@@ -1804,6 +1812,9 @@ def selftest():
                                WarmUp(Settling.CAPPED, 122880, WARM_UP_CAP + 1, 181000)),
                               ('W\tcapped\t1024\t120000000000\t181000.0\n',
                                WarmUp(Settling.CAPPED, 1024, WARM_UP_CAP, 181000)),
+                              # a Long's most nanoseconds
+                              ('W\tcapped\t1024\t9223372036854775807\t1.0\n',
+                               WarmUp(Settling.CAPPED, 1024, 2 ** 63 - 1, 1)),
                               # 2^53 itself, and 512 probes of it
                               ('W\tcapped\t1024\t4611686018427387904\t9007199254740992.0\n',
                                WarmUp(Settling.CAPPED, 1024, 2 ** 62, 2 ** 53)),
@@ -1919,6 +1930,9 @@ def selftest():
                               ('W\tsettled\t0\t21000000000\t180000.0\n', MalformedRow(path, 6, 5)),
                               ('W\tsettled\t16384\t0\t180000.0\n', MalformedRow(path, 6, 5)),
                               ('W\tsettled\t16384\t-1\t180000.0\n', MalformedRow(path, 6, 5)),
+                              # past a Long: its nanoseconds or its steps
+                              ('W\tcapped\t1024\t9223372036854775808\t1.0\n', MalformedRow(path, 6, 5)),
+                              ('W\tcapped\t9223372036854775808\t120000000000\t1.0\n', MalformedRow(path, 6, 5)),
                               ('W\tsettled\t16384\t21000000000\t0\n', InvalidTiming(path, 6, ('warm-up.level',))),
                               ('W\tsettled\t16384\t21000000000\tnan\n', InvalidTiming(path, 6, ('warm-up.level',))),
                               # above 2^53, a level no binary64 holds and one that both harnesses no longer print alike

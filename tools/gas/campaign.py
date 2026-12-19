@@ -479,9 +479,9 @@ def refusal(j, path, protocols=(ratios.PROTOCOL,), analysed=None):
         return NotConfirmed(path, Unconfirmed.CHARGE)
     if j.backend == plan.Backend.JVM and raw.configuration != reference_label(j.heap):
         return HeapMismatch(path, j.heap, (raw.configuration or '')[:64])
-    # the statistics last, once every identity is confirmed
+    # the statistics last, once every identity is confirmed, from the rounds already loaded
     try:
-        result = ratios.process(path)
+        result = ratios.measured(raw)
     except ratios.AnalysisError as error:
         return detached(error)
     if analysed is not None:
@@ -635,7 +635,9 @@ def capacity_rows(jobs):
                 continue
             rows.append(base + ['exact' if code == 0 and exact else 'no result', f'{seconds:.0f}', young, full,
                                f'{pause / 1000:.1f}'])
-    return sorted(rows, key=lambda r: [cell(x) for x in r])
+    # by their values, numbers as numbers (a 4 GiB heap before a 12): a column's cells are numbers or none are, but for
+    # a row that could not read its GC log, whose counts are rendered
+    return sorted(rows, key=lambda r: [(0, x, '') if isinstance(x, int) else (1, 0, cell(x)) for x in r])
 
 
 def main(root, campaign=None, admitted=()):
@@ -716,15 +718,15 @@ def confirm(job_dir):
 
 def findings(j):
     """A job's planned processes that are not priced, with why, and those its pricing excuses (`confirm`)."""
-    problems, excused = [], []
+    problems, excused, analysed = [], [], {}
     for i in range(1, j.processes + 1):
         path = os.path.join(j.path, f'{j.backend.value}-{i}.tsv')
         if not os.path.exists(path):
             problems.append((path, Unpriced.NO_FILE))
-        elif (e := refusal(j, path)) is not None:
+        elif (e := refusal(j, path, analysed=analysed)) is not None:
             problems.append((path, e))
         else:
-            results = ratios.process(path)[1]
+            results = analysed[path][1]
             unpriced = [(path, name, Unpriced.NO_ACCEPTED_ROUND) for i, name, _ in labelled(j.shape)
                         if results[i]['ratio'] is None]
             match j.pricing:
@@ -1144,11 +1146,18 @@ def selftest():
             f.write(b'\xff\n')
         assert refusal(j, os.path.join(j.path, 'jvm-1.tsv')) == \
             NotConfirmed(os.path.join(j.path, 'jvm-1.tsv'), Unconfirmed.CHECK_FAILED)
-        # a refusal is kept without its frames, its causes and their payloads kept
-        refused_text = good_text.replace('\tunique\t6000', '\tunique\t-1')
+        # a refusal is kept without its frames, its causes and their payloads kept: a first round whose case programs
+        # cost no more than their baselines, raised by the statistics
+        unpriced_round = ratios.g_row(2, 0, 180000, [((60300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
+                                      [((300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
+                                      [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))])
+        refused_text = good_text.replace(rnd_rows[0], unpriced_round, 1)
+        assert refused_text != good_text and refused_text.count(unpriced_round) == 1
         j = job(write(os.path.join(root, 'analysis-refused'), extra={'jvm-1.tsv': refused_text}))
-        got = refusal(j, os.path.join(j.path, 'jvm-1.tsv'))
-        assert isinstance(got, ratios.AnalysisError) and got.__traceback__ is None, repr(got)
+        refused_path = os.path.join(j.path, 'jvm-1.tsv')
+        got = refusal(j, refused_path)
+        assert got == ratios.NonpositiveCost(refused_path, 24, ('case1', 'case2')), got
+        assert got.__traceback__ is None, got.__traceback__
         try:
             try:
                 raise ValueError('inner')
@@ -1159,17 +1168,30 @@ def selftest():
         assert chained.__traceback__ is not None and chained.__cause__.__traceback__ is not None
         assert detached(chained) is chained and chained.__traceback__ is None and chained.__cause__.__traceback__ is None
         assert chained == MissingRecord('j', 'job.json') and chained.__cause__.args == ('inner',), repr(chained.__cause__)
-        # the summary analyses each file once, by its refusal, and combines that in every cohort
+        # the summary and confirm each load and analyse a file once, by its refusal; the summary combines that in every
+        # cohort
         once = os.path.join(root, 'once')
-        write(os.path.join(once, 'job'))
-        calls, process = [], ratios.process
+        once_job = write(os.path.join(once, 'job'))
+        calls, load, measure, process = [], ratios.load, ratios.measured, ratios.process
         try:
-            ratios.process = lambda p: calls.append(p) or process(p)
+            ratios.load = lambda p: calls.append(('load', p)) or load(p)
+            ratios.measured = lambda raw: calls.append(('measured', raw.path)) or measure(raw)
+            ratios.process = lambda p: calls.append(('process', p)) or process(p)
             with contextlib.redirect_stdout(io.StringIO()):
                 main(once)
+            summarised, calls[:] = list(calls), []
+            with contextlib.redirect_stdout(io.StringIO()):
+                assert confirm(once_job) == 0
         finally:
-            ratios.process = process
-        assert calls == [os.path.join(once, 'job', 'jvm-1.tsv')], calls
+            ratios.load, ratios.measured, ratios.process = load, measure, process
+        once_file = os.path.join(once_job, 'jvm-1.tsv')
+        assert summarised == [('load', once_file), ('measured', once_file)], summarised
+        assert calls == [('load', once_file), ('measured', once_file)], calls
+        # the capacity table in its heaps' order, by number
+        oom_spec = json.loads(read(oom.path, 'job.json'))
+        by_heap = [job(write(os.path.join(root, f'oom-{h}'), spec=dict(oom_spec, heap=h),
+                             statuses=(('jvm-check', 3), ('check-exact', 1)))) for h in (12, 4, 8)]
+        assert [r[1] for r in capacity_rows(by_heap)] == [4, 8, 12], capacity_rows(by_heap)
         assert median_interval(list(range(5))) is None and median_interval(list(range(6))) == (0, 5, 0.96875)
     finally:
         shutil.rmtree(root)

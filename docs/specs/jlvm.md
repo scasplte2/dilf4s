@@ -810,12 +810,12 @@ by `GasRatios export`), through the evaluator on the direct driver:
   process that has not settled in a window ending by 120 s (checked as each window ends, from the first) stops warming
   up and is recorded as capped: its rounds are kept, but none of its cases converges. The analysis reads a warm-up's
   row only as the harnesses print it: counts not spelt as positive decimal integers, without a sign or a leading zero,
-  make it malformed (`MalformedRow`), a level not spelt as a positive number with one decimal, or above 2^53, is an
-  invalid timing (`InvalidTiming`), and a well-formed level that is no whole nanosecond is an impossible warm-up
-  (`ImpossibleWarmUp`, `FRACTIONAL_LEVEL`), as is a row that fails the analysis's other checks of what a harness can
-  print. Those include a least time, which bounds the time from below by which windows had a positive level, not by
-  the levels themselves. A round whose two probes differ by more than 10% (a migration or a clock change inside it) is
-  rejected; so is one whose probe is more than 3 MADs from its cluster's median.
+  or past 2^63 - 1, make it malformed (`MalformedRow`), a level not spelt as a positive number with one decimal, or
+  above 2^53, is an invalid timing (`InvalidTiming`), and a well-formed level that is no whole nanosecond is an
+  impossible warm-up (`ImpossibleWarmUp`, `FRACTIONAL_LEVEL`), as is a row that fails the analysis's other checks of
+  what a harness can print. Those include a least time, which bounds the time from below by which windows had a
+  positive level, not by the levels themselves. A round whose two probes differ by more than 10% (a migration or a
+  clock change inside it) is rejected; so is one whose probe is more than 3 MADs from its cluster's median.
 - **Clusters.** Rounds are split by probe time into two clusters when their centres differ by more than 10%
   (performance and efficiency cores), and a case's ratio is the higher of its clusters'.
 - **Batches.** Each of anchor, case and reference is timed in batches of at least 250 µs. A batch's size doubles from

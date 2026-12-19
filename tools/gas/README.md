@@ -168,16 +168,16 @@ a round times them, and the steps are judged in windows of 1024 by their median 
 least 16 windows (16,384 probes), once the median of its last 4 windows' levels is within 1% of the median of the 4
 before. The cap is checked as each window ends, from the first: a warm-up that has not settled in a window ending by
 120 s is recorded as `capped`, so it overruns the cap by less than one window (about 1 s). `ratios.py` reads a `W` row
-only as the harnesses print it: counts that are positive decimal integers without a sign or a leading zero
-(`MalformedRow` otherwise), and a positive level with one decimal, at most 2^53 (`InvalidTiming` otherwise, as for a
-zero level; above 2^53 a binary64 does not hold every whole nanosecond, and the two formatters print levels
-differently). It refuses as one no harness can print (`ImpossibleWarmUp`) a row whose steps are not whole windows, whose
-level's decimal is not 0 (no whole nanosecond), that settles before the floor or after the cap, that is capped before
-its time or after a window that had already reached it, or that took less time than its probes at or above its level,
-with the fewest other windows of positive level that the stability checks it failed before need
-(`warm_up_positive`). That time is a lower bound, exact over which windows had a positive level but not over the
-levels themselves, so a row above it can still be one no harness prints (one whose positive windows all share a level
-that would have settled it earlier, say). A capped process is flagged, not
+only as the harnesses print it: counts that are positive decimal integers without a sign or a leading zero, below 2^63
+(the JVM's `Long`), past which the Rust harness refuses to print one (`MalformedRow` otherwise), and a positive level
+with one decimal, at most 2^53 (`InvalidTiming` otherwise, as for a zero level; above 2^53 a binary64 does not hold
+every whole nanosecond, and the two formatters print levels differently). It refuses as one no harness can print
+(`ImpossibleWarmUp`) a row whose steps are not whole windows, whose level's decimal is not 0 (no whole nanosecond), that
+settles before the floor or after the cap, that is capped before its time or after a window that had already reached it,
+or that took less time than its probes at or above its level, with the fewest other windows of positive level that the
+stability checks it failed before need (`warm_up_positive`). That time is a lower bound, exact over which windows had a
+positive level but not over the levels themselves, so a row above it can still be one no harness prints (one whose
+positive windows all share a level that would have settled it earlier, say). A capped process is flagged, not
 refused: every one of its cases fails the `warm-up` condition, so none converges, but its rounds stay priced and
 readable. On the local JVM rounding run of
 `gross 3`, which had no warm-up, the probe stepped from 258 to 229 and then to 222 µs over the first four cases (about
