@@ -886,7 +886,7 @@ def load(path):
 
 def configuration(path):
     """The configuration a JVM process names in its header, or None."""
-    for line in open(path):
+    for line in open(path, encoding='utf-8'):
         if line.startswith('# configuration '):
             return line[len('# configuration '):].strip()
         if not line.startswith('#'):
@@ -1115,8 +1115,13 @@ def process(path):
 
 
 def backend(paths):
-    """Per case, the processes' results combined: the highest ratio, spread, flags."""
-    runs = [process(p) for p in paths]
+    """Per case, the processes' results combined: the highest ratio, spread, flags (`combined`)."""
+    return combined([process(p) for p in paths])
+
+
+def combined(runs):
+    """Per case, the results of processes (`process`) combined: the highest ratio, spread, flags. It builds its own
+    results and changes none of theirs, so one process's results can be combined in more than one cohort."""
     protocols = {r[2] for r in runs}
     if len(protocols) != 1:
         raise MixedProtocols(frozenset(protocols))

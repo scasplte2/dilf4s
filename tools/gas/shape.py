@@ -885,11 +885,17 @@ def digested(cases):
     """A cases file's lines with each line's program, baseline and data (`DIGESTED`) replaced by `sha256:` and the
     SHA-256 of its UTF-8, its name, group, adjustment and work kept: the file a hosted job uploads. The summary reads
     only those (`campaign.case_line`), and a `rest` job's data alone is 228 MB, so 128 jobs' would not fit its runner. A
-    line that is not a case (`identity`) is refused (`MalformedLine`)."""
+    line that is not a case (`identity`: seven fields, the last a work) is refused (`MalformedLine`), its work's
+    conversion error kept as its cause."""
     out = []
     for line in cases:
-        if identity(line) is None:
-            raise MalformedLine(line.split('\t', 1)[0][:64])
+        f = line.split('\t')
+        if len(f) != 7:
+            raise MalformedLine(f[0][:64])
+        try:
+            Work(f[6])
+        except ValueError as error:
+            raise MalformedLine(f[0][:64]) from error
         out.append('\t'.join('sha256:' + hashlib.sha256(x.encode('utf-8')).hexdigest() if i in DIGESTED else x
                              for i, x in enumerate(line.split('\t'))))
     return out
@@ -1367,11 +1373,12 @@ def selftest():
         '\tsha256:3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d'
         '\tsha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b\tparse-data']
     assert [identity(x) for x in digested([line(last)])] == [last]
-    for bad in (line(last).rsplit('\t', 1)[0], line(last).rsplit('\t', 1)[0] + '\tencode'):
+    for bad, cause in ((line(last).rsplit('\t', 1)[0], None), (line(last).rsplit('\t', 1)[0] + '\tencode', ValueError)):
         try:
             digested([line(last), bad])
         except MalformedLine as error:
             assert error == MalformedLine(last.name[:64]), error
+            assert (cause is None and error.__cause__ is None) or isinstance(error.__cause__, cause), repr(error.__cause__)
         else:
             raise AssertionError('a line that is not a case must be refused')
     import tempfile

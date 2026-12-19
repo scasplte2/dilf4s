@@ -124,11 +124,17 @@ jobs:
           DIR: gas/${{ matrix.id }}
         run: mkdir -p "$DIR" && printf '%s\n' "$RUNNER_NAME" > "$DIR/runner"
       # the cases file uploads with its programs, baselines and data as their SHA-256 (the bundle holds them; the
-      # summary reads each case's name, group, adjustment and work only), so the summary's runner holds no job's texts
+      # summary reads each case's name, group, adjustment and work only), so the summary's runner holds no job's texts.
+      # It is digested outside the job's directory and moved back only once digested: a refused one is not uploaded
       - if: always()
         env:
           CASES: gas/${{ matrix.id }}/cases.tsv
-        run: if [ -e "$CASES" ]; then python3 tools/gas/shape.py --digest "$CASES"; fi
+        run: |
+          if [ -e "$CASES" ]; then
+            mv "$CASES" "$RUNNER_TEMP/cases.tsv"
+            python3 tools/gas/shape.py --digest "$RUNNER_TEMP/cases.tsv"
+            mv "$RUNNER_TEMP/cases.tsv" "$CASES"
+          fi
       # as long as the bundle, so the summary still reads the first job's results after the last job
       - if: always()
         uses: actions/upload-artifact@v4
