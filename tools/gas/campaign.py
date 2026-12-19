@@ -44,8 +44,9 @@ planned process without a complete file or whose file is refused, every process 
 backend's, an alias, a capacity job's), every confirmed job whose cases file holds no digests, and every case of a
 `required` job that a confirmed process does not price, each with its typed reason (`Missing`) and cause. A job with no
 artifact leaves no record in its run, so only the summary job's plan lists it. `excluded.tsv` lists the cases each
-run's shapes never time, with why; `identities.tsv` each case name that has more than one identity among the runs, so
-rows of one name that are different cases are never read as one. Each run directory and job directory is listed once
+run's shapes never time, with why; `identities.tsv` each case name that has more than one identity among the runs,
+one row for each identity, run and job that holds it, so rows of one name that are different cases are never read as
+one. Each run directory and job directory is listed once
 and each file read once. It exits 1 when a gap is open: `--excuse` names a gap (a job's, a process's or a case's) that
 is not (an unread job's by its directory, `unread-job`, any other job's by its id), and is itself refused unless it
 names one. A refusal or a usage error exits 2.
@@ -999,7 +1000,7 @@ DECISIONS = (('run', 'job', 'backend', 'heap', 'libc', 'cpu', 'process', 'pricin
              + tuple(f'condition {c.value}' for c in ratios.Condition) + ('converged',))
 GAPS = ('run', 'directory', 'job', 'process', 'case', 'missing', 'cause', 'standing')
 EXCLUSIONS = ('run', 'shape', 'case', 'reason')
-IDENTITIES = ('case', 'identity', 'run', 'jobs')
+IDENTITIES = ('case', 'identity', 'run', 'job')
 PROCESS_FILE = re.compile(r'(jvm|rust)-([0-9]+)\.tsv')
 
 
@@ -1167,21 +1168,25 @@ def job_decisions(run, directory, j, names):
 @dataclass
 class Jobs:
     """A run's job directories as `run_jobs` found them: the gaps of those it could not list or whose job.json it could
-    not read, and each other's directory name, path, listing (`job_listing`) and job.json (`Recorded`)."""
+    not read; each listed one's path and listing (`job_listing`), its job.json read or not; and each other's directory
+    name, path, listing and job.json (`Recorded`)."""
     unread: list
+    listed: list
     readable: list
 
 
 def run_jobs(run):
-    """Each job directory of a run's one listing, in its name's order, listed once and its job.json read."""
-    unread, readable = [], []
+    """Each job directory of a run's one listing, in its name's order, listed once and, once listed, its job.json read."""
+    unread, listed, readable = [], [], []
     for name in sorted(n for n, key in run.entries if key is not None):
         d = os.path.join(run.path, name)
         try:
-            readable.append((name, d, job_listing(d), recorded(d)))
+            names = job_listing(d)
+            listed.append((d, names))
+            readable.append((name, d, names, recorded(d)))
         except CampaignError as error:
             unread.append(Gap(run.path, name, None, None, None, Missing.UNREAD_JOB, detached(error)))
-    return Jobs(unread, readable)
+    return Jobs(unread, listed, readable)
 
 
 def run_decisions(run, jobs):
@@ -1221,8 +1226,8 @@ def decided(paths, excuses=()):
     resolved first, and a run given twice, by any path, refused (`DuplicateRun`) before any is listed; then each
     excuse's run is resolved (`resolved_excuse`), and only then is each run listed, once, and a job directory two runs'
     entries (or two of one's) hold, by any link, refused (`ReusedJob`) before any job is read; then every run's jobs
-    are listed and their job.json read (`run_jobs`), and a process file two jobs hold, by any link, refused
-    (`ReusedProcess`) before any other record is read. Every gap is open but those an excuse names, and an excuse that
+    are listed and their job.json read (`run_jobs`), and a process file two listed jobs hold (read or not), by any
+    link, refused (`ReusedProcess`) before any other record is read. Every gap is open but those an excuse names, and an excuse that
     names none is refused (`UnusedExcuses`)."""
     named, keys = [], set()
     for path in paths:
@@ -1243,7 +1248,7 @@ def decided(paths, excuses=()):
     found = [run_jobs(run) for run in runs]
     timed = {}
     for jobs in found:
-        for _, d, names, _ in jobs.readable:
+        for d, names in jobs.listed:
             for name, key in sorted((n, k) for n, k in names.items() if k is not None):
                 if key in timed:
                     raise ReusedProcess(os.path.join(d, name), timed[key])
@@ -1256,12 +1261,17 @@ def decided(paths, excuses=()):
     if unused:
         raise UnusedExcuses(unused)
     standing = [(g, Standing.EXCUSED if any(e.covers(g) for e in excuses) else Standing.OPEN) for g in gaps]
-    by_name = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
+    return Decided(rows, standing, excluded, identity_rows(seen))
+
+
+def identity_rows(seen):
+    """`identities.tsv`'s rows, from each case's (name, `Identity`, run, job id) as the runs hold it: for each name with
+    more than one identity, one row per identity, run and job that holds it, each job id one cell."""
+    by_name = defaultdict(lambda: defaultdict(set))
     for name, case_identity, run, job_id in seen:
-        by_name[name][case_identity.hex][run].add(job_id)
-    identities = [[name, hex_, run, sorted(jobs)] for name in sorted(by_name) if len(by_name[name]) > 1
-                  for hex_, by_run in sorted(by_name[name].items()) for run, jobs in sorted(by_run.items())]
-    return Decided(rows, standing, excluded, identities)
+        by_name[name][case_identity.hex].add((run, job_id))
+    return [[name, hex_, run, job_id] for name in sorted(by_name) if len(by_name[name]) > 1
+            for hex_, held in sorted(by_name[name].items()) for run, job_id in sorted(held)]
 
 
 def row_cells(row):
@@ -2060,11 +2070,22 @@ def decisions_selftest(root, write, suite, names):
                                + str(adjust)).encode()).hexdigest()
     same, other, reference = digest_of('p', 'b', 'null', 0), digest_of('p', 'b2', 'null', 0), digest_of('p', 'b', 'r2', 0)
     assert [r['identity'] for r in rows] == [same] * 11 + [other], [r['identity'] for r in rows]
-    jobs_a = sorted([a_id, loose['id']])
-    assert got.identities == [[names[2], h, run, jobs] for h, run, jobs in sorted([(same, run_a, jobs_a), (other, run_b, [a_id])])] \
-        + [[shapes.REFERENCE.name, h, run, jobs] for h, run, jobs in sorted([(same, run_a, jobs_a), (reference, run_b, [a_id])])], \
-        got.identities
+    def held(name, *holders):
+        return [[name, h, run, job_id] for h, run, job_id in sorted(holders)]
+    assert got.identities == held(names[2], (same, run_a, a_id), (same, run_a, loose['id']), (other, run_b, a_id)) + \
+        held(shapes.REFERENCE.name, (same, run_a, a_id), (same, run_a, loose['id']), (reference, run_b, a_id)), got.identities
     assert names[2] < shapes.REFERENCE.name, names
+    # each job that holds an identity is its own row, so a job id holding ', ' and two ids read back apart, as do a job
+    # id holding a tab and one holding a backslash and a t (each cell as rendered: `cell`); a name of one identity has none
+    first_id, second_id = Identity('a' * 64), Identity('b' * 64)
+    for holders, expected in ((['control, repeat'], ['control, repeat']), (['control', 'repeat'], ['control', 'repeat']),
+                              (['tab\tbed'], ['tab\\tbed']), (['tab\\tbed'], ['tab\\\\tbed'])):
+        held_seen = [('n', first_id, 'r', h) for h in holders] + [('n', second_id, 'r', 'x'), ('m', first_id, 'r', 'x')]
+        written_rows = io.StringIO()
+        for r in identity_rows(held_seen):
+            line(row_cells(r), written_rows)
+        back = list(csv.reader(io.StringIO(written_rows.getvalue()), delimiter='\t'))
+        assert back == [['n', 'a' * 64, 'r', h] for h in expected] + [['n', 'b' * 64, 'r', 'x']], back
     assert got.excluded == [[run_a, 'suite-bindings', 'let: one binding', shapes.Unmeasurable.NONPOSITIVE_NET]], got.excluded
 
     # an excuse names one gap, by its run (resolved from any path to it), job, process, case and why; every open gap
@@ -2117,15 +2138,14 @@ def decisions_selftest(root, write, suite, names):
     assert table_of('gaps.tsv')[2] == [run_a, 'a-map', a_id, 'jvm-2', '', 'no-file', 'timeout', 'open'], table_of('gaps.tsv')[2]
     assert table_of('excluded.tsv') == [list(EXCLUSIONS), [run_a, 'suite-bindings', 'let: one binding', 'nonpositive-net']], \
         table_of('excluded.tsv')
-    assert table_of('identities.tsv') == [list(IDENTITIES)] + [[name, h, run, f'[{", ".join(jobs)}]']
-                                                               for name, h, run, jobs in got.identities], table_of('identities.tsv')
+    assert table_of('identities.tsv') == [list(IDENTITIES)] + got.identities, table_of('identities.tsv')
     assert printed.getvalue().splitlines()[:4] == ['decisions.tsv\t12', 'gaps.tsv\t13', 'excluded.tsv\t1',
-                                                   'identities.tsv\t4'], printed.getvalue()
+                                                   'identities.tsv\t6'], printed.getvalue()
     assert printed.getvalue().splitlines()[4:] == ['\t'.join(cell(x) for x in gap_cells(g, Standing.OPEN)) for g in gaps], \
         printed.getvalue()
     with contextlib.redirect_stdout(io.StringIO()) as printed:
         assert decisions(os.path.join(root, 'excused'), [run_a, run_b], excuses) == 0
-    assert printed.getvalue().splitlines() == ['decisions.tsv\t12', 'gaps.tsv\t13', 'excluded.tsv\t1', 'identities.tsv\t4'], \
+    assert printed.getvalue().splitlines() == ['decisions.tsv\t12', 'gaps.tsv\t13', 'excluded.tsv\t1', 'identities.tsv\t6'], \
         printed.getvalue()
 
     # cheapest first: the arguments' shape, then an existing output, refused before an excuse's run is resolved or any
@@ -2195,6 +2215,16 @@ def decisions_selftest(root, write, suite, names):
         raise AssertionError('one process file counts once')
     finally:
         os.scandir, builtins.open = real_scandir, real_open
+    # so is one that a job whose job.json cannot be read holds: its listing is checked all the same
+    run_g = os.path.realpath(os.path.join(root, 'run-g'))
+    os.makedirs(os.path.join(run_g, 'source'))
+    os.link(os.path.join(run_a, 'a-map', 'jvm-1.tsv'), os.path.join(run_g, 'source', 'jvm-1.tsv'))
+    try:
+        decided([run_g, run_f])
+    except ReusedProcess as error:
+        assert error == ReusedProcess(reused, os.path.join(run_g, 'source', 'jvm-1.tsv')), error
+    else:
+        raise AssertionError('an unread job\'s process file counts too')
     # a job's directory named job.json is a job's directory like any other (here one that records nothing)
     run_d = os.path.realpath(os.path.join(root, 'run-d'))
     os.makedirs(os.path.join(run_d, 'job.json'))

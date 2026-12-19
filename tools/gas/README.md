@@ -290,8 +290,8 @@ directory that holds none, is refused, before any job is read.
 `<out>/decisions.tsv` holds one row per case of each process its job vouches for, each value unrounded. Its `identity`
 is the case's: the SHA-256 of its program's, baseline's and data's digests and its adjustment, from the cases file the
 job uploaded, so rows of one name and two identities are two cases, and `identities.tsv` lists every name that has more
-than one. Read rows by identity, never by name alone. A case with no accepted round in a process has a row
-with its reason (`unpriced`) and no reading: it neither triggers a raise nor bounds one. Each `condition` column says
+than one, with each run and job that holds each. Read rows by identity, never by name alone. A case with no accepted
+round in a process has a row with its reason (`unpriced`) and no reading: it neither triggers a raise nor bounds one. Each `condition` column says
 whether that process passes that condition of convergence (`ratios.Condition`), and `converged` whether it passes all.
 
 `<out>/gaps.tsv` reconciles each run with its plan as its job records carry it: a job whose records cannot be read or
