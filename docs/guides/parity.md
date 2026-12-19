@@ -328,7 +328,7 @@ key is built): it runs none of the 17 rows and pins each by its exact name, in f
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `calls` (10): statements and public values; `programVKey`; the pinned Groth16 proof | gated, `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:160` (statements), `:389` (proof) | gated, `rs/jlvm/tests/zk_jlvm.rs:87`, `:301`, `:354`. Guest: the guest commits each call's native statement (`rs/zk/host/tests/jlvm_call.rs:41`), and its key and statements must equal the file (`:186`) | gated, `ts/jlvm/test/zk-jlvm.test.ts:94` (statements), `:230` (proof) |
+| `calls` (10): statements and public values; `programVKey`; the pinned Groth16 proof | gated, `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:166` (statements), `:389` (proof) | gated, `rs/jlvm/tests/zk_jlvm.rs:87`, `:301`, `:354`. Guest: the guest commits each call's native statement (`rs/zk/host/tests/jlvm_call.rs:41`), and its key and statements must equal the file (`:186`) | gated, `ts/jlvm/test/zk-jlvm.test.ts:94` (statements), `:230` (proof) |
 
 ## 3. Capabilities by spec
 
@@ -592,8 +592,8 @@ Reconciled on 2026-12-03 (lane L3b):
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
 | §1 BN254 add, mul, pairing (EIP-196/197) | `lang/scala/crypto/m/zk/Bn254Engine.scala:18`, `:21`, `:24` (`Bn254Engine`, on bytes, refusing with `ZkError`); the pure-Scala `reference` at `:54`, gnark's at `:76` (loaded in `F`) | `rs/proofs/src/zk/mod.rs:156`, `:164`, `:183` | `ts/proofs/src/zk.ts:32`, `:52`, `:73` |
-| §2 Groth16 | `lang/scala/crypto/m/zk/Groth16.scala:43` | `rs/proofs/src/zk/groth16.rs:187` | `ts/proofs/src/groth16.ts:266` |
-| §2 SP1 Groth16 (circuit v6.1.0) | `lang/scala/crypto/m/zk/Groth16.scala:174` | `rs/proofs/src/zk/groth16.rs:292` | `ts/proofs/src/groth16.ts:438` (`sp1`) |
+| §2 Groth16 | `lang/scala/crypto/m/zk/Groth16.scala:43` | `rs/proofs/src/zk/groth16.rs:204` | `ts/proofs/src/groth16.ts:266` |
+| §2 SP1 Groth16 (circuit v6.1.0) | `lang/scala/crypto/m/zk/Groth16.scala:174` | `rs/proofs/src/zk/groth16.rs:309` | `ts/proofs/src/groth16.ts:438` (`sp1`) |
 | §3 Poseidon, widths 2 to 5 | `lang/scala/core/m/hash/Poseidon.scala:86` | `rs/proofs/src/poseidon/mod.rs:172` | `ts/proofs/src/poseidon.ts:154` |
 | §4 Poseidon Merkle proofs: codec, verify, zero hashes | `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:54` (`fromCanonical`), `:236` (with the verifier's depth), `:152` | `rs/proofs/src/poseidon/merkle.rs:58`, `:123`, `:159` | `ts/proofs/src/poseidon.ts:233`, `:319`, `:343` |
 | §4 Building a tree from ordered entries | `lang/scala/accumulators/m/poseidon/PoseidonMerkleTree.scala:102` | `rs/proofs/src/poseidon/merkle.rs:178` (`tree_root`) | `ts/proofs/src/poseidon.ts:368` |
@@ -605,7 +605,7 @@ Reconciled on 2026-12-03 (lane L3b):
 | §1 The guest, reading the call as canonical CBOR | n/a | `rs/zk/guest/src/bin/jlvm_call.rs`, `rs/zk/cases/src/call.rs` | n/a |
 | §2 Computing a call's statement | `ProvedCall.statement`, `lang/scala/jlvm/m/ProvedCall.scala:236` | `proved::statement`, `rs/jlvm/src/proved.rs:450`; the guest's `cases` crate and the SP1 host call it (`rs/zk/cases/src/call.rs:203`) | `statement`, `ts/jlvm/src/proved.ts:278` |
 | §3 Checking a proof's public values against a call | `ProvedCall.checkStatement`, `lang/scala/jlvm/m/ProvedCall.scala:287` | `proved::check_statement`, `rs/jlvm/src/proved.rs:513` | `checkStatement`, `ts/jlvm/src/proved.ts:378` |
-| Gate on `zk_jlvm_v5.json`: each statement the file's; each call's public values accepted; each of 8 fields changed in each of 10 calls refused with its exact mismatch (80); the check's order; the refusals | `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:160`, `:219`, `:262`, `:322`, `:346` | `rs/jlvm/tests/zk_jlvm.rs:87`, `:143`, `:230`, `:272` | `ts/jlvm/test/zk-jlvm.test.ts:94`, `:104`, `:131`, `:165` |
+| Gate on `zk_jlvm_v5.json`: each statement the file's; each call's public values accepted; each of 8 fields changed in each of 10 calls refused with its exact mismatch (80); the check's order; the refusals | `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:166`, `:219`, `:262`, `:322`, `:346` | `rs/jlvm/tests/zk_jlvm.rs:87`, `:143`, `:230`, `:272` | `ts/jlvm/test/zk-jlvm.test.ts:94`, `:104`, `:131`, `:165` |
 
 Each SDK's library computes a proved call's statement and checks a proof's public values against a call
 (`zk-jlvm.md` §3): `statement` gives the statement or a typed `NoStatement`; `checkStatement` gives the statement or a

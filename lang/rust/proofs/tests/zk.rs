@@ -266,6 +266,50 @@ fn a_key_from_slices_is_refused_for_its_first_width_in_field_order() {
     );
 }
 
+/// After the widths, a key is built from its points as given: alpha, beta, gamma and delta are decoded before any IC
+/// point is read again, and each IC point is read only when its turn comes, so nothing is done for a point after the
+/// first refusal. Each IC point counts the times its bytes are read.
+#[test]
+fn a_key_from_slices_reads_no_ic_point_past_its_first_refusal() {
+    use dilf4s_proofs::zk::groth16::{Groth16KeyPoint, VerifyingKey};
+    use std::cell::Cell;
+    const N: usize = 1024;
+    struct Counted<'a> {
+        bytes: &'a [u8],
+        reads: &'a Cell<usize>,
+    }
+    impl AsRef<[u8]> for Counted<'_> {
+        fn as_ref(&self) -> &[u8] {
+            self.reads.set(self.reads.get() + 1);
+            self.bytes
+        }
+    }
+    let (p, q, o1) = (g1(G1_GEN), g2(G2_GEN), [0u8; 64]);
+    let identity =
+        |point, index| Err(Groth16Error::Malformed { reason: Groth16MalformedReason::KeyIdentity { point, index } });
+    let reads = Cell::new(0);
+    let ic: Vec<Counted<'_>> = (0..N).map(|_| Counted { bytes: &p, reads: &reads }).collect();
+    assert_eq!(
+        VerifyingKey::from_slices(&o1, &q, &q, &q, &ic).map(|_| ()),
+        identity(Groth16KeyPoint::Alpha, None),
+        "alpha the identity"
+    );
+    assert_eq!(reads.get(), N, "each IC point read once, for its width, and none for decoding");
+    reads.set(0);
+    let ic: Vec<Counted<'_>> =
+        (0..N).map(|i| Counted { bytes: if i == 1 { &o1 } else { &p }, reads: &reads }).collect();
+    assert_eq!(
+        VerifyingKey::from_slices(&p, &q, &q, &q, &ic).map(|_| ()),
+        identity(Groth16KeyPoint::Ic, Some(1)),
+        "IC_1 the identity"
+    );
+    assert_eq!(reads.get(), N + 2, "the widths, then IC_0 and IC_1 decoded, and no point after IC_1");
+    reads.set(0);
+    let ic: Vec<Counted<'_>> = (0..N).map(|_| Counted { bytes: &p, reads: &reads }).collect();
+    assert!(VerifyingKey::from_slices(&p, &q, &q, &q, &ic).is_ok(), "finite points make a key");
+    assert_eq!(reads.get(), 2 * N, "each IC point read twice: its width, then its decoding");
+}
+
 /// The proof's own checks, in zk.md section 2's order, each with its typed reason.
 #[test]
 fn a_proof_is_refused_for_its_first_fault_with_its_reason() {
