@@ -311,9 +311,10 @@ it rises (rule 1):
 - **T1.** Some row of the case whose `converged` is `converged` has `gas/charge` above 1.05 (strictly: 1.05 itself
   stays).
 - **T2.** On some backend, no row of the case has converged, in any run, and that backend's rows above 1.05 come from
-  two independent runs: two hosted run ids. The tool refuses a directory given twice, by any path to it, but cannot
-  tell two downloads of one hosted run apart, so each directory is one run id, given once. Unconverged rows of a case
-  on a backend that has converged rows of it trigger nothing.
+  two independent runs: two hosted run ids. The tool refuses a directory given twice, by any path to it, and a job
+  directory or process file that two runs hold through a link, but cannot tell two downloads of one hosted run apart,
+  so each directory is one run id, given once. Unconverged rows of a case on a backend that has converged rows of it
+  trigger nothing.
 
 Once T1 or T2 holds on either backend, rule 3 sets the raise, over both: the highest `gas` of the case's rows on either
 backend in every run given, at any heap, converged or not, rounded up. A backend's unconverged readings that triggered

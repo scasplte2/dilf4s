@@ -819,6 +819,11 @@ class Scope(enum.Enum):
     CASE = 'case'
 
 
+SCOPE_OF = {Missing.UNREAD_JOB: Scope.JOB, Missing.DUPLICATE_JOB: Scope.JOB, Missing.NO_PROCESS: Scope.JOB,
+            Missing.UNDIGESTED: Scope.JOB, Missing.NO_FILE: Scope.PROCESS, Missing.REFUSED: Scope.PROCESS,
+            Missing.NO_ACCEPTED_ROUND: Scope.CASE}  # whose gap each is, so the only excuse that can name it
+
+
 class Standing(enum.Enum):
     """A gap left open, which fails `--decisions`, or excused by an `--excuse` that names it."""
     OPEN = 'open'
@@ -934,6 +939,14 @@ class ReusedJob(CampaignError):
 
 
 @dataclass
+class ReusedProcess(CampaignError):
+    """A process file a job holds, by any link to it, that an earlier job of the runs given holds: one timing would
+    count as two processes', or two runs'."""
+    path: str
+    first: str
+
+
+@dataclass
 class DuplicateRun(CampaignError):
     """A run directory given twice, by any path: its readings would count as two runs' (rule 1's independent runs)."""
     path: str
@@ -1041,10 +1054,11 @@ def run_listing(path, resolved, key):
 
 
 def job_listing(job_dir):
-    """A job directory's entries' names, listed once; refused (`UnlistableJob`, its OSError kept) when it cannot be."""
+    """A job directory's entries, listed once: each name, with a process file's device and inode (by any link to it),
+    else None; refused (`UnlistableJob`, its OSError kept) when it cannot be listed or a process file's status read."""
     try:
         with os.scandir(job_dir) as entries:
-            return frozenset(e.name for e in entries)
+            return {e.name: inode(e.stat()) if PROCESS_FILE.fullmatch(e.name) else None for e in entries}
     except OSError as error:
         raise UnlistableJob(os.path.basename(job_dir)) from error
 
@@ -1089,7 +1103,8 @@ def decision_row(run, j, process, checked, case_identity, anchor, result):
 
 
 def job_decisions(run, directory, j, names):
-    """A job's rows, gaps and identities (`decided`), from its one listing (`names`) and one reading of each record: each
+    """A job's rows, gaps and identities (`decided`), from its one listing (`names`, `job_listing`) and one reading of
+    each record: each
     planned process, then each other process file it holds, of either backend, in order. Its check rows are read once,
     for the first file that needs them, and its cases' identities taken from that reading once a process is confirmed;
     each process file is loaded and priced once, by its refusal."""
@@ -1149,22 +1164,32 @@ def job_decisions(run, directory, j, names):
     return rows, gaps, seen
 
 
-def run_decisions(run):
-    """A run's rows, gaps, exclusions and identities: each job directory of its one listing, in its name's order, listed
-    once and its job.json read; a job id that two directories record is a gap, and neither is read further; every other
-    job's records are read once (`job`, `job_decisions`)."""
-    rows, gaps, seen, shapes_measured, readable = [], [], [], set(), []
+@dataclass
+class Jobs:
+    """A run's job directories as `run_jobs` found them: the gaps of those it could not list or whose job.json it could
+    not read, and each other's directory name, path, listing (`job_listing`) and job.json (`Recorded`)."""
+    unread: list
+    readable: list
+
+
+def run_jobs(run):
+    """Each job directory of a run's one listing, in its name's order, listed once and its job.json read."""
+    unread, readable = [], []
     for name in sorted(n for n, key in run.entries if key is not None):
         d = os.path.join(run.path, name)
         try:
-            names = job_listing(d)
-            spec = recorded(d)
+            readable.append((name, d, job_listing(d), recorded(d)))
         except CampaignError as error:
-            gaps.append(Gap(run.path, name, None, None, None, Missing.UNREAD_JOB, detached(error)))
-            continue
-        readable.append((name, d, names, spec))
-        if spec.mode == plan.Mode.MEASURE:
-            shapes_measured.add(spec.shape)
+            unread.append(Gap(run.path, name, None, None, None, Missing.UNREAD_JOB, detached(error)))
+    return Jobs(unread, readable)
+
+
+def run_decisions(run, jobs):
+    """A run's rows, gaps, exclusions and identities, from its jobs as `run_jobs` found them: a job id that two
+    directories record is a gap, and neither is read further; every other job's records are read once (`job`,
+    `job_decisions`)."""
+    rows, gaps, seen, readable = [], list(jobs.unread), [], jobs.readable
+    shapes_measured = {spec.shape for _, _, _, spec in readable if spec.mode == plan.Mode.MEASURE}
     ids = Counter(spec.id for _, _, _, spec in readable)
     for name, d, names, spec in readable:
         if ids[spec.id] > 1:
@@ -1195,8 +1220,10 @@ def decided(paths, excuses=()):
     """Every run's decision rows, gaps, exclusions and the identities of each name with more than one. Every run is
     resolved first, and a run given twice, by any path, refused (`DuplicateRun`) before any is listed; then each
     excuse's run is resolved (`resolved_excuse`), and only then is each run listed, once, and a job directory two runs'
-    entries (or two of one's) hold, by any link, refused (`ReusedJob`) before any job is read. Every gap is open but
-    those an excuse names, and an excuse that names none is refused (`UnusedExcuses`)."""
+    entries (or two of one's) hold, by any link, refused (`ReusedJob`) before any job is read; then every run's jobs
+    are listed and their job.json read (`run_jobs`), and a process file two jobs hold, by any link, refused
+    (`ReusedProcess`) before any other record is read. Every gap is open but those an excuse names, and an excuse that
+    names none is refused (`UnusedExcuses`)."""
     named, keys = [], set()
     for path in paths:
         resolved, key = resolved_run(path)
@@ -1213,9 +1240,17 @@ def decided(paths, excuses=()):
             if key in held:
                 raise ReusedJob(d, held[key])
             held[key] = d
+    found = [run_jobs(run) for run in runs]
+    timed = {}
+    for jobs in found:
+        for _, d, names, _ in jobs.readable:
+            for name, key in sorted((n, k) for n, k in names.items() if k is not None):
+                if key in timed:
+                    raise ReusedProcess(os.path.join(d, name), timed[key])
+                timed[key] = os.path.join(d, name)
     rows, gaps, excluded, seen = [], [], [], []
-    for run in runs:
-        r, g, x, s = run_decisions(run)
+    for run, jobs in zip(runs, found):
+        r, g, x, s = run_decisions(run, jobs)
         rows, gaps, excluded, seen = rows + r, gaps + g, excluded + x, seen + s
     unused = tuple(e for e in excuses if not any(e.covers(g) for g in gaps))
     if unused:
@@ -1271,7 +1306,8 @@ EXCUSE_FIELDS = {Scope.JOB: 3, Scope.PROCESS: 4, Scope.CASE: 4}
 
 def excuse(scope, fields):
     """An `--excuse` of `scope`, from its fields, typed, its process and why parsed (`MalformedExcuse`, a parse's
-    ValueError kept), reading nothing: its run is its path as given, which `decided` resolves (`resolved_excuse`)."""
+    ValueError kept, and a why no gap of its scope has, `SCOPE_OF`), reading nothing: its run is its path as given,
+    which `decided` resolves (`resolved_excuse`)."""
     malformed = MalformedExcuse((scope.value,) + tuple(fields))
     try:
         match scope:
@@ -1283,7 +1319,7 @@ def excuse(scope, fields):
                 process, case, missing = ProcessName.parse(fields[2]), fields[3], Missing.NO_ACCEPTED_ROUND
     except ValueError as error:
         raise malformed from error
-    if scope != Scope.JOB and process is None:
+    if (scope != Scope.JOB and process is None) or SCOPE_OF[missing] != scope:
         raise malformed
     return Excuse(fields[0], fields[1], process, case, missing)
 
@@ -2139,6 +2175,26 @@ def decisions_selftest(root, write, suite, names):
             raise AssertionError(f'{bad} is no run directory of its own')
         finally:
             os.scandir, builtins.open = real_scandir, real_open
+    # a process file two jobs hold (here two runs', by a hard link) is refused once every job's job.json is read, before
+    # any other record is
+    run_f = os.path.realpath(os.path.join(root, 'run-f'))
+    reused = os.path.join(write(os.path.join(run_f, 'gas-y'), spec=dict(suite, id='012-measure-jvm-suite-map-bound-h4-j8'),
+                                statuses=ok + (('jvm-1', 0),)), 'jvm-1.tsv')
+    os.remove(reused)
+    os.link(os.path.join(run_a, 'a-map', 'jvm-1.tsv'), reused)
+    listed[:], opened[:] = [], []
+    try:
+        os.scandir, builtins.open = counted_scandir, counted_open
+        decided([run_a, run_f])
+    except ReusedProcess as error:
+        assert error == ReusedProcess(reused, os.path.join(run_a, 'a-map', 'jvm-1.tsv')), error
+        assert listed == [run_a, run_f] + [os.path.join(run_a, d) for d in dirs] + [os.path.join(run_f, 'gas-y')], listed
+        assert opened == [os.path.join(run_a, d, 'job.json') for d in dirs if d != 'e-unread'] + \
+            [os.path.join(run_f, 'gas-y', 'job.json')], opened
+    else:
+        raise AssertionError('one process file counts once')
+    finally:
+        os.scandir, builtins.open = real_scandir, real_open
     # a job's directory named job.json is a job's directory like any other (here one that records nothing)
     run_d = os.path.realpath(os.path.join(root, 'run-d'))
     os.makedirs(os.path.join(run_d, 'job.json'))
@@ -2183,7 +2239,11 @@ def decisions_selftest(root, write, suite, names):
                                 (['--excuse', 'job', via, a_id, 'gone', run_a], ('job', via, a_id, 'gone'), ValueError),
                                 (['--excuse', 'process', via, a_id, 'jvm-x', 'no-file', run_a],
                                  ('process', via, a_id, 'jvm-x', 'no-file'), None),
-                                (['--excuse', 'case', via, a_id], ('case', via, a_id), None)]:
+                                (['--excuse', 'case', via, a_id], ('case', via, a_id), None),
+                                # a why that no gap of the excuse's scope has
+                                (['--excuse', 'job', via, a_id, 'no-file', run_a], ('job', via, a_id, 'no-file'), None),
+                                (['--excuse', 'process', via, a_id, 'jvm-1', 'unread-job', run_a],
+                                 ('process', via, a_id, 'jvm-1', 'unread-job'), None)]:
         try:
             decisions_arguments(['o'] + args)
         except MalformedExcuse as error:
@@ -2192,6 +2252,19 @@ def decisions_selftest(root, write, suite, names):
         else:
             raise AssertionError(f'{args} names no excuse')
     assert decisions_arguments(['o']) is None and decisions_arguments(['o', '--excuse', 'job', via, a_id, 'no-process']) is None
+    assert set(SCOPE_OF) == set(Missing), SCOPE_OF
+    # an excuse no gap can match is refused by the command before anything is listed or read
+    listed[:], opened[:] = [], []
+    try:
+        os.scandir, builtins.open = counted_scandir, counted_open
+        decisions_main([os.path.join(root, 'fresh'), '--excuse', 'job', run_a, a_id, 'no-file', run_a])
+    except MalformedExcuse as error:
+        assert error == MalformedExcuse(('job', run_a, a_id, 'no-file')) and listed == [] and opened == [], (error, listed, opened)
+    else:
+        raise AssertionError('a job excuse of a process gap names no gap')
+    finally:
+        os.scandir, builtins.open = real_scandir, real_open
+    assert not os.path.lexists(os.path.join(root, 'fresh'))
     with contextlib.redirect_stderr(io.StringIO()) as usage:
         assert decisions_main(['o']) == 2
     assert usage.getvalue() == __doc__.split('usage: ')[1], usage.getvalue()
