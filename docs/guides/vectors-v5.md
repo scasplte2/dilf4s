@@ -9,7 +9,7 @@ zero nonce) and #300 (work done before a refusal) change no row. The previous ve
 at 7a39a29a (#316).
 
 Status: complete. The six changed files carry their new names and content, and the guest was proved again for
-`zk_jlvm_v5.json` (program key `0x000fc753…af52`).
+`zk_jlvm_v5.json` (program key `0x00151b34…2c88`).
 
 This note says what changes from the previous version, file by file. The repository has no changelog, so this note is
 the record. `vectors-v4.md` records version 4.
@@ -172,7 +172,7 @@ point's decoding and identity (`zk.md` §2):
 The guest links code that #297, #298, #300 and #304 change, so its ELF and key move: core's regenerated
 `crypto_errors.rs` (#297), the `sigma_verify`, `cat` and `join` order (#298), the Rust `cat` length check and
 `built::build` (#300), and the guest's plain Groth16 case (#304). The guest was proved again on cavendish's CPU for
-`contract multisig_wallet: 2 of 3 owners sign` (6,506,764 cycles). That call's statement is unchanged and its proof is
+`contract multisig_wallet: 2 of 3 owners sign` (6,506,971 cycles). That call's statement is unchanged and its proof is
 new, under:
-- `programVKey` `0x000fc753e416ccec482b28c3ccceb5ddcf5e58b698d24d48a0284dc88d5caf52`;
-- `elfSha256` `7503a803162c57c18dd7a0d3904ea9c1232f14d00a885467745c8afff1088ad4`.
+- `programVKey` `0x00151b34bcc8325bedcaf30b638049a998f0c907fa0a4653de741717b9152c88`;
+- `elfSha256` `869dbdc465f060307abb7fbc465aef012922052557e4342e26da59aa6929d818`.
