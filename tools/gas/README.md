@@ -256,7 +256,9 @@ or refused process file never is. One job builds the bundle (`bundle.sh`: classp
 commit), so every job times the same binaries; each measuring job runs `job.sh` and uploads its directory (a measuring
 job fails when its check, every process, its analysis or `campaign.py --confirm` fails; a capacity job's failed check
 is its result); the summary job runs `campaign.py` over all of them and the plan, so a job without an artifact is
-listed as missing rather than left out. `campaign.py` prices a process only when its job vouches for it: a planned
+listed as missing rather than left out. Each job's uploaded directory also holds `runner` (its runner's name),
+`run.tsv` (its run's id and attempt and the commit pushed) and `plan.json` (the `campaign.json` it ran under), written
+whether or not `job.sh` succeeded. `campaign.py` prices a process only when its job vouches for it: a planned
 process that exited 0 after an exact check, with the job's backend, rounds, case and checked charges, the full JVM
 configuration for its heap, and protocol `gross 4` (`--gross-3`, `--gross-2` and `--gross-1` admit files of the
 earlier protocols, flagged). A job's cases are always today's plan's for its shape: an earlier run of a shape whose
