@@ -581,7 +581,8 @@ def main(root, campaign=None, admitted=()):
         with open(campaign) as f:
             planned = {p['id']: p for p in plan.matrix(json.load(f))}
     jobs, unread = [], []
-    for d in sorted(glob.glob(os.path.join(root, '*'))):
+    # the campaign's directory is a path, never a pattern: `run[1]` is read, never its sibling `run1`
+    for d in sorted(glob.glob(os.path.join(glob.escape(root), '*'))):
         if os.path.isdir(d):
             try:
                 jobs.append(job(d, planned))
@@ -928,6 +929,15 @@ def selftest():
         held_file = os.path.join(held.path, 'jvm-1.tsv')
         assert printed.getvalue() == (f'{held_file}\tNotConfirmed(path={held_file}, reason=cases)\n'
                                       f'{held.path}\tlet: one binding\tnonpositive-net\texcluded\n'), printed.getvalue()
+        # a process file holding the excluded case is refused on its own, its check vouching only for the timed cases;
+        # the summary prices nothing from it
+        raw_held = suite_job('bindings-raw-held', suite_text([c.name for c in every], [c.group for c in every]),
+                             spec=bindings, names=timed, group='varAccess')
+        raw_file = os.path.join(raw_held.path, 'jvm-1.tsv')
+        assert [c.case.name for c in check_rows(raw_held)][2:] == timed, check_rows(raw_held)
+        assert refusal(raw_held, raw_file) == NotConfirmed(raw_file, Unconfirmed.CASES), refusal(raw_held, raw_file)
+        rows = measure_rows([raw_held], {raw_file: refusal(raw_held, raw_file)}, {})
+        assert [(r[0], r[6]) for r in rows] == [(n, '0/1/1') for n in timed], rows
         # the summary never prices an excluded case: it lists it, of each shape read or planned, once
         rows = measure_rows([b], {}, {os.path.join(b.path, 'jvm-1.tsv'): ratios.PROTOCOL})
         assert [r[0] for r in rows] == timed, rows
@@ -948,6 +958,13 @@ def selftest():
         assert sections[-1] == 'excluded\nshape\tcase\treason\nsuite-bindings\tlet: one binding\tnonpositive-net\n\n', \
             sections[-1]
         assert [r.split('\t')[0] for r in sections[5].splitlines()[2:] if r] == timed, sections[5]
+        # a campaign directory is read as itself: `run[1]`'s jobs, never those of its sibling `run1`
+        shutil.copytree(b.path, os.path.join(root, 'run[1]', 'bindings'))
+        shutil.copytree(s.path, os.path.join(root, 'run1', 'map-bound'))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            main(os.path.join(root, 'run[1]'))
+        measured = printed.getvalue().split('## measure\n')[1].split('\n\n')[0].splitlines()[1:]
+        assert [r.split('\t')[0] for r in measured] == timed, measured
         # `rest` is a shape a job records by its token: every case of REST, labelled by name, none excluded
         assert recorded_shape(dict(shape='rest')) == shapes.Remainder()
         assert [n for _, n, _ in labelled(shapes.Remainder())] == [e.case.name for e in shapes.REST]

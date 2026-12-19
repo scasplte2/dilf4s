@@ -321,7 +321,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       .and(expect.same(Some(Settling.Settled), settling(Vector.fill(16)(100.0), Cap)))
       .and(expect.same(Some(Settling.Capped), settling(Vector.fill(16)(100.0), Cap + 1)))
       .and(expect.same(List("settled", "capped"), Settling.values.toList.map(_.label)))
-      .and(expect.same("W\tsettled\t16384\t16123456789\t221612.3", WarmedUp(Settling.Settled, 16384, 16123456789L, 221612.34).row))
+      .and(expect.same("W\tsettled\t16384\t16123456789\t221612.0", WarmedUp(Settling.Settled, 16384, 16123456789L, 221612.0).row))
       .and(expect.same("W\tcapped\t122880\t120000000001\t229000.0", WarmedUp(Settling.Capped, 122880, 120000000001L, 229000.0).row))
   }
 

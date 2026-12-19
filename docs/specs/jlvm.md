@@ -845,9 +845,10 @@ by `GasRatios export`), through the evaluator on the direct driver:
   second-highest process and how many lie within 5% of the highest, so a lone slow process stands out. A slow
   result is kept even when the case is cheaper re-run alone, for the same reason. Re-runs alone only add
   measurements, for cases added after a full run. A case is converged when every process has an accepted round, with
-  its interval within ±5% and its cross-check agreeing within 5%, at most 5% of its rounds rejected for their
-  baselines or for collections, its clean baselines verified and not above its rounds' level, and its warm-up
-  settled.
+  its interval within ±5% and its cross-check agreeing within 5%; its baselines disagree in at most 5% of all its
+  rounds, and a collection runs outside the case's program batches in at most 5%, each share counted whatever else
+  rejected those rounds; its clean baselines are verified and above its rounds' level by at most 5% of the unit's
+  cost; and its warm-up settled.
 - **Pricing.** A base and per-unit rates are fitted to cases at small and large sizes and at adversarial shapes (keys
   sharing long prefixes, deep maps, trees whose nodes lie scattered in memory, worst-case substring searches, long trie
   keys, ground VRF counters), so that each charge is at least the measured cost, within the 5% at which a rate stays

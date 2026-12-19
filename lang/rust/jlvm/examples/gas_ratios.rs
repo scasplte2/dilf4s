@@ -635,8 +635,9 @@ impl Bench {
                     p
                 })
                 .collect();
-            levels.push(level(&probes));
+            // the window ends with its last step: its time is read before its level is computed, as the JVM reads it
             let elapsed = start.elapsed().as_nanos();
+            levels.push(level(&probes));
             if let Some(settling) = settling(&levels, elapsed) {
                 let last = &levels[levels.len().saturating_sub(WARM_UP_WINDOWS)..];
                 return WarmedUp { settling, steps: levels.len() * WARM_UP_WINDOW, nanos: elapsed, level: level(last) };
@@ -1165,8 +1166,8 @@ mod tests {
         assert_eq!(settling(&[100.0; 16], CAP), Some(Settling::Settled));
         assert_eq!(settling(&[100.0; 16], CAP + 1), Some(Settling::Capped));
         assert_eq!([Settling::Settled, Settling::Capped].map(Settling::label), ["settled", "capped"]);
-        let settled = WarmedUp { settling: Settling::Settled, steps: 16384, nanos: 16_123_456_789, level: 221_612.34 };
-        assert_eq!(settled.row(), "W\tsettled\t16384\t16123456789\t221612.3");
+        let settled = WarmedUp { settling: Settling::Settled, steps: 16384, nanos: 16_123_456_789, level: 221_612.0 };
+        assert_eq!(settled.row(), "W\tsettled\t16384\t16123456789\t221612.0");
         let capped = WarmedUp { settling: Settling::Capped, steps: 122_880, nanos: 120_000_000_001, level: 229_000.0 };
         assert_eq!(capped.row(), "W\tcapped\t122880\t120000000001\t229000.0");
     }

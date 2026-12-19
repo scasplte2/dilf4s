@@ -167,9 +167,10 @@ a round times them, and the steps are judged in windows of 1024 by their median 
 windows (16,384 probes) and settles once the median of its last 4 windows' levels is within 1% of the median of the 4
 before. The cap is checked as each window ends: a warm-up that has not settled in a window ending by 120 s is recorded
 as `capped`, so it overruns the cap by less than one window (about 1 s). `ratios.py` refuses a `W` row no harness can
-print (`ImpossibleWarmUp`: steps that are not whole windows, a level that is no whole nanosecond, a settling before the
-floor or after the cap, a cap before its time or after a window that had already reached it, or less time than the
-probes at or above its level took). A capped process is flagged, not refused: every one of its cases fails the
+print (`ImpossibleWarmUp`: counts or a level not spelt as the harnesses print them, steps that are not whole windows, a
+level that is no whole nanosecond, a settling before the floor or after the cap, a cap before its time or after a
+window that had already reached it, or less time than its probes at or above its level and the stability checks it
+failed before took). A capped process is flagged, not refused: every one of its cases fails the
 `warm-up` condition, so none converges, but its rounds stay priced and readable. On the local JVM rounding run of
 `gross 3`, which had no warm-up, the probe stepped from 258 to 229 and then to 222 µs over the first four cases (about
 5,500 probes, 15-20 s, when HotSpot compiled it at the speed it keeps), so every round of the first three cases was
@@ -215,9 +216,10 @@ process's warm-up covers the later step). Longer batches alone do not fix deferr
 Keep raw TSV rounds, check logs, GC logs and `summary.tsv`. `ratios.py` reports rejected rounds by reason
 (migration, probe, baseline, collection), confidence intervals, process spread, settle share and insufficient process
 counts. It refuses a file whose cases or rounds differ from those its header declares. A case is converged when no
-process fails a condition of `ratios.py`'s `conditions`: every process has an accepted round, its interval and its
-cross-check are within ±5%, no more than 5% of its rounds are rejected for their baselines or for collections, its
-clean levels are verified and not above its rounds' level, and its warm-up settled; otherwise it is flagged
+process fails a condition of `ratios.py`'s `conditions`: every process has an accepted round, and its interval and
+its cross-check are within ±5%; its baselines disagree in at most 5% of all its rounds, and a collection runs outside
+the case's program batches in at most 5%, each share counted whatever else rejected those rounds; its clean levels are
+verified and above its rounds' level by at most 5% of the unit's cost; and its warm-up settled. Otherwise it is flagged
 `unconverged`, with the flag of each condition it fails. A one-process exploratory result is not a completed
 calibration. Nonpositive or nonfinite timings, and a nonpositive
 cost in an accepted round, fail analysis explicitly: preserve the failed run and investigate its baseline and

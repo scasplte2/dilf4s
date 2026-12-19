@@ -19,8 +19,9 @@ case must have exactly its declared rounds and its clean batches, each numbered 
 `W` row, `gross 2` no `B` rows either, and `gross 1` neither the round's collection count; each is read only when
 admitted (`--gross-1`, `--gross-2`, `--gross-3`), and its rows are flagged. A `W` row no harness can print is refused
 (`ImpossibleWarmUp`: steps that are not whole windows, a level that is no whole nanosecond, a settling before the floor
-or after the cap, a cap before its time or after a window that had already reached it, or less time than the probes at
-or above its level took). A process whose warm-up was capped (its probe still moving at the cap) has every case fail
+or after the cap, a cap before its time or after a window that had already reached it, or less time than its probes at
+or above its level and the stability checks it failed before took), and so is one whose counts or level are not spelt
+as the harnesses print them (`MalformedRow`, `InvalidTiming`). A process whose warm-up was capped (its probe still moving at the cap) has every case fail
 `Condition.WARM_UP`: flagged `warm-up` and unconverged, never refused.
 
 - an occurrence's cost per evaluation is program + settle / n less the mean of its baselines, each + settle / n_base:
@@ -68,8 +69,9 @@ or above its level took). A process whose warm-up was capped (its probe still mo
 
 A case is converged when no process fails a condition of convergence (`conditions`, `Condition`): an accepted round,
 its interval half-width at most 5% (the widest over its clusters) and its cross-check within 5%, baseline
-disagreements and collections outside the case's program batches in at most 5% of its rounds, clean levels verified
-and not above its rounds', and a warm-up that settled; a case no process prices is unconverged too. Processes that
+disagreements and collections outside the case's program batches each in at most 5% of all its rounds (whatever else
+rejected them), clean levels verified and above its rounds' by at most 5% of the unit's cost, and a warm-up that
+settled; a case no process prices is unconverged too. Processes that
 disagree by more than 5% are flagged `spread`, and priced from the highest. A case with no
 accepted round in a process is flagged `no-accepted` there; a case no backend prices is `unpriced`, never compared
 with its charge. Both backends must name each case alike. Gas is ratio x the anchor's own charge; the schedule's
@@ -321,7 +323,7 @@ class WarmUpFault(enum.Enum):
     BEFORE_FLOOR = 'before-floor'  # settled in fewer than WARM_UP_FLOOR windows
     AFTER_CAP = 'after-cap'  # settled in a window that ended after WARM_UP_CAP
     BEFORE_CAP = 'before-cap'  # capped before WARM_UP_CAP
-    TOO_FAST = 'too-fast'  # less time than the probes at or above its level took (`warm_up_floor_nanos`)
+    TOO_FAST = 'too-fast'  # less time than its probes at or above its level and its failed checks took
     LATE_CAP = 'late-cap'  # capped after a window whose probes alone had reached WARM_UP_CAP, when it would have stopped
 
 
@@ -594,28 +596,48 @@ def parse_batch(path, line_number, name, columns, invalid):
 W_FIELDS = 5
 
 
+def warm_up_failed_checks(settling, windows):
+    """How many stability checks a warm-up of `windows` windows had failed, on windows apart from each other and from
+    those its level reads (a settled one's last 8, a capped one's last min(4, windows)), each the 8 windows before a
+    check's window: every check from the floor on, before its last window, failed, or it would have settled there."""
+    read = 2 * WARM_UP_WINDOWS if settling == Settling.SETTLED else min(WARM_UP_WINDOWS, windows)
+    first = windows - read  # the latest check whose 8 windows precede those read: then every 8th before it
+    return 0 if first < WARM_UP_FLOOR else (first - WARM_UP_FLOOR) // (2 * WARM_UP_WINDOWS) + 1
+
+
+# the least time one failed stability check's windows took: two equal levels pass it (both 0 included), so one of its
+# two levels is at least 1 ns, and so are two of the 4 window levels it is the upper median of, each with 512 probes
+WARM_UP_FAILED_CHECK = (WARM_UP_WINDOWS - WARM_UP_WINDOWS // 2) * (WARM_UP_WINDOW // 2)
+
+
 def warm_up_floor_nanos(settling, steps, level):
     """The least time a warm-up of `steps` whose last windows reached `level` (whole nanoseconds) can have taken: its
     level is the upper median of its last min(4, windows) window levels, so at least that many less half of them,
     rounded down, are at or above it, and each such window's level is the upper median of its probes, so 512 of them
     are at or above it too. A settled one's 4 windows before those had a level within 1% of it, at least
-    ceil(100 * level / 101), with as many probes at or above that."""
-    last = min(WARM_UP_WINDOWS, steps // WARM_UP_WINDOW)
+    ceil(100 * level / 101), with as many probes at or above that. Each check it failed before, on windows apart from
+    those (`warm_up_failed_checks`), took at least `WARM_UP_FAILED_CHECK`."""
+    windows = steps // WARM_UP_WINDOW
+    last = min(WARM_UP_WINDOWS, windows)
     probes = (last - last // 2) * (WARM_UP_WINDOW // 2)
+    failed = warm_up_failed_checks(settling, windows) * WARM_UP_FAILED_CHECK
     match settling:
         case Settling.SETTLED:
             before = -(-100 * level // (100 + WARM_UP_PERCENT))
-            return probes * level + (WARM_UP_WINDOWS - WARM_UP_WINDOWS // 2) * (WARM_UP_WINDOW // 2) * before
+            return probes * level + (WARM_UP_WINDOWS - WARM_UP_WINDOWS // 2) * (WARM_UP_WINDOW // 2) * before + failed
         case Settling.CAPPED:
-            return probes * level
+            return probes * level + failed
 
 
 def warm_up_capped_before(steps, level):
     """The least time a capped warm-up's windows before its last took: of its last min(4, windows) windows, at least
     that many less half of them, rounded down, have their level at or above its own (its 512 probes too), and all but
-    the last of those precede it. The harness checks the cap at each window's end, so this is below WARM_UP_CAP."""
-    last = min(WARM_UP_WINDOWS, steps // WARM_UP_WINDOW)
-    return (last - last // 2 - 1) * (WARM_UP_WINDOW // 2) * level
+    the last of those precede it, as do the windows of the checks it failed (`warm_up_failed_checks`). The harness
+    checks the cap at each window's end, so this is below WARM_UP_CAP."""
+    windows = steps // WARM_UP_WINDOW
+    last = min(WARM_UP_WINDOWS, windows)
+    return ((last - last // 2 - 1) * (WARM_UP_WINDOW // 2) * level
+            + warm_up_failed_checks(Settling.CAPPED, windows) * WARM_UP_FAILED_CHECK)
 
 
 def parse_warm_up(path, line_number, f):
@@ -624,17 +646,17 @@ def parse_warm_up(path, line_number, f):
     if len(f) != W_FIELDS or f[1] not in {s.value for s in Settling}:
         raise MalformedRow(path, line_number, len(f))
     settling = Settling(f[1])
-    steps, nanos = integer(path, line_number, len(f), f[2]), integer(path, line_number, len(f), f[3])
-    value = number(path, line_number, 'warm-up.level', f[4])
-    if not math.isfinite(value) or value <= 0:
-        raise InvalidTiming(path, line_number, ('warm-up.level',))
-    # a whole-nanosecond median, printed as a decimal: its text, never its float, says whether it is whole
-    decimal = re.fullmatch(r'([0-9]{1,19})(?:\.([0-9]+))?', f[4])
-    if decimal is None:
+    # its counts as the harnesses print them: positive, in decimal, without a sign or a leading zero
+    if not all(re.fullmatch(r'[1-9][0-9]{0,18}', x) for x in f[2:4]):
+        raise MalformedRow(path, line_number, len(f))
+    steps, nanos = int(f[2]), int(f[3])
+    # its level as they print it, with one decimal: its text, never its float, says whether it is whole
+    decimal = re.fullmatch(r'(0|[1-9][0-9]{0,18})\.([0-9])', f[4])
+    if decimal is None or int(decimal.group(1)) == int(decimal.group(2)) == 0:
         raise InvalidTiming(path, line_number, ('warm-up.level',))
     if steps % WARM_UP_WINDOW:
         raise ImpossibleWarmUp(path, line_number, WarmUpFault.PARTIAL_WINDOW)
-    if (decimal.group(2) or '').strip('0'):
+    if decimal.group(2) != '0':
         raise ImpossibleWarmUp(path, line_number, WarmUpFault.FRACTIONAL_LEVEL)
     level = int(decimal.group(1))
     match settling:
@@ -1698,6 +1720,9 @@ def selftest():
                               # and 2 of the 4 before's at or above theirs, within 1% of it
                               ('W\tsettled\t16384\t2048\t1.0\n', WarmUp(Settling.SETTLED, 16384, 2048, 1)),
                               ('W\tsettled\t16384\t411648\t202.0\n', WarmUp(Settling.SETTLED, 16384, 411648, 202)),
+                              # and with the checks it failed: none apart from its last 8 windows after 23, one after 24
+                              ('W\tsettled\t23552\t2048\t1.0\n', WarmUp(Settling.SETTLED, 23552, 2048, 1)),
+                              ('W\tsettled\t24576\t3072\t1.0\n', WarmUp(Settling.SETTLED, 24576, 3072, 1)),
                               # a window short of the cap before its last
                               ('W\tcapped\t3072\t250000000000\t234374999.0\n',
                                WarmUp(Settling.CAPPED, 3072, 250000000000, 234374999)),
@@ -1722,7 +1747,11 @@ def selftest():
                            ('W\tsettled\t1048576\t1023\t1.0\n', WarmUpFault.TOO_FAST),
                            ('W\tsettled\t16384\t2047\t1.0\n', WarmUpFault.TOO_FAST),
                            ('W\tsettled\t16384\t411647\t202.0\n', WarmUpFault.TOO_FAST),
-                           ('W\tsettled\t16384\t21000000000\t1.0000000000000001\n', WarmUpFault.FRACTIONAL_LEVEL),
+                           ('W\tsettled\t16384\t21000000000\t0.5\n', WarmUpFault.FRACTIONAL_LEVEL),
+                           # a settling after 24 windows failed its check after 16, on the 8 windows before the last 8:
+                           # two of them took 512 probes of at least 1 ns each
+                           ('W\tsettled\t24576\t2048\t1.0\n', WarmUpFault.TOO_FAST),
+                           ('W\tsettled\t24576\t3071\t1.0\n', WarmUpFault.TOO_FAST),
                            # a cap after one window of 120 s probes: half its probes at or above the level
                            ('W\tcapped\t1024\t120000000000\t234375001.0\n', WarmUpFault.TOO_FAST),
                            # 2 of its 3 windows' levels at or above its own: the first of those alone took 120 s
@@ -1736,8 +1765,24 @@ def selftest():
         # a settled level's windows before: ceil(100 * level / 101), exactly
         assert [warm_up_floor_nanos(Settling.SETTLED, 16 * WARM_UP_WINDOW, x) for x in (1, 3, 101, 202, 203)] == \
             [1024 * (1 + 1), 1024 * (3 + 3), 1024 * (101 + 100), 1024 * (202 + 200), 1024 * (203 + 201)]
-        for row in ('W\tsettled\t16384\t21000000000\t1e5\n', 'W\tsettled\t16384\t21000000000\t.5\n'):
-            refused(body, InvalidTiming(path, 6, ('warm-up.level',)), head=no_w + row)
+        # its level only as the harnesses print it: a whole number with one decimal, positive, without a leading zero
+        for level in ('1e5', '.5', '180000', '180000.00', '0180000.0', '+180000.0', '-1.0', '0.0', '1.0000000000000001',
+                      '180000.0 ', '１80000.0', 'inf', 'nan', '0', ''):
+            refused(body, InvalidTiming(path, 6, ('warm-up.level',)), head=no_w + f'W\tsettled\t16384\t21000000000\t{level}\n')
+        # and its counts: positive decimal integers without a sign or a leading zero
+        for steps, nanos in (('016384', '21000000000'), ('16384', '021000000000'), ('+16384', '21000000000'),
+                             ('16384', '+21000000000'), ('0', '21000000000'), ('16384', '0'), ('16384', '-1'),
+                             ('16384.0', '21000000000'), ('１6384', '21000000000')):
+            refused(body, MalformedRow(path, 6, 5), head=no_w + f'W\tsettled\t{steps}\t{nanos}\t180000.0\n')
+        # the checks a warm-up failed, on windows apart from each other and from those its level reads
+        assert [warm_up_failed_checks(Settling.SETTLED, w) for w in (16, 23, 24, 31, 32, 40, 1024)] == \
+            [0, 0, 1, 1, 2, 3, 126]
+        assert [warm_up_failed_checks(Settling.CAPPED, w) for w in (1, 3, 16, 19, 20, 27, 28, 120)] == \
+            [0, 0, 0, 0, 1, 1, 2, 13]
+        assert WARM_UP_FAILED_CHECK == 1024
+        assert warm_up_floor_nanos(Settling.SETTLED, 24 * WARM_UP_WINDOW, 1) == 3072
+        assert warm_up_floor_nanos(Settling.CAPPED, 120 * WARM_UP_WINDOW, 181000) == 2 * 512 * 181000 + 13 * 1024
+        assert warm_up_capped_before(120 * WARM_UP_WINDOW, 181000) == 512 * 181000 + 13 * 1024
         # before the first case and after both units, once
         refused(body, LateWarmUp(path, 6), head=no_w)
         refused(body.replace('\nG\t', '\n' + w_row + 'G\t', 1), LateWarmUp(path, 6), head=no_w)
@@ -1754,21 +1799,38 @@ def selftest():
             refused(body, expected, head=no_w + row)
         # an earlier protocol has no warm-up: a `W` row there is no row of its
         refused(body, MalformedRow(path, 6, 5), head=header(1, protocol=Protocol.GROSS_3) + w_row)
-        # a capped warm-up prices the process's cases but leaves every one unconverged and flagged
+        # a capped warm-up leaves the process's prices as they are, and every case unconverged and flagged: the same
+        # rounds, only the `W` row changed
         write(path, shaped([(180000, 2)] * 20))
+        settled_c = process(path)[1]['2']
+        assert conditions(settled_c) == [] and backend([path])[1]['2']['flags'] == [Flag.PROCESSES]
         with open(path) as f:
-            capped_text = f.read().replace(f'W\tsettled\t{WARM_UP_ROW[Settling.SETTLED]}\n',
+            settled_text = f.read()
+        capped_text = settled_text.replace(f'W\tsettled\t{WARM_UP_ROW[Settling.SETTLED]}\n',
                                            f'W\tcapped\t{WARM_UP_ROW[Settling.CAPPED]}\n')
         assert capped_text.count(f'W\tcapped\t{WARM_UP_ROW[Settling.CAPPED]}\n') == 1, capped_text
+        assert capped_text.replace('W\tcapped', 'W\tsettled').replace(WARM_UP_ROW[Settling.CAPPED],
+                                                                     WARM_UP_ROW[Settling.SETTLED]) == settled_text
         with open(path, 'w') as f:
             f.write(capped_text)
         c = process(path)[1]['2']
-        assert c['ratio'] is not None and conditions(c) == [Condition.WARM_UP], (c['ratio'], conditions(c))
-        assert backend([path])[1]['2']['flags'] == [Flag.PROCESSES, Flag.WARM_UP, Flag.UNCONVERGED], \
-            backend([path])[1]['2']['flags']
-        # the same rounds after a settled warm-up converge: the flag is the warm-up's alone
-        write(path, shaped([(180000, 2)] * 20))
-        assert conditions(process(path)[1]['2']) == [] and backend([path])[1]['2']['flags'] == [Flag.PROCESSES]
+        assert (c['ratio'], c['accepted'], c['rejected'], c['half'], c['cross']) == \
+            (settled_c['ratio'], settled_c['accepted'], settled_c['rejected'], settled_c['half'], settled_c['cross']), c
+        assert c['accepted'] == 20 and abs(c['ratio'] - 2) < 0.05, (c['accepted'], c['ratio'])
+        assert conditions(c) == [Condition.WARM_UP] and c['warm_up'] == WarmUp(Settling.CAPPED, 122880, WARM_UP_CAP + 1,
+                                                                              181000), (conditions(c), c['warm_up'])
+        capped_case = backend([path])[1]['2']
+        assert capped_case['flags'] == [Flag.PROCESSES, Flag.WARM_UP, Flag.UNCONVERGED], capped_case['flags']
+        assert capped_case['ratio'] == settled_c['ratio'], capped_case['ratio']
+        # one priced process and one no round of which is accepted: priced by the one, unconverged by the other
+        os.makedirs(f'{d}/mixed')
+        with open(f'{d}/mixed/jvm-1.tsv', 'w') as f:
+            f.write(settled_text)
+        write(f'{d}/mixed/jvm-2.tsv', shaped([(180000, 2)] * 20, first_baseline=lambda k: 70000.0))
+        mixed = backend([f'{d}/mixed/jvm-1.tsv', f'{d}/mixed/jvm-2.tsv'])[1]['2']
+        assert conditions(process(f'{d}/mixed/jvm-2.tsv')[1]['2']) == [Condition.NO_ACCEPTED, Condition.BASELINE]
+        assert mixed['flags'] == [Flag.PROCESSES, Flag.NO_ACCEPTED, Flag.BASELINE, Flag.UNCONVERGED], mixed['flags']
+        assert (mixed['ratio'], mixed['procs'], mixed['priced']) == (settled_c['ratio'], 2, 1), mixed
         # gross 3, the protocol before the warm-up, is read only when admitted, and its cases flagged with it
         os.makedirs(f'{d}/gross3')
         write(f'{d}/gross3/jvm-1.tsv', shaped([(180000, 2)] * 20), protocol=Protocol.GROSS_3)
