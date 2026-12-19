@@ -268,46 +268,56 @@ fn a_key_from_slices_is_refused_for_its_first_width_in_field_order() {
 
 /// After the widths, a key is built from its points as given: alpha, beta, gamma and delta are decoded before any IC
 /// point is read again, and each IC point is read only when its turn comes, so nothing is done for a point after the
-/// first refusal. Each IC point counts the times its bytes are read.
+/// first refusal. Each IC point logs its index when its bytes are read, so the log is the order of every read.
 #[test]
 fn a_key_from_slices_reads_no_ic_point_past_its_first_refusal() {
     use dilf4s_proofs::zk::groth16::{Groth16KeyPoint, VerifyingKey};
-    use std::cell::Cell;
+    use std::cell::RefCell;
     const N: usize = 1024;
-    struct Counted<'a> {
+    struct Logged<'a> {
+        index: usize,
         bytes: &'a [u8],
-        reads: &'a Cell<usize>,
+        log: &'a RefCell<Vec<usize>>,
     }
-    impl AsRef<[u8]> for Counted<'_> {
+    impl AsRef<[u8]> for Logged<'_> {
         fn as_ref(&self) -> &[u8] {
-            self.reads.set(self.reads.get() + 1);
+            self.log.borrow_mut().push(self.index);
             self.bytes
         }
     }
-    let (p, q, o1) = (g1(G1_GEN), g2(G2_GEN), [0u8; 64]);
+    let (p, q, o1, o2) = (g1(G1_GEN), g2(G2_GEN), [0u8; 64], [0u8; 128]);
     let identity =
         |point, index| Err(Groth16Error::Malformed { reason: Groth16MalformedReason::KeyIdentity { point, index } });
-    let reads = Cell::new(0);
-    let ic: Vec<Counted<'_>> = (0..N).map(|_| Counted { bytes: &p, reads: &reads }).collect();
+    let widths: Vec<usize> = (0..N).collect();
+    // the reads `from_slices` makes of an IC of N points, IC_k the identity if `k` is given, and its result
+    let reads = |alpha: &[u8], beta: &[u8], gamma: &[u8], delta: &[u8], k: Option<usize>| {
+        let log = RefCell::new(Vec::new());
+        let ic: Vec<Logged<'_>> =
+            (0..N).map(|index| Logged { index, bytes: if Some(index) == k { &o1 } else { &p }, log: &log }).collect();
+        let built = VerifyingKey::from_slices(alpha, beta, gamma, delta, &ic).map(|_| ());
+        drop(ic);
+        (built, log.into_inner())
+    };
+    for (alpha, beta, gamma, delta, point) in [
+        (&o1[..], &q[..], &q[..], &q[..], Groth16KeyPoint::Alpha),
+        (&p[..], &o2[..], &q[..], &q[..], Groth16KeyPoint::Beta),
+        (&p[..], &q[..], &o2[..], &q[..], Groth16KeyPoint::Gamma),
+        (&p[..], &q[..], &q[..], &o2[..], Groth16KeyPoint::Delta),
+    ] {
+        let (built, log) = reads(alpha, beta, gamma, delta, None);
+        assert_eq!(built, identity(point, None), "{point:?} the identity");
+        assert_eq!(log, widths, "{point:?} the identity: each IC point read once, in order, for its width alone");
+    }
+    let (built, log) = reads(&p, &q, &q, &q, Some(1));
+    assert_eq!(built, identity(Groth16KeyPoint::Ic, Some(1)), "IC_1 the identity");
     assert_eq!(
-        VerifyingKey::from_slices(&o1, &q, &q, &q, &ic).map(|_| ()),
-        identity(Groth16KeyPoint::Alpha, None),
-        "alpha the identity"
+        log,
+        [widths.clone(), vec![0, 1]].concat(),
+        "the widths, then IC_0 and IC_1 decoded, and no point after"
     );
-    assert_eq!(reads.get(), N, "each IC point read once, for its width, and none for decoding");
-    reads.set(0);
-    let ic: Vec<Counted<'_>> =
-        (0..N).map(|i| Counted { bytes: if i == 1 { &o1 } else { &p }, reads: &reads }).collect();
-    assert_eq!(
-        VerifyingKey::from_slices(&p, &q, &q, &q, &ic).map(|_| ()),
-        identity(Groth16KeyPoint::Ic, Some(1)),
-        "IC_1 the identity"
-    );
-    assert_eq!(reads.get(), N + 2, "the widths, then IC_0 and IC_1 decoded, and no point after IC_1");
-    reads.set(0);
-    let ic: Vec<Counted<'_>> = (0..N).map(|_| Counted { bytes: &p, reads: &reads }).collect();
-    assert!(VerifyingKey::from_slices(&p, &q, &q, &q, &ic).is_ok(), "finite points make a key");
-    assert_eq!(reads.get(), 2 * N, "each IC point read twice: its width, then its decoding");
+    let (built, log) = reads(&p, &q, &q, &q, None);
+    assert_eq!(built, Ok(()), "finite points make a key");
+    assert_eq!(log, [widths.clone(), widths].concat(), "the widths, then each IC point decoded in order");
 }
 
 /// The proof's own checks, in zk.md section 2's order, each with its typed reason.
