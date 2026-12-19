@@ -119,7 +119,7 @@ struct WarmedUp {
 /// A `W` row's count, its steps or its nanoseconds, as the row holds it: the JVM's `Long` (`ratios.py`'s
 /// `WARM_UP_COUNT_LIMIT`), so a larger count is refused, never printed.
 fn wire_count(n: u128) -> Result<i64, UsageError> {
-    i64::try_from(n).map_err(|_| UsageError::WarmUpCount(n))
+    i64::try_from(n).map_err(|cause| UsageError::WarmUpCount(n, cause))
 }
 
 /// The highest level a `W` row holds (`ratios.py`'s `WARM_UP_LEVEL_LIMIT`, 2^53): an `f64` holds every whole
@@ -287,8 +287,8 @@ enum UsageError {
     FailedBaseline(String, Box<JlvmError>),
     ChargeRange(String),
     Native(CryptoFailure),
-    // a warm-up count past a `W` row's (`wire_count`)
-    WarmUpCount(u128),
+    // a warm-up count past a `W` row's (`wire_count`), with the conversion's refusal
+    WarmUpCount(u128, core::num::TryFromIntError),
     // a warm-up level no `W` row holds (`wire_level`)
     WarmUpLevel(f64),
 }
@@ -1193,7 +1193,10 @@ mod tests {
         assert_eq!(capped.row(), "W\tcapped\t122880\t120000000001\t229000.0");
         // a row's counts are a Long's: its most is printed, one more refused
         assert_eq!(wire_count(i64::MAX as u128).ok(), Some(i64::MAX));
-        assert!(matches!(wire_count(i64::MAX as u128 + 1), Err(UsageError::WarmUpCount(n)) if n == 1 << 63));
+        let past = i64::try_from(1u128 << 63).expect_err("2^63 is past a Long");
+        assert!(
+            matches!(wire_count(i64::MAX as u128 + 1), Err(UsageError::WarmUpCount(n, cause)) if n == 1 << 63 && cause == past)
+        );
         let longest = WarmedUp { settling: Settling::Capped, steps: 1024, nanos: i64::MAX, level: 1.0 };
         assert_eq!(longest.row(), "W\tcapped\t1024\t9223372036854775807\t1.0");
         // and its level positive and at most 2^53

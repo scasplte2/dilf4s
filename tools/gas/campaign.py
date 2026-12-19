@@ -801,6 +801,8 @@ def selftest():
             assert confirm(write(odd, spec=dict(spec, processes=2),
                                  statuses=(('jvm-check', 0), ('check-exact', 0), ('jvm-1', 0), ('jvm-2', 124)))) == 1
         assert printed.getvalue() == cell(os.path.join(odd, 'jvm-2.tsv')) + '\tno-file\n', printed.getvalue()
+        # the typed findings behind those lines, the rendering aside
+        assert findings(job(odd)) == ([(os.path.join(odd, 'jvm-2.tsv'), Unpriced.NO_FILE)], []), findings(job(odd))
         assert cell(odd).endswith('odd\\tdir\\\\x\\ny[1]'), cell(odd)
         assert process_files(job(odd)) == [os.path.join(odd, 'jvm-1.tsv')], process_files(job(odd))
         cases = [
@@ -974,20 +976,28 @@ def selftest():
             assert confirm(s.path) == 0
         assert printed.getvalue() == '', printed.getvalue()
         # one case without an accepted round leaves the job unconfirmed, naming that case, and nothing else
+        unpriced_job = suite_job('suite-unpriced', suite_text(broken=(1,)))
+        unpriced_file = os.path.join(unpriced_job.path, 'jvm-1.tsv')
+        assert findings(unpriced_job) == ([(unpriced_file, names[1], Unpriced.NO_ACCEPTED_ROUND)], []), \
+            findings(unpriced_job)
         with contextlib.redirect_stdout(io.StringIO()) as printed:
-            assert confirm(suite_job('suite-unpriced', suite_text(broken=(1,))).path) == 1
-        assert printed.getvalue() == f'{os.path.join(root, "suite-unpriced", "jvm-1.tsv")}\t{names[1]}\tno-accepted-round\n', \
-            printed.getvalue()
+            assert confirm(unpriced_job.path) == 1
+        assert printed.getvalue() == f'{unpriced_file}\t{names[1]}\tno-accepted-round\n', printed.getvalue()
         # an indicative job excuses that case, and lists it; it does not excuse a planned process with no file
         loose = dict(suite, pricing='indicative')
+        indicative_job = suite_job('suite-indicative', suite_text(broken=(1,)), spec=loose)
+        indicative_file = os.path.join(indicative_job.path, 'jvm-1.tsv')
+        assert findings(indicative_job) == ([], [(indicative_file, names[1], Unpriced.NO_ACCEPTED_ROUND)]), \
+            findings(indicative_job)
         with contextlib.redirect_stdout(io.StringIO()) as printed:
-            assert confirm(suite_job('suite-indicative', suite_text(broken=(1,)), spec=loose).path) == 0
-        assert printed.getvalue() == (f'{os.path.join(root, "suite-indicative", "jvm-1.tsv")}\t{names[1]}'
-                                      f'\tno-accepted-round\tindicative\n'), printed.getvalue()
+            assert confirm(indicative_job.path) == 0
+        assert printed.getvalue() == f'{indicative_file}\t{names[1]}\tno-accepted-round\tindicative\n', printed.getvalue()
+        half_job = suite_job('suite-indicative-half', spec=dict(loose, processes=2))
+        half_file = os.path.join(half_job.path, 'jvm-2.tsv')
+        assert findings(half_job) == ([(half_file, Unpriced.NO_FILE)], []), findings(half_job)
         with contextlib.redirect_stdout(io.StringIO()) as printed:
-            assert confirm(suite_job('suite-indicative-half', spec=dict(loose, processes=2)).path) == 1
-        assert printed.getvalue() == f'{os.path.join(root, "suite-indicative-half", "jvm-2.tsv")}\tno-file\n', \
-            printed.getvalue()
+            assert confirm(half_job.path) == 1
+        assert printed.getvalue() == f'{half_file}\tno-file\n', printed.getvalue()
         # nor a present file that is refused: its cases out of the planned order
         refused = suite_job('suite-indicative-refused', suite_text(order=(1, 0, 2)), spec=loose).path
         with contextlib.redirect_stdout(io.StringIO()) as printed:

@@ -803,6 +803,9 @@ def load(path):
             if configuration is not None:
                 raise Duplicate(path, line_number, Declaration.CONFIGURATION)
             configuration = text[len('# configuration '):].strip()
+            # a configuration line names one: a blank one is malformed, never a configuration of its own
+            if not configuration:
+                raise MalformedHeader(path, line_number)
         elif text.startswith('# protocol '):
             if protocol is not None:
                 raise Duplicate(path, line_number, Declaration.PROTOCOL)
@@ -1187,17 +1190,22 @@ def analyse(d, admitted=()):
         paths = sorted(glob.glob(f'{glob.escape(d)}/{be}-*.tsv'))
         if not paths:
             continue
-        named = []
+        named, runs = [], []
         for p in paths:
+            # each file loaded once: its own declarations, and the JVM configuration of every file so far, are checked
+            # before its rounds are priced, from that one reading; only the priced results are kept
             raw = load(p)
             if raw.engine != {'jvm': Engine.JVM, 'rust': Engine.RUST}[be]:
                 raise EngineMismatch(p, raw.engine)
             if raw.protocol != PROTOCOL and raw.protocol not in admitted:
                 raise Unadmitted(p, raw.protocol)
             named.append(raw.configuration)
+            if be == 'jvm':
+                configured(named)
+            runs.append(measured(raw))
         if be == 'jvm':
             configs[be] = configured(named)
-        anchors[be], per_case, protocol = backend(paths)
+        anchors[be], per_case, protocol = combined(runs)
         protocols.add(protocol)
         for idx, r in per_case.items():
             results[idx][be] = dict(r, flags=r['flags'] + ([LEGACY[protocol]] if protocol in LEGACY else []))
@@ -2010,6 +2018,35 @@ def selftest():
         with open(path, 'w') as f:
             f.write(late)
         assert load(path).configuration == '-Xms4g' and process(path)[3] == '-Xms4g', process(path)[3]
+        # analyse loads each file once and prices it from that reading: one load, one pricing, no second reading
+        os.mkdir(f'{d}/once')
+        once = f'{d}/once/jvm-1.tsv'
+        with open(once, 'w') as f:
+            f.write(late)
+        calls, real = [], dict(load=load, measured=measured, process=process)
+        here = globals()
+        here.update(load=lambda p: (calls.append(('load', p)), real['load'](p))[1],
+                    measured=lambda raw: (calls.append(('measured', raw.path)), real['measured'](raw))[1],
+                    process=lambda p: (calls.append(('process', p)), real['process'](p))[1])
+        try:
+            anchors, configs, results = analyse(f'{d}/once')
+        finally:
+            here.update(real)
+        assert calls == [('load', once), ('measured', once)], calls
+        assert configs == {'jvm': '-Xms4g'} and results['2']['jvm']['ratio'] is not None, (configs, results)
+        # a blank configuration line is refused where it stands, never read as a configuration named ''
+        os.mkdir(f'{d}/blank')
+        blank_text = late.replace('# configuration -Xms4g\n', '# configuration \n', 1)
+        blank = f'{d}/blank/jvm-1.tsv'
+        with open(blank, 'w') as f:
+            f.write(blank_text)
+        at = blank_text.split('\n').index('# configuration ') + 1
+        try:
+            analyse(f'{d}/blank')
+        except MalformedHeader as error:
+            assert error == MalformedHeader(blank, at), repr(error)
+        else:
+            raise AssertionError('expected a blank configuration to be refused')
     # one process's conditions of convergence: each failing one by itself, at its bound and past it, then all at once
     settled = WarmUp(Settling.SETTLED, 16384, 21 * 10 ** 9, 180000)
     priced = dict(ratio=2.0, half=CONVERGED, cross=CONVERGED, baseline_share=SHARE, collection_share=SHARE,
