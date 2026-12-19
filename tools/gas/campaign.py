@@ -61,12 +61,14 @@ usage: campaign.py [--gross-1] [--gross-2] [--gross-3] <directory of job directo
 import csv
 import dataclasses
 import enum
+import errno
 import glob
 import hashlib
 import json
 import math
 import os
 import re
+import stat
 import sys
 import tempfile
 from collections import Counter, defaultdict
@@ -321,13 +323,27 @@ class Recorded:
     pricing: plan.Pricing
 
 
-def recorded(job_dir, planned=None):
-    """A job directory's job.json, read alone; with a plan, it must match its planned entry exactly."""
+RECORD_ERRORS = (KeyError, ValueError, TypeError, AttributeError, shapes.ShapeError)
+
+
+def job_record(job_dir):
+    """A job directory's job.json, read alone and parsed: its object, as `recorded` takes it."""
     name = os.path.basename(job_dir)
     try:
         spec = json.loads(read(job_dir, 'job.json'))
-        if not isinstance(spec, dict):
-            raise MalformedRecord(name, 'job.json', 1)
+    except RECORD_ERRORS as error:
+        raise MalformedRecord(name, 'job.json', 1) from error
+    if not isinstance(spec, dict):
+        raise MalformedRecord(name, 'job.json', 1)
+    return spec
+
+
+def recorded(job_dir, planned=None, parsed=None):
+    """A job directory's job.json, read alone (`job_record`) unless given `parsed`, as `job_record` parsed it; with a
+    plan, it must match its planned entry exactly."""
+    name = os.path.basename(job_dir)
+    spec = job_record(job_dir) if parsed is None else parsed
+    try:
         shape, pricing = recorded_shape(spec), recorded_pricing(spec)
         if planned is not None and (spec.get('id') not in planned or
                                     any(spec.get(k) != planned[spec['id']].get(k) for k in PLANNED) or
@@ -336,7 +352,7 @@ def recorded(job_dir, planned=None):
             raise MalformedRecord(name, 'job.json', 1)
         mode, backend = plan.Mode(spec['mode']), plan.Backend(spec['backend'])
         heap, job_id, rounds, processes = int(spec['heap']), str(spec['id']), int(spec['rounds']), int(spec['processes'])
-    except (KeyError, ValueError, TypeError, AttributeError, shapes.ShapeError) as error:
+    except RECORD_ERRORS as error:
         raise MalformedRecord(name, 'job.json', 1) from error
     return Recorded(job_id, mode, backend, shape, heap, rounds, processes, pricing)
 
@@ -1028,13 +1044,15 @@ def inode(status):
 
 def resolved_run(path):
     """A run directory's path, resolved, and its device and inode, which identify it whatever the path; refused
-    (`UnreadableRun`, its OSError kept) when it cannot be resolved."""
+    (`UnreadableRun`, its OSError kept) when it cannot be resolved or is no directory, before any run is listed."""
     try:
         resolved = os.path.realpath(path, strict=True)
-        key = inode(os.stat(resolved))
+        status = os.stat(resolved)
     except OSError as error:
         raise UnreadableRun(path) from error
-    return resolved, key
+    if not stat.S_ISDIR(status.st_mode):
+        raise UnreadableRun(path) from NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), resolved)
+    return resolved, inode(status)
 
 
 def run_listing(path, resolved, key):
@@ -1168,35 +1186,43 @@ def job_decisions(run, directory, j, names):
 
 @dataclass
 class Jobs:
-    """A run's job directories as `run_jobs` found them: the gaps of those it could not list or whose job.json it could
-    not read; each listed one's path and listing (`job_listing`), its job.json read or not; and each other's directory
-    name, path, listing and job.json (`Recorded`)."""
+    """A run's job directories as `run_jobs` found them: each it could not list or whose job.json it could not read,
+    by its directory name, the id its job.json records (None unless it parsed and holds one) and the refusal; each
+    listed one's path and listing (`job_listing`), its job.json read or not; and each other's directory name, path,
+    listing and job.json (`Recorded`)."""
     unread: list
     listed: list
     readable: list
 
 
 def run_jobs(run):
-    """Each job directory of a run's one listing, in its name's order, listed once and, once listed, its job.json read."""
+    """Each job directory of a run's one listing, in its name's order, listed once and, once listed, its job.json read
+    once (`job_record`, then `recorded`)."""
     unread, listed, readable = [], [], []
     for name in sorted(n for n, key in run.entries if key is not None):
-        d = os.path.join(run.path, name)
+        d, job_id = os.path.join(run.path, name), None
         try:
             names = job_listing(d)
             listed.append((d, names))
-            readable.append((name, d, names, recorded(d)))
+            parsed = job_record(d)
+            job_id = str(parsed['id']) if 'id' in parsed else None
+            readable.append((name, d, names, recorded(d, parsed=parsed)))
         except CampaignError as error:
-            unread.append(Gap(run.path, name, None, None, None, Missing.UNREAD_JOB, detached(error)))
+            unread.append((name, job_id, detached(error)))
     return Jobs(unread, listed, readable)
 
 
 def run_decisions(run, jobs):
     """A run's rows, gaps, exclusions and identities, from its jobs as `run_jobs` found them: a job id that two
-    directories record is a gap, and neither is read further; every other job's records are read once (`job`,
-    `job_decisions`)."""
-    rows, gaps, seen, readable = [], list(jobs.unread), [], jobs.readable
+    directories record, in a job.json valid or not, is a gap, and neither is read further; every other job's records
+    are read once (`job`, `job_decisions`)."""
+    readable = jobs.readable
+    ids = Counter(spec.id for _, _, _, spec in readable) + Counter(i for _, i, _ in jobs.unread if i is not None)
+    # an unread job whose job.json records an id another job records is a duplicate, its refusal kept
+    rows, seen = [], []
+    gaps = [Gap(run.path, name, job_id, None, None, Missing.DUPLICATE_JOB if ids[job_id] > 1 else Missing.UNREAD_JOB,
+                error) for name, job_id, error in jobs.unread]
     shapes_measured = {spec.shape for _, _, _, spec in readable if spec.mode == plan.Mode.MEASURE}
-    ids = Counter(spec.id for _, _, _, spec in readable)
     for name, d, names, spec in readable:
         if ids[spec.id] > 1:
             gaps.append(Gap(run.path, name, spec.id, None, None, Missing.DUPLICATE_JOB))
@@ -1293,9 +1319,15 @@ def gap_cells(g, standing):
 
 def decisions(out, paths, excuses=()):
     """`--decisions`: the tables (`decided`) written to `out`, a directory it creates, and each table's row count and
-    every open gap printed; 1 when a gap is open, else 0. An existing `out` is refused before any run is read."""
+    every open gap printed; 1 when a gap is open, else 0. An existing `out`, or one whose nearest existing ancestor is
+    no directory, is refused before any run is read."""
     if os.path.lexists(out):
         raise OutputExists(out)
+    above = os.path.dirname(os.path.abspath(out))
+    while not os.path.lexists(above):
+        above = os.path.dirname(above)
+    if not os.path.isdir(above):
+        raise UnwritableOutput(out) from NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), above)
     d = decided(paths, excuses)
     tables = (('decisions.tsv', DECISIONS, d.rows), ('gaps.tsv', GAPS, [gap_cells(g, s) for g, s in d.gaps]),
               ('excluded.tsv', EXCLUSIONS, d.excluded), ('identities.tsv', IDENTITIES, d.identities))
@@ -2246,6 +2278,25 @@ def decisions_selftest(root, write, suite, names):
         assert error == ReusedProcess(reused, os.path.join(run_g, 'source', 'jvm-1.tsv')), error
     else:
         raise AssertionError('an unread job\'s process file counts too')
+    # a job whose job.json records another's id is that job's twin, even when the rest of its job.json is malformed
+    # (here its shape): both are duplicates, the malformed one's refusal kept, and neither is read past its job.json
+    run_h = os.path.realpath(os.path.join(root, 'run-h'))
+    twin_id = '013-measure-jvm-suite-map-bound-h4-j9'
+    mapped(os.path.join(run_h, 'p'), dict(suite, id=twin_id), {'jvm-1.tsv': priced}, ok + (('jvm-1', 0),))
+    os.makedirs(os.path.join(run_h, 'q'))
+    with open(os.path.join(run_h, 'q', 'job.json'), 'w', encoding='utf-8') as f:
+        f.write(json.dumps(dict(suite, id=twin_id, shape='suite:typo')))
+    opened[:] = []
+    try:
+        builtins.open = counted_open
+        twins = decided([run_h])
+    finally:
+        builtins.open = real_open
+    assert twins.rows == [] and twins.gaps == [
+        (Gap(run_h, 'q', twin_id, None, None, Missing.DUPLICATE_JOB, MalformedRecord('q', 'job.json', 1)), Standing.OPEN),
+        (Gap(run_h, 'p', twin_id, None, None, Missing.DUPLICATE_JOB), Standing.OPEN)], twins.gaps
+    assert isinstance(twins.gaps[0][0].cause.__cause__, shapes.ShapeError), repr(twins.gaps[0][0].cause.__cause__)
+    assert sorted(opened) == [os.path.join(run_h, 'p', 'job.json'), os.path.join(run_h, 'q', 'job.json')], opened
     # a job's directory named job.json is a job's directory like any other (here one that records nothing)
     run_d = os.path.realpath(os.path.join(root, 'run-d'))
     os.makedirs(os.path.join(run_d, 'job.json'))
@@ -2261,21 +2312,36 @@ def decisions_selftest(root, write, suite, names):
     for directory, standings in (('left', [Standing.EXCUSED, Standing.OPEN]), ('right', [Standing.OPEN, Standing.EXCUSED])):
         assert decided([run_e], [excused(Scope.JOB, run_e, directory, 'unread-job')]).gaps == list(zip(unread, standings)), \
             directory
-    # a path that is no directory is refused, its OSError kept; so is an output that cannot be made
-    for bad, cause in ((os.path.join(run_a, 'done'), NotADirectoryError), (os.path.join(root, 'absent'), FileNotFoundError)):
-        try:
-            decided([bad])
-        except UnreadableRun as error:
-            assert error == UnreadableRun(bad) and type(error.__cause__) is cause, (error, repr(error.__cause__))
-        else:
-            raise AssertionError(f'{bad} is no run directory')
-    under_file = os.path.join(run_a, 'done', 'out')
+    # a path that is no directory is refused, its OSError kept, before any run is listed; so is an output that cannot be
+    # made, a missing directory under a file, before any run is listed or file read
     try:
-        decisions(under_file, [run_b])
-    except UnwritableOutput as error:
-        assert error == UnwritableOutput(under_file) and type(error.__cause__) is NotADirectoryError, repr(error.__cause__)
-    else:
-        raise AssertionError('an output under a file must be refused')
+        os.scandir, builtins.open = counted_scandir, counted_open
+        for bad, cause in ((os.path.join(run_a, 'done'), NotADirectoryError), (os.path.join(root, 'absent'), FileNotFoundError)):
+            listed[:] = []
+            try:
+                decided([run_a, bad])
+            except UnreadableRun as error:
+                assert error == UnreadableRun(bad) and type(error.__cause__) is cause and listed == [], \
+                    (error, repr(error.__cause__), listed)
+            else:
+                raise AssertionError(f'{bad} is no run directory')
+        under_file = os.path.join(run_a, 'done', 'out', 'deeper')
+        listed[:], opened[:] = [], []
+        try:
+            decisions(under_file, [run_b])
+        except UnwritableOutput as error:
+            assert error == UnwritableOutput(under_file) and type(error.__cause__) is NotADirectoryError and \
+                error.__cause__.filename == os.path.join(run_a, 'done') and listed == [] and opened == [], \
+                (repr(error.__cause__), listed, opened)
+        else:
+            raise AssertionError('an output under a file must be refused')
+    finally:
+        os.scandir, builtins.open = real_scandir, real_open
+    # an output whose ancestors are missing directories is made, with them
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert decisions(os.path.join(root, 'made', 'deeper', 'out'), [run_b]) == 0
+    assert sorted(os.listdir(os.path.join(root, 'made', 'deeper', 'out'))) == \
+        ['decisions.tsv', 'excluded.tsv', 'gaps.tsv', 'identities.tsv']
 
     # the arguments, typed, reading nothing: an output, excuses of each scope, runs; a scope, process or why that is none
     # refused, each parse's ValueError kept, and a shape that is no command's none (usage, exit 2)
