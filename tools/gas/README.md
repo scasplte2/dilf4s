@@ -272,3 +272,44 @@ ratios to the anchor measured in the same process, interleaved round by round, o
 (each of a suite's under its own name) per CPU model and for all together: the highest process with its interval, the median process with a bootstrap
 interval over processes, spread within and between jobs, rejections and flags. Delete a `calibration/*` branch once
 its artifacts are downloaded.
+
+## Deciding a rate
+
+A rate is decided from `campaign.py --decisions`, never from the summary, which rounds `highest/charged` to two
+decimals and flags convergence per cohort of processes: `docs/specs/jlvm.md` §7's rules 1 and 3 are per process, per
+case and strict. Download each hosted run's job artifacts into a directory of its own, as the summary job does
+(`gh run download <run id> --pattern 'gas-[0-9]*' --dir <run directory>`), and give every hosted run of the code the
+rate's cases time (rule 3's runs; the commit each job's bundle was built from is the first line of its
+`environment.txt`):
+
+    python3 tools/gas/campaign.py --decisions <out> <run a> <run b> ...
+
+`<out>/decisions.tsv` holds one row per case of each process its job vouches for, each value unrounded. Its `identity`
+is the case's: the SHA-256 of its program's, baseline's and data's digests and its adjustment, from the cases file the
+job uploaded, so rows of one name and two identities are two cases, and `identities.tsv` lists every name that has more
+than one. Read rows by identity and backend, never by name alone. A case with no accepted round in a process has a row
+with its reason (`unpriced`) and no reading: it neither triggers a raise nor bounds one. Each `condition` column says
+whether that process passes that condition of convergence (`ratios.Condition`), and `converged` whether it passes all.
+
+`<out>/gaps.tsv` reconciles each run with its plan as its job records carry it: a job whose records cannot be read or
+whose id another directory records too, a planned process without a complete file or whose file is refused, a process
+file its job does not plan, a job whose cases file holds no digests, and a case of a `required` job a confirmed process
+does not price, each with its typed reason and cause. The command exits 1 while any gap is open. Investigate each; one
+may be excused only by naming it (`--excuse job <run> <job> <missing>`, `--excuse process <run> <job> <process>
+<missing>` or `--excuse case <run> <job> <process> <case>`), and an excuse that names no gap is refused. A job that
+uploaded no artifact leaves no record in its run: the summary job's `missing jobs` table, which reads the run's plan,
+lists it. A local job's cases file holds the cases' texts: digest it first (`shape.py --digest`), as the workflow does,
+although only hosted runs raise a rate.
+
+Then, case by case (one identity on one backend), over every run given:
+
+- **T1.** Some row whose `converged` is `converged` has `gas/charge` above 1.05 (strictly: 1.05 itself stays).
+- **T2.** No row of the case on that backend has converged, in any run, and rows above 1.05 come from two independent
+  runs (two `run` values: a run given twice, by any path, is refused). Unconverged rows of a case on which the backend
+  has converged rows trigger nothing.
+
+Once T1 or T2 holds, rule 3 sets the raise: the highest `gas` of the case's rows in every run given, at any heap,
+converged or not, rounded up. Which coefficient of the charge rises is a fitting choice made against the rate's other
+cases and their highest readings, and a new unit or a split is rule 5's lowering, never a raise. Rule 1's exception
+stands: the result's chains of nested arrays raise neither `resultNode` nor `resultByte`. A case `shape.py` excludes
+(`excluded.tsv`) is never timed, so it has no row and decides nothing.
