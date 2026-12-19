@@ -47,7 +47,8 @@ artifact leaves no record in its run, so only the summary job's plan lists it. `
 run's shapes never time, with why; `identities.tsv` each case name that has more than one identity among the runs, so
 rows of one name that are different cases are never read as one. Each run directory and job directory is listed once
 and each file read once. It exits 1 when a gap is open: `--excuse` names a gap (a job's, a process's or a case's) that
-is not, and is itself refused unless it names one. A refusal or a usage error exits 2.
+is not (an unread job's by its directory, `unread-job`, any other job's by its id), and is itself refused unless it
+names one. A refusal or a usage error exits 2.
 
 usage: campaign.py [--gross-1] [--gross-2] [--gross-3] <directory of job directories> [campaign.json]
        | campaign.py --confirm <job directory>
@@ -864,24 +865,28 @@ class Identity:
 @dataclass(frozen=True)
 class Gap:
     """A job, process or case of a run without its reading (`Missing`): `directory` is the job's directory in the run,
-    `job` its id (its directory's name when no job.json was read), `process` a `ProcessName` (None for the job's own
-    gap) and `case` a case's name (None but for `NO_ACCEPTED_ROUND`). `cause` is the typed why: the record error or
-    refusal, the process's recorded `Status`, `Unconfirmed.CHECK_FAILED` for a process its failed check never started,
-    or None."""
+    `job` its id (None when no job.json was read), `process` a `ProcessName` (None for the job's own gap) and `case` a
+    case's name (None but for `NO_ACCEPTED_ROUND`). `cause` is the typed why: the record error or refusal, the
+    process's recorded `Status`, `Unconfirmed.CHECK_FAILED` for a process its failed check never started, or None."""
     run: str
     directory: str
-    job: str
+    job: object
     process: object
     case: object
     missing: Missing
     cause: object = None
 
+    def named(self):
+        """What an excuse names this gap's job by: the directory of a job not read (one name in its run, whatever
+        id the job recorded, if it recorded one), else its id, which a duplicate's twins share."""
+        return self.directory if self.missing == Missing.UNREAD_JOB else self.job
+
 
 @dataclass(frozen=True)
 class Excuse:
-    """An `--excuse`: the one gap it names, by its run, job, process, case and why. Its run is the directory as given
-    until `decided` resolves it (`resolved_excuse`), as it resolves each run's. A job's excuse names no process; only a
-    case's names a case, whose why is `NO_ACCEPTED_ROUND`."""
+    """An `--excuse`: the one gap it names, by its run, job (`Gap.named`: an unread job's directory), process, case and
+    why. Its run is the directory as given until `decided` resolves it (`resolved_excuse`), as it resolves each run's. A
+    job's excuse names no process; only a case's names a case, whose why is `NO_ACCEPTED_ROUND`."""
     run: str
     job: str
     process: object
@@ -890,13 +895,13 @@ class Excuse:
 
     def covers(self, gap):
         return (self.run, self.job, self.process, self.case, self.missing) == \
-            (gap.run, gap.job, gap.process, gap.case, gap.missing)
+            (gap.run, gap.named(), gap.process, gap.case, gap.missing)
 
 
 @dataclass(frozen=True)
 class Run:
     """A run directory as `--decisions` read it: its resolved path, which names it, its device and inode, and its one
-    listing, each entry's name and whether it is a directory."""
+    listing: each entry's name, and for a directory (a job's, by any link to it) its device and inode, else None."""
     path: str
     key: tuple
     entries: tuple
@@ -918,6 +923,14 @@ class JobAsRun(CampaignError):
 class EmptyRun(CampaignError):
     """A run directory that holds no job directory."""
     path: str
+
+
+@dataclass
+class ReusedJob(CampaignError):
+    """A job directory a run holds, by any link to it, that an earlier entry of the runs given holds: its readings
+    would count twice, as two runs' or two jobs'."""
+    path: str
+    first: str
 
 
 @dataclass
@@ -995,30 +1008,34 @@ def once(read):
     return call
 
 
+def inode(status):
+    return status.st_dev, status.st_ino
+
+
 def resolved_run(path):
     """A run directory's path, resolved, and its device and inode, which identify it whatever the path; refused
     (`UnreadableRun`, its OSError kept) when it cannot be resolved."""
     try:
         resolved = os.path.realpath(path, strict=True)
-        status = os.stat(resolved)
+        key = inode(os.stat(resolved))
     except OSError as error:
         raise UnreadableRun(path) from error
-    return resolved, (status.st_dev, status.st_ino)
+    return resolved, key
 
 
 def run_listing(path, resolved, key):
     """A run directory (`Run`), from its path as given and as `resolved_run` resolved it, listed once; refused
     (`UnreadableRun`, its OSError kept) when it is no directory or cannot be listed, and from its listing alone when it
-    is a job's directory, holding a job.json (`JobAsRun`), or holds no directory (`EmptyRun`): its jobs would be
+    is a job's directory, holding a job.json file (`JobAsRun`), or holds no directory (`EmptyRun`): its jobs would be
     skipped, and it would add no row and no gap."""
     try:
         with os.scandir(resolved) as entries:
-            listed = tuple((e.name, e.is_dir()) for e in entries)
+            listed = tuple((e.name, inode(e.stat()) if e.is_dir() else None) for e in entries)
     except OSError as error:
         raise UnreadableRun(path) from error
-    if any(name == 'job.json' for name, _ in listed):
+    if any(name == 'job.json' and key is None for name, key in listed):
         raise JobAsRun(path)
-    if not any(is_dir for _, is_dir in listed):
+    if all(key is None for _, key in listed):
         raise EmptyRun(path)
     return Run(resolved, key, listed)
 
@@ -1137,13 +1154,13 @@ def run_decisions(run):
     once and its job.json read; a job id that two directories record is a gap, and neither is read further; every other
     job's records are read once (`job`, `job_decisions`)."""
     rows, gaps, seen, shapes_measured, readable = [], [], [], set(), []
-    for name in sorted(n for n, is_dir in run.entries if is_dir):
+    for name in sorted(n for n, key in run.entries if key is not None):
         d = os.path.join(run.path, name)
         try:
             names = job_listing(d)
             spec = recorded(d)
         except CampaignError as error:
-            gaps.append(Gap(run.path, name, name, None, None, Missing.UNREAD_JOB, detached(error)))
+            gaps.append(Gap(run.path, name, None, None, None, Missing.UNREAD_JOB, detached(error)))
             continue
         readable.append((name, d, names, spec))
         if spec.mode == plan.Mode.MEASURE:
@@ -1177,8 +1194,9 @@ class Decided:
 def decided(paths, excuses=()):
     """Every run's decision rows, gaps, exclusions and the identities of each name with more than one. Every run is
     resolved first, and a run given twice, by any path, refused (`DuplicateRun`) before any is listed; then each
-    excuse's run is resolved (`resolved_excuse`), and only then is each run listed, once. Every gap is open but those an
-    excuse names, and an excuse that names none is refused (`UnusedExcuses`)."""
+    excuse's run is resolved (`resolved_excuse`), and only then is each run listed, once, and a job directory two runs'
+    entries (or two of one's) hold, by any link, refused (`ReusedJob`) before any job is read. Every gap is open but
+    those an excuse names, and an excuse that names none is refused (`UnusedExcuses`)."""
     named, keys = [], set()
     for path in paths:
         resolved, key = resolved_run(path)
@@ -1188,6 +1206,13 @@ def decided(paths, excuses=()):
         named.append((path, resolved, key))
     excuses = [resolved_excuse(e) for e in excuses]
     runs = [run_listing(path, resolved, key) for path, resolved, key in named]
+    held = {}
+    for run in runs:
+        for name, key in sorted((n, k) for n, k in run.entries if k is not None):
+            d = os.path.join(run.path, name)
+            if key in held:
+                raise ReusedJob(d, held[key])
+            held[key] = d
     rows, gaps, excluded, seen = [], [], [], []
     for run in runs:
         r, g, x, s = run_decisions(run)
@@ -1916,7 +1941,7 @@ def decisions_selftest(root, write, suite, names):
         return os.path.join(run, d, f)
     jvm, rust = plan.Backend.JVM, plan.Backend.RUST
     gaps = [
-        Gap(run_a, 'e-unread', 'e-unread', None, None, Missing.UNREAD_JOB, MissingRecord('e-unread', 'job.json')),
+        Gap(run_a, 'e-unread', None, None, None, Missing.UNREAD_JOB, MissingRecord('e-unread', 'job.json')),
         Gap(run_a, 'a-map', a_id, ProcessName(jvm, '2'), None, Missing.NO_FILE, Status.TIMEOUT),
         Gap(run_a, 'a-map', a_id, ProcessName(jvm, '01'), None, Missing.REFUSED,
             NotConfirmed(path(run_a, 'a-map', 'jvm-01.tsv'), Unconfirmed.NAME)),
@@ -1948,7 +1973,7 @@ def decisions_selftest(root, write, suite, names):
         unlisted = decided([run_a])
     finally:
         os.scandir = real_scandir
-    assert unlisted.gaps[:2] == [(Gap(run_a, 'b-indicative', 'b-indicative', None, None, Missing.UNREAD_JOB,
+    assert unlisted.gaps[:2] == [(Gap(run_a, 'b-indicative', None, None, None, Missing.UNREAD_JOB,
                                       UnlistableJob('b-indicative')), Standing.OPEN), (gaps[0], Standing.OPEN)], unlisted.gaps
     assert unlisted.gaps[0][0].cause.__cause__ is denied and [g for g, _ in unlisted.gaps[2:]] == gaps[1:], unlisted.gaps
 
@@ -2096,18 +2121,39 @@ def decisions_selftest(root, write, suite, names):
                 raise AssertionError(f'{again} is run a again')
     finally:
         os.scandir = real_scandir
-    # a job's directory given as a run, or a directory of no job, is refused from its listing, before any job is read
-    for bad, refused in ((os.path.join(run_b, 'a-map'), JobAsRun), (os.path.join(root, 'link', 'e-unread'), EmptyRun)):
+    # a job's directory given as a run, a directory of no job, and a run holding another run's job directory (by a
+    # link) are refused from the runs' listings, before any job is read
+    run_c = os.path.realpath(os.path.join(root, 'run-c'))
+    os.makedirs(run_c)
+    os.symlink(os.path.join(run_a, 'b-indicative'), os.path.join(run_c, 'gas-x'))
+    for bad, refusal in ((os.path.join(run_b, 'a-map'), JobAsRun(os.path.join(run_b, 'a-map'))),
+                         (os.path.join(root, 'link', 'e-unread'), EmptyRun(os.path.join(root, 'link', 'e-unread'))),
+                         (run_c, ReusedJob(os.path.join(run_c, 'gas-x'), os.path.join(run_a, 'b-indicative')))):
         listed[:], opened[:] = [], []
         try:
             os.scandir, builtins.open = counted_scandir, counted_open
             decided([run_a, bad])
-        except refused as error:
-            assert error == refused(bad) and listed == [run_a, os.path.realpath(bad)] and opened == [], (error, listed, opened)
+        except CampaignError as error:
+            assert error == refusal and listed == [run_a, os.path.realpath(bad)] and opened == [], (error, listed, opened)
         else:
-            raise AssertionError(f'{bad} is no run directory')
+            raise AssertionError(f'{bad} is no run directory of its own')
         finally:
             os.scandir, builtins.open = real_scandir, real_open
+    # a job's directory named job.json is a job's directory like any other (here one that records nothing)
+    run_d = os.path.realpath(os.path.join(root, 'run-d'))
+    os.makedirs(os.path.join(run_d, 'job.json'))
+    assert decided([run_d]).gaps == [(Gap(run_d, 'job.json', None, None, None, Missing.UNREAD_JOB,
+                                          MissingRecord('job.json', 'job.json')), Standing.OPEN)], decided([run_d]).gaps
+    # an unread job is excused by its directory, which no other job of its run has, though another unread job records
+    # that name as its id
+    run_e = os.path.realpath(os.path.join(root, 'run-e'))
+    os.makedirs(os.path.join(run_e, 'left'))
+    os.remove(os.path.join(write(os.path.join(run_e, 'right'), spec=dict(suite, id='left'), statuses=ok), 'status.tsv'))
+    unread = [Gap(run_e, 'left', None, None, None, Missing.UNREAD_JOB, MissingRecord('left', 'job.json')),
+              Gap(run_e, 'right', 'left', None, None, Missing.UNREAD_JOB, MissingRecord('right', 'status.tsv'))]
+    for directory, standings in (('left', [Standing.EXCUSED, Standing.OPEN]), ('right', [Standing.OPEN, Standing.EXCUSED])):
+        assert decided([run_e], [excused(Scope.JOB, run_e, directory, 'unread-job')]).gaps == list(zip(unread, standings)), \
+            directory
     # a path that is no directory is refused, its OSError kept; so is an output that cannot be made
     for bad, cause in ((os.path.join(run_a, 'done'), NotADirectoryError), (os.path.join(root, 'absent'), FileNotFoundError)):
         try:

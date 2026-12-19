@@ -299,7 +299,8 @@ whose id another directory records too, a planned process without a complete fil
 file its job does not plan, a job whose cases file holds no digests, and a case of a `required` job a confirmed process
 does not price, each with its typed reason and cause. The command exits 1 while any gap is open. Investigate each; one
 may be excused only by naming it (`--excuse job <run> <job> <missing>`, `--excuse process <run> <job> <process>
-<missing>` or `--excuse case <run> <job> <process> <case>`), and an excuse that names no gap is refused. A job that
+<missing>` or `--excuse case <run> <job> <process> <case>`; an `unread-job` gap's job is its directory, any other's
+its id), and an excuse that names no gap is refused. A job that
 uploaded no artifact leaves no record in its run: the summary job's `missing jobs` table, which reads the run's plan,
 lists it. A local job's cases file holds the cases' texts: digest it first (`shape.py --digest`), as the workflow does,
 although only hosted runs raise a rate.
