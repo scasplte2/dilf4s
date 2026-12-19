@@ -32,29 +32,29 @@ no file or a refused one. It lists the cases its shape never times (`EXCLUDED`) 
 reason: a process file that holds one is refused (`Unconfirmed.CASES`), as is any other case its shape does not time.
 
 `--decisions <out> <run directory>...` writes the table a rate is decided from (README, "Deciding a rate"): each run a
-directory of job directories, as the summary reads one, and `<out>` a directory it creates. A run is hosted when its
-jobs hold their run's record and plan (run.tsv, plan.json: `provenance`), local when none does; a run only some of whose
-jobs hold one, whose jobs record two runs or commits or two plans, whose plan plan.py refuses, or whose run another
-directory records too, is refused. `decisions.tsv` has one row per case of every process `refusal` confirms, unrounded:
-its run's directory (resolved), where its job ran (`Hosting`, and a hosted job's run, attempt and commit), its job,
-backend, heap, C library, CPU model, process and pricing; the case's name, group and identity (`Identity`: the SHA-256
-of its program's, baseline's and data's digests and its adjustment, from the cases file a hosted job uploads, `shape.py
---digest`); its gas, charge and their ratio, or the typed reason it has no price (`Unpriced`); its interval and
-cross-check, rounds, accepted and rejected rounds, baseline, probe and collection shares; whether this one process
-passes each condition of convergence (`ratios.Condition`), and whether it converged. `gaps.tsv` reconciles each run with
-its plan (a hosted run's plan.json, against which each job.json is checked; a local run's, as its job records carry it):
-every planned job of a hosted run that no job.json records, every job directory whose records cannot be read or whose id
-another directory records too, or (hosted) whose bundle another commit built (`OtherCommit`), every planned process
-without a complete file or whose file is refused, every process file its job does not plan (another backend's, an alias,
-a capacity job's), every confirmed job whose cases file holds no digests, and every case of a `required` job that a
-confirmed process does not price, each with its typed reason (`Missing`) and cause. `excluded.tsv` lists the cases each
-run's measured shapes never time (a hosted run's: every planned measuring job's), with why; `identities.tsv` each case
-name that has more than one identity among the jobs with rows (a confirmed process: its cases' and units' identities),
-one row for each identity, run and job that holds it, so rows of one name that are different cases are never read as
-one. Each run directory and job directory is listed once and each file read once, cheapest check first (`decided`). It
-exits 1 when a gap is open: `--excuse` names a gap (a job's, a process's or a case's) that is not (an unread job's by
-its directory, `unread-job`, any other job's by its id), and is itself refused unless it names one. A refusal or a usage
-error exits 2.
+directory of job directories, as the summary reads one, and `<out>` a directory it creates, outside every run given
+(`created`, `OutputInRun`). A run is hosted when its jobs hold their run's record and plan (run.tsv, plan.json:
+`provenance`), local when none does; a run only some of whose jobs hold one, whose jobs record two runs or commits or
+two plans, whose plan plan.py refuses, or whose run another directory records too, is refused. `decisions.tsv` has one
+row per case of every process `refusal` confirms, unrounded: its run's directory (resolved), where its job ran
+(`Hosting`, and a hosted job's run, attempt and commit), its job, backend, heap, C library, CPU model, process and
+pricing; the case's name, group and identity (`Identity`: the SHA-256 of its program's, baseline's and data's digests
+and its adjustment, from the cases file a hosted job uploads, `shape.py --digest`); its gas, charge and their ratio, or
+the typed reason it has no price (`Unpriced`); its interval and cross-check, rounds, accepted and rejected rounds,
+baseline, probe and collection shares; whether this one process passes each condition of convergence
+(`ratios.Condition`), and whether it converged. `gaps.tsv` reconciles each run with its plan (a hosted run's plan.json,
+against which each job.json is checked; a local run's, as its job records carry it): every planned job of a hosted run
+that no job.json records, every job directory whose records cannot be read or whose id another directory records too, or
+(hosted) whose bundle another commit built (`OtherCommit`), every planned process without a complete file or whose file
+is refused, every process file its job does not plan (another backend's, an alias, a capacity job's), every confirmed
+job whose cases file holds no digests, and every case of a `required` job that a confirmed process does not price, each
+with its typed reason (`Missing`) and cause. `excluded.tsv` lists the cases each run's measured shapes never time (a
+hosted run's: every planned measuring job's), with why; `identities.tsv` each case name that has more than one identity
+among the jobs with rows (a confirmed process: its cases' and units' identities), one row for each identity, run and job
+that holds it, so rows of one name that are different cases are never read as one. Each run directory and job directory
+is listed once and each file read once, cheapest check first (`decided`). It exits 1 when a gap is open: `--excuse`
+names a gap (a job's, a process's or a case's) that is not (an unread job's by its directory, `unread-job`, any other
+job's by its id), and is itself refused unless it names one. A refusal or a usage error exits 2.
 
 usage: campaign.py [--gross-1] [--gross-2] [--gross-3] <directory of job directories> [campaign.json]
        | campaign.py --confirm <job directory>
@@ -1127,6 +1127,14 @@ class OutputExists(CampaignError):
 
 
 @dataclass
+class OutputInRun(CampaignError):
+    """An output directory (resolved) inside a run given: the next reading of that run would take its tables for one of
+    its jobs, or a job's records."""
+    path: str
+    run: str
+
+
+@dataclass
 class UnwritableOutput(CampaignError):
     """An output directory or table that cannot be written: its cause, the OSError, kept."""
     path: str
@@ -1368,23 +1376,23 @@ def run_record(job_dir):
 
 def provenance(run, listed):
     """Where a run's jobs ran, from its listed jobs' records, cheapest first: local when none holds a run.tsv; refused
-    when only some do (`PartlyHosted`); else hosted, each run.tsv read once (`UnreadableRunRecord`), every job's run id
-    and commit one (`MixedRun`), every plan.json's bytes one (`UnreadablePlan`, `MixedPlan`), and that plan expanded by
-    plan.py (`plan.matrix`; `UnreadablePlan`, plan.py's refusal kept)."""
+    when only some do (`PartlyHosted`); else hosted, each run.tsv read once (`UnreadableRunRecord`) and its run id and
+    commit the first's (`MixedRun`), compared as soon as it is read, every plan.json's bytes the first's
+    (`UnreadablePlan`, `MixedPlan`), and that plan expanded by plan.py (`plan.matrix`; `UnreadablePlan`, plan.py's
+    refusal kept)."""
     hosted = [(name, d) for name, d, names in listed.listed if 'run.tsv' in names]
     if not hosted:
         return LOCAL
     local = [name for name, _, names in listed.listed if 'run.tsv' not in names]
     if local:
         raise PartlyHosted(run.path, hosted[0][0], local[0])
-    records = {}
-    for name, d in hosted:
+    records, first = {}, hosted[0][0]
+    for name, d in hosted:  # each compared with the first as soon as it is read
         try:
-            records[name] = run_record(d)
+            records[name] = r = run_record(d)
         except CampaignError as error:
             raise UnreadableRunRecord(run.path, name) from error
-    first, record = hosted[0][0], records[hosted[0][0]]
-    for name, r in records.items():
+        record = records[first]
         for field, value, expected in ((RunField.RUN, r.run, record.run), (RunField.COMMIT, r.commit, record.commit)):
             if value != expected:
                 raise MixedRun(run.path, field, first, name)
@@ -1464,9 +1472,10 @@ class Decided:
     identities: list
 
 
-def decided(paths, excuses=()):
+def decided(paths, excuses=(), out=None):
     """Every run's decision rows, gaps, exclusions and the identities of each name with more than one, cheapest check
-    first. Every run is resolved, and a run given twice, by any path, refused (`DuplicateRun`); each excuse's run is
+    first. Every run is resolved, and a run given twice, by any path, refused (`DuplicateRun`), as is an output (`out`,
+    resolved) inside one (`OutputInRun`); each excuse's run is
     resolved (`resolved_excuse`), and an excuse of no run given refused (`UnusedExcuses`); each run is listed, once,
     and a job directory two runs' entries (or two of one's) hold, by any link, refused (`ReusedJob`); every run's
     jobs are listed (`job_listings`), and a process file two listed jobs hold, by any link, refused
@@ -1481,6 +1490,9 @@ def decided(paths, excuses=()):
             raise DuplicateRun(path)
         keys.add(key)
         named.append((path, resolved, key))
+    for path, resolved, _ in named:
+        if out is not None and (out == resolved or out.startswith(resolved + os.sep)):
+            raise OutputInRun(out, path)
     excuses = [resolved_excuse(e) for e in excuses]
     given = {resolved for _, resolved, _ in named}
     elsewhere = tuple(e for e in excuses if e.run not in given)
@@ -1547,16 +1559,24 @@ def created(out):
     filesystem traverses them, as making each missing one would leave it (an existing one followed through its links, a
     missing one made, `..` its parent's), so `new/../old/.` is `old`. Refused when a component the walk passes through
     is no directory (`a/file/../b` passes through `a/file`, and `new/../a/file/../b` too: `UnwritableOutput`), or when
-    what it resolves to exists (`OutputExists`)."""
+    what it resolves to exists (`OutputExists`); or when it passes through a directory it cannot search
+    (`UnwritableOutput`, the OSError kept). A trailing `/` or `/.` asks its last component to be a directory too."""
     current = os.sep if os.path.isabs(out) else os.path.realpath(os.curdir)
-    parts = [c for c in out.split(os.sep) if c not in ('', os.curdir)]
+    given = out.split(os.sep)
+    parts = [c for c in given if c not in ('', os.curdir)]
+    last = len(parts) - 1 if given[-1] not in ('', os.curdir) else len(parts)  # the one that may be a file
     for i, c in enumerate(parts):
         step = os.path.dirname(current) if c == os.pardir else os.path.join(current, c)
         if c == os.pardir or not os.path.lexists(step):
             current = step
         elif os.path.isdir(step):
             current = os.path.realpath(step)
-        elif i == len(parts) - 1:
+            if i < len(parts) - 1:
+                try:
+                    os.stat(os.path.join(current, os.curdir))  # searched, as traversing it is
+                except OSError as error:
+                    raise UnwritableOutput(out) from error
+        elif i == last:
             raise OutputExists(out)
         else:
             raise UnwritableOutput(out) from NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), step)
@@ -1567,10 +1587,10 @@ def created(out):
 
 def decisions(out, paths, excuses=()):
     """`--decisions`: the tables (`decided`) written to `out`, a directory it creates, and each table's row count and
-    every open gap printed; 1 when a gap is open, else 0. An existing `out` (`created`), or one whose path passes
-    through a file, is refused before any run is read."""
+    every open gap printed; 1 when a gap is open, else 0. An existing `out` (`created`), one whose path passes
+    through a file or a directory it cannot search, or one inside a run given, is refused before any run is listed."""
     target = created(out)
-    d = decided(paths, excuses)
+    d = decided(paths, excuses, target)
     tables = (('decisions.tsv', DECISIONS, d.rows), ('gaps.tsv', GAPS, [gap_cells(g, s) for g, s in d.gaps]),
               ('excluded.tsv', EXCLUSIONS, d.excluded), ('identities.tsv', IDENTITIES, d.identities))
     try:
@@ -2625,6 +2645,47 @@ def decisions_selftest(root, write, suite, names):
         raise AssertionError('an output that resolves to an existing directory must be refused')
     assert {name: open(os.path.join(earlier, name), 'rb').read() for name in sorted(os.listdir(earlier))} == kept
     assert not os.path.lexists(os.path.join(root, 'new'))
+    # an output inside a run given, at any depth, is refused before any run is listed: the run's next reading would take
+    # it for a job
+    listed[:], opened[:] = [], []
+    os.scandir, builtins.open = counted_scandir, counted_open
+    try:
+        for inside in (os.path.join(run_b, 'table'), os.path.join(run_b, 'b-indicative', 'deeper', 'table')):
+            try:
+                decisions(inside, [run_a, run_b])
+            except OutputInRun as error:
+                assert error == OutputInRun(inside, run_b) and listed == [] and opened == [], (error, listed, opened)
+            else:
+                raise AssertionError(f'{inside} is inside run b')
+    finally:
+        os.scandir, builtins.open = real_scandir, real_open
+    assert not os.path.lexists(os.path.join(run_b, 'table')) and not os.path.lexists(os.path.join(run_b, 'b-indicative', 'deeper'))
+    # a trailing `/` or `/.` asks for a directory, so a file there is passed through, not an existing output
+    for trailing in (os.path.join(run_a, 'done', ''), os.path.join(run_a, 'done', '.')):
+        try:
+            decisions(trailing, [os.path.join(root, 'absent')])
+        except UnwritableOutput as error:
+            assert error == UnwritableOutput(trailing) and type(error.__cause__) is NotADirectoryError and \
+                error.__cause__.filename == os.path.join(run_a, 'done'), (error, repr(error.__cause__))
+        else:
+            raise AssertionError(f'{trailing} passes through a file')
+    # a directory it cannot search is not passed through, even to leave it (`sealed/../x`), as the filesystem would not
+    sealed = os.path.join(root, 'sealed')
+    os.mkdir(sealed, 0o600)
+    try:
+        searchable = os.access(sealed, os.X_OK)  # true only for a superuser, who searches any directory
+        try:
+            decisions(os.path.join(sealed, '..', 'unsealed'), [os.path.join(root, 'absent')])
+        except UnwritableOutput as error:
+            assert not searchable and error == UnwritableOutput(os.path.join(sealed, '..', 'unsealed')) and \
+                type(error.__cause__) is PermissionError, (error, repr(error.__cause__))
+        except UnreadableRun as error:
+            assert searchable and error == UnreadableRun(os.path.join(root, 'absent')), error
+        else:
+            raise AssertionError('a run that is absent is refused')
+    finally:
+        os.chmod(sealed, 0o700)
+    assert not os.path.lexists(os.path.join(root, 'unsealed'))
     # a file or a dangling link at the output exists too
     os.symlink(os.path.join(root, 'nowhere'), os.path.join(root, 'dangling'))
     for there in (os.path.join(run_a, 'done'), os.path.join(root, 'dangling')):
@@ -2860,6 +2921,13 @@ def decisions_selftest(root, write, suite, names):
     bad_record = variant('bad-record', lambda p: put(p, a_dir, 'run.tsv', recorded_run(101, 0)))
     again = variant('again', lambda p: None)
 
+    def masked_record(p):
+        """run 101's second job records run 102, and a third after it no run at all: the second's is refused, unread."""
+        put(p, b_dir, 'run.tsv', recorded_run(102, 1))
+        shutil.copytree(os.path.join(p, b_dir), os.path.join(p, 'gas-z'))
+        put(p, 'gas-z', 'run.tsv', 'run')
+    masked = variant('masked', masked_record)
+
     def reads(path, *records):
         return [os.path.join(path, d, r) for r in records for d in (a_dir, b_dir)]
     for runs_given, refusal, cause, records_read in [
@@ -2873,6 +2941,7 @@ def decisions_selftest(root, write, suite, names):
              reads(refused_plan, 'run.tsv', 'plan.json')),
             ([bad_record], UnreadableRunRecord(bad_record, a_dir), MalformedRecord(a_dir, 'run.tsv', 2),
              [os.path.join(bad_record, a_dir, 'run.tsv')]),
+            ([masked], MixedRun(masked, RunField.RUN, a_dir, b_dir), None, reads(masked, 'run.tsv')),
             ([h1, again], RepeatedRun(101, h1, again), None, reads(h1, 'run.tsv', 'plan.json') + reads(again, 'run.tsv', 'plan.json'))]:
         opened[:] = []
         try:
