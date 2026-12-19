@@ -92,6 +92,7 @@ object GasRatios extends IOApp {
     case HeapArgument(value: Preview)
     case RoundsArgument(value: Preview)
     case WarmUpArgument(value: Preview)
+    case WarmUpLevel(level: Double)
     case MissingUnits(cases: Int)
     case DuplicateNames(names: List[String])
   }
@@ -680,6 +681,16 @@ object GasRatios extends IOApp {
     } yield (tenths(p) :: bs.map(_.columns) ::: List((c1 - c0).toString)).mkString("\t")
 
   /**
+   * The highest level a `W` row holds (`ratios.py`'s `WARM_UP_LEVEL_LIMIT`, 2^53): a Double holds every whole
+   * nanosecond up to it, and not every one past it.
+   */
+  private[benchmarks] val WarmUpLevelLimit: Double = 9007199254740992.0
+
+  /** A warm-up whose level a `W` row can hold, positive and at most [[WarmUpLevelLimit]], or the level it cannot. */
+  private[benchmarks] def printable(w: WarmedUp): Either[Error, WarmedUp] =
+    Either.cond(w.level > 0 && w.level <= WarmUpLevelLimit, w, Error.WarmUpLevel(w.level))
+
+  /**
    * Before a process's first case: windows of [[WarmUpWindow]] steps, each a probe and then an anchor occurrence timed
    * as a round times it, until [[settling]] says the warm-up is done. Nothing it times is recorded but its `W` row.
    */
@@ -873,7 +884,7 @@ object GasRatios extends IOApp {
               r <- unit(b, reference)
               _ <- IO.println(s"U\tanchor\t${a.n}\t${a.nBase}") *> IO.println(s"U\treference\t${r.n}\t${r.nBase}")
               // after both units are sized, before the first case: its rounds meet the probe at the speed it keeps
-              w <- warmUntilSettled(b, a)
+              w <- warmUntilSettled(b, a).flatMap(printable(_).leftMap(Failure(_)).liftTo[IO])
               _ <- IO.println(w.row)
               _ <- chosen.foldLeftM(0x2545f4914f6cdd1dL) { case (seed, (c, i)) => measure(b, a, r, i, c, rounds, seed) }
               _ <- sink.get.flatMap(s => IO.println("# sink %016x".formatLocal(Locale.ROOT, s.total)))

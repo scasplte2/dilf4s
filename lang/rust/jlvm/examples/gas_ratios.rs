@@ -122,6 +122,16 @@ fn wire_count(n: u128) -> Result<i64, UsageError> {
     i64::try_from(n).map_err(|_| UsageError::WarmUpCount(n))
 }
 
+/// The highest level a `W` row holds (`ratios.py`'s `WARM_UP_LEVEL_LIMIT`, 2^53): an `f64` holds every whole
+/// nanosecond up to it, and not every one past it (`GasRatios.WarmUpLevelLimit`).
+const WARM_UP_LEVEL_LIMIT: f64 = 9_007_199_254_740_992.0;
+
+/// A warm-up's level as a `W` row holds it, positive and at most [`WARM_UP_LEVEL_LIMIT`], or refused, never printed
+/// (`GasRatios.printable`).
+fn wire_level(level: f64) -> Result<f64, UsageError> {
+    if level > 0.0 && level <= WARM_UP_LEVEL_LIMIT { Ok(level) } else { Err(UsageError::WarmUpLevel(level)) }
+}
+
 impl WarmedUp {
     fn row(&self) -> String {
         format!("W\t{}\t{}\t{}\t{:.1}", self.settling.label(), self.steps, self.nanos, self.level)
@@ -279,6 +289,8 @@ enum UsageError {
     Native(CryptoFailure),
     // a warm-up count past a `W` row's (`wire_count`)
     WarmUpCount(u128),
+    // a warm-up level no `W` row holds (`wire_level`)
+    WarmUpLevel(f64),
 }
 
 /// A deduplication case whose program did not evaluate to its exact expected outcome.
@@ -649,7 +661,7 @@ impl Bench {
             if let Some(settling) = settling(&levels, elapsed) {
                 let last = &levels[levels.len().saturating_sub(WARM_UP_WINDOWS)..];
                 let steps = wire_count((levels.len() * WARM_UP_WINDOW) as u128)?;
-                return Ok(WarmedUp { settling, steps, nanos: wire_count(elapsed)?, level: level(last) });
+                return Ok(WarmedUp { settling, steps, nanos: wire_count(elapsed)?, level: wire_level(level(last))? });
             }
         }
     }
@@ -1184,6 +1196,18 @@ mod tests {
         assert!(matches!(wire_count(i64::MAX as u128 + 1), Err(UsageError::WarmUpCount(n)) if n == 1 << 63));
         let longest = WarmedUp { settling: Settling::Capped, steps: 1024, nanos: i64::MAX, level: 1.0 };
         assert_eq!(longest.row(), "W\tcapped\t1024\t9223372036854775807\t1.0");
+        // and its level positive and at most 2^53
+        assert_eq!(wire_level(WARM_UP_LEVEL_LIMIT).ok(), Some(9_007_199_254_740_992.0));
+        let most =
+            WarmedUp { settling: Settling::Capped, steps: 1024, nanos: 120_000_000_000, level: WARM_UP_LEVEL_LIMIT };
+        assert_eq!(most.row(), "W\tcapped\t1024\t120000000000\t9007199254740992.0");
+        for past in [9_007_199_254_740_994.0, 0.0, f64::NAN] {
+            let refused = wire_level(past);
+            assert!(
+                matches!(refused, Err(UsageError::WarmUpLevel(l)) if l.to_bits() == past.to_bits()),
+                "{past}: {refused:?}"
+            );
+        }
     }
 
     #[test]

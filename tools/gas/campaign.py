@@ -551,14 +551,15 @@ def cohort(js, model, excluded, protocol, analysed):
             for k, (_, p) in enumerate(files, start=1):
                 paths.append(os.path.join(d, f'{chosen[0].backend.value}-{k}.tsv'))
                 os.symlink(os.path.abspath(p), paths[-1])
-            if chosen[0].backend == plan.Backend.JVM:
-                ratios.configurations(paths)
-            # each file analysed once, whatever its cohorts (`analysed`, by its path: `refusal` fills it)
+            # each file analysed once, whatever its cohorts (`analysed`, by its path: `refusal` fills it), its
+            # configuration as its load read it
             runs = []
             for (_, p), link in zip(files, paths):
                 if p not in analysed:
                     analysed[p] = ratios.process(link)
                 runs.append(analysed[p])
+            if chosen[0].backend == plan.Backend.JVM:
+                ratios.configured(r[3] for r in runs)
             out['anchor'], out['per_case'], out['protocol'] = ratios.combined(runs)
             out['processes'] = [r[1] for r in runs]
     return out
@@ -1187,6 +1188,24 @@ def selftest():
         once_file = os.path.join(once_job, 'jvm-1.tsv')
         assert summarised == [('load', once_file), ('measured', once_file)], summarised
         assert calls == [('load', once_file), ('measured', once_file)], calls
+        # a configuration line after the warm-up is the file's, as its load read it: confirm and the summary agree,
+        # and the summary reads it with another job's, reading neither file again
+        moved = good_text.replace(f'# configuration {reference_label(4)}\n', '', 1).replace(
+            'C\t2\t', f'# configuration {reference_label(4)}\nC\t2\t', 1)
+        assert moved.index('# configuration') > moved.index('\nW\t'), moved[:300]
+        late_root = os.path.join(root, 'late')
+        late_job = write(os.path.join(late_root, 'a-late'), extra={'jvm-1.tsv': moved})
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            assert confirm(late_job) == 0
+        assert printed.getvalue() == '', printed.getvalue()
+        late_spec = json.loads(read(late_job, 'job.json'))
+        write(os.path.join(late_root, 'b-other'), spec=dict(late_spec, id='002-' + late_spec['id'][4:]))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            main(late_root)
+        sections = printed.getvalue().split('## ')
+        assert sections[2] == 'refused processes\nfile\trefusal\n\n', sections[2]
+        assert [r.split('\t')[0] for r in sections[3].splitlines()[2:] if r] == \
+            [late_spec['id'], '002-' + late_spec['id'][4:]], sections[3]
         # the capacity table in its heaps' order, by number
         oom_spec = json.loads(read(oom.path, 'job.json'))
         by_heap = [job(write(os.path.join(root, f'oom-{h}'), spec=dict(oom_spec, heap=h),

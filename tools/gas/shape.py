@@ -886,8 +886,8 @@ def digested(cases):
     SHA-256 of its UTF-8, its name, group, adjustment and work kept: the file a hosted job uploads. The summary reads
     only those (`campaign.case_line`), and a `rest` job's data alone is 228 MB, so 128 jobs' would not fit its runner. A
     line that is not a case (`identity`: seven fields, the last a work) is refused (`MalformedLine`), its work's
-    conversion error kept as its cause."""
-    out = []
+    conversion error kept as its cause, before any line is hashed."""
+    # every line checked before any is hashed: a refused file costs no digest
     for line in cases:
         f = line.split('\t')
         if len(f) != 7:
@@ -896,9 +896,8 @@ def digested(cases):
             Work(f[6])
         except ValueError as error:
             raise MalformedLine(f[0][:64]) from error
-        out.append('\t'.join('sha256:' + hashlib.sha256(x.encode('utf-8')).hexdigest() if i in DIGESTED else x
-                             for i, x in enumerate(line.split('\t'))))
-    return out
+    return ['\t'.join('sha256:' + hashlib.sha256(x.encode('utf-8')).hexdigest() if i in DIGESTED else x
+                      for i, x in enumerate(line.split('\t'))) for line in cases]
 
 
 def verify(all_cases):
@@ -1374,13 +1373,18 @@ def selftest():
         '\tsha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b\tparse-data']
     assert [identity(x) for x in digested([line(last)])] == [last]
     for bad, cause in ((line(last).rsplit('\t', 1)[0], None), (line(last).rsplit('\t', 1)[0] + '\tencode', ValueError)):
+        hashed, sha256 = [], hashlib.sha256
         try:
+            hashlib.sha256 = lambda data: hashed.append(data) or sha256(data)
             digested([line(last), bad])
         except MalformedLine as error:
             assert error == MalformedLine(last.name[:64]), error
             assert (cause is None and error.__cause__ is None) or isinstance(error.__cause__, cause), repr(error.__cause__)
         else:
             raise AssertionError('a line that is not a case must be refused')
+        finally:
+            hashlib.sha256 = sha256
+        assert hashed == [], hashed
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, 'cases.tsv')

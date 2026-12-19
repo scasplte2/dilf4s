@@ -886,21 +886,12 @@ def load(path):
     return Raw(path, engine, protocol, anchor, reference, configuration, declared[1], sizes, meta, rounds, clean, warm_up)
 
 
-def configuration(path):
-    """The configuration a JVM process names in its header, or None."""
-    for line in open(path, encoding='utf-8'):
-        if line.startswith('# configuration '):
-            return line[len('# configuration '):].strip()
-        if not line.startswith('#'):
-            return None
-    return None
-
-
-def configurations(paths):
-    """The one configuration every JVM file names, refusing mixed or unnamed ones."""
-    configs = {configuration(p) for p in paths}
+def configured(named):
+    """The one configuration every JVM file names, each as `load` read it (`Raw.configuration`), refusing mixed or
+    unnamed ones: no file is read again for it."""
+    configs = frozenset(named)
     if len(configs) != 1 or None in configs:
-        raise MixedConfigurations(frozenset(configs))
+        raise MixedConfigurations(configs)
     return next(iter(configs))
 
 
@@ -1119,7 +1110,7 @@ def measured(raw):
                         clusters={k: v['ratio'] for k, v in per.items()}, rounds={k: v['n'] for k, v in per.items()},
                         accepted=sum(c['n'] for c in accepted), x_ns=top['x_ns'], a_ns=top['a_ns'],
                         settle=max(c['settle'] for c in accepted), flags=[])
-    return raw.anchor, out, raw.protocol
+    return raw.anchor, out, raw.protocol, raw.configuration
 
 
 def backend(paths):
@@ -1196,14 +1187,16 @@ def analyse(d, admitted=()):
         paths = sorted(glob.glob(f'{glob.escape(d)}/{be}-*.tsv'))
         if not paths:
             continue
+        named = []
         for p in paths:
             raw = load(p)
             if raw.engine != {'jvm': Engine.JVM, 'rust': Engine.RUST}[be]:
                 raise EngineMismatch(p, raw.engine)
             if raw.protocol != PROTOCOL and raw.protocol not in admitted:
                 raise Unadmitted(p, raw.protocol)
+            named.append(raw.configuration)
         if be == 'jvm':
-            configs[be] = configurations(paths)
+            configs[be] = configured(named)
         anchors[be], per_case, protocol = backend(paths)
         protocols.add(protocol)
         for idx, r in per_case.items():
@@ -1998,17 +1991,25 @@ def selftest():
         rows = ''.join(g_row(2, k, 100, negative) for k in range(5))
         rows += g_row(2, 5, 100, [occurrence(30000.0)] * 4 + [((250.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))])
         refused(cleaned + rows, NonpositiveCost(path, first + 5, ('reference',)), rounds=6)
-        # JVM files must name one configuration
-        with open(f'{d}/jvm-2.tsv', 'w') as f:
-            f.write('# configuration -Xms12g\n')
+        # JVM files must name one configuration, as each one's load read it
+        for named, expected in ((['-Xms4g', '-Xms12g'], MixedConfigurations(frozenset({'-Xms4g', '-Xms12g'}))),
+                                (['-Xms4g', None], MixedConfigurations(frozenset({'-Xms4g', None})))):
+            try:
+                configured(named)
+            except MixedConfigurations as error:
+                assert error == expected, repr(error)
+            else:
+                raise AssertionError(f'{named}: expected mixed configurations')
+        assert configured(['-Xms4g', '-Xms4g']) == '-Xms4g'
+        # a configuration line wherever load reads it, after the units and the warm-up included, is the file's, and
+        # its results carry it, so nothing reads it again
+        write(path, shaped([(180000, 2)] * 20, jitter=0))
+        with open(path) as f:
+            late = f.read().replace('C\t2\t', '# configuration -Xms4g\nC\t2\t', 1)
+        assert late.index('# configuration') > late.index('\nW\t'), late[:400]
         with open(path, 'w') as f:
-            f.write('# configuration -Xms4g\n')
-        try:
-            configurations([path, f'{d}/jvm-2.tsv'])
-        except MixedConfigurations as error:
-            assert error == MixedConfigurations(frozenset({'-Xms4g', '-Xms12g'})), repr(error)
-        else:
-            raise AssertionError('expected mixed configurations')
+            f.write(late)
+        assert load(path).configuration == '-Xms4g' and process(path)[3] == '-Xms4g', process(path)[3]
     # one process's conditions of convergence: each failing one by itself, at its bound and past it, then all at once
     settled = WarmUp(Settling.SETTLED, 16384, 21 * 10 ** 9, 180000)
     priced = dict(ratio=2.0, half=CONVERGED, cross=CONVERGED, baseline_share=SHARE, collection_share=SHARE,

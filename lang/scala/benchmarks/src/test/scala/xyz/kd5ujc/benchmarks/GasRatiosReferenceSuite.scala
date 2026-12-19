@@ -329,6 +329,17 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       .and(expect.same(List("221612.0", "1234.6", "0.1", "1000000.0"), List(221612.0, 1234.56, 0.05, 1e6).map(tenths)))
   }
 
+  pureTest("a warm-up's level is printed only when a W row holds it: positive and at most 2^53") {
+    import GasRatios.{printable, Settling, WarmedUp, WarmUpLevelLimit}
+    val most = WarmedUp(Settling.Capped, 1024L, 120000000000L, 9007199254740992.0)
+    expect
+      .same(9007199254740992.0, WarmUpLevelLimit)
+      .and(expect.same(Right(most), printable(most)))
+      .and(expect.same("W\tcapped\t1024\t120000000000\t9007199254740992.0", most.row))
+      .and(expect.same(Left(GasRatios.Error.WarmUpLevel(9007199254740994.0)), printable(most.copy(level = 9007199254740994.0))))
+      .and(expect.same(Left(GasRatios.Error.WarmUpLevel(0.0)), printable(most.copy(level = 0.0))))
+  }
+
   pureTest("a warm-up argument is chosen or mixed, refused with its exact text otherwise") {
     expect
       .same(Right(GasRatios.WarmUp.Chosen), GasRatios.WarmUp.parse("chosen"))
@@ -576,7 +587,8 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     case GasRatios.Error.Unevaluated(_, _)    => Some(Reason.Unevaluated)
     case GasRatios.Error.Refused(_, _) | GasRatios.Error.FailedBaseline(_, _) | GasRatios.Error.ChargeRange(_) |
         GasRatios.Error.UnexpectedDedup(_, _, _) | GasRatios.Error.HeapArgument(_) | GasRatios.Error.RoundsArgument(_) |
-        GasRatios.Error.WarmUpArgument(_) | GasRatios.Error.MissingUnits(_) | GasRatios.Error.DuplicateNames(_) =>
+        GasRatios.Error.WarmUpArgument(_) | GasRatios.Error.WarmUpLevel(_) | GasRatios.Error.MissingUnits(_) |
+        GasRatios.Error.DuplicateNames(_) =>
       None
   }
 
