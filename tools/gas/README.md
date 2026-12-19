@@ -285,7 +285,8 @@ strict. Download each hosted run's job artifacts into a directory of its own, as
 
 Each run is the directory its download fills, holding its jobs' directories: a job's own directory (`gas-<id>`), or a
 directory that holds none, is refused, before any job is read. Write `<out>` outside every run given: one inside a run
-is refused, since that run's next reading would take it for a job.
+is refused, since that run's next reading would take it for a job, and so is one inside a job directory a run holds,
+by any link to it, since its tables would be written among that job's records.
 
 **Where a run ran.** A hosted job's directory holds `run.tsv` (its run's id, its own attempt and the commit pushed) and
 `plan.json` (the `campaign.json` it ran under). A run directory none of whose jobs holds a `run.tsv` is local, and one

@@ -33,7 +33,7 @@ reason: a process file that holds one is refused (`Unconfirmed.CASES`), as is an
 
 `--decisions <out> <run directory>...` writes the table a rate is decided from (README, "Deciding a rate"): each run a
 directory of job directories, as the summary reads one, and `<out>` a directory it creates, outside every run given
-(`created`, `OutputInRun`). A run is hosted when its jobs hold their run's record and plan (run.tsv, plan.json:
+and every job directory one holds, by any link (`created`, `OutputInRun`, `OutputInJob`). A run is hosted when its jobs hold their run's record and plan (run.tsv, plan.json:
 `provenance`), local when none does; a run only some of whose jobs hold one, whose jobs record two runs or commits or
 two plans, whose plan plan.py refuses, or whose run another directory records too, is refused. `decisions.tsv` has one
 row per case of every process `refusal` confirms, unrounded: its run's directory (resolved), where its job ran
@@ -1135,6 +1135,14 @@ class OutputInRun(CampaignError):
 
 
 @dataclass
+class OutputInJob(CampaignError):
+    """An output directory (resolved) inside a job directory a run given holds, by any link to it (`job`, as the run
+    lists it): its tables would be written among that job's records."""
+    path: str
+    job: str
+
+
+@dataclass
 class UnwritableOutput(CampaignError):
     """An output directory or table that cannot be written: its cause, the OSError, kept."""
     path: str
@@ -1176,6 +1184,22 @@ def once(read):
 
 def inode(status):
     return status.st_dev, status.st_ino
+
+
+def ancestors(out):
+    """The device and inode of each existing directory an output (`created`'s, resolved) lies in, and of the output
+    itself when it exists; refused (`UnwritableOutput`, its OSError kept) when one's status cannot be read."""
+    keys, current = set(), out
+    while True:
+        if os.path.lexists(current):
+            try:
+                keys.add(inode(os.stat(current)))
+            except OSError as error:
+                raise UnwritableOutput(out) from error
+        parent = os.path.dirname(current)
+        if parent == current:
+            return keys
+        current = parent
 
 
 def resolved_run(path):
@@ -1477,7 +1501,8 @@ def decided(paths, excuses=(), out=None):
     first. Every run is resolved, and a run given twice, by any path, refused (`DuplicateRun`), as is an output (`out`,
     resolved) inside one (`OutputInRun`); each excuse's run is
     resolved (`resolved_excuse`), and an excuse of no run given refused (`UnusedExcuses`); each run is listed, once,
-    and a job directory two runs' entries (or two of one's) hold, by any link, refused (`ReusedJob`); every run's
+    and a job directory two runs' entries (or two of one's) hold, by any link, refused (`ReusedJob`), as is an output
+    inside a job directory a run holds, by any link (`OutputInJob`); every run's
     jobs are listed (`job_listings`), and a process file two listed jobs hold, by any link, refused
     (`ReusedProcess`); each run's provenance is read from its jobs' run.tsv and plan.json (`provenance`), and two
     run directories of one hosted run refused (`RepeatedRun`); only then is any job.json read (`run_jobs`, against a
@@ -1506,6 +1531,11 @@ def decided(paths, excuses=(), out=None):
             if key in held:
                 raise ReusedJob(d, held[key])
             held[key] = d
+    if out is not None:
+        within = ancestors(out)
+        inside = next((d for key, d in held.items() if key in within), None)
+        if inside is not None:
+            raise OutputInJob(out, inside)
     listings = [job_listings(run) for run in runs]
     timed = {}
     for listed in listings:
@@ -1588,7 +1618,8 @@ def created(out):
 def decisions(out, paths, excuses=()):
     """`--decisions`: the tables (`decided`) written to `out`, a directory it creates, and each table's row count and
     every open gap printed; 1 when a gap is open, else 0. An existing `out` (`created`), one whose path passes
-    through a file or a directory it cannot search, or one inside a run given, is refused before any run is listed."""
+    through a file or a directory it cannot search, or one inside a run given, is refused before any run is listed,
+    and one inside a job directory a run holds, by any link, before any job directory is listed."""
     target = created(out)
     d = decided(paths, excuses, target)
     tables = (('decisions.tsv', DECISIONS, d.rows), ('gaps.tsv', GAPS, [gap_cells(g, s) for g, s in d.gaps]),
@@ -2660,6 +2691,23 @@ def decisions_selftest(root, write, suite, names):
     finally:
         os.scandir, builtins.open = real_scandir, real_open
     assert not os.path.lexists(os.path.join(run_b, 'table')) and not os.path.lexists(os.path.join(run_b, 'b-indicative', 'deeper'))
+    # so is one inside a job directory a run holds through a link (run c's gas-x is run a's b-indicative), at any depth,
+    # once the run is listed and before any job directory is: its tables would be written among that job's records
+    for inside in (os.path.join(run_c, 'gas-x', 'table'), os.path.join(run_c, 'gas-x', 'deeper', 'table')):
+        listed[:], opened[:] = [], []
+        os.scandir, builtins.open = counted_scandir, counted_open
+        try:
+            decisions(inside, [run_c])
+        except OutputInJob as error:
+            resolved = os.path.join(run_a, 'b-indicative', *os.path.relpath(inside, os.path.join(run_c, 'gas-x')).split(os.sep))
+            assert error == OutputInJob(resolved, os.path.join(run_c, 'gas-x')) and listed == [run_c] and opened == [], \
+                (error, listed, opened)
+        else:
+            raise AssertionError(f'{inside} is inside run a\'s job b-indicative')
+        finally:
+            os.scandir, builtins.open = real_scandir, real_open
+    assert not os.path.lexists(os.path.join(run_a, 'b-indicative', 'table')) and \
+        not os.path.lexists(os.path.join(run_a, 'b-indicative', 'deeper'))
     # a trailing `/` or `/.` asks for a directory, so a file there is passed through, not an existing output
     for trailing in (os.path.join(run_a, 'done', ''), os.path.join(run_a, 'done', '.')):
         try:
