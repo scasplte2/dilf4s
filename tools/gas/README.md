@@ -168,11 +168,15 @@ least 16 windows (16,384 probes), once the median of its last 4 windows' levels 
 before. The cap is checked as each window ends, from the first: a warm-up that has not settled in a window ending by
 120 s is recorded as `capped`, so it overruns the cap by less than one window (about 1 s). `ratios.py` reads a `W` row
 only as the harnesses print it: counts that are positive decimal integers without a sign or a leading zero
-(`MalformedRow` otherwise), and a positive level with one decimal (`InvalidTiming` otherwise, as for a zero level). It
-refuses one no harness can print (`ImpossibleWarmUp`): steps that are not whole windows, a level whose decimal is not
-0 (no whole nanosecond), a settling before the floor or after the cap, a cap before its time or after a window that
-had already reached it, or less time than its probes at or above its level took, with the fewest other windows of
-positive level that the stability checks it failed before need (`warm_up_positive`). A capped process is flagged, not
+(`MalformedRow` otherwise), and a positive level with one decimal, at most 2^53 (`InvalidTiming` otherwise, as for a
+zero level; above 2^53 a binary64 does not hold every whole nanosecond, and the two formatters print levels
+differently). It refuses as one no harness can print (`ImpossibleWarmUp`) a row whose steps are not whole windows, whose
+level's decimal is not 0 (no whole nanosecond), that settles before the floor or after the cap, that is capped before
+its time or after a window that had already reached it, or that took less time than its probes at or above its level,
+with the fewest other windows of positive level that the stability checks it failed before need
+(`warm_up_positive`). That time is a lower bound, exact over which windows had a positive level but not over the
+levels themselves, so a row above it can still be one no harness prints (one whose positive windows all share a level
+that would have settled it earlier, say). A capped process is flagged, not
 refused: every one of its cases fails the `warm-up` condition, so none converges, but its rounds stay priced and
 readable. On the local JVM rounding run of
 `gross 3`, which had no warm-up, the probe stepped from 258 to 229 and then to 222 µs over the first four cases (about

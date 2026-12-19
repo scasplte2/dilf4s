@@ -17,11 +17,13 @@ size, as gross batches, then the collections over the whole row (the JVM's, read
 batch; Rust 0). Every declared
 case must have exactly its declared rounds and its clean batches, each numbered in order. Protocol `gross 3` has no
 `W` row, `gross 2` no `B` rows either, and `gross 1` neither the round's collection count; each is read only when
-admitted (`--gross-1`, `--gross-2`, `--gross-3`), and its rows are flagged. A `W` row no harness can print is refused
-(`ImpossibleWarmUp`: steps that are not whole windows, a level that is no whole nanosecond, a settling before the floor
-or after the cap, a cap before its time or after a window that had already reached it, or less time than its probes at
-or above its level took, with the fewest other windows of positive level its failed stability checks need), and so is
-one whose counts or level are not spelt as the harnesses print them (`MalformedRow`, `InvalidTiming`). A process whose
+admitted (`--gross-1`, `--gross-2`, `--gross-3`), and its rows are flagged. A `W` row is refused as one no harness can
+print (`ImpossibleWarmUp`) for steps that are not whole windows, a level that is no whole nanosecond, a settling before
+the floor or after the cap, a cap before its time or after a window that had already reached it, or less time than its
+probes at or above its level took, with the fewest other windows of positive level its failed stability checks need.
+That time is a lower bound, exact over which windows had a positive level but not over the levels themselves, so a row
+above it can still be one no harness prints. A row whose counts or level are not spelt as the harnesses print them,
+or whose level is above 2^53, is refused too (`MalformedRow`, `InvalidTiming`). A process whose
 warm-up was capped (its probe still moving at the cap) has every case fail `Condition.WARM_UP`: flagged `warm-up` and
 unconverged, never refused.
 
@@ -130,6 +132,9 @@ CLEAN_BATCHES = 15  # `B` rows per case (GasRatios.CleanBatches, CLEAN_BATCHES i
 # the process's warm-up (GasRatios.WarmUpWindow, WarmUpFloor and WarmUpCap; WARM_UP_* in gas_ratios.rs): its steps are
 # whole windows, a settled one ran at least the floor's and ended by the cap, a capped one ended at or after it
 WARM_UP_WINDOW, WARM_UP_FLOOR, WARM_UP_CAP = 1024, 16, 120 * 10 ** 9
+# the highest level a W row can hold: a binary64 holds every whole nanosecond up to it and not every one above it, where
+# the harnesses' formatters no longer print a level alike (the JVM's prints the fewest digits that identify it)
+WARM_UP_LEVEL_LIMIT = 2 ** 53
 WARM_UP_WINDOWS, WARM_UP_PERCENT = 4, 1  # each side of the stability test, and how far its levels may move
 CLEAN_QUORUM = CLEAN_BATCHES // 2 + 1  # matched collection-free clean batches a unit needs in a cluster: a majority
 
@@ -712,7 +717,8 @@ def parse_warm_up(path, line_number, f):
     steps, nanos = int(f[2]), int(f[3])
     # its level as they print it, with one decimal: its text, never its float, says whether it is whole
     decimal = re.fullmatch(r'(0|[1-9][0-9]{0,18})\.([0-9])', f[4])
-    if decimal is None or int(decimal.group(1)) == int(decimal.group(2)) == 0:
+    if decimal is None or int(decimal.group(1)) == int(decimal.group(2)) == 0 or \
+            int(decimal.group(1)) > WARM_UP_LEVEL_LIMIT:
         raise InvalidTiming(path, line_number, ('warm-up.level',))
     if steps % WARM_UP_WINDOW:
         raise ImpossibleWarmUp(path, line_number, WarmUpFault.PARTIAL_WINDOW)
@@ -1780,7 +1786,8 @@ def selftest():
                               # and 2 of the 4 before's at or above theirs, within 1% of it
                               ('W\tsettled\t16384\t2048\t1.0\n', WarmUp(Settling.SETTLED, 16384, 2048, 1)),
                               ('W\tsettled\t16384\t411648\t202.0\n', WarmUp(Settling.SETTLED, 16384, 411648, 202)),
-                              # and with the windows its failed checks need: one more after 23, two after 24
+                              # and with the windows its failed checks need: one more after 23, two after 24 (the
+                              # bound's least, by which windows are positive: it does not judge their levels)
                               ('W\tsettled\t22528\t2048\t1.0\n', WarmUp(Settling.SETTLED, 22528, 2048, 1)),
                               ('W\tsettled\t23552\t2560\t1.0\n', WarmUp(Settling.SETTLED, 23552, 2560, 1)),
                               ('W\tsettled\t24576\t3072\t1.0\n', WarmUp(Settling.SETTLED, 24576, 3072, 1)),
@@ -1791,6 +1798,9 @@ def selftest():
                                WarmUp(Settling.CAPPED, 122880, WARM_UP_CAP + 1, 181000)),
                               ('W\tcapped\t1024\t120000000000\t181000.0\n',
                                WarmUp(Settling.CAPPED, 1024, WARM_UP_CAP, 181000)),
+                              # 2^53 itself, and 512 probes of it
+                              ('W\tcapped\t1024\t4611686018427387904\t9007199254740992.0\n',
+                               WarmUp(Settling.CAPPED, 1024, 2 ** 62, 2 ** 53)),
                               # one level below those, and 512 ns more than 1024 times its level
                               ('W\tcapped\t17408\t250000000000\t234374998.0\n',
                                WarmUp(Settling.CAPPED, 17408, 250000000000, 234374998)),
@@ -1904,7 +1914,12 @@ def selftest():
                               ('W\tsettled\t16384\t0\t180000.0\n', MalformedRow(path, 6, 5)),
                               ('W\tsettled\t16384\t-1\t180000.0\n', MalformedRow(path, 6, 5)),
                               ('W\tsettled\t16384\t21000000000\t0\n', InvalidTiming(path, 6, ('warm-up.level',))),
-                              ('W\tsettled\t16384\t21000000000\tnan\n', InvalidTiming(path, 6, ('warm-up.level',)))):
+                              ('W\tsettled\t16384\t21000000000\tnan\n', InvalidTiming(path, 6, ('warm-up.level',))),
+                              # above 2^53, a level no binary64 holds and one that both harnesses no longer print alike
+                              ('W\tcapped\t1024\t4611686018427388416\t9007199254740993.0\n',
+                               InvalidTiming(path, 6, ('warm-up.level',))),
+                              ('W\tcapped\t1024\t4611686018427389440\t9007199254740994.0\n',
+                               InvalidTiming(path, 6, ('warm-up.level',)))):
             refused(body, expected, head=no_w + row)
         # an earlier protocol has no warm-up: a `W` row there is no row of its
         refused(body, MalformedRow(path, 6, 5), head=header(1, protocol=Protocol.GROSS_3) + w_row)

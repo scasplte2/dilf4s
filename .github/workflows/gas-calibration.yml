@@ -71,11 +71,13 @@ jobs:
       - run: tools/gas/bundle.sh "$RUNNER_TEMP/bundle"
       # every suite's cases are in this export, each once: a missing one fails here, not in every measuring job
       - run: python3 tools/gas/shape.py --verify "$RUNNER_TEMP/bundle/all-cases.tsv"
+      # kept 35 days, GitHub's limit on a workflow run (its waiting included), so a measuring job that a plan's
+      # `max-parallel` starts late still finds it
       - uses: actions/upload-artifact@v4
         with:
           name: gas-bundle
           path: ${{ runner.temp }}/bundle
-          retention-days: 3
+          retention-days: 35
 
   measure:
     needs: [plan, bundle]
@@ -121,12 +123,13 @@ jobs:
         env:
           DIR: gas/${{ matrix.id }}
         run: mkdir -p "$DIR" && printf '%s\n' "$RUNNER_NAME" > "$DIR/runner"
+      # as long as the bundle, so the summary still reads the first job's results after the last job
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gas-${{ matrix.id }}
           path: gas/${{ matrix.id }}
-          retention-days: 14
+          retention-days: 35
 
   summary:
     needs: measure
