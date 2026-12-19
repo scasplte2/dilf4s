@@ -277,17 +277,17 @@ its artifacts are downloaded.
 
 A rate is decided from `campaign.py --decisions`, never from the summary, which rounds `highest/charged` to two
 decimals and flags convergence per cohort of processes: `docs/specs/jlvm.md` §7's rules 1 and 3 are per process, per
-case and strict. Download each hosted run's job artifacts into a directory of its own, as the summary job does
-(`gh run download <run id> --pattern 'gas-[0-9]*' --dir <run directory>`), and give every hosted run of the code the
-rate's cases time (rule 3's runs; the commit each job's bundle was built from is the first line of its
-`environment.txt`):
+case and strict. Download each hosted run's job artifacts into a directory of its own, named for its run id, as the
+summary job does (`gh run download <run id> --pattern 'gas-[0-9]*' --dir <run id>`), and give every hosted run of the
+code the rate's cases time, each once (rule 3's runs; the commit each job's bundle was built from is the first line of
+its `environment.txt`):
 
     python3 tools/gas/campaign.py --decisions <out> <run a> <run b> ...
 
 `<out>/decisions.tsv` holds one row per case of each process its job vouches for, each value unrounded. Its `identity`
 is the case's: the SHA-256 of its program's, baseline's and data's digests and its adjustment, from the cases file the
 job uploaded, so rows of one name and two identities are two cases, and `identities.tsv` lists every name that has more
-than one. Read rows by identity and backend, never by name alone. A case with no accepted round in a process has a row
+than one. Read rows by identity, never by name alone. A case with no accepted round in a process has a row
 with its reason (`unpriced`) and no reading: it neither triggers a raise nor bounds one. Each `condition` column says
 whether that process passes that condition of convergence (`ratios.Condition`), and `converged` whether it passes all.
 
@@ -301,15 +301,19 @@ uploaded no artifact leaves no record in its run: the summary job's `missing job
 lists it. A local job's cases file holds the cases' texts: digest it first (`shape.py --digest`), as the workflow does,
 although only hosted runs raise a rate.
 
-Then, case by case (one identity on one backend), over every run given:
+Then, case by case (one identity), over every run given, each backend's rows of the case decide on their own whether
+it rises (rule 1):
 
-- **T1.** Some row whose `converged` is `converged` has `gas/charge` above 1.05 (strictly: 1.05 itself stays).
-- **T2.** No row of the case on that backend has converged, in any run, and rows above 1.05 come from two independent
-  runs (two `run` values: a run given twice, by any path, is refused). Unconverged rows of a case on which the backend
-  has converged rows trigger nothing.
+- **T1.** Some row of the case whose `converged` is `converged` has `gas/charge` above 1.05 (strictly: 1.05 itself
+  stays).
+- **T2.** On some backend, no row of the case has converged, in any run, and that backend's rows above 1.05 come from
+  two independent runs: two hosted run ids. The tool refuses a directory given twice, by any path to it, but cannot
+  tell two downloads of one hosted run apart, so each directory is one run id, given once. Unconverged rows of a case
+  on a backend that has converged rows of it trigger nothing.
 
-Once T1 or T2 holds, rule 3 sets the raise: the highest `gas` of the case's rows in every run given, at any heap,
-converged or not, rounded up. Which coefficient of the charge rises is a fitting choice made against the rate's other
+Once T1 or T2 holds on either backend, rule 3 sets the raise, over both: the highest `gas` of the case's rows on either
+backend in every run given, at any heap, converged or not, rounded up. A backend's unconverged readings that triggered
+nothing still bound the raise. Which coefficient of the charge rises is a fitting choice made against the rate's other
 cases and their highest readings, and a new unit or a split is rule 5's lowering, never a raise. Rule 1's exception
 stands: the result's chains of nested arrays raise neither `resultNode` nor `resultByte`. A case `shape.py` excludes
 (`excluded.tsv`) is never timed, so it has no row and decides nothing.

@@ -879,8 +879,9 @@ class Gap:
 
 @dataclass(frozen=True)
 class Excuse:
-    """An `--excuse`: the one gap it names, by its run (resolved), job, process, case and why. A job's excuse names no
-    process; only a case's names a case, whose why is `NO_ACCEPTED_ROUND`."""
+    """An `--excuse`: the one gap it names, by its run, job, process, case and why. Its run is the directory as given
+    until `decided` resolves it (`resolved_excuse`), as it resolves each run's. A job's excuse names no process; only a
+    case's names a case, whose why is `NO_ACCEPTED_ROUND`."""
     run: str
     job: str
     process: object
@@ -909,7 +910,7 @@ class UnreadableRun(CampaignError):
 
 @dataclass
 class DuplicateRun(CampaignError):
-    """A run directory given twice, by any path: its readings would count as two runs' (rule 3's independent runs)."""
+    """A run directory given twice, by any path: its readings would count as two runs' (rule 1's independent runs)."""
     path: str
 
 
@@ -982,17 +983,26 @@ def once(read):
     return call
 
 
-def run_listing(path):
-    """A run directory, resolved (`Run`), listed once; refused (`UnreadableRun`, its OSError kept) when it cannot be
-    resolved, is no directory or cannot be listed."""
+def resolved_run(path):
+    """A run directory's path, resolved, and its device and inode, which identify it whatever the path; refused
+    (`UnreadableRun`, its OSError kept) when it cannot be resolved."""
     try:
         resolved = os.path.realpath(path, strict=True)
-        with os.scandir(resolved) as entries:
-            listed = tuple((e.name, e.is_dir()) for e in entries)
         status = os.stat(resolved)
     except OSError as error:
         raise UnreadableRun(path) from error
-    return Run(resolved, (status.st_dev, status.st_ino), listed)
+    return resolved, (status.st_dev, status.st_ino)
+
+
+def run_listing(path, resolved, key):
+    """A run directory (`Run`), from its path as given and as `resolved_run` resolved it, listed once; refused
+    (`UnreadableRun`, its OSError kept) when it is no directory or cannot be listed."""
+    try:
+        with os.scandir(resolved) as entries:
+            listed = tuple((e.name, e.is_dir()) for e in entries)
+    except OSError as error:
+        raise UnreadableRun(path) from error
+    return Run(resolved, key, listed)
 
 
 def job_listing(job_dir):
@@ -1015,22 +1025,25 @@ def identity(checked, job_name, line):
 
 def absence(j, process):
     """Why a planned process has no complete file, as far as its job recorded it: the process's exit `Status`, or, for
-    a process its job never started, `Unconfirmed.CHECK_FAILED` when its check failed, else None."""
+    a process its job never started, `Unconfirmed.CHECK_FAILED` when its check's recorded outcome is a failure, else
+    None (a job stopped before its check recorded one, or before the process)."""
     status = j.statuses.get(Label(Command.PROCESS, int(process.number)))
     if status is not None:
         return Status.of(status[0])
-    return Unconfirmed.CHECK_FAILED if j.statuses.get(EXACT, (1, 0))[0] != 0 else None
+    exact = j.statuses.get(EXACT)
+    return Unconfirmed.CHECK_FAILED if exact is not None and exact[0] != 0 else None
 
 
 def decision_row(run, j, process, checked, case_identity, anchor, result):
     """One case's row in one confirmed process: its run, job and machine, the case's name, group and identity, and the
-    process's reading of it, unrounded: no gas, ratio, interval or cross-check but a typed reason when it has no price."""
+    process's reading of it, unrounded: no gas, ratio, interval or cross-check (None, an empty cell as written:
+    `row_cells`) but a typed reason when it has no price, and no reason when it has one."""
     charge, rejected, rounds = result['meta']['charged'], result['rejected'], result['rounds_total']
     if result['ratio'] is None:
-        reading = ['', charge, '', Unpriced.NO_ACCEPTED_ROUND, '', '']
+        reading = [None, charge, None, Unpriced.NO_ACCEPTED_ROUND, None, None]
     else:
         gas = result['ratio'] * anchor
-        reading = [gas, charge, gas / charge if charge > 0 else math.inf, '', result['half'], result['cross']]
+        reading = [gas, charge, gas / charge if charge > 0 else math.inf, None, result['half'], result['cross']]
     failed = ratios.conditions(result)
     probe = (rejected[ratios.Rejection.MIGRATION] + rejected[ratios.Rejection.PROBE]) / rounds
     return ([run.path, j.id, j.backend, j.heap, j.libc, j.cpu, process.render(), j.pricing, checked.case.name,
@@ -1144,16 +1157,19 @@ class Decided:
 
 
 def decided(paths, excuses=()):
-    """Every run's decision rows, gaps, exclusions and the identities of each name with more than one, each run listed
-    once (a run given twice, by any path, refused: `DuplicateRun`); every gap open but those an excuse names, and an
-    excuse that names none refused (`UnusedExcuses`)."""
-    runs, keys = [], set()
+    """Every run's decision rows, gaps, exclusions and the identities of each name with more than one. Every run is
+    resolved first, and a run given twice, by any path, refused (`DuplicateRun`) before any is listed; then each
+    excuse's run is resolved (`resolved_excuse`), and only then is each run listed, once. Every gap is open but those an
+    excuse names, and an excuse that names none is refused (`UnusedExcuses`)."""
+    named, keys = [], set()
     for path in paths:
-        run = run_listing(path)
-        if run.key in keys:
+        resolved, key = resolved_run(path)
+        if key in keys:
             raise DuplicateRun(path)
-        keys.add(run.key)
-        runs.append(run)
+        keys.add(key)
+        named.append((path, resolved, key))
+    excuses = [resolved_excuse(e) for e in excuses]
+    runs = [run_listing(path, resolved, key) for path, resolved, key in named]
     rows, gaps, excluded, seen = [], [], [], []
     for run in runs:
         r, g, x, s = run_decisions(run)
@@ -1170,9 +1186,15 @@ def decided(paths, excuses=()):
     return Decided(rows, standing, excluded, identities)
 
 
+def row_cells(row):
+    """A table row as written: each value as itself, and a value it does not have (None) as an empty cell."""
+    return ['' if x is None else x for x in row]
+
+
 def gap_cells(g, standing):
-    return [g.run, g.directory, g.job, '' if g.process is None else g.process.render(), '' if g.case is None else g.case,
-            g.missing, '' if g.cause is None else g.cause, standing]
+    """A gap's row as written (`row_cells`): its process by its name."""
+    return row_cells([g.run, g.directory, g.job, None if g.process is None else g.process.render(), g.case, g.missing,
+                      g.cause, standing])
 
 
 def decisions(out, paths, excuses=()):
@@ -1189,7 +1211,7 @@ def decisions(out, paths, excuses=()):
             with open(os.path.join(out, name), 'w', encoding='utf-8', newline='') as f:
                 line(header, f)
                 for r in rows:
-                    line(r, f)
+                    line(row_cells(r), f)
     except OSError as error:
         raise UnwritableOutput(out) from error
     for name, _, rows in tables:
@@ -1205,8 +1227,8 @@ EXCUSE_FIELDS = {Scope.JOB: 3, Scope.PROCESS: 4, Scope.CASE: 4}
 
 
 def excuse(scope, fields):
-    """An `--excuse` of `scope`, from its fields, typed: its process and why parsed first (`MalformedExcuse`, a parse's
-    ValueError kept), then its run resolved as a run's path is (`UnreadableRun` when it cannot be)."""
+    """An `--excuse` of `scope`, from its fields, typed, its process and why parsed (`MalformedExcuse`, a parse's
+    ValueError kept), reading nothing: its run is its path as given, which `decided` resolves (`resolved_excuse`)."""
     malformed = MalformedExcuse((scope.value,) + tuple(fields))
     try:
         match scope:
@@ -1220,11 +1242,13 @@ def excuse(scope, fields):
         raise malformed from error
     if scope != Scope.JOB and process is None:
         raise malformed
-    try:
-        resolved = os.path.realpath(fields[0], strict=True)
-    except OSError as error:
-        raise UnreadableRun(fields[0]) from error
-    return Excuse(resolved, fields[1], process, case, missing)
+    return Excuse(fields[0], fields[1], process, case, missing)
+
+
+def resolved_excuse(e):
+    """An excuse whose run is resolved as a run's path is (`resolved_run`), so it names the run by any path to it;
+    `UnreadableRun` when it cannot be."""
+    return dataclasses.replace(e, run=resolved_run(e.run)[0])
 
 
 def decisions_arguments(args):
@@ -1244,6 +1268,16 @@ def decisions_arguments(args):
         excuses.append(excuse(scope, fields))
         rest = rest[2 + EXCUSE_FIELDS[scope]:]
     return (out, rest, excuses) if rest else None
+
+
+def decisions_main(args):
+    """`campaign.py --decisions <args>`: its exit status, 2 for arguments that are no command's; a refusal is raised
+    (`CampaignError`), the arguments' shape checked before anything is read, then the output (`decisions`)."""
+    parsed = decisions_arguments(args)
+    if parsed is None:
+        print(__doc__.split('usage: ')[1], end='', file=sys.stderr)
+        return 2
+    return decisions(*parsed)
 
 
 def selftest():
@@ -1746,29 +1780,36 @@ def decisions_selftest(root, write, suite, names):
     os.makedirs(root)
     run_a, run_b = os.path.realpath(os.path.join(root, 'run-a')), os.path.realpath(os.path.join(root, 'run-b'))
 
-    def text(programs, broken=()):
+    def text(programs, broken=(), mixed=()):
         """A map-bound process file: each case's program batches at `programs`' cost, its baselines disagreeing in every
-        round for the cases at `broken`."""
+        round for the cases at `broken`; for the cases at `mixed`, in rounds 0 and 1 only, and the thread migrating
+        (its two probes 20% apart) in rounds 2 to 4."""
+        def row(i, k):
+            b1 = 30300.0 if i in broken or (i in mixed and k < 2) else 300.0
+            g = ratios.g_row(2 + i, k, 180000, [((60300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
+                             [((programs[i], 0.0, 0), (b1, 0.0, 0), (300.0, 0.0, 0))] * 2 +
+                             [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))]).split('\t')
+            if i in mixed and 2 <= k < 5:
+                g[5] = '216000'
+            return '\t'.join(g)
         return (ratios.header(20, cases=len(names)).replace('# protocol', f'# configuration {reference_label(4)}\n# protocol')
-                + ''.join(f'C\t{2 + i}\t{names[i]}\tmap\t6000\t1\t512\n' + ratios.clean_rows(2 + i) + ''.join(
-                    ratios.g_row(2 + i, k, 180000, [((60300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
-                                 [((programs[i], 0.0, 0), (30300.0 if i in broken else 300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
-                                 [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))]) for k in range(20))
-                   for i in range(len(names))))
+                + ''.join(f'C\t{2 + i}\t{names[i]}\tmap\t6000\t1\t512\n' + ratios.clean_rows(2 + i)
+                          + ''.join(row(i, k) for k in range(20)) for i in range(len(names))))
 
     def snapshots(processes):
         return 'label\tcpu\tuser\tnice\tsystem\tidle\tiowait\tirq\tsoftirq\tsteal\n' + ''.join(
             f'before-{i}\tcpu0\t1\t0\t1\t10\t0\t0\t0\t0\nafter-{i}\tcpu0\t2\t0\t2\t20\t0\t0\t0\t0\n' for i in range(1, processes + 1))
 
-    def mapped(d, spec, files, statuses, baseline=None):
-        """A map-bound job directory whose cases file is digested as a hosted job uploads it; `baseline` replaces the
-        third case's baseline text first."""
+    def mapped(d, spec, files, statuses, other=False):
+        """A map-bound job directory whose cases file is digested as a hosted job uploads it; `other` gives the
+        reference another data text and the third case another baseline text first."""
         d = write(d, spec=spec, statuses=statuses, check=(6000, 1000) + (6000,) * len(names),
                   cases=tuple((n, 'map') for n in names), extra=dict(files, **{'stat.tsv': snapshots(3)}))
         path = os.path.join(d, 'cases.tsv')
         lines = shapes.read_lines(path)
-        if baseline is not None:
-            lines[4] = lines[4].replace('\tp\tb\t', f'\tp\t{baseline}\t', 1)
+        if other:
+            lines[1] = lines[1].replace('\tp\tb\tnull\t', '\tp\tb\tr2\t', 1)
+            lines[4] = lines[4].replace('\tp\tb\tnull\t', '\tp\tb2\tnull\t', 1)
         with open(path, 'w', encoding='utf-8', newline='') as f:
             f.write(''.join(x + '\n' for x in shapes.digested(lines)))
         return d
@@ -1793,12 +1834,16 @@ def decisions_selftest(root, write, suite, names):
                                  statuses=(('jvm-check', 1), ('check-exact', 1))), 'jvm-1.tsv'))
     capacity = dict(suite, mode='capacity', processes=0, rounds=0, id='008-capacity-jvm-suite-map-bound-h4-j1')
     write(os.path.join(run_a, 'h-capacity'), spec=capacity, statuses=ok)
+    # a job stopped before its check recorded an outcome: its status.tsv has its header alone
+    interrupted = dict(suite, id='009-measure-jvm-suite-map-bound-h4-j5')
+    os.remove(os.path.join(write(os.path.join(run_a, 'i-interrupted'), spec=interrupted, statuses=()), 'jvm-1.tsv'))
     with open(os.path.join(run_a, 'done'), 'w') as f:
         f.write('a run directory\'s files that are no job directory are not read\n')
-    mapped(os.path.join(run_b, 'a-map'), suite, {'jvm-1.tsv': priced}, ok + (('jvm-1', 0),), baseline='b2')
+    mixed = text((60300.0,) * 3, mixed=(2,))
+    mapped(os.path.join(run_b, 'a-map'), suite, {'jvm-1.tsv': mixed}, ok + (('jvm-1', 0),), other=True)
 
     # every directory listed once and every file read once, in one pass, every run before any job (a run given twice is
-    # refused before any is read); none listed by pattern
+    # refused before any is listed); none listed by pattern
     listed, opened, loads, measures = [], [], [], []
     real_scandir, real_open, real_glob, real_load, real_measured = os.scandir, builtins.open, glob.glob, ratios.load, ratios.measured
 
@@ -1820,7 +1865,8 @@ def decisions_selftest(root, write, suite, names):
     finally:
         os.scandir, builtins.open, glob.glob, ratios.load, ratios.measured = \
             real_scandir, real_open, real_glob, real_load, real_measured
-    dirs = ['a-map', 'b-indicative', 'c-twin', 'd-twin', 'e-unread', 'f-undigested', 'g-bindings', 'h-capacity']
+    dirs = ['a-map', 'b-indicative', 'c-twin', 'd-twin', 'e-unread', 'f-undigested', 'g-bindings', 'h-capacity',
+            'i-interrupted']
     assert listed == [run_a, run_b] + [os.path.join(run_a, d) for d in dirs] + [os.path.join(run_b, 'a-map')], listed
     machine = ('job.json', 'environment.txt', 'cpu-model', 'libc', 'status.tsv', 'stat.tsv')
     checked = machine + ('cases.tsv', 'jvm-check.log')
@@ -1828,7 +1874,7 @@ def decisions_selftest(root, write, suite, names):
         [os.path.join(run_a, 'b-indicative', f) for f in checked + ('jvm-1.tsv',)] + \
         [os.path.join(run_a, d, 'job.json') for d in ('c-twin', 'd-twin')] + \
         [os.path.join(run_a, 'f-undigested', f) for f in checked + ('jvm-1.tsv',)] + \
-        [os.path.join(run_a, d, f) for d in ('g-bindings', 'h-capacity') for f in machine] + \
+        [os.path.join(run_a, d, f) for d in ('g-bindings', 'h-capacity', 'i-interrupted') for f in machine] + \
         [os.path.join(run_b, 'a-map', f) for f in checked + ('jvm-1.tsv',)]
     assert Counter(opened) == Counter(expected), sorted((Counter(opened) - Counter(expected)).items())
     confirmed = [os.path.join(run_a, 'a-map', 'jvm-1.tsv'), os.path.join(run_a, 'a-map', 'jvm-3.tsv'),
@@ -1856,6 +1902,7 @@ def decisions_selftest(root, write, suite, names):
         Gap(run_a, 'g-bindings', bindings['id'], ProcessName(jvm, '1'), None, Missing.NO_FILE, Unconfirmed.CHECK_FAILED),
         Gap(run_a, 'h-capacity', capacity['id'], ProcessName(jvm, '1'), None, Missing.REFUSED,
             NotConfirmed(path(run_a, 'h-capacity', 'jvm-1.tsv'), Unconfirmed.UNPLANNED)),
+        Gap(run_a, 'i-interrupted', interrupted['id'], ProcessName(jvm, '1'), None, Missing.NO_FILE, None),
     ]
     assert got.gaps == [(g, Standing.OPEN) for g in gaps], got.gaps
     assert got.gaps[0][0].cause.__cause__ is None and got.gaps[0][0].cause.__traceback__ is None, got.gaps[0][0].cause
@@ -1876,17 +1923,20 @@ def decisions_selftest(root, write, suite, names):
                                       UnlistableJob('b-indicative')), Standing.OPEN), (gaps[0], Standing.OPEN)], unlisted.gaps
     assert unlisted.gaps[0][0].cause.__cause__ is denied and [g for g, _ in unlisted.gaps[2:]] == gaps[1:], unlisted.gaps
 
-    # one row per case of each confirmed process, in order: an unpriced case with its reason and no reading, and a
-    # process whose job's cases file holds no digests none
+    # one row per case of each confirmed process, in order, each with its typed reason when it has no price (None when it
+    # has one) and whether it converged; a process whose job's cases file holds no digests has none
     rows = [dict(zip(DECISIONS, r)) for r in got.rows]
+    no_round, converged, unconverged = Unpriced.NO_ACCEPTED_ROUND, Convergence.CONVERGED, Convergence.UNCONVERGED
     assert [(r['run'], r['job'], r['process'], r['case'], r['unpriced'], r['converged']) for r in rows] == [
-        (run, job_id, process, name, reason, convergence)
-        for run, job_id, process, reasons in ((run_a, a_id, 'jvm-1', ('',) * 3),
-                                               (run_a, a_id, 'jvm-3', ('', Unpriced.NO_ACCEPTED_ROUND, '')),
-                                               (run_a, loose['id'], 'jvm-1', ('', Unpriced.NO_ACCEPTED_ROUND, '')),
-                                               (run_b, a_id, 'jvm-1', ('',) * 3))
-        for name, reason in zip(names, reasons)
-        for convergence in [Convergence.CONVERGED if reason == '' else Convergence.UNCONVERGED]], rows
+        (run_a, a_id, 'jvm-1', names[0], None, converged), (run_a, a_id, 'jvm-1', names[1], None, converged),
+        (run_a, a_id, 'jvm-1', names[2], None, converged),
+        (run_a, a_id, 'jvm-3', names[0], None, converged), (run_a, a_id, 'jvm-3', names[1], no_round, unconverged),
+        (run_a, a_id, 'jvm-3', names[2], None, converged),
+        (run_a, loose['id'], 'jvm-1', names[0], None, converged),
+        (run_a, loose['id'], 'jvm-1', names[1], no_round, unconverged),
+        (run_a, loose['id'], 'jvm-1', names[2], None, converged),
+        (run_b, a_id, 'jvm-1', names[0], None, converged), (run_b, a_id, 'jvm-1', names[1], None, converged),
+        (run_b, a_id, 'jvm-1', names[2], None, unconverged)], rows
     assert {(r['backend'], r['heap'], r['libc'], r['cpu'], r['group'], r['charge'], r['rounds']) for r in rows} == {
         (jvm, 4, 'glibc 2.39', 'model', 'map', 6000, 20)}, rows
     assert [r['pricing'] for r in rows] == [plan.Pricing.REQUIRED] * 6 + [plan.Pricing.INDICATIVE] * 3 + \
@@ -1899,21 +1949,32 @@ def decisions_selftest(root, write, suite, names):
     assert (rows[0]['interval'], rows[0]['cross'], rows[0]['accepted']) == (first['half'], first['cross'], 20), rows[0]
     assert [rows[0][f'condition {c.value}'] for c in ratios.Condition] == [Verdict.PASS] * len(ratios.Condition), rows[0]
     unpriced = rows[4]
-    assert [unpriced[k] for k in ('gas', 'gas/charge', 'interval', 'cross', 'accepted')] == ['', '', '', '', 0], unpriced
+    assert [unpriced[k] for k in ('gas', 'gas/charge', 'interval', 'cross', 'accepted')] == [None] * 4 + [0], unpriced
     assert [unpriced[f'rejected {r.value}'] for r in ratios.Rejection] == [0, 0, 20, 0], unpriced
     assert (unpriced['baseline share'], unpriced['probe share'], unpriced['collection share']) == (1.0, 0.0, 0.0), unpriced
     assert [c for c in ratios.Condition if unpriced[f'condition {c.value}'] == Verdict.FAIL] == [
         ratios.Condition.NO_ACCEPTED, ratios.Condition.BASELINE], unpriced
+    # priced and unconverged: its baselines disagree in 2 of its 20 rounds and its thread migrates in 3, so 15 rounds
+    # price it, its probe share is 3/20 and its baseline share 2/20, and that share alone fails
+    late = rows[11]
+    assert (late['gas'], late['gas/charge'], late['interval'], late['cross'], late['accepted']) == (6000.0, 1.0, 0.0, 0.0, 15), \
+        late
+    assert [late[f'rejected {r.value}'] for r in ratios.Rejection] == [3, 0, 2, 0], late
+    assert (late['baseline share'], late['probe share'], late['collection share']) == (0.1, 0.15, 0.0), late
+    assert [c for c in ratios.Condition if late[f'condition {c.value}'] == Verdict.FAIL] == [ratios.Condition.BASELINE], late
 
-    # each case's identity, from its digests and adjustment; the third case's baseline differs in run b, so that name has
-    # two identities, each listed with the runs and jobs that hold it
+    # each case's identity, from its digests and adjustment; run b gives the third case another baseline and the
+    # reference other data, so each of those names has two identities, each listed with the runs and jobs that hold it
     def digest_of(program, baseline, data, adjust):
         return hashlib.sha256((''.join(hashlib.sha256(x.encode()).hexdigest() + '\t' for x in (program, baseline, data))
                                + str(adjust)).encode()).hexdigest()
-    same, other = digest_of('p', 'b', 'null', 0), digest_of('p', 'b2', 'null', 0)
+    same, other, reference = digest_of('p', 'b', 'null', 0), digest_of('p', 'b2', 'null', 0), digest_of('p', 'b', 'r2', 0)
     assert [r['identity'] for r in rows] == [same] * 11 + [other], [r['identity'] for r in rows]
-    assert got.identities == sorted([[names[2], same, run_a, sorted([a_id, loose['id']])], [names[2], other, run_b, [a_id]]]), \
+    jobs_a = sorted([a_id, loose['id']])
+    assert got.identities == [[names[2], h, run, jobs] for h, run, jobs in sorted([(same, run_a, jobs_a), (other, run_b, [a_id])])] \
+        + [[shapes.REFERENCE.name, h, run, jobs] for h, run, jobs in sorted([(same, run_a, jobs_a), (reference, run_b, [a_id])])], \
         got.identities
+    assert names[2] < shapes.REFERENCE.name, names
     assert got.excluded == [[run_a, 'suite-bindings', 'let: one binding', shapes.Unmeasurable.NONPOSITIVE_NET]], got.excluded
 
     # an excuse names one gap, by its run (resolved from any path to it), job, process, case and why; every open gap
@@ -1927,21 +1988,24 @@ def decisions_selftest(root, write, suite, names):
                excused(Scope.CASE, via, a_id, 'jvm-3', names[1]), excused(Scope.JOB, via, twin['id'], 'duplicate-job'),
                excused(Scope.JOB, via, undigested['id'], 'undigested'),
                excused(Scope.PROCESS, via, bindings['id'], 'jvm-1', 'no-file'),
-               excused(Scope.PROCESS, via, capacity['id'], 'jvm-1', 'refused')]
-    assert excuses[4] == Excuse(run_a, a_id, ProcessName(jvm, '3'), names[1], Missing.NO_ACCEPTED_ROUND), excuses[4]
+               excused(Scope.PROCESS, via, capacity['id'], 'jvm-1', 'refused'),
+               excused(Scope.PROCESS, via, interrupted['id'], 'jvm-1', 'no-file')]
+    # an excuse as parsed names its run as given; resolved, as `decided` resolves it, by its directory
+    assert excuses[4] == Excuse(via, a_id, ProcessName(jvm, '3'), names[1], Missing.NO_ACCEPTED_ROUND), excuses[4]
+    assert resolved_excuse(excuses[4]) == Excuse(run_a, a_id, ProcessName(jvm, '3'), names[1], Missing.NO_ACCEPTED_ROUND)
     assert decided([run_a, run_b], excuses).gaps == [(g, Standing.EXCUSED) for g in gaps]
     # one excuse covers both twins, which share their id
-    assert [s for _, s in decided([run_a, run_b], excuses[:5]).gaps] == [Standing.EXCUSED] * 5 + [Standing.OPEN] * 5
+    assert [s for _, s in decided([run_a, run_b], excuses[:5]).gaps] == [Standing.EXCUSED] * 5 + [Standing.OPEN] * 6
     stray = excused(Scope.PROCESS, via, a_id, 'jvm-2', 'refused')
     try:
         decided([run_a, run_b], excuses + [stray])
     except UnusedExcuses as error:
-        assert error == UnusedExcuses((stray,)), error
+        assert error == UnusedExcuses((resolved_excuse(stray),)), error
     else:
         raise AssertionError('an excuse that names no gap must be refused')
 
-    # the tables as written: each header once, every cell read back by a csv reader as rendered, the gas unrounded; 1
-    # while a gap is open, 0 once each is excused, and an existing output refused before any run is read
+    # the tables as written: each header once, every cell read back by a csv reader as rendered, the gas unrounded and a
+    # value a row does not have an empty cell; 1 while a gap is open, 0 once each is excused
     out = os.path.join(root, 'out')
     with contextlib.redirect_stdout(io.StringIO()) as printed:
         assert decisions(out, [run_a, run_b]) == 1
@@ -1952,29 +2016,64 @@ def decisions_selftest(root, write, suite, names):
             return list(csv.reader(f, delimiter='\t'))
     written = table_of('decisions.tsv')
     assert len(set(written[0])) == len(written[0]) == len(DECISIONS) and tuple(written[0]) == DECISIONS, written[0]
-    assert written[1:] == [[cell(x) for x in r] for r in got.rows], written[1:]
+    assert written[1:] == [[cell(x) for x in row_cells(r)] for r in got.rows], written[1:]
     assert float(written[1][DECISIONS.index('gas')]) == gas and written[1][DECISIONS.index('gas')] == repr(gas), written[1]
+    assert [written[5][DECISIONS.index(k)] for k in ('gas', 'gas/charge', 'unpriced', 'interval', 'cross')] == \
+        ['', '', 'no-accepted-round', '', ''], written[5]
+    assert [written[12][DECISIONS.index(k)] for k in ('unpriced', 'baseline share', 'probe share', 'converged')] == \
+        ['', '0.1', '0.15', 'unconverged'], written[12]
     assert table_of('gaps.tsv') == [list(GAPS)] + [[cell(x) for x in gap_cells(g, s)] for g, s in got.gaps]
-    assert table_of('gaps.tsv')[2][3:8] == ['jvm-2', '', 'no-file', 'timeout', 'open'], table_of('gaps.tsv')[2]
-    assert table_of('identities.tsv')[1:] == [[names[2], h, run, f'[{", ".join(jobs)}]'] for _, h, run, jobs in got.identities]
-    assert printed.getvalue().splitlines()[:4] == ['decisions.tsv\t12', 'gaps.tsv\t10', 'excluded.tsv\t1',
-                                                   'identities.tsv\t2'], printed.getvalue()
+    assert table_of('gaps.tsv')[2] == [run_a, 'a-map', a_id, 'jvm-2', '', 'no-file', 'timeout', 'open'], table_of('gaps.tsv')[2]
+    assert table_of('excluded.tsv') == [list(EXCLUSIONS), [run_a, 'suite-bindings', 'let: one binding', 'nonpositive-net']], \
+        table_of('excluded.tsv')
+    assert table_of('identities.tsv') == [list(IDENTITIES)] + [[name, h, run, f'[{", ".join(jobs)}]']
+                                                               for name, h, run, jobs in got.identities], table_of('identities.tsv')
+    assert printed.getvalue().splitlines()[:4] == ['decisions.tsv\t12', 'gaps.tsv\t11', 'excluded.tsv\t1',
+                                                   'identities.tsv\t4'], printed.getvalue()
     assert printed.getvalue().splitlines()[4:] == ['\t'.join(cell(x) for x in gap_cells(g, Standing.OPEN)) for g in gaps], \
         printed.getvalue()
-    listed[:] = []
-    try:
-        os.scandir = counted_scandir
-        decisions(out, [run_a])
-    except OutputExists as error:
-        assert error == OutputExists(out) and listed == [], (error, listed)
-    else:
-        raise AssertionError('an existing output must be refused')
-    finally:
-        os.scandir = real_scandir
     with contextlib.redirect_stdout(io.StringIO()) as printed:
         assert decisions(os.path.join(root, 'excused'), [run_a, run_b], excuses) == 0
-    assert printed.getvalue().splitlines()[1] == 'gaps.tsv\t10', printed.getvalue()
-    # an output that cannot be made is refused, its OSError kept
+    assert printed.getvalue().splitlines() == ['decisions.tsv\t12', 'gaps.tsv\t11', 'excluded.tsv\t1', 'identities.tsv\t4'], \
+        printed.getvalue()
+
+    # cheapest first: the arguments' shape, then an existing output, refused before an excuse's run is resolved or any
+    # run listed; then every run and every excuse resolved, and a run given twice refused, before any run is listed
+    try:
+        os.scandir = counted_scandir
+        listed[:] = []
+        for args in ([out, run_a], [out, '--excuse', 'job', os.path.join(root, 'absent'), a_id, 'unread-job', run_a]):
+            try:
+                decisions_main(args)
+            except OutputExists as error:
+                assert error == OutputExists(out) and listed == [], (error, listed)
+            else:
+                raise AssertionError('an existing output must be refused')
+        try:
+            decided([run_a], [excused(Scope.JOB, os.path.join(root, 'absent'), a_id, 'no-process')])
+        except UnreadableRun as error:
+            assert error == UnreadableRun(os.path.join(root, 'absent')) and type(error.__cause__) is FileNotFoundError and \
+                listed == [], (error, listed)
+        else:
+            raise AssertionError('an excuse of no run must be refused')
+        os.symlink(run_a, os.path.join(root, 'link'))
+        for again in (os.path.join(root, 'run-a', '.'), os.path.join(root, 'link')):
+            try:
+                decided([run_a, again])
+            except DuplicateRun as error:
+                assert error == DuplicateRun(again) and listed == [], (error, listed)
+            else:
+                raise AssertionError(f'{again} is run a again')
+    finally:
+        os.scandir = real_scandir
+    # a path that is no directory is refused, its OSError kept; so is an output that cannot be made
+    for bad, cause in ((os.path.join(run_a, 'done'), NotADirectoryError), (os.path.join(root, 'absent'), FileNotFoundError)):
+        try:
+            decided([bad])
+        except UnreadableRun as error:
+            assert error == UnreadableRun(bad) and type(error.__cause__) is cause, (error, repr(error.__cause__))
+        else:
+            raise AssertionError(f'{bad} is no run directory')
     under_file = os.path.join(run_a, 'done', 'out')
     try:
         decisions(under_file, [run_b])
@@ -1983,29 +2082,14 @@ def decisions_selftest(root, write, suite, names):
     else:
         raise AssertionError('an output under a file must be refused')
 
-    # a run given twice, by any path to it, is refused; so is a path that is no directory, its OSError kept
-    os.symlink(run_a, os.path.join(root, 'link'))
-    for again in (os.path.join(root, 'run-a', '.'), os.path.join(root, 'link')):
-        try:
-            decided([run_a, again])
-        except DuplicateRun as error:
-            assert error == DuplicateRun(again), error
-        else:
-            raise AssertionError(f'{again} is run a again')
-    for bad, cause in ((os.path.join(run_a, 'done'), NotADirectoryError), (os.path.join(root, 'absent'), FileNotFoundError)):
-        try:
-            decided([bad])
-        except UnreadableRun as error:
-            assert error == UnreadableRun(bad) and type(error.__cause__) is cause, (error, repr(error.__cause__))
-        else:
-            raise AssertionError(f'{bad} is no run directory')
-
-    # the arguments, typed: an output, excuses of each scope, runs; a scope, process or why that is none refused, each
-    # parse's ValueError kept, and a shape that is no command's none
+    # the arguments, typed, reading nothing: an output, excuses of each scope, runs; a scope, process or why that is none
+    # refused, each parse's ValueError kept, and a shape that is no command's none (usage, exit 2)
     assert decisions_arguments(['o', '--excuse', 'process', via, a_id, 'jvm-2', 'no-file', run_a, run_b]) == (
-        'o', [run_a, run_b], [Excuse(run_a, a_id, ProcessName(jvm, '2'), None, Missing.NO_FILE)])
+        'o', [run_a, run_b], [Excuse(via, a_id, ProcessName(jvm, '2'), None, Missing.NO_FILE)])
     assert decisions_arguments(['o', '--excuse', 'job', via, 'e-unread', 'unread-job', '--excuse', 'case', via, a_id,
                                 'jvm-3', names[1], run_a]) == ('o', [run_a], excuses[:1] + excuses[4:5])
+    assert decisions_arguments(['o', '--excuse', 'job', os.path.join(root, 'absent'), a_id, 'no-process', run_a]) == (
+        'o', [run_a], [Excuse(os.path.join(root, 'absent'), a_id, None, None, Missing.NO_PROCESS)])
     for args, fields, cause in [(['--excuse', 'stage', via], ('stage',), ValueError),
                                 (['--excuse'], (), ValueError),
                                 (['--excuse', 'job', via, a_id, 'gone', run_a], ('job', via, a_id, 'gone'), ValueError),
@@ -2019,14 +2103,10 @@ def decisions_selftest(root, write, suite, names):
                 (cause is None or type(error.__cause__) is cause), (args, error, repr(error.__cause__))
         else:
             raise AssertionError(f'{args} names no excuse')
-    try:
-        excuse(Scope.JOB, [os.path.join(root, 'absent'), a_id, 'no-process'])
-    except UnreadableRun as error:
-        assert error == UnreadableRun(os.path.join(root, 'absent')) and type(error.__cause__) is FileNotFoundError, error
-    else:
-        raise AssertionError('an excuse of no run must be refused')
     assert decisions_arguments(['o']) is None and decisions_arguments(['o', '--excuse', 'job', via, a_id, 'no-process']) is None
-
+    with contextlib.redirect_stderr(io.StringIO()) as usage:
+        assert decisions_main(['o']) == 2
+    assert usage.getvalue() == __doc__.split('usage: ')[1], usage.getvalue()
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--selftest']:
@@ -2036,11 +2116,7 @@ if __name__ == '__main__':
         sys.exit(confirm(sys.argv[2]))
     if sys.argv[1:2] == ['--decisions']:
         try:
-            parsed = decisions_arguments(sys.argv[2:])
-            if parsed is None:
-                print(__doc__.split('usage: ')[1], end='', file=sys.stderr)
-                sys.exit(2)
-            sys.exit(decisions(*parsed))
+            sys.exit(decisions_main(sys.argv[2:]))
         except CampaignError as error:
             print(f'refused: {error!r}', file=sys.stderr)
             sys.exit(2)
