@@ -1110,8 +1110,8 @@ func (c *ZkVectorsCodec) IsNil() bool { return c == nil }
 // ZkWord is `zk-word` (shared/schemas/zk-vectors.cddl).
 //
 // A public input as a verifier takes it: a 32-byte big-endian word, its 64 hex digits, whatever its value (one not
-// below r is a row's InputNotInField). Its width is the schema's, so a consumer reads each input as a word, never as a
-// number of another width.
+// below r is refused as InputNotInField if verification reaches the inputs' range, zk.md section 2 step 4). Its width
+// is the schema's, so a consumer reads each input as a word, never as a number of another width.
 type ZkWord = string
 
 // EncodeZkWord is the canonical value of x, encoded at at.

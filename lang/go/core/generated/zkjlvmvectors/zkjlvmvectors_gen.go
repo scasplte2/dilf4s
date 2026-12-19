@@ -239,6 +239,38 @@ func (ZkJlvmOutcomeHexCodec) Decode(v core.Value) (ZkJlvmOutcomeHex, error) {
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *ZkJlvmOutcomeHexCodec) IsNil() bool { return c == nil }
 
+// ZkJlvmProgramVkey is `zk-jlvm-program-vkey` (shared/schemas/zk-jlvm-vectors.cddl).
+//
+// The guest's SP1 verifying-key hash, bytes32 (crypto.cddl `sp1-program-vkey`), as its 64 hex digits: its width is
+// the schema's, so every consumer reads the same 32 bytes.
+type ZkJlvmProgramVkey = string
+
+// EncodeZkJlvmProgramVkey is the canonical value of x, encoded at at.
+func EncodeZkJlvmProgramVkey(x ZkJlvmProgramVkey, at core.Encoding) (core.Value, error) {
+	return core.SizedMatching{Pattern: core.PatternHex, Lo: 64, Hi: core.Some(64)}.Encode(x, at)
+}
+
+// DecodeZkJlvmProgramVkey is the ZkJlvmProgramVkey of v.
+func DecodeZkJlvmProgramVkey(v core.Value) (ZkJlvmProgramVkey, error) {
+	return core.SizedMatching{Pattern: core.PatternHex, Lo: 64, Hi: core.Some(64)}.Decode(v)
+}
+
+// ZkJlvmProgramVkeyCodec is ZkJlvmProgramVkey's codec (EncodeZkJlvmProgramVkey, DecodeZkJlvmProgramVkey), as composites and entry points take it.
+type ZkJlvmProgramVkeyCodec struct{ core.NoMisuse }
+
+// Encode is EncodeZkJlvmProgramVkey.
+func (ZkJlvmProgramVkeyCodec) Encode(x ZkJlvmProgramVkey, at core.Encoding) (core.Value, error) {
+	return EncodeZkJlvmProgramVkey(x, at)
+}
+
+// Decode is DecodeZkJlvmProgramVkey.
+func (ZkJlvmProgramVkeyCodec) Decode(v core.Value) (ZkJlvmProgramVkey, error) {
+	return DecodeZkJlvmProgramVkey(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *ZkJlvmProgramVkeyCodec) IsNil() bool { return c == nil }
+
 // ZkJlvmResultHex is `zk-jlvm-result-hex` (shared/schemas/zk-jlvm-vectors.cddl).
 type ZkJlvmResultHex struct {
 	// Result is the `result` entry.
@@ -421,7 +453,7 @@ type ZkJlvmVectors struct {
 	Circuit string
 
 	// ProgramVKey is the `programVKey` entry.
-	ProgramVKey Hex
+	ProgramVKey ZkJlvmProgramVkey
 
 	// ElfSha256 is the `elfSha256` entry.
 	ElfSha256 Hex
@@ -452,7 +484,7 @@ func EncodeZkJlvmVectors(x ZkJlvmVectors, at core.Encoding) (core.Value, error) 
 	if err != nil {
 		return core.Value{}, err
 	}
-	f4, err := EncodeHex(x.ProgramVKey, inner)
+	f4, err := EncodeZkJlvmProgramVkey(x.ProgramVKey, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -487,7 +519,7 @@ func DecodeZkJlvmVectors(v core.Value) (ZkJlvmVectors, error) {
 	if err != nil {
 		return ZkJlvmVectors{}, err
 	}
-	f4, err := core.Required(f, "programVKey", HexCodec{})
+	f4, err := core.Required(f, "programVKey", ZkJlvmProgramVkeyCodec{})
 	if err != nil {
 		return ZkJlvmVectors{}, err
 	}

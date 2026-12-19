@@ -328,7 +328,7 @@ key is built): it runs none of the 17 rows and pins each by its exact name, in f
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `calls` (10): statements and public values; `programVKey`; the pinned Groth16 proof | gated, `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:155` (statements), `:384` (proof) | gated, `rs/jlvm/tests/zk_jlvm.rs:87`, `:301`, `:317`. Guest: the guest commits each call's native statement (`rs/zk/host/tests/jlvm_call.rs:41`), and its key and statements must equal the file (`:186`) | gated, `ts/jlvm/test/zk-jlvm.test.ts:94` (statements), `:230` (proof) |
+| `calls` (10): statements and public values; `programVKey`; the pinned Groth16 proof | gated, `lang/scala/jlvm/t/ZkJlvmVectorsSuite.scala:155` (statements), `:384` (proof) | gated, `rs/jlvm/tests/zk_jlvm.rs:87`, `:301`, `:343`. Guest: the guest commits each call's native statement (`rs/zk/host/tests/jlvm_call.rs:41`), and its key and statements must equal the file (`:186`) | gated, `ts/jlvm/test/zk-jlvm.test.ts:94` (statements), `:230` (proof) |
 
 ## 3. Capabilities by spec
 

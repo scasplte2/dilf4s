@@ -308,6 +308,32 @@ fn each_calls_program_read_from_its_canonical_form_has_the_statements_identity()
     }
 }
 
+/// The file's `programVKey` is SP1's bytes32 in the schema: a key of any other width does not decode, refused whole at
+/// `programVKey` by its length, before any reader takes it as a key.
+#[test]
+fn the_program_key_is_32_bytes_in_the_schema() {
+    use dilf4s_core::error::PathSegment;
+    let v = load();
+    let Value::Map(fields) = v.to_value().unwrap() else { panic!("the file is a map") };
+    for digits in [2u64, 62, 66] {
+        let key = Value::text("0".repeat(usize::try_from(digits).unwrap()));
+        let entries = fields
+            .clone()
+            .into_entries()
+            .into_iter()
+            .map(|(k, x)| if k == "programVKey" { (k, key.clone()) } else { (k, x) });
+        assert_eq!(
+            ZkJlvmVectors::from_value(&Value::map(entries).unwrap()),
+            Err(DecodeFailure {
+                path: vec![PathSegment::Key { key: Preview::of("programVKey") }],
+                reason: DecodeReason::TextLength { actual: digits, lower: 64, upper: Some(64) },
+            }),
+            "a key of {digits} hex digits"
+        );
+    }
+    assert_eq!(ZkJlvmVectors::from_value(&Value::Map(fields)), Ok(v), "the file as committed");
+}
+
 fn run(jlvm: &Jlvm<Native>, vkey: &str, public: &str, proof: &str) -> Result<Value, JlvmError> {
     let program = parse(&format!(r#"{{"groth16_verify": ["0x{vkey}", "0x{public}", "0x{proof}"]}}"#)).unwrap();
     jlvm.evaluate(&program, &Value::Null, &BTreeMap::new(), &Config::default()).result

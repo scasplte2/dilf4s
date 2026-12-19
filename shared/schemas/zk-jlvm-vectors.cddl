@@ -14,7 +14,7 @@ zk-jlvm-vectors = {
   "version": 5,
   "sp1": text,
   "circuit": text,
-  "programVKey": hex,
+  "programVKey": zk-jlvm-program-vkey,
   "elfSha256": hex,
   "calls": [* zk-jlvm-call],
 }
@@ -44,5 +44,9 @@ zk-jlvm-statement-hex = {
 zk-jlvm-outcome-hex = zk-jlvm-result-hex / zk.zk-jlvm-error
 
 zk-jlvm-result-hex = { "result": hex }
+
+; The guest's SP1 verifying-key hash, bytes32 (crypto.cddl `sp1-program-vkey`), as its 64 hex digits: its width is
+; the schema's, so every consumer reads the same 32 bytes.
+zk-jlvm-program-vkey = (text .size (64..64)) .regexp "([0-9a-f]{2})*"
 
 hex = text .regexp "([0-9a-f]{2})*"

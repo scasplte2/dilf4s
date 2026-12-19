@@ -316,10 +316,11 @@ a fixed order, the same in every implementation, in three stages:
    points, multiplication's point then scalar, each pair's G1 then G2 point) before any point is decoded, and Groth16
    makes the proof's own checks (its width, an identity among `A`, `B` and `C`, `A`'s coordinates) before the inputs'
    number, each input's width and its field membership (`zk.md` §1 and §2 Order). A Groth16 key a caller builds from
-   its points is checked before any proof or input is read: each point's width, in field order (`α`, `β`, `γ`, `δ`,
-   then each `IC` point), before any point is copied or decoded; then that `IC` is not empty; then each point in the
-   same order, decoded whole and then refused if it is the identity (`zk.md` §2, the paragraph after the proof's
-   order; `zk_v3.json`'s `groth16` rows). The JLVM's `sigma_verify` checks
+   its points is checked before any proof or input is read, in `zk.md` §2's key order (the paragraph after the
+   proof's order): each point's width, in field order (`α`, `β`, `γ`, `δ`, then each `IC` point); then that `IC` is
+   not empty; then each point in the same order, decoded whole and then refused if it is the identity
+   (`zk_v3.json`'s `groth16` rows). Rust's `VerifyingKey::from_slices` measures every width before it copies a point.
+   The JLVM's `sigma_verify` checks
    that its proof, then its message, is bytes before it decodes the proposition (`sigma.md` §3), so a proposition that
    does not decode is refused only once both are (`jlvm.md` §3; `jlvm_v5.json`'s `dilf4s refusal order` rows pin each
    pair). `cat` of text and `join` check every piece's kind and, for a number, its width before they render any piece,
@@ -666,8 +667,8 @@ pins it. It then gives the program and the data to the evaluation as the row doe
 (`programCbor`, `dataCbor`), and the evaluation charges and reads them in `jlvm.md` §7's order (`jlvm-vectors.cddl`). The rows are the reference's with the pure BN254 engine, as
 `zk_v3.json`'s are, but for 8 of its 17 `groth16` rows: the reference runs the other 9, and those 8, whose key holds a
 point of the wrong width or the identity, which its typed points cannot hold, take their refusals from the key order
-of `zk.md` §2 (`docs/guides/parity.md` lists both sets). The reference's production engine, gnark, gives every JLVM
-row but one, a pairing's off-curve G1 point,
+of `zk.md` §2 (the reference's `ZkVectorsSuite` pins both sets by name; `docs/guides/parity.md` gives the split).
+The reference's production engine, gnark, gives every JLVM row but one, a pairing's off-curve G1 point,
 which it refuses as zk `Backend` (status 4, 192 input bytes); the reference's suite and the Java binding's, which runs
 gnark, name that row and check gnark's refusal whole. The reference's `JlvmErrorCoverageSuite` checks every kind of
 the generated `JlvmErrorKind`, both kinds of site and every recorded cause family have a row, that a cause appears on

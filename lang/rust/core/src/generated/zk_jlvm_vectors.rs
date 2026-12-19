@@ -86,6 +86,15 @@ impl c::Model for ZkJlvmOutcomeHex {
     }
 }
 
+/// `zk-jlvm-program-vkey` (`shared/schemas/zk-jlvm-vectors.cddl`).
+///
+/// The guest's SP1 verifying-key hash, bytes32 (crypto.cddl `sp1-program-vkey`), as its 64 hex digits: its width is
+/// the schema's, so every consumer reads the same 32 bytes.
+pub type ZkJlvmProgramVkey = String;
+
+/// The codec of [`ZkJlvmProgramVkey`].
+pub const ZK_JLVM_PROGRAM_VKEY: c::SizedMatching = c::SizedMatching { pattern: c::TextPattern::Hex, lo: 64, hi: Some(64) };
+
 /// `zk-jlvm-result-hex` (`shared/schemas/zk-jlvm-vectors.cddl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZkJlvmResultHex {
@@ -166,7 +175,7 @@ pub struct ZkJlvmVectors {
     /// The `circuit` entry.
     pub circuit: String,
     /// The `programVKey` entry.
-    pub program_vkey: Hex,
+    pub program_vkey: ZkJlvmProgramVkey,
     /// The `elfSha256` entry.
     pub elf_sha256: Hex,
     /// The `calls` entry.
@@ -181,7 +190,7 @@ impl c::Model for ZkJlvmVectors {
             c::field("version", &c::LiteralInt(5), &(), inner)?,
             c::field("sp1", &c::Text, &self.sp1, inner)?,
             c::field("circuit", &c::Text, &self.circuit, inner)?,
-            c::field("programVKey", &HEX, &self.program_vkey, inner)?,
+            c::field("programVKey", &ZK_JLVM_PROGRAM_VKEY, &self.program_vkey, inner)?,
             c::field("elfSha256", &HEX, &self.elf_sha256, inner)?,
             c::field("calls", &c::VecOf { element: c::ModelOf::<ZkJlvmCall>::NEW, min: 0, max: None }, &self.calls, inner)?,
         ])
@@ -193,7 +202,7 @@ impl c::Model for ZkJlvmVectors {
         fields.required("version", &c::LiteralInt(5))?;
         let f2 = fields.required("sp1", &c::Text)?;
         let f3 = fields.required("circuit", &c::Text)?;
-        let f4 = fields.required("programVKey", &HEX)?;
+        let f4 = fields.required("programVKey", &ZK_JLVM_PROGRAM_VKEY)?;
         let f5 = fields.required("elfSha256", &HEX)?;
         let f6 = fields.required("calls", &c::VecOf { element: c::ModelOf::<ZkJlvmCall>::NEW, min: 0, max: None })?;
         Ok(Self { sp1: f2, circuit: f3, program_vkey: f4, elf_sha256: f5, calls: f6 })

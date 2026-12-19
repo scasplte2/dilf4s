@@ -559,6 +559,7 @@ func models() []modelCodec {
 		model("zk-jlvm-vectors:hex", zkjlvmvectors.DecodeHex, zkjlvmvectors.EncodeHex),
 		model("zk-jlvm-vectors:zk-jlvm-call", zkjlvmvectors.DecodeZkJlvmCall, zkjlvmvectors.EncodeZkJlvmCall),
 		model("zk-jlvm-vectors:zk-jlvm-outcome-hex", zkjlvmvectors.DecodeZkJlvmOutcomeHex, zkjlvmvectors.EncodeZkJlvmOutcomeHex),
+		model("zk-jlvm-vectors:zk-jlvm-program-vkey", zkjlvmvectors.DecodeZkJlvmProgramVkey, zkjlvmvectors.EncodeZkJlvmProgramVkey),
 		model("zk-jlvm-vectors:zk-jlvm-result-hex", zkjlvmvectors.DecodeZkJlvmResultHex, zkjlvmvectors.EncodeZkJlvmResultHex),
 		model("zk-jlvm-vectors:zk-jlvm-statement-hex", zkjlvmvectors.DecodeZkJlvmStatementHex, zkjlvmvectors.EncodeZkJlvmStatementHex),
 		model("zk-jlvm-vectors:zk-jlvm-vectors", zkjlvmvectors.DecodeZkJlvmVectors, zkjlvmvectors.EncodeZkJlvmVectors),

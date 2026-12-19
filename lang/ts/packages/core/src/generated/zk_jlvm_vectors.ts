@@ -38,6 +38,16 @@ export const ZkJlvmOutcomeHex: c.Codec<ZkJlvmOutcomeHex> = c.union<ZkJlvmOutcome
   c.alternative(c.defer(() => zkJlvm.ZkJlvmError), [["error"], ["cause", "error", "op"]], [["error"], ["cause", "error", "op"]]),
 ], []);
 
+/**
+ * `zk-jlvm-program-vkey` (`shared/schemas/zk-jlvm-vectors.cddl`).
+ *
+ * The guest's SP1 verifying-key hash, bytes32 (crypto.cddl `sp1-program-vkey`), as its 64 hex digits: its width is
+ * the schema's, so every consumer reads the same 32 bytes.
+ */
+export type ZkJlvmProgramVkey = string;
+
+export const ZkJlvmProgramVkey: c.Codec<ZkJlvmProgramVkey> = c.sizedMatching("([0-9a-f]{2})*", 64, 64);
+
 /** `zk-jlvm-result-hex` (`shared/schemas/zk-jlvm-vectors.cddl`). */
 export interface ZkJlvmResultHex {
   readonly result: Hex;
@@ -76,7 +86,7 @@ export interface ZkJlvmVectors {
   readonly version: 5n;
   readonly sp1: string;
   readonly circuit: string;
-  readonly programVKey: Hex;
+  readonly programVKey: ZkJlvmProgramVkey;
   readonly elfSha256: Hex;
   readonly calls: readonly ZkJlvmCall[];
 }
@@ -86,7 +96,7 @@ export const ZkJlvmVectors: c.Codec<ZkJlvmVectors> = c.record<ZkJlvmVectors>({
   version: c.required("version", c.literalInt(5n)),
   sp1: c.required("sp1", c.text),
   circuit: c.required("circuit", c.text),
-  programVKey: c.required("programVKey", c.defer(() => Hex)),
+  programVKey: c.required("programVKey", c.defer(() => ZkJlvmProgramVkey)),
   elfSha256: c.required("elfSha256", c.defer(() => Hex)),
   calls: c.required("calls", c.vector(c.defer(() => ZkJlvmCall), 0, null)),
 });

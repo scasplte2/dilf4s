@@ -6,7 +6,7 @@
  * by the proofs package's verifier and through the JLVM's `groth16_verify`, and claims nothing else (other public
  * values, another key).
  */
-import { cbor, models, Preview, Value } from "@kd5ujc/dilf4s-core";
+import { cbor, json, models, Preview, Value } from "@kd5ujc/dilf4s-core";
 import { zk } from "@kd5ujc/dilf4s-proofs";
 import { describe, expect, it } from "vitest";
 
@@ -240,5 +240,20 @@ describe("zk_jlvm_v5.json", { timeout: 120_000 }, () => {
       key[31] = (key[31] ?? 0) ^ 1;
       expect(run(hex(key), c.publicValues, proof), `${c.name}: not under another key`).toBe(FALSE);
     }
+  });
+
+  it("the program key is SP1's 32 bytes in the schema: any other width is refused at programVKey, by its length", () => {
+    const { ZkJlvmVectors } = models.zkJlvmVectors;
+    const text = expectOk(json.renderWithin(expectOk(ZkJlvmVectors.encode(file), "the file"), json.MAX_RENDER_BYTES), "renders");
+    const committed = `"programVKey":"${file.programVKey}"`;
+    expect(text).toContain(committed);
+    for (const digits of [2, 62, 66]) {
+      const changed = expectOk(json.parse(text.replace(committed, `"programVKey":"${"0".repeat(digits)}"`)), "canonical JSON");
+      expect(ZkJlvmVectors.decode(changed), `${String(digits)} hex digits`).toEqual({
+        ok: false,
+        error: { path: [{ kind: "Key", key: Preview.of("programVKey") }], reason: { kind: "TextLength", actual: digits, lower: 64, upper: 64 } },
+      });
+    }
+    expect(ZkJlvmVectors.decode(expectOk(json.parse(text), "canonical JSON"))).toEqual({ ok: true, value: file });
   });
 });
