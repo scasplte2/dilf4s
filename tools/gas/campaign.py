@@ -229,7 +229,6 @@ class Job:
     statuses: dict  # Label -> (exit status, seconds)
     steal: float  # the largest share of the pinned CPU's time stolen during a process, or NaN
     snapshots: frozenset  # processes with both /proc/stat snapshots of the pinned CPU
-    commit: object = None  # the commit its bundle was built from (environment.txt's first line), or None
 
 
 def read(job_dir, name):
@@ -363,19 +362,23 @@ def recorded(job_dir, planned=None, parsed=None):
     return Recorded(job_id, mode, backend, shape, heap, rounds, processes, pricing)
 
 
-def job(job_dir, planned=None, spec=None):
+def job(job_dir, planned=None, spec=None, commit=None):
     """A job directory's record; with a plan, its job.json must match its planned entry exactly. `spec` is its job.json
-    as `recorded` has read it, which is then not read again."""
+    as `recorded` has read it, which is then not read again. With a `commit` (its hosted run's), its bundle must have
+    been built from it (environment.txt's first line, as job.sh writes it: `OtherCommit`), checked before any other
+    record is read."""
     name = os.path.basename(job_dir)
     r = recorded(job_dir, planned) if spec is None else spec
     environment = read(job_dir, 'environment.txt')
+    built = re.match(r'commit ([0-9a-f]{40})\n', environment)
+    if commit is not None and (built and built.group(1)) != commit:
+        raise OtherCommit(name, built and built.group(1), commit)
     pinned = re.search(r' cpu=(\d+)', environment)
     if not pinned:
         raise MalformedRecord(name, 'environment.txt', 2)
-    built = re.match(r'commit ([0-9a-f]{40})\n', environment)
     return Job(job_dir, r.id, r.mode, r.backend, r.shape, r.heap, r.rounds, r.processes, r.pricing,
                read(job_dir, 'cpu-model').strip(), read(job_dir, 'libc').strip(), statuses(job_dir, r.backend),
-               *steal(job_dir, f'cpu{pinned.group(1)}'), built and built.group(1))
+               *steal(job_dir, f'cpu{pinned.group(1)}'))
 
 
 def collections(job_dir, name):
@@ -1171,8 +1174,8 @@ def resolved_run(path):
     """A run directory's path, resolved, and its device and inode, which identify it whatever the path; refused
     (`UnreadableRun`, its OSError kept) when it cannot be resolved or is no directory, before any run is listed."""
     try:
+        status = os.stat(path)  # as given: realpath reads an empty path as the working directory
         resolved = os.path.realpath(path, strict=True)
-        status = os.stat(resolved)
     except OSError as error:
         raise UnreadableRun(path) from error
     if not stat.S_ISDIR(status.st_mode):
@@ -1439,9 +1442,7 @@ def run_decisions(run, jobs, run_provenance):
             gaps.append(Gap(run.path, name, spec.id, None, None, Missing.DUPLICATE_JOB))
             continue
         try:
-            j = job(d, spec=spec)
-            if run_provenance.hosting == Hosting.HOSTED and j.commit != run_provenance.commit:
-                raise OtherCommit(name, j.commit, run_provenance.commit)
+            j = job(d, spec=spec, commit=run_provenance.commit)
         except CampaignError as error:
             gaps.append(Gap(run.path, name, spec.id, None, None, Missing.UNREAD_JOB, detached(error)))
             continue
@@ -1541,14 +1542,12 @@ def gap_cells(g, standing):
                       g.cause, standing])
 
 
-def decisions(out, paths, excuses=()):
-    """`--decisions`: the tables (`decided`) written to `out`, a directory it creates, and each table's row count and
-    every open gap printed; 1 when a gap is open, else 0. An existing `out`, or one whose nearest existing ancestor is
-    no directory, is refused before any run is read."""
-    if os.path.lexists(out):
-        raise OutputExists(out)
-    # each of its ancestors as given, unnormalised, in the order the filesystem traverses them (`a/file/../b` passes
-    # through `a/file`), up to the first that does not exist
+def created(out):
+    """The directory `--decisions` makes for `out`: its path resolved (`os.path.realpath`, which follows each existing
+    link and drops each `..` with the component before it, as making the missing ones and traversing them would), so
+    `new/../old/.` is `old`. Refused when that exists (`OutputExists`), or when an ancestor of `out` as given, in the
+    order the filesystem traverses them up to the first that does not exist, is no directory (`a/file/../b` passes
+    through `a/file`: `UnwritableOutput`)."""
     parts = out.split(os.sep)
     for i in range(1, len(parts)):
         above = os.sep.join(parts[:i]) or os.sep
@@ -1556,13 +1555,24 @@ def decisions(out, paths, excuses=()):
             break
         if not os.path.isdir(above):
             raise UnwritableOutput(out) from NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), above)
+    target = os.path.realpath(out)
+    if os.path.lexists(out) or os.path.lexists(target):
+        raise OutputExists(out)
+    return target
+
+
+def decisions(out, paths, excuses=()):
+    """`--decisions`: the tables (`decided`) written to `out`, a directory it creates, and each table's row count and
+    every open gap printed; 1 when a gap is open, else 0. An existing `out` (`created`), or one whose path passes
+    through a file, is refused before any run is read."""
+    target = created(out)
     d = decided(paths, excuses)
     tables = (('decisions.tsv', DECISIONS, d.rows), ('gaps.tsv', GAPS, [gap_cells(g, s) for g, s in d.gaps]),
               ('excluded.tsv', EXCLUSIONS, d.excluded), ('identities.tsv', IDENTITIES, d.identities))
     try:
-        os.makedirs(out)
+        os.makedirs(target)  # its last component made here, or refused when it exists
         for name, header, rows in tables:
-            with open(os.path.join(out, name), 'w', encoding='utf-8', newline='') as f:
+            with open(os.path.join(target, name), 'w', encoding='utf-8', newline='') as f:
                 line(header, f)
                 for r in rows:
                     line(row_cells(r), f)
@@ -2450,6 +2460,14 @@ def decisions_selftest(root, write, suite, names):
             raise AssertionError('an excuse of a run not given names no gap')
         finally:
             builtins.open = real_open
+        for given in ([''], [run_a]):
+            try:
+                decided(given, [excused(Scope.JOB, '', a_id, 'no-process')] if given == [run_a] else [])
+            except UnreadableRun as error:
+                assert error == UnreadableRun('') and type(error.__cause__) is FileNotFoundError and listed == [], \
+                    (error, repr(error.__cause__), listed)
+            else:
+                raise AssertionError('an empty path is no run')
         os.symlink(run_a, os.path.join(root, 'link'))
         for again in (os.path.join(root, 'run-a', '.'), os.path.join(root, 'link')):
             try:
@@ -2577,6 +2595,26 @@ def decisions_selftest(root, write, suite, names):
             error.__cause__.filename == os.path.join(run_a, 'done'), repr(error.__cause__)
     else:
         raise AssertionError('an output through a file must be refused')
+    # so is one that makes a directory only to leave it (`new/../old/.`), when what it resolves to exists: an earlier
+    # table there is kept, and no run is read
+    earlier = os.path.join(root, 'earlier')
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert decisions(earlier, [run_b]) == 0
+    kept = {name: open(os.path.join(earlier, name), 'rb').read() for name in sorted(os.listdir(earlier))}
+    assert sorted(kept) == ['decisions.tsv', 'excluded.tsv', 'gaps.tsv', 'identities.tsv'], kept
+    back = os.path.join(root, 'new', '..', 'earlier', '.')
+    try:
+        decisions(back, [os.path.join(root, 'absent')])
+    except OutputExists as error:
+        assert error == OutputExists(back), error
+    else:
+        raise AssertionError('an output that resolves to an existing directory must be refused')
+    assert {name: open(os.path.join(earlier, name), 'rb').read() for name in sorted(os.listdir(earlier))} == kept
+    assert not os.path.lexists(os.path.join(root, 'new'))
+    # one that resolves to a fresh directory is made there alone
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert decisions(os.path.join(root, 'new', '..', 'later'), [run_b]) == 0
+    assert sorted(os.listdir(os.path.join(root, 'later'))) == sorted(kept) and not os.path.lexists(os.path.join(root, 'new'))
     # an output whose ancestors are missing directories is made, with them
     with contextlib.redirect_stdout(io.StringIO()):
         assert decisions(os.path.join(root, 'made', 'deeper', 'out'), [run_b]) == 0
@@ -2699,7 +2737,17 @@ def decisions_selftest(root, write, suite, names):
     both = plan.matrix(json.loads(two_suites))
     assert [p['id'] for p in both] == ['001-measure-jvm-suite-map-bound-h4-j1', '002-measure-jvm-suite-bindings-h4-j1'], both
     h5 = hosted(os.path.join(root, 'hosted-5'), 505, [(both[0], 1)], two_suites)
-    other = decided([h4, h5])
+    os.remove(os.path.join(h4, f"gas-{planned[0]['id']}", 'status.tsv'))  # its commit is refused before it is missed
+    listed[:], opened[:] = [], []
+    os.scandir, builtins.open = counted_scandir, counted_open
+    try:
+        other = decided([h4, h5])
+    finally:
+        os.scandir, builtins.open = real_scandir, real_open
+    # each of run 404's jobs' run record, then plan, then job.json, then environment.txt, and no record after it
+    assert [f for f in opened if f.startswith(h4 + os.sep)] == [
+        os.path.join(h4, f"gas-{p['id']}", f) for f in ('run.tsv', 'plan.json', 'job.json', 'environment.txt')
+        for p in planned[:2]], opened
     assert len(other.rows) == len(names) and {r[0] for r in other.rows} == {h5}, other.rows
     assert other.gaps == [(Gap(h4, f"gas-{planned[0]['id']}", planned[0]['id'], None, None, Missing.UNREAD_JOB,
                                OtherCommit(f"gas-{planned[0]['id']}", 'f' * 40, commit)), Standing.OPEN),
