@@ -1543,22 +1543,26 @@ def gap_cells(g, standing):
 
 
 def created(out):
-    """The directory `--decisions` makes for `out`: its path resolved (`os.path.realpath`, which follows each existing
-    link and drops each `..` with the component before it, as making the missing ones and traversing them would), so
-    `new/../old/.` is `old`. Refused when that exists (`OutputExists`), or when an ancestor of `out` as given, in the
-    order the filesystem traverses them up to the first that does not exist, is no directory (`a/file/../b` passes
-    through `a/file`: `UnwritableOutput`)."""
-    parts = out.split(os.sep)
-    for i in range(1, len(parts)):
-        above = os.sep.join(parts[:i]) or os.sep
-        if not os.path.lexists(above):
-            break
-        if not os.path.isdir(above):
-            raise UnwritableOutput(out) from NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), above)
-    target = os.path.realpath(out)
-    if os.path.lexists(out) or os.path.lexists(target):
+    """The directory `--decisions` makes for `out`, resolved: its path walked component by component, in the order the
+    filesystem traverses them, as making each missing one would leave it (an existing one followed through its links, a
+    missing one made, `..` its parent's), so `new/../old/.` is `old`. Refused when a component the walk passes through
+    is no directory (`a/file/../b` passes through `a/file`, and `new/../a/file/../b` too: `UnwritableOutput`), or when
+    what it resolves to exists (`OutputExists`)."""
+    current = os.sep if os.path.isabs(out) else os.path.realpath(os.curdir)
+    parts = [c for c in out.split(os.sep) if c not in ('', os.curdir)]
+    for i, c in enumerate(parts):
+        step = os.path.dirname(current) if c == os.pardir else os.path.join(current, c)
+        if c == os.pardir or not os.path.lexists(step):
+            current = step
+        elif os.path.isdir(step):
+            current = os.path.realpath(step)
+        elif i == len(parts) - 1:
+            raise OutputExists(out)
+        else:
+            raise UnwritableOutput(out) from NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), step)
+    if os.path.lexists(current):
         raise OutputExists(out)
-    return target
+    return current
 
 
 def decisions(out, paths, excuses=()):
@@ -2595,6 +2599,16 @@ def decisions_selftest(root, write, suite, names):
             error.__cause__.filename == os.path.join(run_a, 'done'), repr(error.__cause__)
     else:
         raise AssertionError('an output through a file must be refused')
+    # and one that passes through a file after a directory it would make and leave (`new/../done/../prices`)
+    beyond = os.path.join(root, 'new', '..', 'run-a', 'done', '..', 'prices')
+    try:
+        decisions(beyond, [os.path.join(root, 'absent')])
+    except UnwritableOutput as error:
+        assert error == UnwritableOutput(beyond) and type(error.__cause__) is NotADirectoryError and \
+            error.__cause__.filename == os.path.join(run_a, 'done'), repr(error.__cause__)
+    else:
+        raise AssertionError('an output through a file must be refused, wherever the file is')
+    assert not os.path.lexists(os.path.join(root, 'new')) and not os.path.lexists(os.path.join(run_a, 'prices'))
     # so is one that makes a directory only to leave it (`new/../old/.`), when what it resolves to exists: an earlier
     # table there is kept, and no run is read
     earlier = os.path.join(root, 'earlier')
@@ -2611,6 +2625,32 @@ def decisions_selftest(root, write, suite, names):
         raise AssertionError('an output that resolves to an existing directory must be refused')
     assert {name: open(os.path.join(earlier, name), 'rb').read() for name in sorted(os.listdir(earlier))} == kept
     assert not os.path.lexists(os.path.join(root, 'new'))
+    # a file or a dangling link at the output exists too
+    os.symlink(os.path.join(root, 'nowhere'), os.path.join(root, 'dangling'))
+    for there in (os.path.join(run_a, 'done'), os.path.join(root, 'dangling')):
+        try:
+            decisions(there, [os.path.join(root, 'absent')])
+        except OutputExists as error:
+            assert error == OutputExists(there), error
+        else:
+            raise AssertionError(f'{there} exists')
+    # `..` after a link is its target's parent, as the filesystem traverses it
+    os.makedirs(os.path.join(root, 'scratch', 'inner'))
+    os.symlink(os.path.join(root, 'scratch', 'inner'), os.path.join(root, 'into'))
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert decisions(os.path.join(root, 'into', '..', 'made'), [run_b]) == 0
+    assert sorted(os.listdir(os.path.join(root, 'scratch', 'made'))) == sorted(kept) and \
+        not os.path.lexists(os.path.join(root, 'made'))
+    # a relative output is walked from the working directory
+    with contextlib.chdir(root), contextlib.redirect_stdout(io.StringIO()):
+        assert decisions(os.path.join('relative', 'out'), [run_b]) == 0
+        try:
+            decisions(os.path.join('fresh', '..', 'earlier'), [os.path.join(root, 'absent')])
+        except OutputExists as error:
+            assert error == OutputExists(os.path.join('fresh', '..', 'earlier')), error
+        else:
+            raise AssertionError('a relative output that resolves to an existing directory must be refused')
+    assert sorted(os.listdir(os.path.join(root, 'relative', 'out'))) == sorted(kept)
     # one that resolves to a fresh directory is made there alone
     with contextlib.redirect_stdout(io.StringIO()):
         assert decisions(os.path.join(root, 'new', '..', 'later'), [run_b]) == 0
