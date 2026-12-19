@@ -1499,13 +1499,15 @@ class Decided:
 def decided(paths, excuses=(), out=None):
     """Every run's decision rows, gaps, exclusions and the identities of each name with more than one, cheapest check
     first. Every run is resolved, and a run given twice, by any path, refused (`DuplicateRun`), as is an output (`out`,
-    resolved) inside one (`OutputInRun`); each excuse's run is
+    resolved) inside one, by any path (`OutputInRun`: a run's device and inode among the output's `ancestors`); each
+    excuse's run is
     resolved (`resolved_excuse`), and an excuse of no run given refused (`UnusedExcuses`); each run is listed, once,
     and a job directory two runs' entries (or two of one's) hold, by any link, refused (`ReusedJob`), as is an output
     inside a job directory a run holds, by any link (`OutputInJob`); every run's
     jobs are listed (`job_listings`), and a process file two listed jobs hold, by any link, refused
     (`ReusedProcess`); each run's provenance is read from its jobs' run.tsv and plan.json (`provenance`), and two
-    run directories of one hosted run refused (`RepeatedRun`); only then is any job.json read (`run_jobs`, against a
+    run directories of one hosted run refused (`RepeatedRun`) as soon as the second's provenance is read, before any
+    later run's; only then is any job.json read (`run_jobs`, against a
     hosted run's plan), and any other record. Every gap is open but those an excuse names, and an excuse that names
     none is refused (`UnusedExcuses`)."""
     named, keys = [], set()
@@ -1515,8 +1517,9 @@ def decided(paths, excuses=(), out=None):
             raise DuplicateRun(path)
         keys.add(key)
         named.append((path, resolved, key))
-    for path, resolved, _ in named:
-        if out is not None and (out == resolved or out.startswith(resolved + os.sep)):
+    within = frozenset() if out is None else ancestors(out)
+    for path, _, key in named:
+        if key in within:
             raise OutputInRun(out, path)
     excuses = [resolved_excuse(e) for e in excuses]
     given = {resolved for _, resolved, _ in named}
@@ -1531,11 +1534,9 @@ def decided(paths, excuses=(), out=None):
             if key in held:
                 raise ReusedJob(d, held[key])
             held[key] = d
-    if out is not None:
-        within = ancestors(out)
-        inside = next((d for key, d in held.items() if key in within), None)
-        if inside is not None:
-            raise OutputInJob(out, inside)
+    inside = next((d for key, d in held.items() if key in within), None)
+    if inside is not None:
+        raise OutputInJob(out, inside)
     listings = [job_listings(run) for run in runs]
     timed = {}
     for listed in listings:
@@ -1544,13 +1545,14 @@ def decided(paths, excuses=(), out=None):
                 if key in timed:
                     raise ReusedProcess(os.path.join(d, name), timed[key])
                 timed[key] = os.path.join(d, name)
-    provenances = [provenance(run, listed) for run, listed in zip(runs, listings)]
-    hosted = {}
-    for run, run_provenance in zip(runs, provenances):
+    provenances, hosted = [], {}
+    for run, listed in zip(runs, listings):  # a repeated run refused before any later run's records are read
+        run_provenance = provenance(run, listed)
         if run_provenance.hosting == Hosting.HOSTED:
             if run_provenance.run in hosted:
                 raise RepeatedRun(run_provenance.run, hosted[run_provenance.run], run.path)
             hosted[run_provenance.run] = run.path
+        provenances.append(run_provenance)
     found = [run_jobs(listed, run_provenance) for listed, run_provenance in zip(listings, provenances)]
     rows, gaps, excluded, seen = [], [], [], []
     for run, jobs, run_provenance in zip(runs, found, provenances):
@@ -2708,6 +2710,26 @@ def decisions_selftest(root, write, suite, names):
             os.scandir, builtins.open = real_scandir, real_open
     assert not os.path.lexists(os.path.join(run_a, 'b-indicative', 'table')) and \
         not os.path.lexists(os.path.join(run_a, 'b-indicative', 'deeper'))
+    # and one inside a run reached by a path no link resolves, as through a bind mount (here `twin`, whose status is run
+    # b's): matched by device and inode, before any run is listed
+    twin = os.path.join(root, 'twin')
+    os.mkdir(twin)
+    real_stat = os.stat
+
+    def bound_stat(path, *args, **kwargs):
+        return real_stat(run_b if os.fspath(path) == twin else path, *args, **kwargs)
+    listed[:], opened[:] = [], []
+    os.scandir, builtins.open, os.stat = counted_scandir, counted_open, bound_stat
+    try:
+        decisions(os.path.join(twin, 'table'), [run_a, run_b])
+    except OutputInRun as error:
+        assert error == OutputInRun(os.path.join(twin, 'table'), run_b) and listed == [] and opened == [], \
+            (error, listed, opened)
+    else:
+        raise AssertionError('twin is run b, mounted again')
+    finally:
+        os.scandir, builtins.open, os.stat = real_scandir, real_open, real_stat
+    assert not os.path.lexists(os.path.join(twin, 'table'))
     # a trailing `/` or `/.` asks for a directory, so a file there is passed through, not an existing output
     for trailing in (os.path.join(run_a, 'done', ''), os.path.join(run_a, 'done', '.')):
         try:
@@ -2990,7 +3012,10 @@ def decisions_selftest(root, write, suite, names):
             ([bad_record], UnreadableRunRecord(bad_record, a_dir), MalformedRecord(a_dir, 'run.tsv', 2),
              [os.path.join(bad_record, a_dir, 'run.tsv')]),
             ([masked], MixedRun(masked, RunField.RUN, a_dir, b_dir), None, reads(masked, 'run.tsv')),
-            ([h1, again], RepeatedRun(101, h1, again), None, reads(h1, 'run.tsv', 'plan.json') + reads(again, 'run.tsv', 'plan.json'))]:
+            ([h1, again], RepeatedRun(101, h1, again), None, reads(h1, 'run.tsv', 'plan.json') + reads(again, 'run.tsv', 'plan.json')),
+            # a later run with no plan is never read: the repeated run is refused first
+            ([h1, again, no_plan], RepeatedRun(101, h1, again), None,
+             reads(h1, 'run.tsv', 'plan.json') + reads(again, 'run.tsv', 'plan.json'))]:
         opened[:] = []
         try:
             builtins.open = counted_open
