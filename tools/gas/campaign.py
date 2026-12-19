@@ -632,8 +632,25 @@ def confirm(job_dir):
     its cases, else 1, with each process that does not and why. An indicative job's cases with no accepted round are
     listed as excused, and confirm it all the same; its missing and refused files do not. The cases its shape excludes
     are listed as excused, each with its reason (`shapes.Unmeasurable`): its process files hold none of them, since a
-    file with any is refused (`Unconfirmed.CASES`)."""
-    j = job(job_dir)
+    file with any is refused (`Unconfirmed.CASES`). A job whose records it cannot read is refused, on one line with its
+    typed reason, as every other line is written (`line`)."""
+    try:
+        j = job(job_dir)
+        problems, excused = findings(j)
+    except (CampaignError, ratios.AnalysisError) as error:
+        line((job_dir, error))
+        return 1
+    for fields in problems:
+        line(fields)
+    for fields in excused:
+        line(fields + (Excused.INDICATIVE,))
+    for e, why in j.shape.excluded():
+        line((j.path, e.case.name, why, Excused.EXCLUDED))
+    return 1 if problems or j.processes < 1 else 0
+
+
+def findings(j):
+    """A job's planned processes that are not priced, with why, and those its pricing excuses (`confirm`)."""
     problems, excused = [], []
     for i in range(1, j.processes + 1):
         path = os.path.join(j.path, f'{j.backend.value}-{i}.tsv')
@@ -650,13 +667,7 @@ def confirm(job_dir):
                     problems += unpriced
                 case plan.Pricing.INDICATIVE:
                     excused += unpriced
-    for fields in problems:
-        line(fields)
-    for fields in excused:
-        line(fields + (Excused.INDICATIVE,))
-    for e, why in j.shape.excluded():
-        line((j.path, e.case.name, why, Excused.EXCLUDED))
-    return 1 if problems or j.processes < 1 else 0
+    return problems, excused
 
 
 def selftest():
@@ -893,9 +904,12 @@ def selftest():
             assert got == (None if reason is None else NotConfirmed(os.path.join(j.path, 'jvm-1.tsv'), reason)), (name, got)
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             assert confirm(s.path) == 0
-            # one case without an accepted round leaves the job unconfirmed, naming that case
+        assert printed.getvalue() == '', printed.getvalue()
+        # one case without an accepted round leaves the job unconfirmed, naming that case, and nothing else
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
             assert confirm(suite_job('suite-unpriced', suite_text(broken=(1,))).path) == 1
-        assert printed.getvalue().endswith(f'jvm-1.tsv\t{names[1]}\tno-accepted-round\n'), printed.getvalue()
+        assert printed.getvalue() == f'{os.path.join(root, "suite-unpriced", "jvm-1.tsv")}\t{names[1]}\tno-accepted-round\n', \
+            printed.getvalue()
         # an indicative job excuses that case, and lists it; it does not excuse a planned process with no file
         loose = dict(suite, pricing='indicative')
         with contextlib.redirect_stdout(io.StringIO()) as printed:
@@ -986,15 +1000,28 @@ def selftest():
                 raise AssertionError(f'{name}: a pricing other than the planned one must be refused')
         assert job(unrecorded, {suite['id']: dict(suite, pricing='required')}).pricing == plan.Pricing.REQUIRED
         assert job(unrecorded, {suite['id']: suite}).pricing == plan.Pricing.REQUIRED
-        # with no plan to compare (--confirm), a pricing it does not name is refused, its cause kept
+        # with no plan to compare (--confirm), a pricing it does not name is refused, its cause kept, and confirm prints
+        # that refusal as its one line
         alone = written('suite-unknown-alone', dict(suite, pricing='optional'))
         try:
-            confirm(alone)
+            job(alone)
         except MalformedRecord as error:
             assert error == MalformedRecord('suite-unknown-alone', 'job.json', 1), error
             assert isinstance(error.__cause__, ValueError), repr(error.__cause__)
         else:
             raise AssertionError('an unknown pricing must be refused without a plan')
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            assert confirm(alone) == 1
+        assert printed.getvalue() == f'{alone}\tMalformedRecord(job=suite-unknown-alone, record=job.json, line=1)\n', \
+            printed.getvalue()
+        # a job whose name holds a double quote, without its record: one line, each quoted cell's quotes doubled
+        quoted = os.path.join(root, 'odd"job')
+        os.makedirs(quoted)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            assert confirm(quoted) == 1
+        assert printed.getvalue() == \
+            '"' + root.replace('"', '""') + '/odd""job"\t"MissingRecord(job=odd""job, record=job.json)"\n', \
+            printed.getvalue()
         # a measuring job whose check exhausts the heap is a capacity result, and its process is never priced
         for d in os.listdir(root):
             shutil.rmtree(os.path.join(root, d))
@@ -1016,10 +1043,7 @@ if __name__ == '__main__':
         selftest()
         sys.exit()
     if sys.argv[1:2] == ['--confirm'] and len(sys.argv) == 3:
-        try:
-            sys.exit(confirm(sys.argv[2]))
-        except (CampaignError, ratios.AnalysisError) as error:
-            sys.exit(f'refused: {error!r}')
+        sys.exit(confirm(sys.argv[2]))
     admitted, args = ratios.admissions(sys.argv[1:])
     if not args:
         sys.exit('usage: campaign.py [--gross-1] [--gross-2] [--gross-3] <directory> [campaign.json] | --confirm <job> '

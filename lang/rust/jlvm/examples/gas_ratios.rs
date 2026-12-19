@@ -734,7 +734,7 @@ fn measure(b: &Bench, cases: &[Case], rounds: usize, filter: &str) -> Result<(),
         .collect();
     println!("# backend Rust; {} cases; {rounds} rounds; probe {PROBE_STEPS} steps", chosen.len());
     println!(
-        "# protocol {PROTOCOL}; target {TARGET:.0} ns; warm-up of a probe and an anchor occurrence per step, in windows of {WARM_UP_WINDOW}, for at least {WARM_UP_FLOOR} windows and until the median probe of the last {WARM_UP_WINDOWS} windows is within {WARM_UP_PERCENT}% of the {WARM_UP_WINDOWS} before, in a window ending by {:.0} s; {CLEAN_BATCHES} clean baselines per unit after {PROBE_WARMUP} probes before each case's rounds; program, baseline, baseline per occurrence; settle {SETTLE_BYTES}-byte allocation after every batch",
+        "# protocol {PROTOCOL}; target {TARGET:.0} ns; warm-up of a probe and an anchor occurrence per step, in windows of {WARM_UP_WINDOW}, settled after at least {WARM_UP_FLOOR} windows once the median probe of the last {WARM_UP_WINDOWS} windows is within {WARM_UP_PERCENT}% of the {WARM_UP_WINDOWS} before, in a window ending by {:.0} s, else capped, the cap checked as each window ends from the first; {CLEAN_BATCHES} clean baselines per unit after {PROBE_WARMUP} probes before each case's rounds; program, baseline, baseline per occurrence; settle {SETTLE_BYTES}-byte allocation after every batch",
         WARM_UP_CAP as f64 / 1e9
     );
     let (anchor_gas, reference_gas) = (b.charged(anchor)?, b.charged(reference)?);

@@ -639,10 +639,11 @@ def warm_up_prefixes():
 
 
 def warm_up_positive(settling, windows):
-    """The fewest of a warm-up's `windows` windows whose level is positive: every stability check from the floor on,
-    before its last window, failed (or it would have settled there; `warm_up_next`); a settled one's last 4 windows and
-    the 4 before have a positive level, two of each four; a capped one's last min(4, windows) have its level, half of
-    them rounded up. Exact over which windows are positive, whatever their levels (`warm_up_prefixes`)."""
+    """The fewest of a warm-up's `windows` windows whose level is positive, by whether its last window's is (1) or not
+    (0): every stability check from the floor on, before its last window, failed (or it would have settled there;
+    `warm_up_next`); a settled one's last 4 windows and the 4 before have a positive level, two of each four; a capped
+    one's last min(4, windows) have its level, half of them rounded up. Exact over which windows are positive, whatever
+    their levels (`warm_up_prefixes`)."""
     states, i, period, step = warm_up_prefixes()
     before = windows - 1  # its last window's check ended it: none of the others did
     repeats = max(0, -(-(before - i) // period))
@@ -655,41 +656,48 @@ def warm_up_positive(settling, windows):
                     (state >> WARM_UP_WINDOWS).bit_count() >= WARM_UP_HEAVY
             case Settling.CAPPED:
                 return (state & ((1 << last) - 1)).bit_count() >= last - last // 2
-    return min(c for state, c in warm_up_next(states[before - repeats * period], False).items() if ended(state)) + \
-        repeats * step
+    fewest = {}
+    for state, count in warm_up_next(states[before - repeats * period], False).items():
+        if ended(state):
+            fewest[state & 1] = min(fewest.get(state & 1, count), count)
+    return {bit: count + repeats * step for bit, count in sorted(fewest.items())}
 
 
-def warm_up_floor_nanos(settling, steps, level):
-    """The least time a warm-up of `steps` whose last windows reached `level` (whole nanoseconds) can have taken: its
+def warm_up_candidates(settling, steps, level):
+    """The least nanoseconds a warm-up of `steps` whose last windows reached `level` took, in all and before its last
+    window, for each of the two ways its last window can be (`warm_up_positive`): [(in all, before its last)]. Its
     level is the upper median of its last min(4, windows) window levels, so at least that many less half of them,
     rounded down, are at or above it, and each such window's level is the upper median of its probes, so 512 of them
     are at or above it too. A settled one's 4 windows before those had a level within 1% of it, at least
-    ceil(100 * level / 101), with as many probes at or above that. Every other window of positive level its failed
-    checks need (`warm_up_positive`) took 512 probes of at least 1 ns."""
+    ceil(100 * level / 101), with as many probes at or above that. Every other window of positive level took 512
+    probes of at least 1 ns. A positive last window is one at the level (the fewest nanoseconds before it)."""
     windows = steps // WARM_UP_WINDOW
     last = min(WARM_UP_WINDOWS, windows)
-    probes = (last - last // 2) * (WARM_UP_WINDOW // 2)
-    half = WARM_UP_WINDOWS - WARM_UP_WINDOWS // 2
+    at = last - last // 2  # of its last windows, at or above its level
+    probes = WARM_UP_WINDOW // 2
     match settling:
         case Settling.SETTLED:
-            before = -(-100 * level // (100 + WARM_UP_PERCENT))
-            others = warm_up_positive(settling, windows) - 2 * half
-            return probes * level + half * (WARM_UP_WINDOW // 2) * before + others * (WARM_UP_WINDOW // 2)
+            below = -(-100 * level // (100 + WARM_UP_PERCENT))
+            high = at * probes * level + WARM_UP_HEAVY * probes * below
+            highs = at + WARM_UP_HEAVY
         case Settling.CAPPED:
-            others = warm_up_positive(settling, windows) - (last - last // 2)
-            return probes * level + others * (WARM_UP_WINDOW // 2)
+            high, highs = at * probes * level, at
+    return [(high + (count - highs) * probes, high + (count - highs) * probes - bit * probes * level)
+            for bit, count in warm_up_positive(settling, windows).items()]
 
 
-def warm_up_capped_before(steps, level):
-    """The least time a capped warm-up's windows before its last took: of its last min(4, windows) windows, at least
-    that many less half of them, rounded down, have their level at or above its own (its 512 probes too), and all but
-    the last of those precede it, as do the other windows of positive level its failed checks need (`warm_up_positive`),
-    512 probes of at least 1 ns each, should its last window be one of them (whose level is at least 1, so the fewer
-    nanoseconds it leaves before). The harness checks the cap at each window's end, so this is below WARM_UP_CAP."""
-    windows = steps // WARM_UP_WINDOW
-    last = min(WARM_UP_WINDOWS, windows)
-    others = warm_up_positive(Settling.CAPPED, windows) - (last - last // 2)
-    return (last - last // 2 - 1) * (WARM_UP_WINDOW // 2) * level + others * (WARM_UP_WINDOW // 2)
+def warm_up_floor_nanos(settling, steps, level):
+    """The least time a warm-up of `steps` whose last windows reached `level` (whole nanoseconds) can have taken
+    (`warm_up_candidates`)."""
+    return min(total for total, _ in warm_up_candidates(settling, steps, level))
+
+
+def warm_up_capped_before(steps, level, nanos):
+    """The least time a capped warm-up's windows before its last took, of the ways its windows can be that take no
+    more than its `nanos` in all (`warm_up_candidates`); None when none does. The harness checks the cap at each
+    window's end, so this is below WARM_UP_CAP."""
+    before = [b for total, b in warm_up_candidates(Settling.CAPPED, steps, level) if total <= nanos]
+    return min(before) if before else None
 
 
 def parse_warm_up(path, line_number, f):
@@ -720,7 +728,7 @@ def parse_warm_up(path, line_number, f):
             raise ImpossibleWarmUp(path, line_number, WarmUpFault.BEFORE_CAP)
     if nanos < warm_up_floor_nanos(settling, steps, level):
         raise ImpossibleWarmUp(path, line_number, WarmUpFault.TOO_FAST)
-    if settling == Settling.CAPPED and warm_up_capped_before(steps, level) >= WARM_UP_CAP:
+    if settling == Settling.CAPPED and warm_up_capped_before(steps, level, nanos) >= WARM_UP_CAP:
         raise ImpossibleWarmUp(path, line_number, WarmUpFault.LATE_CAP)
     return WarmUp(settling, steps, nanos, level)
 
@@ -1295,11 +1303,11 @@ def selftest():
             f.write(header(len(rows), protocol=protocol) + f'C\t2\tcase\tg\t6000\t{sizes[0]}\t{sizes[1]}\n'
                     + ((clean_rows(2) if clean is None else clean) if protocol.clean_baselines else '') + ''.join(rows))
 
-    def shaped(shape, case_settle=0.0, first_baseline=None, anchor_gc=None, base_settle=0.0, between=None):
+    def shaped(shape, case_settle=0.0, first_baseline=None, anchor_gc=None, base_settle=0.0, between=None, jitter=0.01):
         rows = []
         for k, (probe, ratio) in enumerate(shape):
-            p = probe * (1 + rnd.uniform(-0.01, 0.01))
-            a = 30000 * (1 + rnd.uniform(-0.01, 0.01))
+            p = probe * (1 + rnd.uniform(-jitter, jitter))
+            a = 30000 * (1 + rnd.uniform(-jitter, jitter))
             x = a * ratio - case_settle
             first = None if first_baseline is None else first_baseline(k)
             gc = (0, 0, 0) if anchor_gc is None else anchor_gc(k)
@@ -1782,7 +1790,12 @@ def selftest():
                               ('W\tcapped\t122880\t120000000001\t181000.0\n',
                                WarmUp(Settling.CAPPED, 122880, WARM_UP_CAP + 1, 181000)),
                               ('W\tcapped\t1024\t120000000000\t181000.0\n',
-                               WarmUp(Settling.CAPPED, 1024, WARM_UP_CAP, 181000))):
+                               WarmUp(Settling.CAPPED, 1024, WARM_UP_CAP, 181000)),
+                              # one level below those, and 512 ns more than 1024 times its level
+                              ('W\tcapped\t17408\t250000000000\t234374998.0\n',
+                               WarmUp(Settling.CAPPED, 17408, 250000000000, 234374998)),
+                              ('W\tcapped\t17408\t120000000512\t117187500.0\n',
+                               WarmUp(Settling.CAPPED, 17408, 120000000512, 117187500))):
             with open(path, 'w') as f:
                 f.write(no_w + row + body)
             assert load(path).warm_up == expected, (row, load(path).warm_up)
@@ -1811,11 +1824,18 @@ def selftest():
                            # a cap after one window of 120 s probes: half its probes at or above the level
                            ('W\tcapped\t1024\t120000000000\t234375001.0\n', WarmUpFault.TOO_FAST),
                            # 2 of its 3 windows' levels at or above its own: the first of those alone took 120 s
-                           ('W\tcapped\t3072\t250000000000\t234375000.0\n', WarmUpFault.LATE_CAP)):
+                           ('W\tcapped\t3072\t250000000000\t234375000.0\n', WarmUpFault.LATE_CAP),
+                           # after 17 windows its check after 16 failed: with its last window at its level, another
+                           # of its last 4 is too, and one more window of a half of that check's is positive
+                           ('W\tcapped\t17408\t250000000000\t234374999.0\n', WarmUpFault.LATE_CAP),
+                           # in only 1024 times its level, its last window is not positive: its two windows at the
+                           # level both precede it, 120 s
+                           ('W\tcapped\t17408\t120000000000\t117187500.0\n', WarmUpFault.LATE_CAP)):
             refused(body, ImpossibleWarmUp(path, 6, fault), head=no_w + row)
         assert [f.value for f in WarmUpFault] == ['partial-window', 'fractional-level', 'before-floor', 'after-cap',
                                                   'before-cap', 'too-fast', 'late-cap']
-        assert [warm_up_capped_before(w * WARM_UP_WINDOW, 3) for w in (1, 2, 3, 4, 16)] == [0, 0, 1536, 1536, 1536]
+        assert [warm_up_capped_before(w * WARM_UP_WINDOW, 3, WARM_UP_CAP) for w in (1, 2, 3, 4, 16)] == \
+            [0, 0, 1536, 1536, 1536]
         assert [warm_up_floor_nanos(Settling.CAPPED, w * WARM_UP_WINDOW, 3) for w in (1, 2, 3, 4, 16)] == \
             [1536, 1536, 3072, 3072, 3072]
         # a settled level's windows before: ceil(100 * level / 101), exactly
@@ -1844,25 +1864,34 @@ def selftest():
                         step[tail] = min(step.get(tail, count + bit), count + bit)
                 best = step
             last = min(4, windows)
-            return min(c for t, c in best.items()
-                       if (sum(t[-4:]) >= 2 and sum(t[-8:-4]) >= 2 if settling == Settling.SETTLED
-                           else sum(t[-last:]) >= last - last // 2))
+            out = {}
+            for t, c in best.items():
+                if (sum(t[-4:]) >= 2 and sum(t[-8:-4]) >= 2 if settling == Settling.SETTLED
+                        else sum(t[-last:]) >= last - last // 2):
+                    out[t[-1]] = min(out.get(t[-1], c), c)
+            return dict(sorted(out.items()))
         for settling in Settling:
             for windows in range(WARM_UP_FLOOR if settling == Settling.SETTLED else 1, 64):
                 assert warm_up_positive(settling, windows) == fewest(settling, windows), (settling, windows)
         assert warm_up_prefixes()[1:] == (46, 14, 5), warm_up_prefixes()[1:]
-        assert [warm_up_positive(Settling.SETTLED, w) - 4 for w in (16, 22, 23, 24, 27, 31, 46, 60, 74)] == \
-            [0, 0, 1, 2, 3, 4, 9, 14, 19]
+        assert [min(warm_up_positive(Settling.SETTLED, w).values()) - 4 for w in (16, 22, 23, 24, 27, 31, 46, 60, 74)] \
+            == [0, 0, 1, 2, 3, 4, 9, 14, 19]
+        assert [warm_up_positive(Settling.CAPPED, w) for w in (1, 2, 17, 120)] == \
+            [{1: 1}, {0: 1, 1: 1}, {0: 2, 1: 3}, {0: 39, 1: 39}]
         # past the repeat, 5 more a period, however many windows
         for settling in Settling:
             for windows in (46, 59, 60, 10 ** 6, 10 ** 15 + 3):
                 assert warm_up_positive(settling, windows + 14 * 10 ** 9) == \
-                    warm_up_positive(settling, windows) + 5 * 10 ** 9, (settling, windows)
-        extra = warm_up_positive(Settling.CAPPED, 120) - 2
-        assert extra == 37, extra
+                    {k: v + 5 * 10 ** 9 for k, v in warm_up_positive(settling, windows).items()}, (settling, windows)
         assert warm_up_floor_nanos(Settling.SETTLED, 23 * WARM_UP_WINDOW, 1) == 2560
-        assert warm_up_floor_nanos(Settling.CAPPED, 120 * WARM_UP_WINDOW, 181000) == 2 * 512 * 181000 + extra * 512
-        assert warm_up_capped_before(120 * WARM_UP_WINDOW, 181000) == 512 * 181000 + extra * 512
+        assert warm_up_floor_nanos(Settling.CAPPED, 120 * WARM_UP_WINDOW, 181000) == 2 * 512 * 181000 + 37 * 512
+        assert warm_up_capped_before(120 * WARM_UP_WINDOW, 181000, WARM_UP_CAP) == 512 * 181000 + 37 * 512
+        # each way its last window can be, in all and before it; before, only the ways its nanoseconds allow
+        assert warm_up_candidates(Settling.CAPPED, 17 * WARM_UP_WINDOW, 117187500) == \
+            [(120000000000, 120000000000), (120000000512, 60000000512)]
+        assert [warm_up_capped_before(17 * WARM_UP_WINDOW, 117187500, n) for n in (119999999999, WARM_UP_CAP,
+                                                                                    WARM_UP_CAP + 512)] == \
+            [None, WARM_UP_CAP, 60000000512]
         # before the first case and after both units, once
         refused(body, LateWarmUp(path, 6), head=no_w)
         refused(body.replace('\nG\t', '\n' + w_row + 'G\t', 1), LateWarmUp(path, 6), head=no_w)
@@ -1880,10 +1909,11 @@ def selftest():
         # an earlier protocol has no warm-up: a `W` row there is no row of its
         refused(body, MalformedRow(path, 6, 5), head=header(1, protocol=Protocol.GROSS_3) + w_row)
         # a capped warm-up leaves the process's prices as they are, and every case unconverged and flagged: the same
-        # rounds, only the `W` row changed
-        write(path, shaped([(180000, 2)] * 20))
+        # rounds, only the `W` row changed; rounds without jitter, so both price it at exactly 2
+        write(path, shaped([(180000, 2)] * 20, jitter=0))
         settled_c = process(path)[1]['2']
         assert conditions(settled_c) == [] and backend([path])[1]['2']['flags'] == [Flag.PROCESSES]
+        assert settled_c['ratio'] == 2.0 and backend([path])[1]['2']['ratio'] == 2.0, settled_c['ratio']
         with open(path) as f:
             settled_text = f.read()
         capped_text = settled_text.replace(f'W\tsettled\t{WARM_UP_ROW[Settling.SETTLED]}\n',
@@ -1896,12 +1926,12 @@ def selftest():
         c = process(path)[1]['2']
         assert (c['ratio'], c['accepted'], c['rejected'], c['half'], c['cross']) == \
             (settled_c['ratio'], settled_c['accepted'], settled_c['rejected'], settled_c['half'], settled_c['cross']), c
-        assert c['accepted'] == 20 and abs(c['ratio'] - 2) < 0.05, (c['accepted'], c['ratio'])
+        assert c['accepted'] == 20 and c['ratio'] == 2.0, (c['accepted'], c['ratio'])
         assert conditions(c) == [Condition.WARM_UP] and c['warm_up'] == WarmUp(Settling.CAPPED, 122880, WARM_UP_CAP + 1,
                                                                               181000), (conditions(c), c['warm_up'])
         capped_case = backend([path])[1]['2']
         assert capped_case['flags'] == [Flag.PROCESSES, Flag.WARM_UP, Flag.UNCONVERGED], capped_case['flags']
-        assert capped_case['ratio'] == settled_c['ratio'], capped_case['ratio']
+        assert capped_case['ratio'] == 2.0, capped_case['ratio']
         # one priced process and one no round of which is accepted: priced by the one, unconverged by the other
         os.makedirs(f'{d}/mixed')
         with open(f'{d}/mixed/jvm-1.tsv', 'w') as f:

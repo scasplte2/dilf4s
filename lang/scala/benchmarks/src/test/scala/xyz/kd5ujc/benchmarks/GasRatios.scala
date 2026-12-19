@@ -855,7 +855,7 @@ object GasRatios extends IOApp {
           _ <- IO.println(s"# configuration ${configuration.label}")
           _ <- IO.println(s"# warm-up ${warmUp.label}; ${mix.size} mixed cases first")
           _ <- IO.println(
-            s"# protocol $Protocol; target ${Target.round} ns; warm-up of a probe and an anchor occurrence per step, in windows of $WarmUpWindow, for at least $WarmUpFloor windows and until the median probe of the last $WarmUpWindows windows is within $WarmUpPercent% of the $WarmUpWindows before, in a window ending by ${WarmUpCap / 1000000000L} s; $CleanBatches clean baselines per unit after $ProbeWarmup probes before each case's rounds; program, baseline, baseline per occurrence; no settle, collections counted per batch"
+            s"# protocol $Protocol; target ${Target.round} ns; warm-up of a probe and an anchor occurrence per step, in windows of $WarmUpWindow, settled after at least $WarmUpFloor windows once the median probe of the last $WarmUpWindows windows is within $WarmUpPercent% of the $WarmUpWindows before, in a window ending by ${WarmUpCap / 1000000000L} s, else capped, the cap checked as each window ends from the first; $CleanBatches clean baselines per unit after $ProbeWarmup probes before each case's rounds; program, baseline, baseline per occurrence; no settle, collections counted per batch"
           )
           // the anchor's charge first, and the reference's only once the anchor's holds (as gas_ratios.rs's `?`)
           charges <- anchor.charged(jlvm).flatMap(a => reference.charged(jlvm).map((a, _))).leftMap(Failure(_)).liftTo[IO]

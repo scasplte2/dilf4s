@@ -808,9 +808,13 @@ by `GasRatios export`), through the evaluator on the direct driver:
   by their median probe. It settles after at least 16 windows, once the median of its last 4 windows' levels is within
   1% of the median of the 4 before, so its first cases' rounds are not judged against a probe still compiling. A
   process that has not settled in a window ending by 120 s (checked as each window ends, from the first) stops warming
-  up and is recorded as capped: its rounds are kept, but none of its cases converges. A round whose two probes differ
-  by more than 10% (a migration or a clock change inside it) is rejected; so is one whose probe is more than 3 MADs
-  from its cluster's median.
+  up and is recorded as capped: its rounds are kept, but none of its cases converges. The analysis reads a warm-up's
+  row only as the harnesses print it: counts not spelt as positive decimal integers, without a sign or a leading zero,
+  make it malformed (`MalformedRow`), a level not spelt as a positive number with one decimal is an invalid timing
+  (`InvalidTiming`), and a well-formed level that is no whole nanosecond, or any other row no harness can print, is an
+  impossible warm-up (`ImpossibleWarmUp`, `FRACTIONAL_LEVEL` for that level). A round whose two probes differ by more
+  than 10% (a migration or a clock change inside it) is rejected; so is one whose probe is more than 3 MADs from its
+  cluster's median.
 - **Clusters.** Rounds are split by probe time into two clusters when their centres differ by more than 10%
   (performance and efficiency cores), and a case's ratio is the higher of its clusters'.
 - **Batches.** Each of anchor, case and reference is timed in batches of at least 250 µs. A batch's size doubles from
