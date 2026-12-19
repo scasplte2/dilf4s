@@ -44,9 +44,9 @@ planned process without a complete file or whose file is refused, every process 
 backend's, an alias, a capacity job's), every confirmed job whose cases file holds no digests, and every case of a
 `required` job that a confirmed process does not price, each with its typed reason (`Missing`) and cause. A job with no
 artifact leaves no record in its run, so only the summary job's plan lists it. `excluded.tsv` lists the cases each
-run's shapes never time, with why; `identities.tsv` each case name that has more than one identity among the runs,
-one row for each identity, run and job that holds it, so rows of one name that are different cases are never read as
-one. Each run directory and job directory is listed once
+run's shapes never time, with why; `identities.tsv` each case name that has more than one identity among the jobs
+with rows (a confirmed process: its cases' and units' identities), one row for each identity, run and job that holds
+it, so rows of one name that are different cases are never read as one. Each run directory and job directory is listed once
 and each file read once. It exits 1 when a gap is open: `--excuse` names a gap (a job's, a process's or a case's) that
 is not (an unread job's by its directory, `unread-job`, any other job's by its id), and is itself refused unless it
 names one. A refusal or a usage error exits 2.
@@ -1140,6 +1140,7 @@ def job_decisions(run, directory, j, names):
         else:
             confirmed.append((p, analysed.pop(files[p])))
     if not confirmed:
+        # no row to read by its cases' identities, which `identities.tsv` therefore does not list: its gaps say why
         return rows, gaps, seen
     # a confirmed process's check rows were read, so this reads nothing again
     checked = checks()
@@ -1265,8 +1266,8 @@ def decided(paths, excuses=()):
 
 
 def identity_rows(seen):
-    """`identities.tsv`'s rows, from each case's (name, `Identity`, run, job id) as the runs hold it: for each name with
-    more than one identity, one row per identity, run and job that holds it, each job id one cell."""
+    """`identities.tsv`'s rows, from each case's and unit's (name, `Identity`, run, job id) in every job with rows: for
+    each name with more than one identity, one row per identity, run and job that holds it, each job id one cell."""
     by_name = defaultdict(lambda: defaultdict(set))
     for name, case_identity, run, job_id in seen:
         by_name[name][case_identity.hex].add((run, job_id))
@@ -2075,6 +2076,9 @@ def decisions_selftest(root, write, suite, names):
     assert got.identities == held(names[2], (same, run_a, a_id), (same, run_a, loose['id']), (other, run_b, a_id)) + \
         held(shapes.REFERENCE.name, (same, run_a, a_id), (same, run_a, loose['id']), (reference, run_b, a_id)), got.identities
     assert names[2] < shapes.REFERENCE.name, names
+    # only the jobs with rows hold identities: the twins' digested cases, never read, and the jobs without a confirmed
+    # process, none
+    assert {(run, job_id) for _, _, run, job_id in got.identities} == {(r['run'], r['job']) for r in rows}, got.identities
     # each job that holds an identity is its own row, so a job id holding ', ' and two ids read back apart, as do a job
     # id holding a tab and one holding a backslash and a t (each cell as rendered: `cell`); a name of one identity has none
     first_id, second_id = Identity('a' * 64), Identity('b' * 64)
