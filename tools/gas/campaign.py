@@ -232,12 +232,14 @@ class Job:
 
 
 def read(job_dir, name):
-    path = os.path.join(job_dir, name)
-    if not os.path.exists(path):
-        raise MissingRecord(os.path.basename(job_dir), name)
+    """A job's record, as text: `MissingRecord` when there is none (its FileNotFoundError kept), else `UnreadableRecord`
+    for any other OSError or bytes that are no UTF-8 (kept): opened once, so a record that cannot be reached is never
+    taken for an absent one."""
     try:
-        with open(path, encoding='utf-8') as f:
+        with open(os.path.join(job_dir, name), encoding='utf-8') as f:
             return f.read()
+    except FileNotFoundError as error:
+        raise MissingRecord(os.path.basename(job_dir), name) from error
     except (OSError, UnicodeDecodeError) as error:
         raise UnreadableRecord(os.path.basename(job_dir), name) from error
 
@@ -1366,13 +1368,12 @@ def job_listings(run):
 
 
 def read_bytes(job_dir, name):
-    """A job's record, as its bytes; `MissingRecord` or `UnreadableRecord` (its OSError kept), as `read`."""
-    path = os.path.join(job_dir, name)
-    if not os.path.exists(path):
-        raise MissingRecord(os.path.basename(job_dir), name)
+    """A job's record, as its bytes; `MissingRecord` or `UnreadableRecord`, each its OSError kept, as `read`."""
     try:
-        with open(path, 'rb') as f:
+        with open(os.path.join(job_dir, name), 'rb') as f:
             return f.read()
+    except FileNotFoundError as error:
+        raise MissingRecord(os.path.basename(job_dir), name) from error
     except OSError as error:
         raise UnreadableRecord(os.path.basename(job_dir), name) from error
 
@@ -2302,7 +2303,7 @@ def decisions_selftest(root, write, suite, names):
     checked = machine + ('cases.tsv', 'jvm-check.log')
     expected = [os.path.join(run_a, 'a-map', f) for f in checked + ('jvm-1.tsv', 'jvm-3.tsv')] + \
         [os.path.join(run_a, 'b-indicative', f) for f in checked + ('jvm-1.tsv',)] + \
-        [os.path.join(run_a, d, 'job.json') for d in ('c-twin', 'd-twin')] + \
+        [os.path.join(run_a, d, 'job.json') for d in ('c-twin', 'd-twin', 'e-unread')] + \
         [os.path.join(run_a, 'f-undigested', f) for f in checked + ('jvm-1.tsv',)] + \
         [os.path.join(run_a, d, f) for d in ('g-bindings', 'h-capacity', 'i-interrupted', 'j-none', 'k-stopped')
          for f in machine] + \
@@ -2338,7 +2339,11 @@ def decisions_selftest(root, write, suite, names):
         Gap(run_a, 'k-stopped', stopped['id'], ProcessName(jvm, '1'), None, Missing.NO_FILE, Unconfirmed.CHECK_FAILED),
     ]
     assert got.gaps == [(g, Standing.OPEN) for g in gaps], got.gaps
-    assert got.gaps[0][0].cause.__cause__ is None and got.gaps[0][0].cause.__traceback__ is None, got.gaps[0][0].cause
+    # an absent record keeps the FileNotFoundError its one open raised, and no frame of the analysis
+    absent = got.gaps[0][0].cause
+    assert type(absent.__cause__) is FileNotFoundError and absent.__cause__.filename == os.path.join(run_a, 'e-unread', 'job.json'), \
+        repr(absent.__cause__)
+    assert absent.__traceback__ is None and absent.__cause__.__traceback__ is None, absent
     assert got.gaps[7][0].cause.__traceback__ is None, 'a kept cause holds no frame of the analysis'
     # a job directory that cannot be listed is that job's gap, its OSError kept, and its job.json is never read
     denied = PermissionError(13, 'denied')
@@ -3005,7 +3010,8 @@ def decisions_selftest(root, write, suite, names):
             ([other_run], MixedRun(other_run, RunField.RUN, a_dir, b_dir), None, reads(other_run, 'run.tsv')),
             ([other_commit], MixedRun(other_commit, RunField.COMMIT, a_dir, b_dir), None, reads(other_commit, 'run.tsv')),
             ([other_plan], MixedPlan(other_plan, a_dir, b_dir), None, reads(other_plan, 'run.tsv', 'plan.json')),
-            ([no_plan], UnreadablePlan(no_plan, a_dir), MissingRecord(a_dir, 'plan.json'), reads(no_plan, 'run.tsv')),
+            ([no_plan], UnreadablePlan(no_plan, a_dir), MissingRecord(a_dir, 'plan.json'),
+             reads(no_plan, 'run.tsv') + [os.path.join(no_plan, a_dir, 'plan.json')]),
             ([not_json], UnreadablePlan(not_json, a_dir), json.JSONDecodeError, reads(not_json, 'run.tsv', 'plan.json')),
             ([refused_plan], UnreadablePlan(refused_plan, a_dir), plan.UnknownField(0, 'bogus'),
              reads(refused_plan, 'run.tsv', 'plan.json')),
@@ -3029,6 +3035,50 @@ def decisions_selftest(root, write, suite, names):
             raise AssertionError(f'{refusal} must be refused')
         finally:
             builtins.open = real_open
+    # a listed run.tsv or plan.json that cannot be opened (here, a search permission denied) is unreadable, never
+    # missing: the refusal keeps the very OSError its one open raised
+    unopened = variant('unopened', lambda p: None)
+    for record, refusal in (('run.tsv', UnreadableRunRecord(unopened, a_dir)), ('plan.json', UnreadablePlan(unopened, a_dir))):
+        denied = PermissionError(13, 'denied', os.path.join(unopened, a_dir, record))
+
+        def denying_open(path, *args, **kwargs):
+            if os.fspath(path) == denied.filename:
+                raise denied
+            return real_open(path, *args, **kwargs)
+        try:
+            builtins.open = denying_open
+            decided([unopened])
+        except CampaignError as error:
+            assert error == refusal and error.__cause__ == UnreadableRecord(a_dir, record) and \
+                error.__cause__.__cause__ is denied, (error, repr(error.__cause__), repr(error.__cause__.__cause__))
+        else:
+            raise AssertionError(f'a {record} that cannot be opened is unreadable')
+        finally:
+            builtins.open = real_open
+    # and so is any record `read` or `read_bytes` cannot open, while an absent one is missing, its FileNotFoundError kept
+    for reader in (read, read_bytes):
+        denied = PermissionError(13, 'denied', os.path.join(h1, a_dir, 'job.json'))
+
+        def denying_open(path, *args, **kwargs):
+            if os.fspath(path) == denied.filename:
+                raise denied
+            return real_open(path, *args, **kwargs)
+        try:
+            builtins.open = denying_open
+            reader(os.path.join(h1, a_dir), 'job.json')
+        except UnreadableRecord as error:
+            assert error == UnreadableRecord(a_dir, 'job.json') and error.__cause__ is denied, (error, repr(error.__cause__))
+        else:
+            raise AssertionError(f'{reader.__name__} of a job.json it cannot open is unreadable')
+        finally:
+            builtins.open = real_open
+        try:
+            reader(os.path.join(h1, a_dir), 'absent')
+        except MissingRecord as error:
+            assert error == MissingRecord(a_dir, 'absent') and type(error.__cause__) is FileNotFoundError and \
+                error.__cause__.filename == os.path.join(h1, a_dir, 'absent'), (error, repr(error.__cause__))
+        else:
+            raise AssertionError(f'{reader.__name__} of an absent record is missing')
     # no plan.json is read for a local run, and a local run's jobs may be given with a hosted run's
     with contextlib.redirect_stdout(io.StringIO()):
         assert decisions(os.path.join(root, 'out-mixed'), [run_b, h2]) == 0
