@@ -21,8 +21,15 @@ object Gas {
 
   extension (g: Gas) {
     def value: Long = g
-    def +(h:  Gas): Gas = if (g > Long.MaxValue - h) Long.MaxValue else g + h
-    def *(n:  Long): Gas = if (n <= 0 || g == 0) 0L else if (g > Long.MaxValue / n) Long.MaxValue else g * n
+    def +(h: Gas): Gas = if (g > Long.MaxValue - h) Long.MaxValue else g + h
+    // both factors positive, the product fits exactly when its high half is 0 and its low half's sign bit is clear: no
+    // 64-bit division, which a per-segment charge would otherwise pay at every segment
+    def *(n: Long): Gas =
+      if (n <= 0 || g == 0) 0L
+      else {
+        val product = g * n
+        if (Math.multiplyHigh(g, n) != 0L || product < 0L) Long.MaxValue else product
+      }
     def <=(h: Gas): Boolean = g <= h
     def -(h:  Gas): Gas = if (h >= g) 0L else g - h
   }
