@@ -417,9 +417,14 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
     v match {
       case t: CText                     => t.asRight
       case i @ CInt(n) if n.isValidLong => i.asRight
-      case CInt(_)                      => JlvmError.Domain(Site.Var, DomainReason.PathSegmentWidth).asLeft
-      case other =>
-        JlvmError.Type(Site.Var, TypeReason.Expected(Vector(ValueKind.Text, ValueKind.Int), ValueKind.of(other), Role.Segment)).asLeft
+      case other                        => refusal(other).asLeft
+    }
+
+  /** Why `v`, a value that is not a segment ([[segment]]), is refused: an integer past 64 bits, or another kind. */
+  private def refusal(v: CanonicalValue): JlvmError =
+    v match {
+      case CInt(_) => JlvmError.Domain(Site.Var, DomainReason.PathSegmentWidth)
+      case other => JlvmError.Type(Site.Var, TypeReason.Expected(Vector(ValueKind.Text, ValueKind.Int), ValueKind.of(other), Role.Segment))
     }
 
   /**
@@ -466,14 +471,15 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
           }
       }
 
-  /** The first value of `ss` from `from` on that is not a segment, if there is one. */
+  /** The first value of `ss` from `from` on that is not a segment ([[segment]]), refused; building nothing for the others. */
   @tailrec
   private def checked(ss: Vector[CanonicalValue], from: Int): Option[JlvmError] =
     if (from >= ss.length) scala.None
     else
-      segment(ss(from)) match {
-        case Left(e)  => Option(e)
-        case Right(_) => checked(ss, from + 1)
+      ss(from) match {
+        case _: CText                 => checked(ss, from + 1)
+        case CInt(n) if n.isValidLong => checked(ss, from + 1)
+        case other                    => Option(refusal(other))
       }
 
   /** A computed data path as its own segments ([[PathSegment]]), or the first value that is not a segment. */

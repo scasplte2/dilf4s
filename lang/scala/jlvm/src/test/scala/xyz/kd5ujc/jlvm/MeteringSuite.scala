@@ -429,18 +429,22 @@ object MeteringSuite extends IOSuite {
   }
 
   test("a frame's search is charged at the evaluation's own schedule's `get` rates, none where `get` has no search") { jlvm =>
-    val data = obj("xs" -> arr(Vector(obj("k" -> t("v")))))
     val read = program("""{"map": [{"var": "xs"}, {"var": "a"}]}""")
     val get = S.cost(Op.Get)
-    def gas(schedule: GasSchedule): Long = jlvm.evaluate(read, data, Map.empty, Config(schedule = schedule)).gasUsed.value
-    // `get`'s search rates doubled, and `get` with no search: only the one frame's search of its one-entry map moves
+    // the one frame's element a one-entry map, whose search is charged, or an integer, which no read searches
+    def gas(schedule: GasSchedule, element: CanonicalValue): Long =
+      jlvm.evaluate(read, obj("xs" -> arr(Vector(element))), Map.empty, Config(schedule = schedule)).gasUsed.value
+    val (map, int) = (obj("k" -> t("v")), CInt(1))
+    // `get`'s search rates doubled, and `get` with no search: only the frame's search moves
     val doubled = S.copy(ops = S.ops.updated(Op.Get, get.copy(search = get.search.map(s => Search(s.perLevel * 2, s.perBlock * 2)))))
     val unsearched = S.copy(ops = S.ops.updated(Op.Get, get.copy(search = None)))
     val searched = get.search.fold(0L)(s => (s.perLevel + s.perBlock).value * GasSchedule.levels(1L))
     IO.pure(
       expect(searched > 0, "get searches under the schedule")
-        .and(expect.same(searched, gas(doubled) - gas(S)))
-        .and(expect.same(searched, gas(S) - gas(unsearched)))
+        .and(expect.same(searched, gas(S, map) - gas(S, int)))
+        .and(expect.same(2 * searched, gas(doubled, map) - gas(doubled, int)))
+        .and(expect.same(gas(unsearched, int), gas(unsearched, map)))
+        .and(expect.same(gas(S, int), gas(unsearched, int)))
     )
   }
 
