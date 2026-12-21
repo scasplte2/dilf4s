@@ -82,6 +82,11 @@ impl NameId {
     pub(crate) const fn position(self) -> usize {
         self.0
     }
+
+    /// Whether it is a callback's name, which a `let` may bind too; every other name only a `let` binds.
+    pub(crate) const fn is_callback_name(self) -> bool {
+        self.0 < CALLBACK_NAMES
+    }
 }
 
 /// The names a program binds, the callbacks' (`current`, `index`, `accumulator`) and every `let`'s, each numbered once.
@@ -109,12 +114,22 @@ impl Names {
 
     /// The number of `name`, if the program binds it.
     pub(crate) fn find(&self, name: &str) -> Option<NameId> {
+        Self::callback(name).or_else(|| self.let_name(name))
+    }
+
+    /// The number of a callback's name, the same in every program.
+    pub(crate) fn callback(name: &str) -> Option<NameId> {
         match name {
             "current" => Some(NameId::CURRENT),
             "index" => Some(NameId::INDEX),
             "accumulator" => Some(NameId::ACCUMULATOR),
-            _ => self.lets.get(name).copied(),
+            _ => None,
         }
+    }
+
+    /// The number of a name only a `let` binds, if a `let` of the program binds it.
+    pub(crate) fn let_name(&self, name: &str) -> Option<NameId> {
+        self.lets.get(name).copied()
     }
 
     /// How many names there are: every number is below it.
@@ -353,16 +368,15 @@ fn let_form<'e>(args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, JlvmError
     if names.windows(2).any(|w| matches!(w, [a, b] if a.cmp(b) == Ordering::Equal)) {
         return malformed(M::DuplicateBinding);
     }
-    let name_segments = bs.iter().fold(0u64, |n, (name, _)| n.saturating_add(segment_count(name)));
-    // each binding sees the ones before it, and the body sees all of them: one pass, carrying the scope forward
+    // each binding sees the ones before it, and the body sees all of them: one pass, carrying the scope forward. A
+    // name is numbered once its expression compiles, before anything in its scope does
     let mut compiled: Vec<(NameId, Node)> = Vec::with_capacity(bs.len());
     let mut added: Vec<&'e str> = Vec::with_capacity(bs.len());
     let mut outcome = Ok(());
     for (n, x) in bs {
-        let id = lets.numbered.number(n);
         match node(x, lets) {
             Ok(c) => {
-                compiled.push((id, c));
+                compiled.push((lets.numbered.number(n), c));
                 lets.add(n);
                 added.push(n);
             }
@@ -373,8 +387,11 @@ fn let_form<'e>(args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, JlvmError
         }
     }
     let result = outcome.and_then(|()| node(body, lets));
-    for n in added {
+    for n in &added {
         lets.remove(n);
     }
-    result.map(|b| Node::Bind(Bindings { bindings: compiled, name_segments }, Box::new(b)))
+    result.map(|b| {
+        let name_segments = added.iter().fold(0u64, |n, name| n.saturating_add(segment_count(name)));
+        Node::Bind(Bindings { bindings: compiled, name_segments }, Box::new(b))
+    })
 }

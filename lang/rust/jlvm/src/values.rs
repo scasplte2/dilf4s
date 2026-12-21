@@ -226,19 +226,20 @@ impl<'s> Segment<'s> {
     }
 }
 
-/// A path's first segment, as its read looks it up in every enclosing frame and in the data: an integer's decimal key
-/// is written the first time a map is searched for it, and reused for every other.
-pub(crate) struct Probe<'s> {
-    segment: Segment<'s>,
-    key: core::cell::OnceCell<Option<DecimalKey>>,
+/// A path's first segment, as its read searches every enclosing frame and the data for it. An integer's decimal key is
+/// written into the read's own `digits` the first time a map is searched, and checked as text once, for every map.
+pub(crate) struct Probe<'k> {
+    segment: Segment<'k>,
+    digits: &'k core::cell::OnceCell<Option<DecimalKey>>,
+    key: core::cell::OnceCell<Option<&'k str>>,
 }
 
-impl<'s> Probe<'s> {
-    pub(crate) const fn new(segment: Segment<'s>) -> Self {
-        Self { segment, key: core::cell::OnceCell::new() }
+impl<'k> Probe<'k> {
+    pub(crate) const fn new(segment: Segment<'k>, digits: &'k core::cell::OnceCell<Option<DecimalKey>>) -> Self {
+        Self { segment, digits, key: core::cell::OnceCell::new() }
     }
 
-    pub(crate) const fn segment(&self) -> Segment<'s> {
+    pub(crate) const fn segment(&self) -> Segment<'k> {
         self.segment
     }
 
@@ -247,11 +248,14 @@ impl<'s> Probe<'s> {
     pub(crate) fn step<'v>(&self, v: &'v Value) -> Option<&'v Value> {
         match (self.segment, v) {
             (Segment::Text(key), _) => keyed(v, key),
-            (Segment::Int(n), Value::Map(m)) => {
-                self.key.get_or_init(|| DecimalKey::of(n)).as_ref().and_then(|key| m.get(key.as_str()?))
-            }
+            (Segment::Int(n), Value::Map(m)) => self.key(n).and_then(|key| m.get(key)),
             (Segment::Int(n), _) => numbered(v, n),
         }
+    }
+
+    fn key(&self, n: i64) -> Option<&'k str> {
+        let digits = self.digits;
+        *self.key.get_or_init(|| digits.get_or_init(|| DecimalKey::of(n)).as_ref().and_then(DecimalKey::as_str))
     }
 }
 
@@ -323,8 +327,7 @@ fn array_index(n: i64) -> Option<usize> {
 }
 
 /// An integer segment's key, its decimal form, written in place: at most 20 bytes, `-9223372036854775808`.
-#[derive(Clone, Copy)]
-struct DecimalKey {
+pub(crate) struct DecimalKey {
     bytes: [u8; 20],
     len: usize,
 }

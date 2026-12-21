@@ -16,7 +16,7 @@ import { CRYPTO } from "./crypto.js";
 import { arity, domain, exactly, expectedKind, KINDS, malformed, type JlvmError } from "./error.js";
 import { amount, base, compared, levels, perUnit, pathText, plus, rendered as renderCharge, sized, sizedWithin, times, type GasSchedule } from "./gas.js";
 import { resultedCharge } from "./io-charges.js";
-import { ACCUMULATOR, CURRENT, INDEX, nameNumber, type Bindings as LetBindings, type Checked, type Iteration, type Logical, type Names, type Node } from "./node.js";
+import { ACCUMULATOR, callbackName, CURRENT, INDEX, letNameNumber, type Bindings as LetBindings, type Checked, type Iteration, type Logical, type Names, type Node } from "./node.js";
 import type { CryptoOp, StrictOp, VariadicOp } from "./op.js";
 import * as ops from "./ops.js";
 import { array, ARRAY_LITERAL, arrayAt, at, bad, bool, compareNumbers, count, FALSE, integer, mapAt, MAX_RESULT_WEIGHT, NULL, num, OBJECT_LITERAL, overWeight, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, type Num, type Out } from "./values.js";
@@ -40,6 +40,20 @@ export interface HostEnv {
 export const MAX_WARNINGS = models.limits.JLVM_MAX_WARNINGS;
 
 // ------------------------------------------------------------------------------------------------ scope
+
+/**
+ * The `$` bindings of `let`s and callbacks in scope, outermost first, as three stacks kept in step: each binding's
+ * value, the number of its name, and the position of the binding of that name it shadows. Beside them, each name's
+ * innermost binding's position, by its number, a name's place made the first time it is bound; and how many bindings
+ * are of names only a `let` binds.
+ */
+class Bound {
+  readonly values: Value[] = [];
+  readonly names: number[] = [];
+  readonly shadowed: (number | undefined)[] = [];
+  readonly innermost: (number | undefined)[] = [];
+  letNames = 0;
+}
 
 /** An enclosing callback's contribution to plain paths (`Machine.scala` `Frame`). */
 type Frame = { readonly t: "element"; readonly value: Value } | { readonly t: "accumulating"; readonly current: Value; readonly accumulator: Value };
@@ -269,15 +283,8 @@ export interface Ran {
  * shadowed.
  */
 class Machine {
-  /**
-   * The `$` bindings of `let`s and callbacks in scope, outermost first, as three stacks kept in step: each binding's
-   * value, the number of its name, and the position of the binding of that name it shadows.
-   */
-  readonly #boundValues: Value[] = [];
-  readonly #boundNames: number[] = [];
-  readonly #shadowed: (number | undefined)[] = [];
-  /** Each name's innermost binding's position, by its number: a name's place is made the first time it is bound. */
-  readonly #innermost: (number | undefined)[] = [];
+  /** The `$` bindings of `let`s and callbacks, made at the first binding: an evaluation that binds nothing has none. */
+  #bound: Bound | undefined;
   readonly #warnings: Warning[] = [];
   readonly #seen: string[] = [];
   #used: number;
@@ -711,36 +718,45 @@ class Machine {
   // ---- bindings
 
   /**
-   * The number of a computed path's `$name`, its read paid for: none while no `let` or callback binds anything, as then
-   * the host's bindings are all there are.
+   * The number of a computed path's `$name`, its read paid for. A callback's name has its own; any other is looked up
+   * only while a `let` binds a name, as otherwise the host's bindings are all there are for it.
    */
   private number(ref: VarRef): number | undefined {
-    return ref.bound && this.#boundNames.length > 0 ? nameNumber(this.names, ref.name) : undefined;
+    if (!ref.bound) return undefined;
+    const callback = callbackName(ref.name);
+    if (callback !== undefined) return callback;
+    return (this.#bound?.letNames ?? 0) > 0 ? letNameNumber(this.names, ref.name) : undefined;
   }
 
   /** The binding of `$name`, numbered `id` if the program binds it: the innermost of a `let` or a callback, else the host's. */
   private binding(id: number | undefined, name: string): Value | undefined {
-    const slot = id === undefined ? undefined : this.#innermost[id];
-    return slot === undefined ? this.env?.get(name) : this.#boundValues[slot];
+    const b = this.#bound;
+    const slot = id === undefined || b === undefined ? undefined : b.innermost[id];
+    return slot === undefined ? this.env?.get(name) : b?.values[slot];
   }
 
   /** `value` bound to the name numbered `name`, innermost until it goes out of scope. */
   private enterBinding(name: number, value: Value): void {
-    const innermost = this.#innermost;
-    while (innermost.length <= name) innermost.push(undefined);
-    this.#shadowed.push(innermost[name]);
-    this.#boundNames.push(name);
-    this.#boundValues.push(value);
-    innermost[name] = this.#boundValues.length - 1;
+    const b = (this.#bound ??= new Bound());
+    while (b.innermost.length <= name) b.innermost.push(undefined);
+    b.shadowed.push(b.innermost[name]);
+    b.names.push(name);
+    b.values.push(value);
+    b.innermost[name] = b.values.length - 1;
+    if (name > ACCUMULATOR) b.letNames++;
   }
 
   /** The `n` innermost bindings out of scope: each name's binding before them is innermost again. */
   private leaveBindings(n: number): void {
+    const b = this.#bound;
+    if (b === undefined) return;
     for (let i = 0; i < n; i++) {
-      const name = this.#boundNames.pop();
-      const shadows = this.#shadowed.pop();
-      this.#boundValues.pop();
-      if (name !== undefined) this.#innermost[name] = shadows;
+      const name = b.names.pop();
+      const shadows = b.shadowed.pop();
+      b.values.pop();
+      if (name === undefined) return;
+      b.innermost[name] = shadows;
+      if (name > ACCUMULATOR) b.letNames--;
     }
   }
 

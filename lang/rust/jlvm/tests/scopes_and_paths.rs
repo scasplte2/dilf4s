@@ -287,6 +287,18 @@ fn a_let_that_never_runs_binds_nothing() {
     check(unbound_here, "null", &[("x", text("h"))], r#"[["h", 0]]"#, 407, &[]);
 }
 
+#[test]
+fn a_computed_name_in_a_callback_reads_the_lets_around_it_and_then_the_hosts() {
+    let around = r#"{"let": [[["x", 1]], {"map": [[0], {"var": {"cat": ["$", "x"]}}]}]}"#;
+    check(around, "null", &[("x", text("h"))], "[1]", 375, &[]);
+    let shadowing = r#"{"map": [[5], [{"let": [[["current", 9]], {"var": {"cat": ["$", "current"]}}]}, {"var": {"cat": ["$", "current"]}}]]}"#;
+    check(shadowing, "null", &[], "[[9, 5]]", 708, &[]);
+    let after =
+        r#"{"map": [[5], [{"let": [[["y", 1]], {"var": {"cat": ["$", "y"]}}]}, {"var": [{"cat": ["$", "y"]}, "u"]}]]}"#;
+    check(after, "null", &[], r#"[[1, "u"]]"#, 624, &[]);
+    check(after, "null", &[("y", text("h"))], r#"[[1, "h"]]"#, 624, &[]);
+}
+
 // ---- computed array paths
 
 /// `depth` nested one-element arrays, or one-key maps of `k`, around `1`.

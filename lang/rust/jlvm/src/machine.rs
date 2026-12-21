@@ -149,7 +149,8 @@ fn resolve<'s, 'p>(
     let Some(first) = path.next() else {
         return (scope.element(data), false);
     };
-    let first = Probe::new(first);
+    let digits = core::cell::OnceCell::new();
+    let first = Probe::new(first, &digits);
     match scope.binding(data, &first) {
         Some((inner, ambiguous)) => (walk(Some(inner), path), ambiguous),
         None => (walk(first.step(data), path), false),
@@ -357,6 +358,8 @@ pub(crate) struct Machine<'a> {
     names: &'a Names,
     bound: Vec<Binding>,
     innermost: Vec<Option<usize>>,
+    /// How many of the bindings in `bound` are of names only a `let` binds ([`NameId::is_callback_name`]).
+    let_names_bound: usize,
     meter: Meter,
 }
 
@@ -385,6 +388,7 @@ impl<'a> Machine<'a> {
             names: &program.names,
             bound: Vec::new(),
             innermost: Vec::new(),
+            let_names_bound: 0,
             meter: Meter { used: inputs, limit, warnings: Vec::new() },
         };
         let scope = Scope { frames: None, frame_count: 0, frame_levels: 0 };
@@ -788,12 +792,16 @@ impl<'a> Machine<'a> {
         }
     }
 
-    /// The number of a computed path's `$name`, its read paid for: none while no `let` or callback binds anything, as
-    /// then the host's bindings are all there are.
+    /// The number of a computed path's `$name`, its read paid for. A callback's name has its own; any other is looked
+    /// up only while a `let` binds a name, as otherwise the host's bindings are all there are for it.
     fn number(&self, r: &VarRef) -> Option<NameId> {
         match r {
-            VarRef::Bound(name, _) if !self.bound.is_empty() => self.names.find(name),
-            VarRef::Bound(_, _) | VarRef::Data(_) => None,
+            VarRef::Bound(name, _) => match Names::callback(name) {
+                Some(id) => Some(id),
+                None if self.let_names_bound > 0 => self.names.let_name(name),
+                None => None,
+            },
+            VarRef::Data(_) => None,
         }
     }
 
@@ -814,16 +822,22 @@ impl<'a> Machine<'a> {
             self.innermost.resize(position.saturating_add(1), None);
         }
         let shadows = self.innermost.get_mut(position).and_then(|innermost| innermost.replace(at));
+        if !name.is_callback_name() {
+            self.let_names_bound = self.let_names_bound.saturating_add(1);
+        }
         self.bound.push(Binding { value, name, shadows });
     }
 
     /// Ends the innermost `n` bindings, innermost first: each name's binding is the one they shadowed again.
     fn leave_bindings(&mut self, n: usize) {
         for _ in 0..n {
-            if let Some(b) = self.bound.pop()
-                && let Some(innermost) = self.innermost.get_mut(b.name.position())
-            {
-                *innermost = b.shadows;
+            if let Some(b) = self.bound.pop() {
+                if !b.name.is_callback_name() {
+                    self.let_names_bound = self.let_names_bound.saturating_sub(1);
+                }
+                if let Some(innermost) = self.innermost.get_mut(b.name.position()) {
+                    *innermost = b.shadows;
+                }
             }
         }
     }

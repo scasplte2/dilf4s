@@ -158,4 +158,13 @@ describe("a `$name`", () => {
     expect(evaluated(unboundHere)).toStrictEqual(valued('[["u", 0]]', 407));
     expect(evaluated(unboundHere, [["x", text("h")]])).toStrictEqual(valued('[["h", 0]]', 407));
   });
+
+  it("computed in a callback reads the lets around it, then the host's", () => {
+    expect(evaluated('{"let": [[["x", 1]], {"map": [[0], {"var": {"cat": ["$", "x"]}}]}]}', [["x", text("h")]])).toStrictEqual(valued("[1]", 375));
+    const shadowing = '{"map": [[5], [{"let": [[["current", 9]], {"var": {"cat": ["$", "current"]}}]}, {"var": {"cat": ["$", "current"]}}]]}';
+    expect(evaluated(shadowing)).toStrictEqual(valued("[[9, 5]]", 708));
+    const after = '{"map": [[5], [{"let": [[["y", 1]], {"var": {"cat": ["$", "y"]}}]}, {"var": [{"cat": ["$", "y"]}, "u"]}]]}';
+    expect(evaluated(after)).toStrictEqual(valued('[[1, "u"]]', 624));
+    expect(evaluated(after, [["y", text("h")]])).toStrictEqual(valued('[[1, "h"]]', 624));
+  });
 });

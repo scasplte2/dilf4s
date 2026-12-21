@@ -38,7 +38,7 @@ export const ACCUMULATOR = 2;
  * bound to its number: compared, never hashed.
  */
 export interface Names {
-  /** The `let` names' numbers, from {@link ACCUMULATOR} on. */
+  /** The numbers of names only a `let` binds, after {@link ACCUMULATOR}. */
   readonly lets: MapValue;
   /** How many names there are: every number is below it. */
   readonly count: number;
@@ -46,6 +46,11 @@ export interface Names {
 
 /** The number of `name`, if the program binds it. */
 export function nameNumber(names: Names, name: string): number | undefined {
+  return callbackName(name) ?? letNameNumber(names, name);
+}
+
+/** The number of a callback's name, the same in every program. */
+export function callbackName(name: string): number | undefined {
   switch (name) {
     case "current":
       return CURRENT;
@@ -53,7 +58,13 @@ export function nameNumber(names: Names, name: string): number | undefined {
       return INDEX;
     case "accumulator":
       return ACCUMULATOR;
+    default:
+      return undefined;
   }
+}
+
+/** The number of a name only a `let` binds, if a `let` of the program binds it. */
+export function letNameNumber(names: Names, name: string): number | undefined {
   const n = names.lets.get(name);
   return n?.kind === "int" ? Number(n.value) : undefined;
 }
@@ -137,8 +148,14 @@ const adding = (lets: Lets, name: string): Lets => {
 };
 
 /** A node's sub-expressions, each compiled in its scope, and how their nodes make the node's. */
+/**
+ * A subexpression to compile, in the scope it sees, and for a `let`'s, the name of the binding before it, numbered once
+ * that binding's expression has compiled and before anything in its scope does.
+ */
+type Kid = readonly [Expr, Lets] | readonly [Expr, Lets, string];
+
 interface Plan {
-  readonly kids: readonly (readonly [Expr, Lets])[];
+  readonly kids: readonly Kid[];
   readonly combine: (ns: readonly Node[]) => Out<Node>;
 }
 
@@ -165,6 +182,11 @@ function compiled(program: Program, numbering: Numbering): Out<Node> {
   for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
     const next = top.plan.kids[top.out.length];
     if (next !== undefined) {
+      const bound = next[2];
+      if (bound !== undefined) {
+        const id = numbering.number(bound);
+        if (!id.ok) return id;
+      }
       const p = plan(next[0], next[1], numbering);
       if (!isPlan(p)) {
         if (!p.ok) return p;
@@ -329,20 +351,23 @@ function letForm(args: readonly Expr[], lets: Lets, numbering: Numbering): Plann
   // each binding sees the ones before it, and the body sees all of them
   const scopes: Lets[] = [lets];
   for (const [n] of bs) scopes.push(adding(scopes.at(-1) ?? lets, n));
-  const kids: (readonly [Expr, Lets])[] = bs.map(([, x], i) => [x, scopes[i] ?? lets] as const);
-  kids.push([body, scopes.at(-1) ?? lets]);
-  const nameSegments = bs.reduce((n, [name]) => n + segmentCount(name), 0);
-  // numbered before any expression in the scope of one is compiled
-  const numbers: number[] = [];
-  for (const [n] of bs) {
-    const id = numbering.number(n);
-    if (!id.ok) return id;
-    numbers.push(id.value);
-  }
+  // each name is numbered once its expression compiles, before the next binding's or the body
+  const kid = (x: Expr, i: number): Kid => {
+    const before = bs[i - 1]?.[0];
+    return before === undefined ? [x, scopes[i] ?? lets] : [x, scopes[i] ?? lets, before];
+  };
+  const kids: Kid[] = bs.map(([, x], i) => kid(x, i));
+  kids.push(kid(body, bs.length));
   return {
     kids,
     combine: (ns) => {
-      const bindings = numbers.map((id, i) => [id, ns[i] ?? NULL] as const);
+      const bindings: (readonly [number, Node])[] = [];
+      for (const [i, [n]] of bs.entries()) {
+        const id = numbering.number(n);
+        if (!id.ok) return id;
+        bindings.push([id.value, ns[i] ?? NULL]);
+      }
+      const nameSegments = bs.reduce((n, [name]) => n + segmentCount(name), 0);
       return good({ t: "bind", bindings: { bindings, nameSegments }, body: ns[bs.length] ?? NULL });
     },
   };
