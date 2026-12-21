@@ -200,10 +200,10 @@ fn reduce_binds_its_accumulator_through_the_callbacks_inside_it() {
     );
     // a let rebinding the accumulator inside the body, and the reduce's accumulator again after it
     check(
-        r#"{"reduce": [[1, 2], [{"let": [[["accumulator", 5]], {"var": "$accumulator"}]}, {"var": "$current"}], 0]}"#,
+        r#"{"reduce": [[1, 2], [{"let": [[["accumulator", 5]], {"var": "$accumulator"}]}, {"var": "$accumulator"}], 0]}"#,
         "null",
         &[],
-        "[5, 2]",
+        "[5, [5, 0]]",
         616,
         &[],
     );
@@ -273,6 +273,18 @@ fn a_computed_name_no_binding_in_scope_holds_is_the_hosts() {
     check(program, "null", &[], r#"[0, "unbound"]"#, 310, &[]);
     check(program, "null", &[("z", text("h"))], r#"[0, "h"]"#, 310, &[]);
     refused(r#"{"var": {"cat": ["$", "nope"]}}"#, "null", &[], &unbound("nope"), 238);
+}
+
+#[test]
+fn a_let_that_never_runs_binds_nothing() {
+    let untaken = r#"{"if": [true, [{"var": ["$x", "unbound"]}, {"var": [{"cat": ["$", "x"]}, "unbound"]}], {"let": [[["x", 1]], 0]}]}"#;
+    check(untaken, "null", &[], r#"["unbound", "unbound"]"#, 364, &[]);
+    check(untaken, "null", &[("x", text("h"))], r#"["h", "h"]"#, 364, &[]);
+    // inside a callback, where bindings are in scope, a computed name the program numbers but never bound
+    let unbound_here =
+        r#"{"map": [[1], [{"var": [{"cat": ["$", "x"]}, "u"]}, {"if": [false, {"let": [[["x", 1]], 0]}, 0]}]]}"#;
+    check(unbound_here, "null", &[], r#"[["u", 0]]"#, 407, &[]);
+    check(unbound_here, "null", &[("x", text("h"))], r#"[["h", 0]]"#, 407, &[]);
 }
 
 // ---- computed array paths
@@ -381,10 +393,12 @@ fn a_computed_paths_first_key_is_found_in_the_frames_as_its_decimal_form() {
     check(program, r#"{"xs": [{"5": [9]}]}"#, &[], "[9]", 292, &[]);
     // the data binds "5" too: the element's is read, and the path is noted
     check(program, r#"{"xs": [{"5": [9]}], "5": [1]}"#, &[], "[9]", 292, &["5.0"]);
-    // the data's "5" is null: not a binding, so nothing is noted
-    check(r#"{"map": [{"var": "xs"}, {"var": [[0, 0]]}]}"#, r#"{"xs": [{"0": [9]}], "0": null}"#, &[], "[9]", 292, &[]);
-    // an element that is not a map binds no key: the data is read
-    check(program, r#"{"xs": [[7]], "5": [1]}"#, &[], "[1]", 284, &[]);
+    // the data's element 0 is null: not a binding, so nothing is noted; any other value is
+    let zero = r#"{"map": [{"var": "1"}, {"var": [[0, 0]]}]}"#;
+    check(zero, r#"[null, [{"0": [9]}]]"#, &[], "[9]", 292, &[]);
+    check(zero, r#"[[1], [{"0": [9]}]]"#, &[], "[9]", 292, &["0.0"]);
+    // an element that is not a map binds no key, even one with an element 5: the data is read
+    check(program, r#"{"xs": [[0, 0, 0, 0, 0, [7]]], "5": [1]}"#, &[], "[1]", 284, &[]);
 }
 
 #[test]

@@ -118,7 +118,7 @@ impl Names {
     }
 
     /// How many names there are: every number is below it.
-    pub(crate) fn len(&self) -> usize {
+    fn len(&self) -> usize {
         CALLBACK_NAMES.saturating_add(self.lets.len())
     }
 }

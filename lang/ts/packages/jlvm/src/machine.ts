@@ -41,16 +41,6 @@ export const MAX_WARNINGS = models.limits.JLVM_MAX_WARNINGS;
 
 // ------------------------------------------------------------------------------------------------ scope
 
-/**
- * A `$` binding of a `let` or a callback in scope: its value, the number of the name it binds, and the position of the
- * binding of that name it shadows, which is innermost again once it goes out of scope.
- */
-interface Binding {
-  readonly value: Value;
-  readonly name: number;
-  readonly shadows: number | undefined;
-}
-
 /** An enclosing callback's contribution to plain paths (`Machine.scala` `Frame`). */
 type Frame = { readonly t: "element"; readonly value: Value } | { readonly t: "accumulating"; readonly current: Value; readonly accumulator: Value };
 
@@ -139,6 +129,8 @@ type Then =
   | { readonly t: "done"; readonly value: Value }
   /** `Machine.scala:256`: reads a path already paid for; a `$name` by its number, if the program binds the name. */
   | { readonly t: "lookup"; readonly ref: VarRef; readonly name: number | undefined; readonly default: Value | undefined; readonly scope: Scope }
+  /** `Machine.scala:256`: reads a computed path already paid for; its `$name`'s number is found now. */
+  | { readonly t: "lookupComputed"; readonly ref: VarRef; readonly default: Value | undefined; readonly scope: Scope }
   /** `Machine.scala:126`: parses a computed text path, already paid for. */
   | { readonly t: "parsePath"; readonly text: string; readonly default: Value | undefined; readonly scope: Scope }
   /** `Machine.scala:138`: converts a computed array path's segments, already paid for. */
@@ -277,8 +269,15 @@ export interface Ran {
  * shadowed.
  */
 class Machine {
-  readonly #bound: Binding[] = [];
-  readonly #innermost: (number | undefined)[];
+  /**
+   * The `$` bindings of `let`s and callbacks in scope, outermost first, as three stacks kept in step: each binding's
+   * value, the number of its name, and the position of the binding of that name it shadows.
+   */
+  readonly #boundValues: Value[] = [];
+  readonly #boundNames: number[] = [];
+  readonly #shadowed: (number | undefined)[] = [];
+  /** Each name's innermost binding's position, by its number: a name's place is made the first time it is bound. */
+  readonly #innermost: (number | undefined)[] = [];
   readonly #warnings: Warning[] = [];
   readonly #seen: string[] = [];
   #used: number;
@@ -292,7 +291,6 @@ class Machine {
     inputs: number,
   ) {
     this.#used = inputs;
-    this.#innermost = Array.from({ length: names.count }, () => undefined);
   }
 
   /** The direct driver (`Machine.direct`): the step, an explicit stack of continuations, and the meter. */
@@ -410,6 +408,8 @@ class Machine {
         return done(then.value);
       case "lookup":
         return this.lookup(then.ref, then.name, then.default, then.scope);
+      case "lookupComputed":
+        return this.lookup(then.ref, this.number(then.ref), then.default, then.scope);
       case "parsePath": {
         const r = parseVar(then.text);
         return r.ok ? this.read(r.value, then.default, then.scope) : fail(domain("var", { kind: "ComputedPath", refusal: r.error }));
@@ -581,7 +581,7 @@ class Machine {
     const g = ref.bound
       ? this.readCost(plus(segmentCount(ref.name), counted(ref.path)))
       : plus(this.readCost(counted(ref.path)), this.frameCost(scope, ref.path[0] === undefined ? 0 : segmentCount(ref.path[0])));
-    return charge(g, { t: "lookup", ref, name: ref.bound ? nameNumber(this.names, ref.name) : undefined, default: d, scope });
+    return charge(g, { t: "lookupComputed", ref, default: d, scope });
   }
 
   /** Reads a path already paid for (`Machine.scala:260-272`): a `$name` by `name`, its number. */
@@ -710,23 +710,37 @@ class Machine {
 
   // ---- bindings
 
+  /**
+   * The number of a computed path's `$name`, its read paid for: none while no `let` or callback binds anything, as then
+   * the host's bindings are all there are.
+   */
+  private number(ref: VarRef): number | undefined {
+    return ref.bound && this.#boundNames.length > 0 ? nameNumber(this.names, ref.name) : undefined;
+  }
+
   /** The binding of `$name`, numbered `id` if the program binds it: the innermost of a `let` or a callback, else the host's. */
   private binding(id: number | undefined, name: string): Value | undefined {
     const slot = id === undefined ? undefined : this.#innermost[id];
-    return slot === undefined ? this.env?.get(name) : this.#bound[slot]?.value;
+    return slot === undefined ? this.env?.get(name) : this.#boundValues[slot];
   }
 
   /** `value` bound to the name numbered `name`, innermost until it goes out of scope. */
   private enterBinding(name: number, value: Value): void {
-    this.#bound.push({ value, name, shadows: this.#innermost[name] });
-    this.#innermost[name] = this.#bound.length - 1;
+    const innermost = this.#innermost;
+    while (innermost.length <= name) innermost.push(undefined);
+    this.#shadowed.push(innermost[name]);
+    this.#boundNames.push(name);
+    this.#boundValues.push(value);
+    innermost[name] = this.#boundValues.length - 1;
   }
 
   /** The `n` innermost bindings out of scope: each name's binding before them is innermost again. */
   private leaveBindings(n: number): void {
     for (let i = 0; i < n; i++) {
-      const b = this.#bound.pop();
-      if (b !== undefined) this.#innermost[b.name] = b.shadows;
+      const name = this.#boundNames.pop();
+      const shadows = this.#shadowed.pop();
+      this.#boundValues.pop();
+      if (name !== undefined) this.#innermost[name] = shadows;
     }
   }
 

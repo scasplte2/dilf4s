@@ -226,6 +226,64 @@ impl<'s> Segment<'s> {
     }
 }
 
+/// A path's first segment, as its read looks it up in every enclosing frame and in the data: an integer's decimal key
+/// is written the first time a map is searched for it, and reused for every other.
+pub(crate) struct Probe<'s> {
+    segment: Segment<'s>,
+    key: core::cell::OnceCell<Option<DecimalKey>>,
+}
+
+impl<'s> Probe<'s> {
+    pub(crate) const fn new(segment: Segment<'s>) -> Self {
+        Self { segment, key: core::cell::OnceCell::new() }
+    }
+
+    pub(crate) const fn segment(&self) -> Segment<'s> {
+        self.segment
+    }
+
+    /// What the segment names in `v` ([`Segment::step`]).
+    #[inline]
+    pub(crate) fn step<'v>(&self, v: &'v Value) -> Option<&'v Value> {
+        match (self.segment, v) {
+            (Segment::Text(key), _) => keyed(v, key),
+            (Segment::Int(n), Value::Map(m)) => {
+                self.key.get_or_init(|| DecimalKey::of(n)).as_ref().and_then(|key| m.get(key.as_str()?))
+            }
+            (Segment::Int(n), _) => numbered(v, n),
+        }
+    }
+}
+
+/// A computed array path whose every value is a segment ([`Segment::computed`]), checked in order before any is looked
+/// up, so the first that is not is the refusal whatever the data holds.
+#[derive(Clone, Copy)]
+pub(crate) struct ComputedPath<'p>(&'p [Value]);
+
+impl<'p> ComputedPath<'p> {
+    pub(crate) fn checked(path: &'p [Value]) -> Result<Self, JlvmError> {
+        path.iter().try_for_each(|v| Segment::computed(v).map(|_| ()))?;
+        Ok(Self(path))
+    }
+
+    /// Its segments: every value is one, as [`ComputedPath::checked`] found.
+    pub(crate) fn segments(self) -> impl Iterator<Item = Segment<'p>> {
+        self.0.iter().map_while(|v| Segment::computed(v).ok())
+    }
+
+    /// The path as `var` writes it: its segments joined by `.` (`PathSegment.render`).
+    pub(crate) fn rendered(self) -> String {
+        let mut out = String::new();
+        for (i, segment) in self.segments().enumerate() {
+            if i > 0 {
+                out.push('.');
+            }
+            segment.render(&mut out);
+        }
+        out
+    }
+}
+
 /// What a text segment names in `v`: in an object that key, in an array the element its decimal index names.
 #[inline]
 fn keyed<'v>(v: &'v Value, key: &str) -> Option<&'v Value> {
@@ -240,7 +298,7 @@ fn keyed<'v>(v: &'v Value, key: &str) -> Option<&'v Value> {
 fn numbered(v: &Value, n: i64) -> Option<&Value> {
     match v {
         Value::Map(m) => DecimalKey::of(n).and_then(|key| m.get(key.as_str()?)),
-        Value::Array(a) => usize::try_from(n).ok().filter(|i| *i <= MAX_INDEX).and_then(|i| a.items().get(i)),
+        Value::Array(a) => array_index(n).and_then(|i| a.items().get(i)),
         _ => None,
     }
 }
@@ -259,7 +317,13 @@ pub(crate) fn written(path: &[String]) -> impl Iterator<Item = Segment<'_>> {
 /// The largest array index, written or computed: nine digits.
 const MAX_INDEX: usize = 999_999_999;
 
+/// The array index an integer segment names: `0` to [`MAX_INDEX`], as a written index allows.
+fn array_index(n: i64) -> Option<usize> {
+    usize::try_from(n).ok().filter(|i| *i <= MAX_INDEX)
+}
+
 /// An integer segment's key, its decimal form, written in place: at most 20 bytes, `-9223372036854775808`.
+#[derive(Clone, Copy)]
 struct DecimalKey {
     bytes: [u8; 20],
     len: usize,
@@ -615,4 +679,37 @@ pub(crate) fn from_canonical_json(v: Value) -> Result<Value, CanonicalError> {
         Value::Text(s) => hex_bytes(&s).map_or(Value::Text(s), Value::bytes),
         other => other,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DecimalKey, array_index, index};
+
+    #[test]
+    fn an_integer_segment_indexes_an_array_from_0_to_999999999() {
+        assert_eq!(array_index(0), Some(0));
+        assert_eq!(array_index(999_999_999), Some(999_999_999));
+        assert_eq!(array_index(1_000_000_000), None);
+        assert_eq!(array_index(-1), None);
+        assert_eq!(array_index(i64::MIN), None);
+        assert_eq!(array_index(i64::MAX), None);
+    }
+
+    #[test]
+    fn a_text_segment_indexes_an_array_as_nine_digits_at_most() {
+        assert_eq!(index("0"), Some(0));
+        assert_eq!(index("999999999"), Some(999_999_999));
+        assert_eq!(index("1000000000"), None);
+        assert_eq!(index("01"), None);
+        assert_eq!(index(""), None);
+    }
+
+    #[test]
+    fn an_integer_key_is_its_decimal_form_up_to_twenty_bytes() {
+        let key = |n: i64| DecimalKey::of(n).and_then(|k| k.as_str().map(alloc::string::String::from));
+        assert_eq!(key(0).as_deref(), Some("0"));
+        assert_eq!(key(-1).as_deref(), Some("-1"));
+        assert_eq!(key(i64::MAX).as_deref(), Some("9223372036854775807"));
+        assert_eq!(key(i64::MIN).as_deref(), Some("-9223372036854775808"));
+    }
 }

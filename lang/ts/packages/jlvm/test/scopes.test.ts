@@ -1,16 +1,17 @@
 /**
  * `$name` bindings, read as evaluation reads them: by their name's number, the innermost first at any depth (`let`s,
  * callbacks, the host's last). Each case pins its value or typed refusal, its gas and its warnings exactly, as Rust's
- * `tests/scopes_and_paths.rs` pins them: what the walk over every enclosing scope gave.
+ * `tests/scopes_and_paths.rs` pins them: what the walk over every enclosing scope gave. A value is compared by its
+ * canonical encoding, a refusal as its typed error and its wire view's encoding.
  */
 import { MapValue, Preview, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import type { GasSchedule } from "../src/gas.js";
-import { SCHEDULE_V3, parse, parseValue, type JlvmError, type Outcome } from "../src/index.js";
+import { SCHEDULE_V3, parse, parseValue, type JlvmError, type Warning } from "../src/index.js";
 import { run } from "../src/machine.js";
 import { ACCUMULATOR, compile, CURRENT, INDEX, nameNumber } from "../src/node.js";
-import { expectOk } from "./vectors.js";
+import { expectOk, refused as refusedView, valued as valuedView, type Compared } from "./vectors.js";
 
 /** Schedule v3's operation costs without its input and result charges, as Rust's test runs it. */
 const S: GasSchedule = { ...SCHEDULE_V3, io: undefined };
@@ -18,14 +19,23 @@ const S: GasSchedule = { ...SCHEDULE_V3, io: undefined };
 const json = (text: string): V => expectOk(parseValue(text), text);
 const text = (s: string): V => expectOk(Value.text(s), s);
 
-function evaluated(program: string, env: readonly (readonly [string, V])[] = [], data = "null"): Outcome {
-  const checked = expectOk(compile(expectOk(parse(program), program.slice(0, 80))), program.slice(0, 80));
-  const r = run(S, checked, json(data), expectOk(MapValue.of(env), "env"), 10_000_000, 0);
-  return { gasUsed: r.used, result: r.result, warnings: r.warnings };
+/** An outcome as compared: the result's canonical encoding, the typed refusal if there is one, the gas and the warnings. */
+interface Exact {
+  readonly gasUsed: number;
+  readonly result: Compared;
+  readonly error: JlvmError | undefined;
+  readonly warnings: readonly Warning[];
 }
 
-const valued = (result: string, gasUsed: number): Outcome => ({ gasUsed, result: { ok: true, value: json(result) }, warnings: [] });
-const refused = (error: JlvmError, gasUsed: number): Outcome => ({ gasUsed, result: { ok: false, error }, warnings: [] });
+function evaluated(program: string, env: readonly (readonly [string, V])[] = [], data = "null"): Exact {
+  const checked = expectOk(compile(expectOk(parse(program), program.slice(0, 80))), program.slice(0, 80));
+  const r = run(S, checked, json(data), expectOk(MapValue.of(env), "env"), 10_000_000, 0);
+  const [result, error] = r.result.ok ? [valuedView(r.result.value), undefined] : [refusedView(r.result.error), r.result.error];
+  return { gasUsed: r.used, result, error, warnings: r.warnings };
+}
+
+const valued = (result: string, gasUsed: number): Exact => ({ gasUsed, result: valuedView(json(result)), error: undefined, warnings: [] });
+const refused = (error: JlvmError, gasUsed: number): Exact => ({ gasUsed, result: refusedView(error), error, warnings: [] });
 const unbound = (name: string): JlvmError => ({ kind: "Malformed", reason: { kind: "UnboundBinding", name: Preview.of(name) } });
 
 /** `k` nested `let`s around `body`, `x0` the outermost: `x{i}` is bound to `i`. */
@@ -109,8 +119,8 @@ describe("a `$name`", () => {
   it("reads reduce's accumulator through the callbacks and lets inside it", () => {
     const p = '{"reduce": [[1, 2], {"map": [[7], [{"var": "$accumulator"}, {"var": "$current"}, {"var": "$index"}]]}, "a"]}';
     expect(evaluated(p)).toStrictEqual(valued('[[[["a", 7, 0]], 7, 0]]', 898));
-    const rebound = '{"reduce": [[1, 2], [{"let": [[["accumulator", 5]], {"var": "$accumulator"}]}, {"var": "$current"}], 0]}';
-    expect(evaluated(rebound)).toStrictEqual(valued("[5, 2]", 616));
+    const rebound = '{"reduce": [[1, 2], [{"let": [[["accumulator", 5]], {"var": "$accumulator"}]}, {"var": "$accumulator"}], 0]}';
+    expect(evaluated(rebound)).toStrictEqual(valued("[5, [5, 0]]", 616));
   });
 
   it("of a callback name outside its callbacks is the host's", () => {
@@ -138,5 +148,14 @@ describe("a `$name`", () => {
     expect(evaluated(p)).toStrictEqual(valued('[0, "unbound"]', 310));
     expect(evaluated(p, [["z", text("h")]])).toStrictEqual(valued('[0, "h"]', 310));
     expect(evaluated('{"var": {"cat": ["$", "nope"]}}')).toStrictEqual(refused(unbound("nope"), 238));
+  });
+
+  it("of a let that never runs is the host's, read or computed", () => {
+    const untaken = '{"if": [true, [{"var": ["$x", "unbound"]}, {"var": [{"cat": ["$", "x"]}, "unbound"]}], {"let": [[["x", 1]], 0]}]}';
+    expect(evaluated(untaken)).toStrictEqual(valued('["unbound", "unbound"]', 364));
+    expect(evaluated(untaken, [["x", text("h")]])).toStrictEqual(valued('["h", "h"]', 364));
+    const unboundHere = '{"map": [[1], [{"var": [{"cat": ["$", "x"]}, "u"]}, {"if": [false, {"let": [[["x", 1]], 0]}, 0]}]]}';
+    expect(evaluated(unboundHere)).toStrictEqual(valued('[["u", 0]]', 407));
+    expect(evaluated(unboundHere, [["x", text("h")]])).toStrictEqual(valued('[["h", 0]]', 407));
   });
 });

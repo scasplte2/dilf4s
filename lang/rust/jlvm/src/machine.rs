@@ -26,7 +26,7 @@ use crate::node::{self, Checked, Iteration, Logical, NameId, Names, Node, Segmen
 use crate::op::Op;
 use crate::ops::{self, Joining};
 use crate::ratio::Ratio;
-use crate::values::{self, Segment, path_segments, segment_count, truthy, walk, written};
+use crate::values::{self, ComputedPath, Probe, Segment, path_segments, segment_count, truthy, walk, written};
 
 /// Lint findings recorded during evaluation, `jlvm-errors.cddl`'s generated `jlvm-warning`. They never change a result
 /// or its gas. A path is the caller's, so it is held as a preview (docs/specs/conformance.md section 8): two long paths
@@ -85,11 +85,11 @@ impl Frame {
     }
 
     /// The value this frame binds to `key`, if it binds it.
-    fn lookup(&self, key: Segment<'_>) -> Option<&Value> {
+    fn lookup(&self, key: &Probe<'_>) -> Option<&Value> {
         match self {
             Self::Element(v @ Value::Map(_)) => key.step(v),
-            Self::Accumulating(c, _) if key == Segment::Text("current") => Some(c),
-            Self::Accumulating(_, a) if key == Segment::Text("accumulator") => Some(a),
+            Self::Accumulating(c, _) if key.segment() == Segment::Text("current") => Some(c),
+            Self::Accumulating(_, a) if key.segment() == Segment::Text("accumulator") => Some(a),
             Self::Element(_) | Self::Accumulating(_, _) => None,
         }
     }
@@ -130,7 +130,7 @@ impl Scope {
 
     /// The innermost frame binding a plain path's first key, and whether the path is ambiguous: an outer frame or the
     /// data also binds that key.
-    fn binding<'s>(&'s self, data: &Value, first: Segment<'_>) -> Option<(&'s Value, bool)> {
+    fn binding<'s>(&'s self, data: &Value, first: &Probe<'_>) -> Option<(&'s Value, bool)> {
         let mut bound = self.frames().filter_map(|f| f.lookup(first));
         let inner = bound.next()?;
         Some((inner, bound.next().is_some() || first.step(data).is_some_and(|v| *v != Value::Null)))
@@ -149,52 +149,26 @@ fn resolve<'s, 'p>(
     let Some(first) = path.next() else {
         return (scope.element(data), false);
     };
-    match scope.binding(data, first) {
+    let first = Probe::new(first);
+    match scope.binding(data, &first) {
         Some((inner, ambiguous)) => (walk(Some(inner), path), ambiguous),
         None => (walk(first.step(data), path), false),
     }
 }
 
-/// A computed array path ([`resolve`]), read as its own segments ([`Segment::computed`]): the first value that is not a
-/// segment is the refusal, whatever the walk has met. Every segment is paid for already, so the walk checks each one,
-/// in order, past a miss too.
-fn resolve_computed<'s>(data: &'s Value, scope: &'s Scope, path: &[Value]) -> Result<(&'s Value, bool), JlvmError> {
-    let mut segments = path.iter().map(Segment::computed);
-    let Some(first) = segments.next().transpose()? else {
-        return Ok((scope.element(data), false));
-    };
-    let (start, ambiguous) = match scope.binding(data, first) {
-        Some((inner, ambiguous)) => (Some(inner), ambiguous),
-        None => (first.step(data), false),
-    };
-    let end = segments.try_fold(start, |here, segment| segment.map(|s| here.and_then(|v| s.step(v))))?;
-    Ok((end.unwrap_or(&values::NULL), ambiguous))
-}
-
-/// A computed array path as `var` writes it: its segments joined by `.` (`PathSegment.render`).
-fn rendered(path: &[Value]) -> Result<String, JlvmError> {
-    let mut out = String::new();
-    for (i, segment) in path.iter().map(Segment::computed).enumerate() {
-        if i > 0 {
-            out.push('.');
-        }
-        segment?.render(&mut out);
-    }
-    Ok(out)
-}
-
 // ------------------------------------------------------------------------------------------------ steps
 
-/// A path being read: the program's own, or one computed at run time.
+/// A path being read: the program's own, with its `$name`'s number if the program binds the name, or one computed at
+/// run time, whose `$name` is looked up once its read is paid for ([`Machine::number`]).
 enum PathRef<'a> {
-    Static(&'a VarRef),
+    Static(&'a VarRef, Option<NameId>),
     Owned(VarRef),
 }
 
 impl PathRef<'_> {
     fn get(&self) -> &VarRef {
         match self {
-            Self::Static(r) => r,
+            Self::Static(r, _) => r,
             Self::Owned(r) => r,
         }
     }
@@ -251,8 +225,8 @@ type Elements = dilf4s_core::value::Array;
 enum Then<'a> {
     /// `Machine.scala:113`
     Done(Value),
-    /// `Machine.scala:256`: reads a path already paid for; a `$name` by its number, if the program binds the name.
-    Lookup { path: PathRef<'a>, name: Option<NameId>, default: Option<&'a Value>, scope: Scope },
+    /// `Machine.scala:256`: reads a path already paid for.
+    Lookup { path: PathRef<'a>, default: Option<&'a Value>, scope: Scope },
     /// `Machine.scala:126`: parses a computed text path, already paid for.
     ParsePath { text: Text, default: Option<&'a Value>, scope: Scope },
     /// `Machine.scala:138`: converts a computed array path's segments, already paid for.
@@ -410,7 +384,7 @@ impl<'a> Machine<'a> {
             env,
             names: &program.names,
             bound: Vec::new(),
-            innermost: alloc::vec![None; program.names.len()],
+            innermost: Vec::new(),
             meter: Meter { used: inputs, limit, warnings: Vec::new() },
         };
         let scope = Scope { frames: None, frame_count: 0, frame_levels: 0 };
@@ -524,15 +498,15 @@ impl<'a> Machine<'a> {
     fn after(&mut self, then: Then<'a>) -> Step<'a> {
         match then {
             Then::Done(v) => Step::Done(v),
-            Then::Lookup { path, name, default, scope } => self.lookup(path.get(), name, default, &scope),
+            Then::Lookup { path, default, scope } => {
+                let id = match &path {
+                    PathRef::Static(_, id) => *id,
+                    PathRef::Owned(r) => self.number(r),
+                };
+                self.lookup(path.get(), id, default, &scope)
+            }
             Then::ParsePath { text, default, scope } => match VarRef::parse(&text) {
-                Ok(r) => {
-                    let name = match &r {
-                        VarRef::Bound(n, _) => self.names.find(n),
-                        VarRef::Data(_) => None,
-                    };
-                    self.read(PathRef::Owned(r), name, default, scope)
-                }
+                Ok(r) => self.read(PathRef::Owned(r), default, scope),
                 Err(r) => Step::Fail(JlvmError::domain(Site::Var, DomainReason::ComputedPath(r))),
             },
             Then::SegmentPath { segments, default, scope } => self.read_segments(&segments, default, &scope),
@@ -769,11 +743,11 @@ impl<'a> Machine<'a> {
         scope: Scope,
     ) -> Step<'a> {
         let g = self.read_cost(segments.all).plus(self.frame_cost(&scope, segments.first));
-        Step::Charge(g, Then::Lookup { path: PathRef::Static(r), name, default, scope })
+        Step::Charge(g, Then::Lookup { path: PathRef::Static(r, name), default, scope })
     }
 
     /// Charges for the access, each segment and each frame searched, then reads (`Machine.scala:249-257`).
-    fn read(&self, path: PathRef<'a>, name: Option<NameId>, default: Option<&'a Value>, scope: Scope) -> Step<'a> {
+    fn read(&self, path: PathRef<'a>, default: Option<&'a Value>, scope: Scope) -> Step<'a> {
         let count = |p: &[String]| p.iter().fold(0u64, |n, s| n.saturating_add(segment_count(s)));
         let g = match path.get() {
             VarRef::Data(p) => {
@@ -782,7 +756,7 @@ impl<'a> Machine<'a> {
             }
             VarRef::Bound(n, p) => self.read_cost(segment_count(n).saturating_add(count(p))),
         };
-        Step::Charge(g, Then::Lookup { path, name, default, scope })
+        Step::Charge(g, Then::Lookup { path, default, scope })
     }
 
     /// Reads a path already paid for (`Machine.scala:260-272`); a `$name` by its number, if the program binds the name.
@@ -802,16 +776,24 @@ impl<'a> Machine<'a> {
         }
     }
 
-    /// Reads a computed array path already paid for (`Machine.scala` `readData`).
+    /// Reads a computed array path already paid for (`Machine.scala` `readData`): every value must be a segment, the
+    /// first that is not refused before anything is looked up.
     fn read_segments(&self, segments: &Array, default: Option<&'a Value>, scope: &Scope) -> Step<'a> {
-        let path = segments.items();
-        match resolve_computed(self.data, scope, path) {
-            Ok((v, false)) => Step::Done(or_default(v, default)),
-            Ok((v, true)) => match rendered(path) {
-                Ok(p) => noted(or_default(v, default), Some(p)),
-                Err(e) => Step::Fail(e),
+        match ComputedPath::checked(segments.items()) {
+            Ok(path) => match resolve(self.data, scope, path.segments()) {
+                (v, false) => Step::Done(or_default(v, default)),
+                (v, true) => noted(or_default(v, default), Some(path.rendered())),
             },
             Err(e) => Step::Fail(e),
+        }
+    }
+
+    /// The number of a computed path's `$name`, its read paid for: none while no `let` or callback binds anything, as
+    /// then the host's bindings are all there are.
+    fn number(&self, r: &VarRef) -> Option<NameId> {
+        match r {
+            VarRef::Bound(name, _) if !self.bound.is_empty() => self.names.find(name),
+            VarRef::Bound(_, _) | VarRef::Data(_) => None,
         }
     }
 
@@ -823,10 +805,15 @@ impl<'a> Machine<'a> {
         }
     }
 
-    /// Binds the name numbered `name` to `value`, innermost, shadowing its binding until then.
+    /// Binds the name numbered `name` to `value`, innermost, shadowing its binding until then. A name's place in
+    /// `innermost` is made the first time it is bound, so a `let` that never runs costs nothing.
     fn enter_binding(&mut self, name: NameId, value: Value) {
         let at = self.bound.len();
-        let shadows = self.innermost.get_mut(name.position()).and_then(|innermost| innermost.replace(at));
+        let position = name.position();
+        if self.innermost.len() <= position {
+            self.innermost.resize(position.saturating_add(1), None);
+        }
+        let shadows = self.innermost.get_mut(position).and_then(|innermost| innermost.replace(at));
         self.bound.push(Binding { value, name, shadows });
     }
 
