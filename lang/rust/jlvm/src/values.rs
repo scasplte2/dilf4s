@@ -209,15 +209,11 @@ impl<'s> Segment<'s> {
     }
 
     /// The value this segment names in `v`: in an object its key, in an array its element; `None` if there is none.
+    #[inline]
     pub(crate) fn step(self, v: &Value) -> Option<&Value> {
-        match (v, self) {
-            (Value::Map(m), Self::Text(key)) => m.get(key),
-            (Value::Map(m), Self::Int(n)) => DecimalKey::of(n).and_then(|key| m.get(key.as_str()?)),
-            (Value::Array(a), Self::Text(seg)) => index(seg).and_then(|i| a.items().get(i)),
-            (Value::Array(a), Self::Int(n)) => {
-                usize::try_from(n).ok().filter(|i| *i <= MAX_INDEX).and_then(|i| a.items().get(i))
-            }
-            _ => None,
+        match self {
+            Self::Text(key) => keyed(v, key),
+            Self::Int(n) => numbered(v, n),
         }
     }
 
@@ -227,6 +223,25 @@ impl<'s> Segment<'s> {
             Self::Text(t) => out.push_str(t),
             Self::Int(n) => out.push_str(&n.to_string()),
         }
+    }
+}
+
+/// What a text segment names in `v`: in an object that key, in an array the element its decimal index names.
+#[inline]
+fn keyed<'v>(v: &'v Value, key: &str) -> Option<&'v Value> {
+    match v {
+        Value::Map(m) => m.get(key),
+        Value::Array(a) => index(key).and_then(|i| a.items().get(i)),
+        _ => None,
+    }
+}
+
+/// What an integer segment names in `v`: in an array that element, in an object the key that is its decimal form.
+fn numbered(v: &Value, n: i64) -> Option<&Value> {
+    match v {
+        Value::Map(m) => DecimalKey::of(n).and_then(|key| m.get(key.as_str()?)),
+        Value::Array(a) => usize::try_from(n).ok().filter(|i| *i <= MAX_INDEX).and_then(|i| a.items().get(i)),
+        _ => None,
     }
 }
 
