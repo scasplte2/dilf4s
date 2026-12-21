@@ -9,7 +9,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.CanonicalValue.CInt
 import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, JsonSyntaxReason, Preview}
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, LimitReason, MalformedReason}
-import xyz.kd5ujc.jlvm.{IoCharges, Jlvm, JlvmError, JsonSurface, Op, Parser, Program}
+import xyz.kd5ujc.jlvm._
 import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
 import xyz.kd5ujc.numerics.Ratio
 
@@ -466,11 +466,100 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         )
         .and(
           expect.same(
-            Right(Left(GasRatios.Error.Refused("io", JlvmError.Limit(LimitReason.ProgramSize(Program.MaxSize))))),
+            Right(Left(GasRatios.Error.Refused("io", Refused(JlvmError.Limit(LimitReason.ProgramSize(Program.MaxSize)), Gas.Zero)))),
             prepare(io(Work.ParseProgram, List.fill(200000)("1").mkString("[", ",", "]"), "1")).map(GasRatios.preflight(jlvm, _))
           )
         )
         .and(expect.same(Right(Right(())), prepare(io(Work.DecodeData, "820102", "80")).map(GasRatios.preflight(jlvm, _))))
+    }
+  }
+
+  test("a program case reads, checks and compiles its program as an evaluation given its text or encoding does") {
+    def io(work: Work, program: String, baseline: String) = GasCase("io", "programByte", program, baseline, "null", 17L, work)
+    val text = "{\"literal\":[7e-9,1]}"
+    val parsed = Parser.parse(text)
+    def form(program: String) = FixtureFailure.get(Parser.parse(program).flatMap(Parser.encode))
+    val (half, one) = (form("[0.5,1]"), form("1"))
+    def basis(c:        Either[Refused, Compiled]) = c.map(_.basis)
+    def unpriced(input: Input) = GasRatios.read(input, GasRatios.unlimited)
+    // V3's input charges at a limit of 1000, which pays for 4 bytes at 208: a run that reads more is refused at its
+    // bytes' charge, the whole limit used; a text is measured only to its fifth byte (jlvm.md §7: `required` is
+    // informative), an encoding's length is known
+    val priced = Config(limit = GasLimit(Gas(1000L)), schedule = GasSchedule.V3)
+    def outOfGas(bytes: Long): Either[GasRatios.Refusal, Long] = Left(Refused(JlvmError.OutOfGas(bytes * 208L, 1000L), Gas(1000L)))
+    Jlvm.load[IO].flatMap { jlvm =>
+      val prepare = GasRatios.prepare(jlvm)
+      // what run 0 built, and the number read from it
+      def once(c: GasCase): Either[GasRatios.Error, (AnyRef, Long)] =
+        prepare(c).flatMap(p => GasRatios.once(jlvm, p.program, 0).leftMap(GasRatios.Error.Refused(c.name, _)))
+      def read(input: Input): Either[GasRatios.Error, (AnyRef, Long)] =
+        unpriced(input).bimap(GasRatios.Error.Refused("io", _), c => (c, GasRatios.program(c, 0)))
+      // run 0 of a case's program and baseline at `priced`: only a task that reads at the run's limit and schedule is refused
+      def pricedRuns(c: GasCase) =
+        prepare(c).map(p => (GasRatios.once(jlvm, p.program, 0, priced).map(_._2), GasRatios.once(jlvm, p.baseline, 0, priced).map(_._2)))
+      def checked(c: GasCase) = prepare(c).leftMap(GasRatios.Failure(_)).liftTo[IO].flatMap(GasRatios.checked(jlvm, _)).attempt
+      val syntax = CanonicalError.JsonSyntax(1L, JsonSyntaxReason.ExpectedMemberName)
+      (
+        checked(io(Work.DecodeProgram, one.toHex, "0000")),
+        checked(GasCase("io", "dataByte", "{", "[]", "null", 17L, Work.ParseData))
+      ).mapN { (encoding, data) =>
+        expect
+          .same(parsed, unpriced(Input.Text(text)).bimap(_.error, _.program))
+          // text: its bytes as given and its exponents' units, never its canonical form's length or rationals' units
+          .and(expect.same(Right(ChargeBasis(20L, 0L, 9L)), basis(unpriced(Input.Text(text)))))
+          // (a program held as a value is charged its canonical form's: 7/10^9's parts are 0 and 4 bytes wide, 64 units)
+          .and(expect.same(64L, IoCharges.rationalUnits(0L, 4L)))
+          .and(
+            expect.same(
+              parsed.flatMap(Parser.encode).map(f => ChargeBasis(f.size, 64L, 0L)),
+              parsed.flatMap(Compiled(_)).map(_.basis)
+            )
+          )
+          // an encoding: its bytes as given and its non-integer rationals' units, (GcdLimbs + 0 + 0)^2 for 1/2
+          .and(expect.same(64L, IoCharges.rationalUnits(0L, 0L)))
+          .and(expect.same(Right(ChargeBasis(half.size, 64L, 0L)), basis(unpriced(Input.Cbor(half)))))
+          // at a priced limit each run is refused by its read, at its bytes' charge; `1`'s one byte of text fits, its
+          // 18-byte form does not
+          .and(expect.same(Gas(208L), IoCharges.V3.programByte))
+          .and(expect.same(Right((outOfGas(5L), Right(29L * 31L + 5L + 3L))), pricedRuns(io(Work.ParseProgram, text, "1"))))
+          .and(
+            expect.same(
+              Right((outOfGas(half.size), outOfGas(18L))),
+              pricedRuns(io(Work.DecodeProgram, half.toHex, one.toHex))
+            )
+          )
+          // each task's run keeps the read's compiled program whole, and reads its digest
+          .and(expect.same(read(Input.Text(text)), once(io(Work.ParseProgram, text, "1"))))
+          .and(expect.same(read(Input.Cbor(half)), once(io(Work.DecodeProgram, half.toHex, one.toHex))))
+          .and(
+            expect.same(
+              List(Right(29L * 31L + 3L), Right(29L * 31L + 2L), Right(((47L + 2L + 0L) * 31L + 29L) * 31L + 5L + 3L)),
+              List("true", "false", "[1,2]").map(t => once(io(Work.ParseProgram, t, "1")).map(_._2))
+            )
+          )
+          .and(
+            expect.same(
+              List(Right(29L * 31L + 3L), Right(29L * 31L + 2L), Right(((47L + 2L + 0L) * 31L + 29L) * 31L + 5L + 3L)),
+              List("true", "false", "[1,2]").map(t => once(io(Work.DecodeProgram, form(t).toHex, one.toHex)).map(_._2))
+            )
+          )
+          // a program's read is refused whole, with no gas at the harness's schedule; data's text with its JLVM error
+          .and(
+            expect.same(
+              Left(
+                GasRatios.Failure(
+                  GasRatios.Error
+                    .Refused("io", Refused(JlvmError.Malformed(MalformedReason.Canonical(CanonicalError.TrailingBytes(1L))), Gas.Zero))
+                )
+              ),
+              encoding
+            )
+          )
+          .and(
+            expect
+              .same(Left(GasRatios.Failure(GasRatios.Error.Refused("io", JlvmError.Malformed(MalformedReason.Canonical(syntax))))), data)
+          )
+      }
     }
   }
 
@@ -500,14 +589,17 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           .and(expect.same(Left(GasRatios.Failure(GasRatios.Error.Refused("io", CanonicalError.TrailingBytes(1L)))), refused))
           .and(expect.same(GasRatios.Shown.Failed(JlvmErrorKind.Arithmetic), failed))
           .and(expect.same("error Arithmetic", failed.render))
-          // the shared fixture's `refused:jlvm:Malformed` line, with its whole payload, which Scala's errors carry
+          // the shared fixture's first `refused:read:Malformed:0` line, with its whole payload, which Scala's errors carry
           .and(
             expect.same(
               Left(
                 GasRatios.Failure(
                   GasRatios.Error.Refused(
                     "io",
-                    JlvmError.Malformed(MalformedReason.Canonical(CanonicalError.JsonSyntax(1L, JsonSyntaxReason.ExpectedMemberName)))
+                    Refused(
+                      JlvmError.Malformed(MalformedReason.Canonical(CanonicalError.JsonSyntax(1L, JsonSyntaxReason.ExpectedMemberName))),
+                      Gas.Zero
+                    )
                   )
                 )
               ),
@@ -533,6 +625,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     case Checked(shown: GasRatios.Shown, charge: Long)
     case RefusedCanonical(name: String, cause: CanonicalError, charge: Long)
     case RefusedJlvm(name: String, kind: JlvmErrorKind, charge: Long)
+    case RefusedRead(name: String, kind: JlvmErrorKind, gasUsed: Long, charge: Long)
     case RefusedBaseline(name: String, kind: JlvmErrorKind)
     case Invalid(reason: Reason)
   }
@@ -567,9 +660,14 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       case (List("error", kind), Some(c)) => JlvmErrorKind.fromWire(kind).map(k => Expected.Checked(GasRatios.Shown.Failed(k), c))
       case (List("refused", "canonical", cause), Some(c)) => canonical(cause).map(Expected.RefusedCanonical(name, _, c))
       case (List("refused", "jlvm", kind), Some(c))       => JlvmErrorKind.fromWire(kind).map(Expected.RefusedJlvm(name, _, c))
-      case (List("refused", "baseline", kind), None)      => JlvmErrorKind.fromWire(kind).map(Expected.RefusedBaseline(name, _))
-      case (List("invalid", reason), None)                => reasons.get(reason).map(Expected.Invalid(_))
-      case _                                              => None
+      case (List("refused", "read", cause), Some(c)) =>
+        cause.split(":", -1).toList match {
+          case List(kind, gas) => (JlvmErrorKind.fromWire(kind), gas.toLongOption).mapN(Expected.RefusedRead(name, _, _, c))
+          case _               => None
+        }
+      case (List("refused", "baseline", kind), None) => JlvmErrorKind.fromWire(kind).map(Expected.RefusedBaseline(name, _))
+      case (List("invalid", reason), None)           => reasons.get(reason).map(Expected.Invalid(_))
+      case _                                         => None
     }
 
   /** A case refusal's reason; every other error is not a case's, and has none. */
@@ -603,6 +701,8 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
             case (Right(shown), Right(charge)) => Some(Expected.Checked(shown, charge))
             case (Left(GasRatios.Failure(GasRatios.Error.Refused(name, e: JlvmError))), Right(charge)) =>
               Some(Expected.RefusedJlvm(name, e.kind, charge))
+            case (Left(GasRatios.Failure(GasRatios.Error.Refused(name, r: Refused))), Right(charge)) =>
+              Some(Expected.RefusedRead(name, r.error.kind, r.gasUsed.value, charge))
             case (Left(GasRatios.Failure(GasRatios.Error.Refused(name, e: CanonicalError))), Right(charge)) =>
               Some(Expected.RefusedCanonical(name, e, charge))
             case (Right(_), Left(GasRatios.Error.FailedBaseline(name, e))) => Some(Expected.RefusedBaseline(name, e.kind))
@@ -620,7 +720,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           outcome(jlvm, fields.mkString("\t")).map(got => (fields.headOption, expected(out, charge, fields.headOption.getOrElse("")), got))
         case other => IO.pure((other.headOption, None, None))
       }.map { results =>
-        results.foldLeft(expect.same(27, results.size)) {
+        results.foldLeft(expect.same(29, results.size)) {
           case (acc, (name, want, got)) => acc.and(expect(want.isDefined, s"$name: unreadable outcome")).and(expect.same(want, got))
         }
       }

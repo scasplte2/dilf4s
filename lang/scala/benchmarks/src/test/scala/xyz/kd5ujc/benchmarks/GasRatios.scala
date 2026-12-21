@@ -323,8 +323,20 @@ object GasRatios extends IOApp {
     case Result(value: CanonicalValue)
   }
 
-  /** Why a task's work did not complete: `check` then fails with it ([[Error.Refused]]), which fails a job's check. */
-  type Refusal = JlvmError | CanonicalError | Cbor.TooLarge
+  /**
+   * Why a task's work did not complete: `check` then fails with it ([[Error.Refused]]), which fails a job's check. A
+   * program's read is refused whole ([[xyz.kd5ujc.jlvm.Refused]]: its error and the gas its charges took).
+   */
+  type Refusal = JlvmError | xyz.kd5ujc.jlvm.Refused | CanonicalError | Cbor.TooLarge
+
+  /**
+   * A program given as its text or its canonical encoding, read, checked and compiled as an evaluation given it reads it
+   * (`Compiled.read`, docs/specs/jlvm.md §7, "The order of an evaluation"), at `config`'s limit and schedule (a timed
+   * run's are [[unlimited]]'s: its length measured, each exponent or rational counted as the reader reaches it, none
+   * priced), and its canonical form never built, which only a program given as a value needs.
+   */
+  private[benchmarks] def read(program: Input, config: Config): Either[xyz.kd5ujc.jlvm.Refused, Compiled] =
+    Compiled.read(program, config.limit, config.schedule)
 
   /**
    * A value's digest in run `run`: its weight, then one path down the value that the run's index chooses ([[node]]): an
@@ -412,21 +424,24 @@ object GasRatios extends IOApp {
    * What `task` does in run `run`, as a number read from what the work built, so every artifact is built in full and its
    * content reaches the batches' sum: the whole artifact, [[consumed]], plus a number read from it ([[once]]): an
    * evaluation's gas used plus its outcome's digest ([[outcome]]); a compiled program's digest ([[program]]); a decoded
-   * value's [[digest]]; an encoding's length and its byte at the run's position. An input is decoded or parsed (a
-   * program also compiled), as a node reads it; a result's encoded length is measured as the result charge measures it,
-   * and then it is encoded, as a node returns it.
+   * value's [[digest]]; an encoding's length and its byte at the run's position. Data is decoded or parsed; a program is
+   * read, checked and compiled as an evaluation given its text or encoding reads it ([[read]]); a result's encoded length
+   * is measured as the result charge measures it, and then it is encoded, as a node returns it.
    */
   private[benchmarks] def perform(jlvm: Jlvm, task: Task, run: Long): Either[Refusal, Long] =
     once(jlvm, task, run).map { case (artifact, read) => consumed(artifact) + read }
 
-  /** Run `run` of `task`: what it built, which [[perform]] consumes whole, and the number [[perform]] reads from it. */
-  private[benchmarks] def once(jlvm: Jlvm, task: Task, run: Long): Either[Refusal, (AnyRef, Long)] =
+  /**
+   * Run `run` of `task`: what it built, which [[perform]] consumes whole, and the number [[perform]] reads from it. An
+   * evaluation and a program's read run at `config`, [[unlimited]] for every run [[perform]] times.
+   */
+  private[benchmarks] def once(jlvm: Jlvm, task: Task, run: Long, config: Config = unlimited): Either[Refusal, (AnyRef, Long)] =
     task match {
       case Task.Evaluation(p, data) =>
-        val o = jlvm.evaluate(p, data, Map.empty, unlimited)
+        val o = jlvm.evaluate(p, data, Map.empty, config)
         Right((o.result.fold(identity[AnyRef], identity[AnyRef]), o.gasUsed.value + outcome(o.result, run)))
-      case Task.ProgramText(text)   => Parser.parse(text).flatMap(Compiled(_)).map(c => (c, program(c, run)))
-      case Task.ProgramForm(bytes)  => Parser.decode(bytes).flatMap(Compiled(_)).map(c => (c, program(c, run)))
+      case Task.ProgramText(text)   => read(Input.Text(text), config).map(c => (c, program(c, run)))
+      case Task.ProgramForm(bytes)  => read(Input.Cbor(bytes), config).map(c => (c, program(c, run)))
       case Task.DataEncoding(bytes) => Cbor.decode(bytes).map(v => (v, digest(v, run)))
       case Task.DataText(text)      => JsonSurface.parse(text).map(v => (v, digest(v, run)))
       case Task.Result(v) =>

@@ -12,10 +12,10 @@
 //! last case's do; only how the warm-up ended is printed.
 //!
 //! A case's seventh field names what it times (`GasCases.Work`): an evaluation, or a node's work on an evaluation's
-//! inputs (a program's text or canonical form parsed or decoded and compiled, the data's encoding or text read) or on
-//! its result (its encoded length measured as the result charge measures it, then encoded). Only an evaluation is
-//! charged by its gas, under schedule v3's operation charges alone ([`OPS`]); any other case is charged its adjustment,
-//! schedule v3's charge for the work.
+//! inputs (a program's text or canonical form read and compiled as an evaluation given it reads it, the data's
+//! encoding or text read) or on its result (its encoded length measured as the result charge measures it, then
+//! encoded). Only an evaluation is charged by its gas, under schedule v3's operation charges alone ([`OPS`]); any other
+//! case is charged its adjustment, schedule v3's charge for the work.
 //!
 //! The system allocator defers work: glibc keeps freed small blocks in fastbins and consolidates them only when a later
 //! request needs it, so a case that frees millions of small keys hands tens of milliseconds to whichever batch next
@@ -47,8 +47,8 @@ use dilf4s_core::cbor::{self, TooLarge};
 use dilf4s_core::hash::HashError;
 use dilf4s_core::{CanonicalError, Preview};
 use dilf4s_jlvm::{
-    Compiled, Config, CryptoFailure, GasLimit, GasSchedule, Jlvm, JlvmError, JlvmErrorKind, Native, Op, Value, decode,
-    parse, parse_value,
+    Compiled, Config, CryptoFailure, GasLimit, GasSchedule, Input, Jlvm, JlvmError, JlvmErrorKind, Native, Op, Refused,
+    Value, parse, parse_value,
 };
 use num_bigint::Sign;
 
@@ -169,9 +169,10 @@ fn settling(levels: &[f64], elapsed: u128) -> Option<Settling> {
 enum Work {
     /// The program, evaluated against the data.
     Evaluate,
-    /// The program field, a program's JSON text, parsed and compiled.
+    /// The program field, a program's JSON text, parsed and compiled as an evaluation given that text reads it.
     ParseProgram,
-    /// The program field, a program's canonical form in hex, decoded and compiled.
+    /// The program field, a program's canonical form in hex, decoded and compiled as an evaluation given that encoding
+    /// reads it.
     DecodeProgram,
     /// The program field, a value's canonical encoding in hex, decoded.
     DecodeData,
@@ -204,11 +205,13 @@ enum Task {
     Result(Value),
 }
 
-/// Why a task's work did not complete: `check` then refuses the case with it.
+/// Why a task's work did not complete: `check` then refuses the case with it. A program's read is refused whole
+/// ([`Refused`]: its error and the gas its charges took).
 #[derive(Debug, PartialEq)]
 #[allow(dead_code, reason = "the payloads are read through Debug, when the harness panics with them")]
 enum Refusal {
     Jlvm(JlvmError),
+    Read(Refused),
     Canonical(CanonicalError),
     TooLarge(TooLarge),
 }
@@ -536,10 +539,19 @@ fn settle() -> f64 {
 }
 
 impl Bench {
+    /// A program given as its text or its canonical encoding, read, checked and compiled as an evaluation given it
+    /// reads it ([`Compiled::read`], `GasRatios.read`), at the limit and schedule the harness evaluates with: its length
+    /// measured, each exponent or rational counted as the reader reaches it (none priced), and its canonical form never
+    /// built, which only a program given as a value needs.
+    fn read(&self, program: Input<'_>) -> Result<Compiled, Refused> {
+        Compiled::read(program, self.config.limit, self.config.schedule)
+    }
+
     /// What `task` does once (`GasRatios.perform`), as a number read from what the work built, with every artifact
     /// passed through `black_box`, so each is built in full and its content reaches the batches' sum: an evaluation's
     /// gas used plus its outcome's digest ([`outcome`]); a decoded value's [`digest`]; an encoding's length and last
-    /// byte. A compiled program is `black_box`ed whole: its syntax tree has no O(1) public digest here.
+    /// byte. A compiled program ([`Bench::read`]) is `black_box`ed whole: its syntax tree has no O(1) public digest
+    /// here.
     fn perform(&self, c: &Case, task: &Task) -> Result<u64, Refusal> {
         let compiled = |p: Compiled| {
             core::hint::black_box(&p);
@@ -550,8 +562,8 @@ impl Bench {
                 let o = core::hint::black_box(self.jlvm.evaluate_compiled(p, &c.data, &self.env, &self.config));
                 Ok(o.gas_used.value().wrapping_add(outcome(&o.result)))
             }
-            Task::ProgramText(text) => parse(text).and_then(Compiled::new).map(compiled).map_err(Refusal::Jlvm),
-            Task::ProgramForm(bytes) => decode(bytes).and_then(Compiled::new).map(compiled).map_err(Refusal::Jlvm),
+            Task::ProgramText(text) => self.read(Input::Text(text)).map(compiled).map_err(Refusal::Read),
+            Task::ProgramForm(bytes) => self.read(Input::Cbor(bytes)).map(compiled).map_err(Refusal::Read),
             Task::DataEncoding(bytes) => {
                 cbor::decode(bytes).map(|v| digest(&core::hint::black_box(v))).map_err(Refusal::Canonical)
             }
@@ -840,7 +852,9 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use dilf4s_core::error::JsonSyntaxReason;
-    use dilf4s_jlvm::{ArithmeticReason, JlvmErrorKind, LimitReason, MAX_SIZE, MalformedReason, Site};
+    use dilf4s_jlvm::{
+        ArithmeticReason, ChargeBasis, Gas, IoCharges, JlvmErrorKind, LimitReason, MAX_SIZE, MalformedReason, Site,
+    };
 
     use super::*;
 
@@ -853,6 +867,9 @@ mod tests {
             sinks: Cell::new(0),
         }
     }
+
+    /// The canonical form of the program `1`, in hex: the program cases' baseline.
+    const ONE_FORM: &str = "a26465787072a1636c697401646a6c766d01";
 
     fn io(group: &str, work: &str, program: &str, baseline: &str, data: &str) -> String {
         format!("io\t{group}\t17\t{program}\t{baseline}\t{data}\t{work}")
@@ -921,6 +938,58 @@ mod tests {
     }
 
     #[test]
+    fn a_program_case_reads_checks_and_compiles_its_program_as_an_evaluation_given_it_does() {
+        let b = bench();
+        let basis = |c: Result<Compiled, Refused>| c.map(|c| c.basis());
+        // text: its bytes as given and its exponents' units, never its canonical form's length or its rationals' units
+        let text = r#"{"literal":[7e-9,1]}"#;
+        let parsed = parse(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        assert_eq!(b.read(Input::Text(text)).map(|c| c.program().clone()), Ok(parsed.clone()));
+        assert_eq!(
+            basis(b.read(Input::Text(text))),
+            Ok(ChargeBasis { bytes: 20, rational_units: 0, exponent_units: 9 })
+        );
+        let form = parsed.encode().unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        // (a program held as a value is charged its canonical form's: 7/10^9's parts are 0 and 4 bytes wide, 64 units)
+        assert_eq!(IoCharges::rational_units(0, 4), 64);
+        let by_value = Compiled::new(parsed).map(|c| c.basis());
+        assert_eq!(by_value, Ok(ChargeBasis { bytes: form.len() as u64, rational_units: 64, exponent_units: 0 }));
+        // an encoding: its bytes as given and its non-integer rationals' units, (GCD_LIMBS + 0 + 0)^2 for 1/2
+        let half = parse("[0.5,1]").and_then(|p| p.encode()).unwrap_or_else(|e| panic!("[0.5,1]: {e:?}"));
+        assert_eq!(IoCharges::rational_units(0, 0), 64);
+        assert_eq!(
+            basis(b.read(Input::Cbor(&half))),
+            Ok(ChargeBasis { bytes: half.len() as u64, rational_units: 64, exponent_units: 0 })
+        );
+        // both tasks run the read, keep the compiled program whole and return 1
+        for line in [
+            io("programByte", "parse-program", text, "1", "null"),
+            io("programByte", "decode-program", &dilf4s_core::hex::encode(&half), ONE_FORM, "null"),
+        ] {
+            let c = prepared(&b, &line);
+            assert_eq!((b.perform(&c, &c.program), b.perform(&c, &c.baseline)), (Ok(1), Ok(1)), "{line}");
+        }
+        // at schedule v3's input charges and a limit of 1000, which pays for 4 bytes at 208, each run is refused by its
+        // read at its bytes' charge, the whole limit used (a text's length is known here, unlike the JVM's): `1`'s one
+        // byte of text fits, its 18-byte form does not
+        let priced = Bench { config: Config { limit: GasLimit(Gas::new(1000)), schedule: GasSchedule::V3 }, ..bench() };
+        assert_eq!(GasSchedule::V3.io.map(|io| io.program_byte), Some(Gas::new(208)));
+        let out_of_gas = |bytes: u64| {
+            Err(Refusal::Read(Refused {
+                error: JlvmError::OutOfGas { required: bytes * 208, available: 1000 },
+                gas_used: Gas::new(1000),
+            }))
+        };
+        let runs = |line: &str| {
+            let c = prepared(&priced, line);
+            (priced.perform(&c, &c.program), priced.perform(&c, &c.baseline))
+        };
+        assert_eq!(runs(&io("programByte", "parse-program", text, "1", "null")), (out_of_gas(20), Ok(1)));
+        let decoding = io("programByte", "decode-program", &dilf4s_core::hex::encode(&half), ONE_FORM, "null");
+        assert_eq!(runs(&decoding), (out_of_gas(half.len() as u64), out_of_gas(18)));
+    }
+
+    #[test]
     fn input_work_refuses_in_order_with_its_exact_cause() {
         let b = bench();
         assert_eq!(
@@ -962,13 +1031,23 @@ mod tests {
         assert!(matches!(checked(&b, &c), Err(UsageError::Refused(name, r)) if name == "io" && *r == trailing));
         let big = format!("[{}]", vec!["1"; 200_000].join(","));
         let c = prepared(&b, &io("programByte", "parse-program", &big, "1", "null"));
-        let size = Refusal::Jlvm(JlvmError::Limit(LimitReason::ProgramSize(MAX_SIZE)));
+        // a program's read is refused whole: its error, and the gas its charges took, none at the harness's schedule
+        let read = |error| Refusal::Read(Refused { error, gas_used: Gas::ZERO });
+        let size = read(JlvmError::Limit(LimitReason::ProgramSize(MAX_SIZE)));
         assert!(matches!(b.preflight(&c), Err(UsageError::Refused(name, r)) if name == "io" && *r == size));
-        // the shared fixture's `refused:jlvm:Malformed` line, with its whole payload (`GasRatiosReferenceSuite`)
+        // the shared fixture's `refused:read:Malformed:0` lines, with their whole payloads (`GasRatiosReferenceSuite`)
         let c = prepared(&b, &io("programByte", "parse-program", "{", "1", "null"));
         let syntax = CanonicalError::JsonSyntax { offset: 1, reason: JsonSyntaxReason::ExpectedMemberName };
-        let malformed = Refusal::Jlvm(JlvmError::Malformed(MalformedReason::Canonical(syntax)));
+        let malformed = read(JlvmError::Malformed(MalformedReason::Canonical(syntax.clone())));
         assert!(matches!(b.preflight(&c), Err(UsageError::Refused(name, r)) if name == "io" && *r == malformed));
+        let c = prepared(&b, &io("programByte", "decode-program", ONE_FORM, "0000", "null"));
+        let trailing_form =
+            read(JlvmError::Malformed(MalformedReason::Canonical(CanonicalError::TrailingBytes { offset: 1 })));
+        assert!(matches!(checked(&b, &c), Err(UsageError::Refused(name, r)) if name == "io" && *r == trailing_form));
+        // and its `refused:jlvm:Malformed` line: data's text, parsed, is refused with its JLVM error alone
+        let c = prepared(&b, &io("dataByte", "parse-data", "{", "[]", "null"));
+        let data = Refusal::Jlvm(JlvmError::Malformed(MalformedReason::Canonical(syntax)));
+        assert!(matches!(checked(&b, &c), Err(UsageError::Refused(name, r)) if name == "io" && *r == data));
         let c = prepared(&b, &io("dataByte", "decode-data", "820102", "80", "null"));
         assert!(matches!(checked(&b, &c), Ok(Shown::Ok)));
         let c = prepared(&b, "e\t/\t0\t{\"/\":[1,0]}\t1\tnull\tevaluate");
@@ -1067,6 +1146,7 @@ mod tests {
         Checked(Shown, i64),
         RefusedCanonical(String, CanonicalError, i64),
         RefusedJlvm(String, JlvmErrorKind, i64),
+        RefusedRead(String, JlvmErrorKind, u64, i64),
         RefusedBaseline(String, JlvmErrorKind),
         Invalid(Reason),
     }
@@ -1113,6 +1193,9 @@ mod tests {
                     canonical(cause).map(|e| Expected::RefusedCanonical(name.to_owned(), e, c))
                 }
                 Some(("jlvm", k)) => kind(k).map(|k| Expected::RefusedJlvm(name.to_owned(), k, c)),
+                Some(("read", cause)) => cause.split_once(':').and_then(|(k, gas)| {
+                    kind(k).zip(gas.parse().ok()).map(|(k, gas)| Expected::RefusedRead(name.to_owned(), k, gas, c))
+                }),
                 _ => None,
             },
             (Some(("refused", rest)), None) => match rest.split_once(':') {
@@ -1149,6 +1232,7 @@ mod tests {
                 (Ok(shown), Ok(charge)) => Some(Expected::Checked(shown, charge)),
                 (Err(UsageError::Refused(name, r)), Ok(charge)) => match *r {
                     Refusal::Jlvm(e) => Some(Expected::RefusedJlvm(name, e.kind(), charge)),
+                    Refusal::Read(r) => Some(Expected::RefusedRead(name, r.error.kind(), r.gas_used.value(), charge)),
                     Refusal::Canonical(e) => Some(Expected::RefusedCanonical(name, e, charge)),
                     Refusal::TooLarge(_) => None,
                 },
@@ -1224,7 +1308,7 @@ mod tests {
                 (f.next().unwrap_or_default(), f.next().unwrap_or_default(), f.next().unwrap_or_default().to_owned())
             })
             .collect();
-        assert_eq!(rows.len(), 27);
+        assert_eq!(rows.len(), 29);
         for (out, charge, line) in rows {
             let want = expected(out, charge, line.split('\t').next().unwrap_or_default());
             assert!(want.is_some(), "unreadable outcome {out} {charge}");

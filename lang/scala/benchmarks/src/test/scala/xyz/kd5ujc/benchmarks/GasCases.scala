@@ -38,8 +38,10 @@ object GasCases {
    * evaluation is the JLVM's metered work; the others are a node's work on an evaluation's inputs and result, which
    * schedule v3 charges per byte, per rational and per exponent unit (docs/specs/jlvm.md §7, "Inputs and results"):
    *   - `Evaluate`: the program, evaluated against the data;
-   *   - `ParseProgram`: the program field, a program's JSON text, parsed and compiled;
-   *   - `DecodeProgram`: the program field, a program's canonical form in hex, decoded and compiled;
+   *   - `ParseProgram`: the program field, a program's JSON text, parsed and compiled as an evaluation given that text
+   *     reads it (`Compiled.read`);
+   *   - `DecodeProgram`: the program field, a program's canonical form in hex, decoded and compiled as an evaluation
+   *     given that encoding reads it;
    *   - `DecodeData`: the program field, a value's canonical encoding in hex, decoded;
    *   - `ParseData`: the program field, a value's JSON surface text, parsed;
    *   - `EncodeResult`: the program's value (evaluated once against the data, before anything is timed), its encoded
