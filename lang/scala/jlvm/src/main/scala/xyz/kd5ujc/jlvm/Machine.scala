@@ -394,8 +394,11 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
     }
 
   /** Reads a data path already paid for, written or computed; a read the data and a frame both answer is noted. */
-  private def readData[S: PathSegment](path: Vector[S], default: Option[CanonicalValue], scope: Scope): Step = {
-    val r = scope.resolve(path)
+  private def readData[S: PathSegment](path: Vector[S], default: Option[CanonicalValue], scope: Scope): Step =
+    resolved(scope.resolve(path), path, default)
+
+  /** What `path` resolved to ([[Scope.resolve]]), or `default` for null, noting first an ambiguous read. */
+  private def resolved[S: PathSegment](r: Resolved, path: Vector[S], default: Option[CanonicalValue]): Step = {
     val v = orDefault(r.value, default)
     if (r.ambiguous) Note(Warning.AmbiguousPath(Preview.of(PathSegment.render(path))), () => Done(v)) else Done(v)
   }
@@ -420,33 +423,34 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
     }
 
   /**
-   * Reads a computed data path already paid for, as a written path reads ([[readData]]): the first value that is not a
-   * segment is the refusal, whether or not the walk would reach it. A read that is not ambiguous walks the path's own
-   * values where they lie, so no copy of it is built, after a pass that checks them all, building nothing and reading
-   * the path in order ahead of the walk's dependent loads through the data ([[checkedWalk]]). An ambiguous read is read
-   * as its segments ([[pathOf]]), which its warning renders.
+   * Reads a computed data path already paid for, as a written path reads ([[readData]]). A pass checks its values first,
+   * building nothing, before any frame is searched: the first value that is not a segment is the refusal, whether or
+   * not the walk would reach it. A read that is not ambiguous then walks the path's own values where they lie, so no
+   * copy of it is built; an ambiguous one is read as its segments ([[pathOf]]), which its warning renders.
    */
   private def readComputed(ss: Vector[CanonicalValue], default: Option[CanonicalValue], scope: Scope): Step =
-    ss.headOption match {
-      case scala.None => readData(Vector.empty[CText | CInt], default, scope)
-      case scala.Some(head) =>
-        segment(head).fold(
-          Fail(_),
-          first =>
-            scope.origin(first) match {
-              case Origin.InFrame(_, true)      => pathOf(ss).fold(Fail(_), readData(_, default, scope))
-              case Origin.InFrame(inner, false) => checkedWalk(inner, ss, 1, default)
-              case Origin.InData                => checkedWalk(scope.data, ss, 0, default)
-            }
-        )
+    checked(ss, 0) match {
+      case scala.Some(refusal) => Fail(refusal)
+      case scala.None =>
+        ss.headOption match {
+          case scala.None => readData(Vector.empty[CText | CInt], default, scope)
+          case scala.Some(head) =>
+            segment(head).fold(
+              Fail(_),
+              first =>
+                scope.origin(first) match {
+                  case Origin.InFrame(inner, true) =>
+                    pathOf(ss).fold(Fail(_), path => resolved(Resolved(Values.at(inner, path, 1), ambiguous = true), path, default))
+                  case Origin.InFrame(inner, false) => walkedFrom(inner, ss, 1, default)
+                  case Origin.InData                => walkedFrom(scope.data, ss, 0, default)
+                }
+            )
+        }
     }
 
-  /** `ss`, whose first value is a segment, checked from its second on ([[checked]]), then walked from `v` at `from`. */
-  private def checkedWalk(v: CanonicalValue, ss: Vector[CanonicalValue], from: Int, default: Option[CanonicalValue]): Step =
-    checked(ss, 1) match {
-      case scala.Some(refusal) => Fail(refusal)
-      case scala.None          => walked(v, ss, from).fold(Fail(_), w => Done(orDefault(w, default)))
-    }
+  /** The value at the checked computed path `ss` from `v`, from its segment `from` on ([[walked]]), or `default` for null. */
+  private def walkedFrom(v: CanonicalValue, ss: Vector[CanonicalValue], from: Int, default: Option[CanonicalValue]): Step =
+    walked(v, ss, from).fold(Fail(_), w => Done(orDefault(w, default)))
 
   /** The value at the computed path `ss` from `v`, from its segment `from` on, as [[Values.at]] walks. */
   @tailrec

@@ -397,9 +397,11 @@ object PathWalkSuite extends IOSuite with Checkers {
     val zeros = Vector.fill[CanonicalValue](depth)(CInt(0))
     val ks = Vector.fill(depth)(text("k"))
     val wide = CanonicalGens.int(BigInt(Long.MaxValue) + 1)
-    // inside a callback whose element holds `a` too: the walk starts in the frame, at the second segment
+    // inside a callback whose element holds `a` too, a chain ending in 2: the walk starts in the frame, at the second
+    // segment, and reads the frame's chain, not the data's
     val inFrame = """{"map": [{"var": "xs"}, {"var": {"var": "$path"}}]}"""
-    val framed = CanonicalValue.map(Vector("a" -> arrays, "xs" -> array(Vector(CanonicalValue.map(Vector("a" -> arrays)).fixture)))).fixture
+    val twos = (1 to depth).foldLeft[CanonicalValue](CInt(2))((x, _) => array(Vector(x)))
+    val framed = CanonicalValue.map(Vector("a" -> arrays, "xs" -> array(Vector(CanonicalValue.map(Vector("a" -> twos)).fixture)))).fixture
     val framedRead = read(path("a", zeros), inFrame, framed)
     IO(
       expect
@@ -414,7 +416,7 @@ object PathWalkSuite extends IOSuite with Checkers {
         .and(expect.same(Left(segmentWidth), read(path("m", ks.init :+ wide)).result))
         .and(expect.same(Left(segmentKind), read(path("a", CInt(5) +: zeros.tail.init :+ True)).result))
         .and(expect.same(Right(CNull), read(path("a", CInt(5) +: zeros.tail)).result))
-        .and(expect.same(Right(array(Vector(CInt(1)))), framedRead.result))
+        .and(expect.same(Right(array(Vector(CInt(2)))), framedRead.result))
         .and(expect.same(Vector(Warning.AmbiguousPath(Preview.of(("a" +: Vector.fill(depth)("0")).mkString(".")))), framedRead.warnings))
         .and(expect.same(Left(segmentKind), read(path("a", zeros.init :+ True), inFrame, framed).result))
         .and(expect.same(Vector.empty[Warning], read(path("a", zeros.init :+ True), inFrame, framed).warnings))
