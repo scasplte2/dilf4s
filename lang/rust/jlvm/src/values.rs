@@ -10,7 +10,8 @@ use dilf4s_core::{BigInt, CanonicalError, Value, cbor};
 use num_traits::{Signed, Zero};
 
 use crate::error::{
-    Construct, JlvmError, LimitReason, MalformedReason, NUMBER, Raise, Role, TypeReason, ValueKind, kind_of,
+    Construct, DomainReason, JlvmError, LimitReason, MalformedReason, NUMBER, Raise, Role, Site, TypeReason, ValueKind,
+    kind_of,
 };
 use crate::op::Op;
 use crate::ratio::Ratio;
@@ -31,7 +32,7 @@ pub const KEY_BLOCK: u64 = 32;
 /// A map search (`gas::Search`) pays once more per this many UTF-16 units of its key, at each level.
 pub const SEARCH_BLOCK: u64 = 128;
 
-static NULL: Value = Value::Null;
+pub(crate) static NULL: Value = Value::Null;
 
 /// Java's `BigInteger.bitLength`: the bits of the minimal two's-complement form, without the sign bit. For a negative
 /// `n` that is the bit length of `-n - 1`, so `-2^k` has `k` bits and `2^k` has `k + 1`. Without allocating; it
@@ -185,22 +186,88 @@ pub(crate) fn map(place: impl Into<Construct>, entries: Vec<(String, Value)>) ->
     bounded(place, v)
 }
 
-/// The value at `path`: an object segment is a key; an array segment is a decimal index without leading zeros.
-/// Anything absent is null.
-pub fn at<'v, S: AsRef<str>>(v: &'v Value, path: &[S]) -> &'v Value {
-    let mut here = v;
-    for seg in path {
-        let next = match here {
-            Value::Map(m) => m.get(seg.as_ref()),
-            Value::Array(a) => index(seg.as_ref()).and_then(|i| a.items().get(i)),
-            _ => None,
-        };
-        match next {
-            Some(x) => here = x,
-            None => return &NULL,
+/// A data path's segment as a walk reads it (`Values.scala` `PathSegment`). A written path's segments are text: in an
+/// object a key, in an array a decimal index without leading zeros. A computed path's are its own values, read as they
+/// are: text as written, and an integer, within 64 bits, as the key that is its decimal form or the element at it. A
+/// walk renders nothing it steps through and builds no shorter path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Segment<'s> {
+    Text(&'s str),
+    Int(i64),
+}
+
+impl<'s> Segment<'s> {
+    /// A computed path's segment (`Machine.scala` `segment`): text, or an integer bounded to 64 bits.
+    pub(crate) fn computed(v: &'s Value) -> Result<Self, JlvmError> {
+        match v {
+            Value::Text(t) => Ok(Self::Text(t.as_str())),
+            Value::Int(i) => {
+                i.as_small().map(Self::Int).ok_or_else(|| JlvmError::domain(Site::Var, DomainReason::PathSegmentWidth))
+            }
+            other => Err(JlvmError::expected(Site::Var, Role::Segment, &[ValueKind::Text, ValueKind::Int], other)),
         }
     }
-    here
+
+    /// The value this segment names in `v`: in an object its key, in an array its element; `None` if there is none.
+    pub(crate) fn step(self, v: &Value) -> Option<&Value> {
+        match (v, self) {
+            (Value::Map(m), Self::Text(key)) => m.get(key),
+            (Value::Map(m), Self::Int(n)) => DecimalKey::of(n).and_then(|key| m.get(key.as_str()?)),
+            (Value::Array(a), Self::Text(seg)) => index(seg).and_then(|i| a.items().get(i)),
+            (Value::Array(a), Self::Int(n)) => {
+                usize::try_from(n).ok().filter(|i| *i <= MAX_INDEX).and_then(|i| a.items().get(i))
+            }
+            _ => None,
+        }
+    }
+
+    /// The segment as `var` writes it, appended to `out`: text as it is, an integer in decimal.
+    pub(crate) fn render(self, out: &mut String) {
+        match self {
+            Self::Text(t) => out.push_str(t),
+            Self::Int(n) => out.push_str(&n.to_string()),
+        }
+    }
+}
+
+/// The value at the end of `path` from `start`; anything absent is null. The walk stops at the first segment that names
+/// nothing.
+pub(crate) fn walk<'v, 'p>(start: Option<&'v Value>, mut path: impl Iterator<Item = Segment<'p>>) -> &'v Value {
+    start.and_then(|v| path.try_fold(v, |here, segment| segment.step(here))).unwrap_or(&NULL)
+}
+
+/// The segments of a written path.
+pub(crate) fn written(path: &[String]) -> impl Iterator<Item = Segment<'_>> {
+    path.iter().map(|s| Segment::Text(s))
+}
+
+/// The largest array index, written or computed: nine digits.
+const MAX_INDEX: usize = 999_999_999;
+
+/// An integer segment's key, its decimal form, written in place: at most 20 bytes, `-9223372036854775808`.
+struct DecimalKey {
+    bytes: [u8; 20],
+    len: usize,
+}
+
+impl DecimalKey {
+    fn of(n: i64) -> Option<Self> {
+        let mut key = Self { bytes: [0; 20], len: 0 };
+        core::fmt::Write::write_fmt(&mut key, format_args!("{n}")).ok().map(|()| key)
+    }
+
+    fn as_str(&self) -> Option<&str> {
+        core::str::from_utf8(self.bytes.get(..self.len)?).ok()
+    }
+}
+
+impl core::fmt::Write for DecimalKey {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let end = self.len.checked_add(s.len()).ok_or(core::fmt::Error)?;
+        self.bytes.get_mut(self.len..end).ok_or(core::fmt::Error)?.copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
 }
 
 /// `0|[1-9][0-9]{0,8}`, as an index.
@@ -533,9 +600,4 @@ pub(crate) fn from_canonical_json(v: Value) -> Result<Value, CanonicalError> {
         Value::Text(s) => hex_bytes(&s).map_or(Value::Text(s), Value::bytes),
         other => other,
     })
-}
-
-/// Integers that fit 64 bits, as text (`i.toLong.toString`), for a computed path's segments.
-pub(crate) fn small_integer_text(i: &BigInt) -> Option<String> {
-    i64::try_from(i).ok().map(|n| n.to_string())
 }
