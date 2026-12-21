@@ -428,6 +428,28 @@ object MeteringSuite extends IOSuite {
     })
   }
 
+  test("a written path pays its access and each segment's count, its binding's name counted as a segment") { jlvm =>
+    // segments at each side of a KeyBlock boundary count 1, 1, 2, 2, 3 and 4
+    val names = List("a", "b" * 31, "c" * 32, "d" * 63, "e" * 64, "f" * 100)
+    val counts = names.map(Values.segmentCount)
+    val path = names.mkString(".")
+    val per = S.perPathSegment.value
+    val data = obj("a" -> obj(("b" * 31) -> CInt(1)))
+    def gas(json: String, env: Map[String, CanonicalValue] = Map.empty) =
+      jlvm.evaluate(program(json), data, env, Config(schedule = S)).gasUsed.value
+    // inside a callback the first segment also pays once for the one frame, whose element is no map
+    val inMap = gas(s"""{"map": [[1], {"var": "$path"}]}""") - gas("""{"map": [[1], {"var": ""}]}""")
+    IO.pure(
+      expect
+        .same(List(1L, 1L, 2L, 2L, 3L, 4L), counts)
+        .and(expect.same(S.varAccess.value, gas("""{"var": ""}""")))
+        .and(expect.same(S.varAccess.value + per * counts.sum, gas(s"""{"var": "$path"}""")))
+        .and(expect.same(S.varAccess.value + per * (1L + counts.sum), gas(s"""{"var": "$$x.$path"}""", Map("x" -> data))))
+        .and(expect.same(S.varAccess.value + per * 3L, gas(s"""{"var": "$$${"x" * 64}"}""", Map(("x" * 64) -> data))))
+        .and(expect.same(per * (counts.sum + counts.head), inMap))
+    )
+  }
+
   // ---- 5. computed paths
 
   test("a computed path is charged by its size before it is parsed") { jlvm =>

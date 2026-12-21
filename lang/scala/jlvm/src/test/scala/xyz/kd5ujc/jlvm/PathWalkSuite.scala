@@ -4,6 +4,7 @@ import cats.Show
 import cats.effect.{IO, Resource}
 
 import scala.annotation.tailrec
+import scala.collection.immutable.SortedMap
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue, Preview, ValueKind}
@@ -215,5 +216,62 @@ object PathWalkSuite extends IOSuite with Checkers {
         .and(expect.same(Left(segmentKind), result(s"""{"var": [["missing", 0, true]]}""", data)))
         .and(expect.same(Left(segmentWidth), result(s"""{"var": [["missing", $wide]]}""", data)))
     )
+  }
+
+  // ---- resolution and the computed read, against their first definitions
+
+  /** [[Scope.resolve]] as first written: every frame's binding listed, then the innermost one read. */
+  private def resolvedBefore[S](data: CanonicalValue, frames: List[Frame], path: Vector[S])(using segment: PathSegment[S]): Resolved =
+    path.headOption match {
+      case Some(first) if frames.nonEmpty =>
+        val key = segment.key(first)
+        frames.flatMap(_.lookup(key).toList) match {
+          case inner :: outer => Resolved(Values.at(inner, path, 1), outer.nonEmpty || Values.step(data, first) != CNull)
+          case Nil            => Resolved(Values.at(data, path), ambiguous = false)
+        }
+      case Some(_) => Resolved(Values.at(data, path), ambiguous = false)
+      case None    => Resolved(frames.headOption.fold(data)(_.element), ambiguous = false)
+    }
+
+  private given Show[Frame] = Show.fromToString
+
+  private def keysOf(v: CanonicalValue): List[String] = v match {
+    case CMap(m) => m.keys.toList
+    case _       => Nil
+  }
+
+  private val frame: Gen[Frame] =
+    Gen.frequency(3 -> data(2).map(Frame.Element(_)), 1 -> Gen.zip(data(2), data(2)).map { case (c, a) => Frame.Accumulating(c, a) })
+
+  /** A scope over `data` inside `frames`, innermost first. */
+  private def scoped(data: CanonicalValue, frames: List[Frame]): Scope =
+    frames.reverse.foldLeft(Scope(data, SortedMap.empty[String, CanonicalValue]))(_.enter(_))
+
+  /**
+   * Data, frames (none to three, innermost first) and a path whose first key a frame or the data usually binds, going
+   * on into what it binds: so reads resolve in an inner frame, an outer one, the data, more than one of them, or none.
+   */
+  private val resolutions: Gen[(CanonicalValue, List[Frame], List[String])] =
+    for {
+      d      <- data(3)
+      frames <- Gen.choose(0, 3).flatMap(Gen.listOfN(_, frame))
+      names = ("current" :: "accumulator" :: keysOf(d) ++ frames.flatMap(f => keysOf(f.element))).distinct
+      first <- Gen.frequency(4 -> Gen.oneOf(names), 1 -> key)
+      start = frames.flatMap(_.lookup(first).toList).headOption.getOrElse(Values.step(d, first))
+      rest  <- Gen.choose(0, 4).flatMap(pathInto(start, _))
+      empty <- Gen.frequency(1 -> true, 9 -> false)
+    } yield (d, frames, if (empty) Nil else first :: rest)
+
+  test("a written or computed path resolves in the frames and the data as the first definition resolved it") {
+    val gen = for {
+      (d, frames, path) <- resolutions
+      segments          <- Gen.sequence[List[CText | CInt], CText | CInt](path.map(computed))
+    } yield (d, frames, path.toVector, segments.toVector)
+    forall(gen) {
+      case (d, frames, path, segments) =>
+        expect
+          .same(resolvedBefore(d, frames, path), scoped(d, frames).resolve(path))
+          .and(expect.same(resolvedBefore(d, frames, segments), scoped(d, frames).resolve(segments)))
+    }
   }
 }
