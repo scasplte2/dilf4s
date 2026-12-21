@@ -125,11 +125,14 @@ summary lists them in its `excluded` table and never
 prices one. `calibrate.sh` times the same files.
 
 A case's seventh field names the work it times (`GasCases.Work`): an evaluation (`evaluate`), or a node's work on an
-input or a result: a program's text parsed and compiled (`parse-program`), its canonical form decoded and compiled
-(`decode-program`), a value's encoding decoded (`decode-data`) or its JSON surface text parsed (`parse-data`), or a
-program's value (evaluated once, before anything is timed) measured as the result charge measures it and encoded
-(`encode-result`). The program and baseline fields hold that input, in hex for an encoding. An evaluation is charged its
-gas; any other work is charged its adjustment, schedule v2's charge for the difference between program and baseline at
+input or a result: a program's text parsed and compiled (`parse-program`) or its canonical form decoded and compiled
+(`decode-program`), each as an evaluation given that input reads it (`Compiled.read`, `Compiled::read`: its length
+measured, then read with its exponents or rationals counted, checked and compiled; at the operation charges alone, so
+nothing is priced, and never building its canonical form), a value's encoding decoded (`decode-data`) or its JSON
+surface text parsed (`parse-data`), or a program's value (evaluated once, before anything is timed) measured as the
+result charge measures it and encoded (`encode-result`). The program and baseline fields hold that input, in hex for
+an encoding. An evaluation is charged its gas; any other work is charged its adjustment, schedule v2's charge for the
+difference between program and baseline at
 the one rate the case's group names, so a case's measured gas over its charge is that rate's multiple. Every case's work
 is run once before anything is timed, and refused with its typed cause if it does not complete. An evaluation whose
 baseline fails is refused too, with the baseline's error, by `check` and before `measure` times anything: its gas and
