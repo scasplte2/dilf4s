@@ -243,7 +243,7 @@ object CanonicalValue {
     val weight:      Long,
     val nodes:       Long
   ) extends CMap(entries) {
-    val depth: Int = 1 + childDepths.lastOption.fold(0)(_._1)
+    val depth: Int = if (childDepths.isEmpty) 1 else 1 + childDepths.lastKey
   }
 
   private def counted(h: TreeMap[Int, Int], depth: Int, by: Int): TreeMap[Int, Int] = {
@@ -442,10 +442,54 @@ object CanonicalValue {
     val n = shape.keys.size
     if (values.size != n) CanonicalError.TypeMismatch(SchemaReason.ArrayLength(values.size.toLong, n, Some(n))).asLeft
     else {
-      def present(v: CanonicalValue) = v != CNull
-      val entries = shape.slots.filter { case (_, i) => present(values(i)) }.mapped(values(_))
-      withinDepth(textMap(entries, shape.keys.iterator.zip(values.iterator).filter { case (_, v) => present(v) }, shape.order))
+      val sizes = shapedSizes(shape.keys, values)
+      // with no null value every slot is kept: the shape's tree is copied once, its values replaced, and never filtered
+      val kept = if (sizes.nulls == 0) shape.slots else shape.slots.filter { case (_, i) => values(i) != CNull }
+      withinDepth(new MapNode(kept.mapped(values(_)), shape.order, sizes.depths, sizes.weight, sizes.nodes))
     }
+  }
+
+  /** [[Sizes]] of a shaped map, and how many of its values were null and so dropped. */
+  final private case class ShapedSizes(weight: Long, nodes: Long, depths: TreeMap[Int, Int], nulls: Int)
+
+  /**
+   * The sizes of the map of `keys` to `values` (as many of each) without its null values, as [[sized]] measures them,
+   * each key's weight the one its [[CText]] cached: one pass for the weight, node count and the range of depths. The
+   * depth counts are one entry when every value has the same depth, as the values of a small map expression usually
+   * do, and are counted value by value otherwise.
+   */
+  private def shapedSizes(keys: Vector[CText], values: Vector[CanonicalValue]): ShapedSizes = {
+    val n = values.size
+    @tailrec
+    def go(i: Int, weight: Long, nodes: Long, nulls: Int, low: Int, high: Int): ShapedSizes =
+      if (i >= n) {
+        val kept = n - nulls
+        val depths =
+          if (kept == 0) TreeMap.empty[Int, Int]
+          else if (low == high) TreeMap.empty[Int, Int].updated(low, kept)
+          else counts(0, TreeMap.empty)
+        ShapedSizes(weight, nodes, depths, nulls)
+      } else {
+        val v = values(i)
+        if (v == CNull) go(i + 1, weight, nodes, nulls + 1, low, high)
+        else
+          go(
+            i + 1,
+            Weight.add(weight, Weight.add(keys(i).weight, v.weight)),
+            Weight.add(nodes, Weight.add(1L, v.nodes)),
+            nulls,
+            math.min(low, v.depth),
+            math.max(high, v.depth)
+          )
+      }
+    @tailrec
+    def counts(i: Int, depths: TreeMap[Int, Int]): TreeMap[Int, Int] =
+      if (i >= n) depths
+      else {
+        val v = values(i)
+        counts(i + 1, if (v == CNull) depths else counted(depths, v.depth, 1))
+      }
+    go(0, 1L, 1L, 0, Int.MaxValue, Int.MinValue)
   }
 
   /**
