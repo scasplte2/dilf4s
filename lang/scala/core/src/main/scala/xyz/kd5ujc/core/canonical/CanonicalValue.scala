@@ -1,5 +1,7 @@
 package xyz.kd5ujc.core.canonical
 
+import java.nio.charset.StandardCharsets
+
 import cats.Show
 import cats.syntax.either._
 
@@ -133,7 +135,7 @@ object CanonicalValue {
     final case class Members(rest: LazyList[(String, CanonicalValue)], first: Boolean, open: Int) extends Inspecting
   }
 
-  private def quotedText(s: String): String = CanonicalJson.render(new CText(s) {}).getOrElse(Elided)
+  private def quotedText(s: String): String = CanonicalJson.render(new CText(s)(1L + Utf16.utf8Length(s)) {}).getOrElse(Elided)
 
   private def scalarText(v: CanonicalValue): String =
     v match {
@@ -179,8 +181,12 @@ object CanonicalValue {
     final def nodes: Long = 2L
   }
 
-  sealed abstract case class CText(value: String) extends Scalar {
-    final val weight: Long = 1L + Utf16.utf8Length(value)
+  /**
+   * Text, with its weight (1 and its UTF-8 length) outside the case class's own parameters, as [[CArray]]'s sizes are:
+   * [[text]] measures the text it has checked, and the constructors that build text from text already checked
+   * ([[joinedText]], [[slicedText]], [[hexText]]) know it without reading the text again.
+   */
+  sealed abstract case class CText(value: String)(final val weight: Long) extends Scalar {
     final def nodes: Long = 1L
   }
 
@@ -333,6 +339,7 @@ object CanonicalValue {
   val False: CanonicalValue = CBool(false)
   val EmptyArray: CArray = arrayOf(Vector.empty)
   val EmptyMap: CMap = mapOf(CanonicalEntries.empty, KeyOrder.Default)
+  val EmptyText: CText = new CText("")(1L) {}
 
   /** The integer `value`, refused when it is wider than [[MaxIntegerBits]] (the only constructor of a wider [[CInt]]). */
   def int(value: BigInt): Either[CanonicalError.IntegerTooWide, CInt] =
@@ -352,8 +359,52 @@ object CanonicalValue {
       )
     )(int)
 
+  /** Text, refused when it holds an unpaired surrogate; measured once checked. */
   def text(value: String): Either[CanonicalError, CText] =
-    Either.cond(Utf16.isWellFormed(value), new CText(value) {}, CanonicalError.UnpairedSurrogate)
+    Either.cond(Utf16.isWellFormed(value), new CText(value)(1L + Utf16.utf8Length(value)) {}, CanonicalError.UnpairedSurrogate)
+
+  /**
+   * `parts` end to end, with `separator` between each two. Text made of well-formed text is well-formed, and its UTF-8
+   * length is the sum of theirs, so the result is neither checked nor measured again: each part is copied once, and
+   * the weight is summed from theirs (saturating, as every weight does).
+   */
+  private[kd5ujc] def joinedText(parts: Vector[CText], separator: CText): CText = {
+    val values = new Array[String](parts.size)
+    @tailrec
+    def gather(rest: Iterator[CText], i: Int, bytes: Long): Long =
+      if (!rest.hasNext) bytes
+      else {
+        val part = rest.next()
+        values(i) = part.value
+        gather(rest, i + 1, Weight.add(bytes, part.weight - 1L))
+      }
+    val bytes = gather(parts.iterator, 0, 0L)
+    val separators = Weight.times(separator.weight - 1L, (parts.size - 1).max(0).toLong)
+    new CText(String.join(separator.value, values*))(Weight.add(1L, Weight.add(bytes, separators))) {}
+  }
+
+  /**
+   * `t`'s UTF-16 units from `from` until `until` (`0 <= from <= until <= t.value.length`, as `substring` takes them):
+   * what [[text]] gives for that substring. A non-empty cut between the two units of a surrogate pair would leave an
+   * unpaired one, `UnpairedSurrogate`; no other cut can, since `t` is well-formed. The weight is measured over the
+   * shorter of what is kept and what is dropped, so taking a short text out of long padding reads none of the padding
+   * again.
+   */
+  private[kd5ujc] def slicedText(t: CText, from: Int, until: Int): Either[CanonicalError, CText] = {
+    val s = t.value
+    def splits(i: Int): Boolean =
+      i > 0 && i < s.length && Character.isHighSurrogate(s.charAt(i - 1)) && Character.isLowSurrogate(s.charAt(i))
+    if (from == until) EmptyText.asRight
+    else if (splits(from) || splits(until)) CanonicalError.UnpairedSurrogate.asLeft
+    else if (from == 0 && until == s.length) t.asRight
+    else {
+      val kept = until - from
+      val weight =
+        if (kept <= s.length - kept) 1L + Utf16.utf8Length(s, from, until)
+        else t.weight - Utf16.utf8Length(s, 0, from) - Utf16.utf8Length(s, until, s.length)
+      (new CText(s.substring(from, until))(weight) {}).asRight
+    }
+  }
 
   def bytes(value: ByteVector): CanonicalValue = CBytes(value)
 
@@ -445,8 +496,29 @@ object CanonicalValue {
   private[kd5ujc] def mapScalars(v: CanonicalValue)(f: Scalar => Scalar): CanonicalValue =
     rebuilt(Rebuild.Open(v), Nil, f)
 
-  /** "0x" and the lowercase hex of `b`: ASCII, so it is well-formed text (the JLVM's JSON surface form of bytes). */
-  private[kd5ujc] def hexText(b: ByteVector): CText = new CText("0x" + b.toHex) {}
+  /**
+   * "0x" and the lowercase hex of `b` (the JLVM's JSON surface form of bytes): ASCII, so well-formed, and as many UTF-8
+   * bytes as it has characters. Written once, as Latin-1 bytes, into the text's own array.
+   */
+  private[kd5ujc] def hexText(b: ByteVector): CText = {
+    val bytes = b.toArrayUnsafe
+    // the text's array, local to this call until the text is made from it
+    val out = new Array[Byte](2 + 2 * bytes.length)
+    out(0) = '0'
+    out(1) = 'x'
+    @tailrec
+    def write(i: Int): Array[Byte] =
+      if (i >= bytes.length) out
+      else {
+        out(2 + 2 * i) = hexDigit((bytes(i) >> 4) & 0x0f)
+        out(3 + 2 * i) = hexDigit(bytes(i) & 0x0f)
+        write(i + 1)
+      }
+    new CText(new String(write(0), StandardCharsets.ISO_8859_1))(1L + out.length) {}
+  }
+
+  /** The lowercase hex digit of `d` (0 to 15), without a branch: `a` to `f` are 39 past `9` + 1. */
+  private def hexDigit(d: Int): Byte = ('0' + d + (((9 - d) >> 31) & 39)).toByte
 
   /** [[mapScalars]]'s next step: a value to open, a value rebuilt, or an open container to advance. */
   sealed private trait Rebuild
@@ -629,6 +701,9 @@ private[canonical] object Weight {
   val Max: Long = xyz.kd5ujc.models.limits.CanonicalMaxWeight
 
   def add(a: Long, b: Long): Long = if (a > Max - b) Max else a + b
+
+  /** `a` taken `n` times, both non-negative, saturating at [[Max]]. */
+  def times(a: Long, n: Long): Long = if (n <= 0L || a == 0L) 0L else if (a > Max / n) Max else a * n
 }
 
 /** UTF-16 well-formedness: every surrogate is part of a high/low pair. */
@@ -667,15 +742,18 @@ private[canonical] object Utf16 {
     }
 
   /** The UTF-8 length of well-formed text, without encoding it: a surrogate pair is 4 bytes. */
-  def utf8Length(s: String): Long = utf8(s, 0, 0L)
+  def utf8Length(s: String): Long = utf8(s, 0, s.length, 0L)
+
+  /** [[utf8Length]] of `s`'s units from `from` until `until`, a range that splits no surrogate pair. */
+  def utf8Length(s: String, from: Int, until: Int): Long = utf8(s, from, until, 0L)
 
   @tailrec
-  private def utf8(s: String, i: Int, acc: Long): Long =
-    if (i >= s.length) acc
+  private def utf8(s: String, i: Int, until: Int, acc: Long): Long =
+    if (i >= until) acc
     else {
       val c = s.charAt(i)
       val n = if (c < 0x80) 1 else if (c < 0x800) 2 else if (Character.isHighSurrogate(c)) 4 else if (Character.isLowSurrogate(c)) 0 else 3
-      utf8(s, i + 1, acc + n)
+      utf8(s, i + 1, until, acc + n)
     }
 
   @tailrec
