@@ -423,28 +423,31 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
     }
 
   /**
-   * Reads a computed data path already paid for, its own values read as its segments ([[PathSegment]]) where they lie:
-   * it resolves as a written path does ([[Scope.resolve]]), and one pass walks the path and checks its segments, so no
-   * copy of it is built. The first value that is not a segment is the refusal, whether or not the walk reaches it.
+   * Reads a computed data path already paid for, its own values read as its segments ([[PathSegment]]) where they lie,
+   * so no copy of it is built. A first pass checks them all ([[checked]]): the first value that is not a segment is the
+   * refusal, whether or not the walk would reach it. The pass reads the path in order, ahead of the walk's dependent
+   * loads through the data. Then the path resolves as a written path does ([[Scope.resolve]]) and is walked.
    */
   private def readComputed(ss: Vector[CanonicalValue], default: Option[CanonicalValue], scope: Scope): Step =
-    ss.headOption match {
-      case scala.None => readData(Vector.empty[CText | CInt], default, scope)
-      case scala.Some(head) =>
-        segment(head).fold(
-          Fail(_),
-          first =>
-            scope.origin(first) match {
-              case Origin.InFrame(inner, ambiguous) => walked(inner, ss, 1).fold(Fail(_), v => noted(ambiguous, ss, orDefault(v, default)))
-              case Origin.InData                    => walked(scope.data, ss, 0).fold(Fail(_), v => Done(orDefault(v, default)))
-            }
-        )
+    checked(ss, 0) match {
+      case scala.Some(refusal) => Fail(refusal)
+      case scala.None =>
+        ss.headOption match {
+          case scala.None => readData(Vector.empty[CText | CInt], default, scope)
+          case scala.Some(head) =>
+            segment(head).fold(
+              Fail(_),
+              first =>
+                scope.origin(first) match {
+                  case Origin.InFrame(inner, ambiguous) =>
+                    walked(inner, ss, 1).fold(Fail(_), v => noted(ambiguous, ss, orDefault(v, default)))
+                  case Origin.InData => walked(scope.data, ss, 0).fold(Fail(_), v => Done(orDefault(v, default)))
+                }
+            )
+        }
     }
 
-  /**
-   * The value at the computed path `ss` from `v`, from its segment `from` on, as [[Values.at]] walks; or the first value
-   * from `from` on that is not a segment. Past the first miss the segments are only checked ([[checked]]).
-   */
+  /** The value at the computed path `ss` from `v`, from its segment `from` on, as [[Values.at]] walks. */
   @tailrec
   private def walked(v: CanonicalValue, ss: Vector[CanonicalValue], from: Int): Either[JlvmError, CanonicalValue] =
     if (from >= ss.length) Right(v)
@@ -453,7 +456,7 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
         case Left(e) => Left(e)
         case Right(s) =>
           Values.step(v, s) match {
-            case CNull => checked(ss, from + 1).toLeft(CNull)
+            case CNull => Right(CNull)
             case next  => walked(next, ss, from + 1)
           }
       }
