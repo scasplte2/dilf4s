@@ -172,9 +172,6 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
   import Node._
   import Step._
 
-  /** `get`'s [[Search]] rates, which [[frameCost]] charges for each map frame: looked up once, not at every read. */
-  private val frameSearch: Option[Search] = schedule.cost(Op.Get).search
-
   private def result(r: Either[JlvmError, CanonicalValue]): Step = r.fold(Fail(_), Done(_))
 
   /** The size charge of an operation on its evaluated arguments (taken after the arguments, before the work). */
@@ -360,7 +357,7 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
 
   /** [[frameCost]], searching the map frames only when `searches`: a `missing` key of `""` is the empty path. */
   private def frameCost(scope: Scope, firstSegment: Long, searches: Boolean): Gas =
-    schedule.perPathSegment * scope.frameCount * firstSegment + (frameSearch match {
+    schedule.perPathSegment * scope.frameCount * firstSegment + (schedule.frameSearch match {
       case scala.Some(s) if searches => (s.perLevel + s.perBlock * firstSegment) * scope.frameLevels
       case _                         => Gas.Zero
     })

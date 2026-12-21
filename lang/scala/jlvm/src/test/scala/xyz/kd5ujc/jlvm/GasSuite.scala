@@ -50,6 +50,16 @@ object GasSuite extends SimpleIOSuite with Checkers {
     }
   }
 
+  pureTest("a schedule's frame search is get's search, read again by every copy") {
+    val S = GasSchedule.V3
+    val get = S.cost(Op.Get)
+    val doubled = get.copy(search = get.search.map(s => Search(s.perLevel * 2, s.perBlock * 2)))
+    expect(S.frameSearch.isDefined, "v3's get searches")
+      .and(expect.same(get.search, S.frameSearch))
+      .and(expect.same(doubled.search, S.copy(ops = S.ops.updated(Op.Get, doubled)).frameSearch))
+      .and(expect.same(None, S.copy(ops = S.ops - Op.Get).frameSearch))
+  }
+
   pureTest("schedule v3 prices every operation of language version 1") {
     val unpriced = Op.values.toList.filterNot(GasSchedule.V3.ops.contains)
     expect(unpriced.isEmpty, s"unpriced: ${unpriced.map(_.wire).mkString(", ")}")

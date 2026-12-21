@@ -428,6 +428,22 @@ object MeteringSuite extends IOSuite {
     })
   }
 
+  test("a frame's search is charged at the evaluation's own schedule's `get` rates, none where `get` has no search") { jlvm =>
+    val data = obj("xs" -> arr(Vector(obj("k" -> t("v")))))
+    val read = program("""{"map": [{"var": "xs"}, {"var": "a"}]}""")
+    val get = S.cost(Op.Get)
+    def gas(schedule: GasSchedule): Long = jlvm.evaluate(read, data, Map.empty, Config(schedule = schedule)).gasUsed.value
+    // `get`'s search rates doubled, and `get` with no search: only the one frame's search of its one-entry map moves
+    val doubled = S.copy(ops = S.ops.updated(Op.Get, get.copy(search = get.search.map(s => Search(s.perLevel * 2, s.perBlock * 2)))))
+    val unsearched = S.copy(ops = S.ops.updated(Op.Get, get.copy(search = None)))
+    val searched = get.search.fold(0L)(s => (s.perLevel + s.perBlock).value * GasSchedule.levels(1L))
+    IO.pure(
+      expect(searched > 0, "get searches under the schedule")
+        .and(expect.same(searched, gas(doubled) - gas(S)))
+        .and(expect.same(searched, gas(S) - gas(unsearched)))
+    )
+  }
+
   test("a written path pays its access and each segment's count, its binding's name counted as a segment") { jlvm =>
     // segments at each side of a KeyBlock boundary count 1, 1, 2, 2, 3 and 4
     val names = List("a", "b" * 31, "c" * 32, "d" * 63, "e" * 64, "f" * 100)

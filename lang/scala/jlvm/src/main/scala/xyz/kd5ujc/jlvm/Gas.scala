@@ -133,6 +133,9 @@ final case class GasSchedule(
 ) {
   def cost(op: Op): OpCost = ops.getOrElse(op, OpCost(Gas(1), Gas.Zero, SizeUnit.None))
 
+  /** `get`'s [[Search]] rates, which a plain path pays for each map frame it may search: looked up once per schedule. */
+  private[jlvm] val frameSearch: Option[Search] = cost(Op.Get).search
+
   /**
    * A path parsed at run time (a computed `var` path, a `missing` key) is split on `.`: charged at `split`'s rate per
    * unit of its weight, before it is parsed. A path has at most as many segments as its weight.
