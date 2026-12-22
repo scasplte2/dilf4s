@@ -831,8 +831,11 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   enum Unreadable {
     case Outcome(outcome: String, charge: String)
 
-    /** A charge column that is neither `-` nor a number. */
+    /** A charge column that is neither `-` nor an optional `-` and ASCII digits, or past a Long. */
     case Charge(text: String)
+
+    /** A gas count that is not ASCII digits alone (no sign), or past a Long. */
+    case Count(text: String)
     case ErrorJson(text: String, cause: CanonicalError)
     case ErrorSchema(text: String, cause: DecodeFailure)
   }
@@ -856,18 +859,22 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     val unreadable = Unreadable.Outcome(outcome, charge)
     def kind(text:  String) = JlvmErrorKind.fromWire(text).toRight(unreadable)
     def named(text: String) = reasons.get(text).toRight(unreadable)
+    // a gas count: digits alone, as gas_ratios.rs reads it, then a Long
+    def count(text: String) =
+      Option.when(text.nonEmpty && text.forall(ch => ch >= '0' && ch <= '9'))(text).flatMap(_.toLongOption).toRight(Unreadable.Count(text))
     // an `invalid` line's detail: two runs' gas for unequal runs, else a program's whole error
     def detail(r: Reason, text: String): Either[Unreadable, Detail] = r match {
       case Reason.UnequalRuns =>
         text.split(":", -1).toList match {
-          case List(p, b) => (p.toLongOption, b.toLongOption).mapN(Detail.Runs(_, _)).toRight(unreadable)
+          case List(p, b) => (count(p), count(b)).mapN(Detail.Runs(_, _))
           case _          => Left(unreadable)
         }
       case _ => view(text).map(Detail.Error(_))
     }
-    // the charge column: `-` for none, else the charge
+    // the charge column: `-` for none, else the charge, an optional `-` and ASCII digits alone, as gas_ratios.rs reads it
     val charged =
-      if (charge == "-") Right(None) else charge.toLongOption.map(Some(_)).toRight(Unreadable.Charge(charge))
+      if (charge == "-") Right(None)
+      else Option.when(charge.matches("-?[0-9]+"))(charge).flatMap(_.toLongOption).map(Some(_)).toRight(Unreadable.Charge(charge))
     charged.flatMap(c =>
       (outcome.split(":", 3).toList, c) match {
         case (List("ok"), Some(c))       => Right(Expected.Checked(GasRatios.Shown.Ok, c))
@@ -875,7 +882,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         case (List("error", k), Some(c)) => kind(k).map(k => Expected.Checked(GasRatios.Shown.Failed(k), c))
         case (List("refused", "read", cause), Some(c)) =>
           cause.split(":", 2).toList match {
-            case List(gas, error) => gas.toLongOption.toRight(unreadable).flatMap(g => view(error).map(Expected.RefusedRead(name, _, g, c)))
+            case List(gas, error) => count(gas).flatMap(g => view(error).map(Expected.RefusedRead(name, _, g, c)))
             case _                => Left(unreadable)
           }
         case (List("refused", "baseline", k), None) => kind(k).map(Expected.RefusedBaseline(name, _))
@@ -952,9 +959,14 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     val rows = lines.filterNot(l => l.startsWith("#") || l.isEmpty).map(_.split("\t", -1).toList)
     Jlvm.load[IO].flatMap { jlvm =>
       rows.traverse {
+        // the line's expectation read first, so a line that does not read is never run
         case out :: charge :: fields =>
-          outcome(jlvm, fields.mkString("\t")).map(got => (fields.headOption, expected(out, charge, fields.headOption.getOrElse("")), got))
-        case other => IO.pure((other.headOption, Left(Unreadable.Outcome(other.mkString("\t"), "")), None))
+          val name = fields.headOption
+          expected(out, charge, name.getOrElse("")).fold(
+            e => IO.pure((name, e.asLeft[Expected], Option.empty[Expected])),
+            want => outcome(jlvm, fields.mkString("\t")).map(got => (name, want.asRight[Unreadable], got))
+          )
+        case other => IO.pure((other.headOption, Unreadable.Outcome(other.mkString("\t"), "").asLeft[Expected], Option.empty[Expected]))
       }.map { results =>
         results.foldLeft(expect.same(37, results.size)) {
           case (acc, (name, want, got)) => acc.and(expect.same((name, want.map(Option(_))), (name, Right(got))))

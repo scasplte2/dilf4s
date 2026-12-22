@@ -1142,9 +1142,11 @@ mod tests {
             refused(&b, &io("dataByte", "decode-data", "8g", "80", "1")),
             CaseError::UnusedData(Work::DecodeData, Preview::of("1"))
         );
-        for text in ["8g", "0x80", "80 ", "801"] {
-            assert!(
-                matches!(refused(&b, &io("dataByte", "decode-data", text, "80", "null")), CaseError::Hex(_)),
+        // refused at the first byte that is not a hex digit, or at the length of an odd number of digits
+        for (text, offset) in [("8g", 1), ("0x80", 1), ("80 ", 2), ("801", 3)] {
+            assert_eq!(
+                refused(&b, &io("dataByte", "decode-data", text, "80", "null")),
+                CaseError::Hex(HashError::InvalidHex { offset }),
                 "{text}"
             );
         }
@@ -1342,8 +1344,12 @@ mod tests {
     #[allow(dead_code, reason = "the payloads are read through Debug, when the test fails with them")]
     enum Unreadable {
         Outcome(String, String),
-        /// A charge, gas count or run's gas that is not a number (a charge column that is not `-` either).
+        /// A charge (a column that is not `-` either) or a gas count past its type's range, or not a number.
         Number(String, ParseIntError),
+        /// A gas count that is not ASCII digits alone: no sign.
+        Count(String),
+        /// A charge column that is neither `-` nor an optional `-` and ASCII digits.
+        Charge(String),
         // boxed: a typed decode failure, with its path, is large
         Kind(String, Box<DecodeFailure>),
         ErrorJson(String, Box<CanonicalError>),
@@ -1382,7 +1388,13 @@ mod tests {
         let unreadable = || Unreadable::Outcome(outcome.to_owned(), charge.to_owned());
         let named = |text: &str| reason(text).ok_or_else(unreadable);
         // an `invalid` line's detail: two runs' gas for unequal runs, else a program's whole error
-        let number = |n: &str| n.parse::<u64>().map_err(|e| Unreadable::Number(n.to_owned(), e));
+        // a gas count: digits alone, as `GasRatiosReferenceSuite` reads it, then a u64
+        let number = |n: &str| {
+            if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(Unreadable::Count(n.to_owned()));
+            }
+            n.parse::<u64>().map_err(|e| Unreadable::Number(n.to_owned(), e))
+        };
         let detail = |r: Reason, text: &str| match r {
             Reason::UnequalRuns => {
                 let (p, q) = text.split_once(':').ok_or_else(unreadable)?;
@@ -1390,10 +1402,17 @@ mod tests {
             }
             _ => view(text).map(Detail::Error),
         };
-        // the charge column: `-` for none, else the charge
+        // the charge column: `-` for none, else the charge, an optional `-` and ASCII digits alone, as
+        // `GasRatiosReferenceSuite` reads it
         let charge = match charge {
             "-" => None,
-            text => Some(text.parse::<i64>().map_err(|e| Unreadable::Number(text.to_owned(), e))?),
+            text => {
+                let digits = text.strip_prefix('-').unwrap_or(text);
+                if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(Unreadable::Charge(text.to_owned()));
+                }
+                Some(text.parse::<i64>().map_err(|e| Unreadable::Number(text.to_owned(), e))?)
+            }
         };
         match (outcome.split_once(':'), charge) {
             (None, Some(c)) if outcome == "ok" => Ok(Expected::Checked(Shown::Ok, c)),
