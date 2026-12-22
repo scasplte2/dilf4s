@@ -7,10 +7,11 @@ import cats.effect.{IO, Ref}
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue.CInt
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, JsonSyntaxReason, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, CanonicalValue, Cbor, JsonSyntaxReason, Preview, WireProjection}
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, LimitReason, MalformedReason}
 import xyz.kd5ujc.jlvm._
 import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
+import xyz.kd5ujc.models.{jlvm_errors => views}
 import xyz.kd5ujc.numerics.Ratio
 
 import scodec.bits.ByteVector
@@ -756,7 +757,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           )
           .and(expect.same(GasRatios.Shown.Failed(JlvmErrorKind.Arithmetic), failed))
           .and(expect.same("error Arithmetic", failed.render))
-          // the shared fixture's first `refused:read:Malformed:0` line, with its whole payload, which Scala's errors carry
+          // the shared fixture's first `refused:read` line, with its whole payload, which Scala's errors carry
           .and(
             expect.same(
               Left(
@@ -790,7 +791,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
 
   enum Expected {
     case Checked(shown: GasRatios.Shown, charge: Long)
-    case RefusedRead(name: String, kind: JlvmErrorKind, gasUsed: Long, charge: Long)
+    case RefusedRead(name: String, error: views.JlvmError, gasUsed: Long, charge: Long)
     case RefusedBaseline(name: String, kind: JlvmErrorKind)
     case Invalid(reason: Reason)
   }
@@ -815,14 +816,18 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       case (List("false"), Some(c))       => Some(Expected.Checked(GasRatios.Shown.False, c))
       case (List("error", kind), Some(c)) => JlvmErrorKind.fromWire(kind).map(k => Expected.Checked(GasRatios.Shown.Failed(k), c))
       case (List("refused", "read", cause), Some(c)) =>
-        cause.split(":", -1).toList match {
-          case List(kind, gas) => (JlvmErrorKind.fromWire(kind), gas.toLongOption).mapN(Expected.RefusedRead(name, _, _, c))
-          case _               => None
+        cause.split(":", 2).toList match {
+          case List(gas, error) => (gas.toLongOption, view(error)).mapN((g, e) => Expected.RefusedRead(name, e, g, c))
+          case _                => None
         }
       case (List("refused", "baseline", kind), None) => JlvmErrorKind.fromWire(kind).map(Expected.RefusedBaseline(name, _))
       case (List("invalid", reason), None)           => reasons.get(reason).map(Expected.Invalid(_))
       case _                                         => None
     }
+
+  /** An error's whole wire form (shared/schemas/jlvm-errors.cddl), as the fixture writes it: canonical JSON. */
+  private def view(text: String): Option[views.JlvmError] =
+    CanonicalJson.parse(text).toOption.flatMap(views.JlvmError.codec.decoder.decode(_).toOption)
 
   /** A case refusal's reason; every other error is not a case's, and has none. */
   private def reason(e: GasRatios.Error): Option[Reason] = e match {
@@ -855,7 +860,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           (shown, p.charged(jlvm)) match {
             case (Right(shown), Right(charge)) => Some(Expected.Checked(shown, charge))
             case (Left(GasRatios.Failure(GasRatios.Error.Refused(name, r: Refused))), Right(charge)) =>
-              Some(Expected.RefusedRead(name, r.error.kind, r.gasUsed.value, charge))
+              Some(Expected.RefusedRead(name, WireProjection[JlvmError, views.JlvmError].wire(r.error), r.gasUsed.value, charge))
             case (Right(_), Left(GasRatios.Error.FailedBaseline(name, e))) => Some(Expected.RefusedBaseline(name, e.kind))
             case _                                                         => None
           }

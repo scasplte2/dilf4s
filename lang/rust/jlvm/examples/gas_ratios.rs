@@ -887,9 +887,12 @@ fn main() {
 /// The same cases and exact outcomes as `GasRatiosReferenceSuite`'s, run here by `cargo test --example gas_ratios`.
 #[cfg(test)]
 mod tests {
+    use dilf4s_core::codec::Model;
     use dilf4s_core::error::JsonSyntaxReason;
+    use dilf4s_core::json;
     use dilf4s_jlvm::{
-        ArithmeticReason, ChargeBasis, Gas, IoCharges, JlvmErrorKind, LimitReason, MAX_SIZE, MalformedReason, Site,
+        ArithmeticReason, ChargeBasis, Gas, IoCharges, JlvmErrorKind, JlvmErrorView, LimitReason, MAX_SIZE,
+        MalformedReason, Site,
     };
 
     use super::*;
@@ -1162,7 +1165,7 @@ mod tests {
         let c = prepared(&b, &io("programByte", "parse-program", &big, "1", "null"));
         let size = read(JlvmError::Limit(LimitReason::ProgramSize(MAX_SIZE)));
         assert!(matches!(b.preflight(&c), Err(UsageError::Refused(name, r)) if name == "io" && *r == size));
-        // the shared fixture's `refused:read:Malformed:0` lines, with their whole payloads (`GasRatiosReferenceSuite`)
+        // the shared fixture's `refused:read` lines, with their whole payloads (`GasRatiosReferenceSuite`)
         let c = prepared(&b, &io("programByte", "parse-program", "{", "1", "null"));
         let syntax = CanonicalError::JsonSyntax { offset: 1, reason: JsonSyntaxReason::ExpectedMemberName };
         let malformed = read(JlvmError::Malformed(MalformedReason::Canonical(syntax.clone())));
@@ -1280,13 +1283,18 @@ mod tests {
     #[derive(Clone, Debug, PartialEq, Eq)]
     enum Expected {
         Checked(Shown, i64),
-        RefusedRead(String, JlvmErrorKind, u64, i64),
+        RefusedRead(String, JlvmErrorView, u64, i64),
         RefusedBaseline(String, JlvmErrorKind),
         Invalid(Reason),
     }
 
     fn kind(text: &str) -> Option<JlvmErrorKind> {
-        <JlvmErrorKind as dilf4s_core::codec::Model>::from_value(&Value::text(text)).ok()
+        JlvmErrorKind::from_value(&Value::text(text)).ok()
+    }
+
+    /// An error's whole wire form (shared/schemas/jlvm-errors.cddl), as the fixture writes it: canonical JSON.
+    fn view(text: &str) -> Option<JlvmErrorView> {
+        json::parse(text).ok().and_then(|v| JlvmErrorView::from_value(&v).ok())
     }
 
     fn reason(text: &str) -> Option<Reason> {
@@ -1313,8 +1321,8 @@ mod tests {
             (None, Some(c)) if outcome == "false" => Some(Expected::Checked(Shown::False, c)),
             (Some(("error", k)), Some(c)) => kind(k).map(|k| Expected::Checked(Shown::Failed(k), c)),
             (Some(("refused", rest)), Some(c)) => match rest.split_once(':') {
-                Some(("read", cause)) => cause.split_once(':').and_then(|(k, gas)| {
-                    kind(k).zip(gas.parse().ok()).map(|(k, gas)| Expected::RefusedRead(name.to_owned(), k, gas, c))
+                Some(("read", cause)) => cause.split_once(':').and_then(|(gas, error)| {
+                    gas.parse().ok().zip(view(error)).map(|(gas, e)| Expected::RefusedRead(name.to_owned(), e, gas, c))
                 }),
                 _ => None,
             },
@@ -1352,7 +1360,7 @@ mod tests {
             Ok(c) => match (checked(b, &c), b.charged(&c)) {
                 (Ok(shown), Ok(charge)) => Some(Expected::Checked(shown, charge)),
                 (Err(UsageError::Refused(name, r)), Ok(charge)) => match *r {
-                    Refusal::Read(r) => Some(Expected::RefusedRead(name, r.error.kind(), r.gas_used.value(), charge)),
+                    Refusal::Read(r) => Some(Expected::RefusedRead(name, r.error.view(), r.gas_used.value(), charge)),
                     Refusal::TooLarge(_) => None,
                 },
                 (Ok(_), Err(UsageError::FailedBaseline(name, e))) => Some(Expected::RefusedBaseline(name, e.kind())),
