@@ -7,7 +7,16 @@ import cats.effect.{IO, Ref}
 import cats.syntax.all._
 
 import xyz.kd5ujc.core.canonical.CanonicalValue.CInt
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalJson, CanonicalValue, Cbor, JsonSyntaxReason, Preview, WireProjection}
+import xyz.kd5ujc.core.canonical.{
+  CanonicalError,
+  CanonicalJson,
+  CanonicalValue,
+  Cbor,
+  DecodeFailure,
+  JsonSyntaxReason,
+  Preview,
+  WireProjection
+}
 import xyz.kd5ujc.jlvm.JlvmError.{ArithmeticReason, LimitReason, MalformedReason}
 import xyz.kd5ujc.jlvm._
 import xyz.kd5ujc.models.jlvm_errors.JlvmErrorKind
@@ -463,7 +472,8 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       GasCase("io", rate(work), program, baseline, data, 17L, work)
     val reader = FixtureFailure.get(Parser.parse(GasRatios.DataReader))
     val syntax = JlvmError.Malformed(MalformedReason.Canonical(CanonicalError.JsonSyntax(1L, JsonSyntaxReason.ExpectedMemberName)))
-    val (pair, unit) = (FixtureFailure.get(Parser.parse("[1,2]")), FixtureFailure.get(Parser.parse("1")))
+    val (pair, unit) = (FixtureFailure.get(Parser.parse(IoCases.held("[1,2]"))), FixtureFailure.get(Parser.parse(IoCases.held("1"))))
+    val division = JlvmError.Arithmetic(Op.Div, ArithmeticReason.DivisionByZero)
     Jlvm.load[IO].map { jlvm =>
       val prepare = GasRatios.prepare(jlvm)
       def tasks(c: GasCase) = prepare(c).map(p => (p.program, p.baseline))
@@ -478,7 +488,16 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       expect
         .same(Right((Task.ProgramText("[1,2]"), Task.ProgramText("1"))), tasks(io(Work.ParseProgram, "[1,2]", "1")))
         .and(expect.same(Right((Task.ProgramForm(form), Task.ProgramForm(one))), tasks(io(Work.DecodeProgram, form.toHex, one.toHex))))
-        .and(expect.same(Right((Task.ProgramValue(pair), Task.ProgramValue(unit))), tasks(io(Work.ValueProgram, "[1,2]", "1"))))
+        .and(
+          expect.same(
+            Right((Task.ProgramValue(pair), Task.ProgramValue(unit))),
+            tasks(io(Work.ValueProgram, IoCases.held("[1,2]"), IoCases.held("1")))
+          )
+        )
+        // a held program that compiles runs once here, as its baseline does: both complete, with the same gas
+        .and(expect.same(Left(GasRatios.Error.UnequalRuns("io", 52L, 10L)), tasks(io(Work.ValueProgram, "[1,2]", "1"))))
+        .and(expect.same(Left(GasRatios.Error.Unevaluated("io", division)), tasks(io(Work.ValueProgram, "{\"/\":[1,0]}", "1"))))
+        .and(expect.same(Left(GasRatios.Error.Unevaluated("io", division)), tasks(io(Work.ValueProgram, "1", "{\"/\":[1,0]}"))))
         .and(
           expect.same(
             Right((Some((Right(ByteVector(0x80)), reader)), Some((Right(ByteVector(0x01)), reader)))),
@@ -786,48 +805,100 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
    * [[Expected]], against this harness's typed outcome, classified exhaustively.
    */
   enum Reason {
-    case Adjust, Work, FieldCount, Program, Baseline, Data, DedupGroup, Hex, UnusedData, RecipeWork, Unevaluated, Reader
+    case Adjust, Work, FieldCount, Program, Baseline, Data, DedupGroup, Hex, UnusedData, RecipeWork, Unevaluated, Reader,
+      UnequalRuns
+  }
+
+  /** What an `invalid` line states beside its reason. */
+  enum Detail {
+    case Named
+
+    /** A program's error, whole, in its wire form. */
+    case Error(error: views.JlvmError)
+
+    /** A held program's run and its baseline's, each one's gas. */
+    case Runs(program: Long, baseline: Long)
   }
 
   enum Expected {
     case Checked(shown: GasRatios.Shown, charge: Long)
     case RefusedRead(name: String, error: views.JlvmError, gasUsed: Long, charge: Long)
     case RefusedBaseline(name: String, kind: JlvmErrorKind)
-    case Invalid(reason: Reason)
+    case Invalid(reason: Reason, detail: Detail)
+  }
+
+  /** Why a fixture line's outcome does not read: its text, and the typed cause where a decoder gives one. */
+  enum Unreadable {
+    case Outcome(outcome: String, charge: String)
+    case ErrorJson(text: String, cause: CanonicalError)
+    case ErrorSchema(text: String, cause: DecodeFailure)
   }
 
   private val reasons: Map[String, Reason] = Map(
-    "adjust"      -> Reason.Adjust,
-    "work"        -> Reason.Work,
-    "program"     -> Reason.Program,
-    "baseline"    -> Reason.Baseline,
-    "data"        -> Reason.Data,
-    "dedup-group" -> Reason.DedupGroup,
-    "hex"         -> Reason.Hex,
-    "unused-data" -> Reason.UnusedData,
-    "recipe-work" -> Reason.RecipeWork,
-    "unevaluated" -> Reason.Unevaluated,
-    "reader"      -> Reason.Reader
+    "adjust"       -> Reason.Adjust,
+    "work"         -> Reason.Work,
+    "program"      -> Reason.Program,
+    "baseline"     -> Reason.Baseline,
+    "data"         -> Reason.Data,
+    "dedup-group"  -> Reason.DedupGroup,
+    "hex"          -> Reason.Hex,
+    "unused-data"  -> Reason.UnusedData,
+    "recipe-work"  -> Reason.RecipeWork,
+    "unevaluated"  -> Reason.Unevaluated,
+    "reader"       -> Reason.Reader,
+    "unequal-runs" -> Reason.UnequalRuns
   )
 
-  private def expected(outcome: String, charge: String, name: String): Option[Expected] =
+  private def expected(outcome: String, charge: String, name: String): Either[Unreadable, Expected] = {
+    val unreadable = Unreadable.Outcome(outcome, charge)
+    def kind(text:  String) = JlvmErrorKind.fromWire(text).toRight(unreadable)
+    def named(text: String) = reasons.get(text).toRight(unreadable)
+    // an `invalid` line's detail: two runs' gas for unequal runs, else a program's whole error
+    def detail(r: Reason, text: String): Either[Unreadable, Detail] = r match {
+      case Reason.UnequalRuns =>
+        text.split(":", -1).toList match {
+          case List(p, b) => (p.toLongOption, b.toLongOption).mapN(Detail.Runs(_, _)).toRight(unreadable)
+          case _          => Left(unreadable)
+        }
+      case _ => view(text).map(Detail.Error(_))
+    }
     (outcome.split(":", 3).toList, charge.toLongOption) match {
-      case (List("ok"), Some(c))          => Some(Expected.Checked(GasRatios.Shown.Ok, c))
-      case (List("false"), Some(c))       => Some(Expected.Checked(GasRatios.Shown.False, c))
-      case (List("error", kind), Some(c)) => JlvmErrorKind.fromWire(kind).map(k => Expected.Checked(GasRatios.Shown.Failed(k), c))
+      case (List("ok"), Some(c))       => Right(Expected.Checked(GasRatios.Shown.Ok, c))
+      case (List("false"), Some(c))    => Right(Expected.Checked(GasRatios.Shown.False, c))
+      case (List("error", k), Some(c)) => kind(k).map(k => Expected.Checked(GasRatios.Shown.Failed(k), c))
       case (List("refused", "read", cause), Some(c)) =>
         cause.split(":", 2).toList match {
-          case List(gas, error) => (gas.toLongOption, view(error)).mapN((g, e) => Expected.RefusedRead(name, e, g, c))
-          case _                => None
+          case List(gas, error) => gas.toLongOption.toRight(unreadable).flatMap(g => view(error).map(Expected.RefusedRead(name, _, g, c)))
+          case _                => Left(unreadable)
         }
-      case (List("refused", "baseline", kind), None) => JlvmErrorKind.fromWire(kind).map(Expected.RefusedBaseline(name, _))
-      case (List("invalid", reason), None)           => reasons.get(reason).map(Expected.Invalid(_))
-      case _                                         => None
+      case (List("refused", "baseline", k), None) => kind(k).map(Expected.RefusedBaseline(name, _))
+      case (List("invalid", r), None)             => named(r).map(Expected.Invalid(_, Detail.Named))
+      case (List("invalid", r, text), None)       => named(r).flatMap(r => detail(r, text).map(Expected.Invalid(r, _)))
+      case _                                      => Left(unreadable)
     }
+  }
 
   /** An error's whole wire form (shared/schemas/jlvm-errors.cddl), as the fixture writes it: canonical JSON. */
-  private def view(text: String): Option[views.JlvmError] =
-    CanonicalJson.parse(text).toOption.flatMap(views.JlvmError.codec.decoder.decode(_).toOption)
+  private def view(text: String): Either[Unreadable, views.JlvmError] =
+    CanonicalJson
+      .parse(text)
+      .leftMap(Unreadable.ErrorJson(text, _))
+      .flatMap(views.JlvmError.codec.decoder.decode(_).leftMap(Unreadable.ErrorSchema(text, _)))
+
+  private def wire(e: JlvmError): views.JlvmError = WireProjection[JlvmError, views.JlvmError].wire(e)
+
+  /**
+   * A refused line as the fixture states it: a program's error whole, a held program's unequal runs by their gas, any
+   * other refusal by its reason.
+   */
+  private def invalid(e: GasRatios.Error): Option[Expected] = e match {
+    case GasRatios.Error.Program(_, cause)      => Some(Expected.Invalid(Reason.Program, Detail.Error(wire(cause))))
+    case GasRatios.Error.Baseline(_, cause)     => Some(Expected.Invalid(Reason.Baseline, Detail.Error(wire(cause))))
+    case GasRatios.Error.Unevaluated(_, cause)  => Some(Expected.Invalid(Reason.Unevaluated, Detail.Error(wire(cause))))
+    case GasRatios.Error.Reader(_, cause)       => Some(Expected.Invalid(Reason.Reader, Detail.Error(wire(cause))))
+    case GasRatios.Error.UnequalRuns(_, pg, bg) => Some(Expected.Invalid(Reason.UnequalRuns, Detail.Runs(pg, bg)))
+    case other                                  => reason(other).map(Expected.Invalid(_, Detail.Named))
+  }
 
   /** A case refusal's reason; every other error is not a case's, and has none. */
   private def reason(e: GasRatios.Error): Option[Reason] = e match {
@@ -843,6 +914,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     case GasRatios.Error.RecipeWork(_, _)     => Some(Reason.RecipeWork)
     case GasRatios.Error.Unevaluated(_, _)    => Some(Reason.Unevaluated)
     case GasRatios.Error.Reader(_, _)         => Some(Reason.Reader)
+    case GasRatios.Error.UnequalRuns(_, _, _) => Some(Reason.UnequalRuns)
     case GasRatios.Error.Refused(_, _) | GasRatios.Error.FailedBaseline(_, _) | GasRatios.Error.ChargeRange(_) |
         GasRatios.Error.UnexpectedDedup(_, _, _) | GasRatios.Error.HeapArgument(_) | GasRatios.Error.RoundsArgument(_) |
         GasRatios.Error.WarmUpArgument(_) | GasRatios.Error.WarmUpLevel(_) | GasRatios.Error.MissingUnits(_) |
@@ -853,14 +925,14 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   /** What this harness does with one fixture line, typed as the fixture states it. */
   private def outcome(jlvm: Jlvm, line: String): IO[Option[Expected]] =
     GasRatios.parseCase(line).flatMap(GasRatios.prepare(jlvm)) match {
-      case Left(e) => IO.pure(reason(e).map(Expected.Invalid(_)))
+      case Left(e) => IO.pure(invalid(e))
       // as `check` takes them: the outcome, then the charge
       case Right(p) =>
         GasRatios.checked(jlvm, p).attempt.map { shown =>
           (shown, p.charged(jlvm)) match {
             case (Right(shown), Right(charge)) => Some(Expected.Checked(shown, charge))
             case (Left(GasRatios.Failure(GasRatios.Error.Refused(name, r: Refused))), Right(charge)) =>
-              Some(Expected.RefusedRead(name, WireProjection[JlvmError, views.JlvmError].wire(r.error), r.gasUsed.value, charge))
+              Some(Expected.RefusedRead(name, wire(r.error), r.gasUsed.value, charge))
             case (Right(_), Left(GasRatios.Error.FailedBaseline(name, e))) => Some(Expected.RefusedBaseline(name, e.kind))
             case _                                                         => None
           }
@@ -874,10 +946,10 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       rows.traverse {
         case out :: charge :: fields =>
           outcome(jlvm, fields.mkString("\t")).map(got => (fields.headOption, expected(out, charge, fields.headOption.getOrElse("")), got))
-        case other => IO.pure((other.headOption, None, None))
+        case other => IO.pure((other.headOption, Left(Unreadable.Outcome(other.mkString("\t"), "")), None))
       }.map { results =>
-        results.foldLeft(expect.same(34, results.size)) {
-          case (acc, (name, want, got)) => acc.and(expect(want.isDefined, s"$name: unreadable outcome")).and(expect.same(want, got))
+        results.foldLeft(expect.same(36, results.size)) {
+          case (acc, (name, want, got)) => acc.and(expect.same((name, want.map(Option(_))), (name, Right(got))))
         }
       }
     }

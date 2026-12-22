@@ -281,6 +281,8 @@ enum CaseError {
     UnusedData(Work, Preview),
     RecipeWork(Work),
     Unevaluated(JlvmError),
+    /// A held program's run and its baseline's use different gas: each one's.
+    UnequalRuns(u64, u64),
     Reader(JlvmError),
 }
 
@@ -398,6 +400,22 @@ fn case(b: &Bench, line: &str) -> Result<Case, CaseError> {
             unused()?;
             let p = parse(program).map_err(CaseError::Program)?;
             let q = parse(baseline).map_err(CaseError::Baseline)?;
+            // a held program that compiles runs here once, as its baseline does, at the schedule that charges no input:
+            // the case is charged its input's adjustment alone, so the two must complete and use the same gas
+            // (`GasRatios.prepare`). One that does not compile is its evaluation's read refusal, which `check` reports
+            let ops = Config { limit: GasLimit::MAX, schedule: OPS };
+            let ran = |held: &Program| match Compiled::new(held.clone()) {
+                Err(_) => Ok(None),
+                Ok(c) => {
+                    let o = b.jlvm.evaluate_compiled(&c, &Value::Null, &b.env, &ops);
+                    o.result.map(|_| Some(o.gas_used.value())).map_err(CaseError::Unevaluated)
+                }
+            };
+            if let (Some(x), Some(y)) = (ran(&p)?, ran(&q)?)
+                && x != y
+            {
+                return Err(CaseError::UnequalRuns(x, y));
+            }
             (Task::ProgramValue(p), Task::ProgramValue(q), Value::Null, None)
         }
         Work::DecodeData => {
@@ -888,7 +906,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use dilf4s_core::codec::Model;
-    use dilf4s_core::error::JsonSyntaxReason;
+    use dilf4s_core::error::{DecodeFailure, JsonSyntaxReason};
     use dilf4s_core::json;
     use dilf4s_jlvm::{
         ArithmeticReason, ChargeBasis, Gas, IoCharges, JlvmErrorKind, JlvmErrorView, LimitReason, MAX_SIZE,
@@ -965,8 +983,9 @@ mod tests {
         let form = dilf4s_core::hex::encode(&bytes);
         let c = prepared(&b, &io("programByte", "decode-program", &form, "80", "null"));
         assert!(matches!(&c.program, Task::ProgramForm(p) if *p == bytes));
-        let c = prepared(&b, &io("programByte", "value-program", "[1,2]", "1", "null"));
-        let (pair, one) = (program("[1,2]"), program("1"));
+        let (held_pair, held_one) = (r#"{"if":[false,[1,2],1]}"#, r#"{"if":[false,1,1]}"#);
+        let c = prepared(&b, &io("programByte", "value-program", held_pair, held_one, "null"));
+        let (pair, one) = (program(held_pair), program(held_one));
         assert!(
             matches!((&c.program, &c.baseline), (Task::ProgramValue(p), Task::ProgramValue(q)) if *p == pair && *q == one)
         );
@@ -1029,10 +1048,12 @@ mod tests {
         assert_eq!((gas_used(&c.program), gas_used(&c.baseline)), (51, 51));
         let c = prepared(&b, &io("dataByte", "parse-data", "[1,2,3]", "[]", "null"));
         assert_eq!((gas_used(&c.program), gas_used(&c.baseline)), (70, 70));
-        // run as written: `[1,2]`'s array, its two elements and literals, then its value's digest
-        let c = prepared(&b, &io("programByte", "value-program", "[1,2]", "1", "null"));
-        assert_eq!(b.perform(&c, &c.program), Ok(10 + 11 * 2 + 10 * 2 + digest_of("[1,2]")));
-        // priced at schedule v3's input charges: a held program below its canonical form's charge (30 bytes at 208) is
+        // run as written: the `if`, its `false` and `1`, its untaken branch, then its value's digest
+        let c = prepared(&b, &io("programByte", "value-program", &held("[1,2]"), &held("1"), "null"));
+        assert_eq!(b.perform(&c, &c.program), Ok(51 + digest_of("1")));
+        let held_form = program(&held("[1,2]")).encode().unwrap_or_else(|e| panic!("held [1,2]: {e:?}"));
+        assert_eq!(held_form.len(), 55);
+        // priced at schedule v3's input charges: a held program below its canonical form's charge (55 bytes at 208) is
         // refused at that charge, the whole limit used; data past the 300 the reader leaves, by its bytes' charge at 49
         let refused = |required: u64, limit: u64| {
             Err(Refusal::Read(Refused {
@@ -1045,7 +1066,7 @@ mod tests {
             ..bench()
         };
         let (held_limit, data_limit) = (at(5000), at(reader_bytes + 300));
-        assert_eq!(held_limit.perform(&c, &c.program), refused(30 * 208, 5000));
+        assert_eq!(held_limit.perform(&c, &c.program), refused(55 * 208, 5000));
         let result = IoCharges::V3.result(1, 1).value();
         let c = prepared(&data_limit, &io("dataByte", "parse-data", "[1,2,3]", "[]", "null"));
         assert_eq!(data_limit.perform(&c, &c.program), refused(reader_bytes + 7 * 49, reader_bytes + 300));
@@ -1137,6 +1158,20 @@ mod tests {
             CaseError::Program(malformed.clone())
         );
         assert_eq!(refused(&b, &io("programByte", "value-program", "1", "{", "null")), CaseError::Baseline(malformed));
+        // a held program that compiles runs once here, as its baseline does: both complete, with the same gas
+        let division = JlvmError::Arithmetic { op: Site::JlvmOp(Op::Div), reason: ArithmeticReason::DivisionByZero };
+        assert_eq!(
+            refused(&b, &io("programByte", "value-program", "[1,2]", "1", "null")),
+            CaseError::UnequalRuns(52, 10)
+        );
+        assert_eq!(
+            refused(&b, &io("programByte", "value-program", r#"{"/":[1,0]}"#, "1", "null")),
+            CaseError::Unevaluated(division.clone())
+        );
+        assert_eq!(
+            refused(&b, &io("programByte", "value-program", "1", r#"{"/":[1,0]}"#, "null")),
+            CaseError::Unevaluated(division)
+        );
         assert_eq!(
             refused(&b, &io("resultByte", "encode-result", r#"{"var""#, "null", "dedup:int:5:ascending")),
             CaseError::RecipeWork(Work::EncodeResult)
@@ -1277,6 +1312,17 @@ mod tests {
         RecipeWork,
         Unevaluated,
         Reader,
+        UnequalRuns,
+    }
+
+    /// What an `invalid` line states beside its reason (`GasRatiosReferenceSuite.Detail`).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum Detail {
+        Named,
+        /// A program's error, whole, in its wire form.
+        Error(JlvmErrorView),
+        /// A held program's run and its baseline's, each one's gas.
+        Runs(u64, u64),
     }
 
     /// A fixture line's outcome, typed (`GasRatiosReferenceSuite.Expected`).
@@ -1285,16 +1331,29 @@ mod tests {
         Checked(Shown, i64),
         RefusedRead(String, JlvmErrorView, u64, i64),
         RefusedBaseline(String, JlvmErrorKind),
-        Invalid(Reason),
+        Invalid(Reason, Detail),
     }
 
-    fn kind(text: &str) -> Option<JlvmErrorKind> {
-        JlvmErrorKind::from_value(&Value::text(text)).ok()
+    /// Why a fixture line's outcome does not read: its text, and the typed cause where a decoder gives one
+    /// (`GasRatiosReferenceSuite.Unreadable`).
+    #[derive(Debug)]
+    #[allow(dead_code, reason = "the payloads are read through Debug, when the test fails with them")]
+    enum Unreadable {
+        Outcome(String, String),
+        // boxed: a typed decode failure, with its path, is large
+        Kind(String, Box<DecodeFailure>),
+        ErrorJson(String, Box<CanonicalError>),
+        ErrorSchema(String, Box<DecodeFailure>),
+    }
+
+    fn kind(text: &str) -> Result<JlvmErrorKind, Unreadable> {
+        JlvmErrorKind::from_value(&Value::text(text)).map_err(|e| Unreadable::Kind(text.to_owned(), Box::new(e)))
     }
 
     /// An error's whole wire form (shared/schemas/jlvm-errors.cddl), as the fixture writes it: canonical JSON.
-    fn view(text: &str) -> Option<JlvmErrorView> {
-        json::parse(text).ok().and_then(|v| JlvmErrorView::from_value(&v).ok())
+    fn view(text: &str) -> Result<JlvmErrorView, Unreadable> {
+        let value = json::parse(text).map_err(|e| Unreadable::ErrorJson(text.to_owned(), Box::new(e)))?;
+        JlvmErrorView::from_value(&value).map_err(|e| Unreadable::ErrorSchema(text.to_owned(), Box::new(e)))
     }
 
     fn reason(text: &str) -> Option<Reason> {
@@ -1310,28 +1369,45 @@ mod tests {
             "recipe-work" => Some(Reason::RecipeWork),
             "unevaluated" => Some(Reason::Unevaluated),
             "reader" => Some(Reason::Reader),
+            "unequal-runs" => Some(Reason::UnequalRuns),
             _ => None,
         }
     }
 
-    fn expected(outcome: &str, charge: &str, name: &str) -> Option<Expected> {
+    fn expected(outcome: &str, charge: &str, name: &str) -> Result<Expected, Unreadable> {
+        let unreadable = || Unreadable::Outcome(outcome.to_owned(), charge.to_owned());
+        let named = |text: &str| reason(text).ok_or_else(unreadable);
+        // an `invalid` line's detail: two runs' gas for unequal runs, else a program's whole error
+        let detail = |r: Reason, text: &str| match r {
+            Reason::UnequalRuns => text
+                .split_once(':')
+                .and_then(|(p, q)| p.parse().ok().zip(q.parse().ok()))
+                .map(|(p, q)| Detail::Runs(p, q))
+                .ok_or_else(unreadable),
+            _ => view(text).map(Detail::Error),
+        };
         let charge = charge.parse::<i64>().ok();
         match (outcome.split_once(':'), charge) {
-            (None, Some(c)) if outcome == "ok" => Some(Expected::Checked(Shown::Ok, c)),
-            (None, Some(c)) if outcome == "false" => Some(Expected::Checked(Shown::False, c)),
+            (None, Some(c)) if outcome == "ok" => Ok(Expected::Checked(Shown::Ok, c)),
+            (None, Some(c)) if outcome == "false" => Ok(Expected::Checked(Shown::False, c)),
             (Some(("error", k)), Some(c)) => kind(k).map(|k| Expected::Checked(Shown::Failed(k), c)),
             (Some(("refused", rest)), Some(c)) => match rest.split_once(':') {
-                Some(("read", cause)) => cause.split_once(':').and_then(|(gas, error)| {
-                    gas.parse().ok().zip(view(error)).map(|(gas, e)| Expected::RefusedRead(name.to_owned(), e, gas, c))
-                }),
-                _ => None,
+                Some(("read", cause)) => {
+                    let (gas, error) = cause.split_once(':').ok_or_else(unreadable)?;
+                    let gas = gas.parse().map_err(|_| unreadable())?;
+                    view(error).map(|e| Expected::RefusedRead(name.to_owned(), e, gas, c))
+                }
+                _ => Err(unreadable()),
             },
             (Some(("refused", rest)), None) => match rest.split_once(':') {
                 Some(("baseline", k)) => kind(k).map(|k| Expected::RefusedBaseline(name.to_owned(), k)),
-                _ => None,
+                _ => Err(unreadable()),
             },
-            (Some(("invalid", r)), None) => reason(r).map(Expected::Invalid),
-            _ => None,
+            (Some(("invalid", rest)), None) => match rest.split_once(':') {
+                None => named(rest).map(|r| Expected::Invalid(r, Detail::Named)),
+                Some((r, text)) => named(r).and_then(|r| detail(r, text).map(|d| Expected::Invalid(r, d))),
+            },
+            _ => Err(unreadable()),
         }
     }
 
@@ -1349,13 +1425,28 @@ mod tests {
             CaseError::UnusedData(_, _) => Reason::UnusedData,
             CaseError::RecipeWork(_) => Reason::RecipeWork,
             CaseError::Unevaluated(_) => Reason::Unevaluated,
+            CaseError::UnequalRuns(_, _) => Reason::UnequalRuns,
             CaseError::Reader(_) => Reason::Reader,
         }
     }
 
+    /// A refused line as the fixture states it (`GasRatiosReferenceSuite.invalid`): a program's error whole, a held
+    /// program's unequal runs by their gas, any other refusal by its reason.
+    fn invalid(e: &CaseError) -> Expected {
+        let detail = match e {
+            CaseError::Program(error)
+            | CaseError::Baseline(error)
+            | CaseError::Unevaluated(error)
+            | CaseError::Reader(error) => Detail::Error(error.view()),
+            CaseError::UnequalRuns(p, q) => Detail::Runs(*p, *q),
+            _ => Detail::Named,
+        };
+        Expected::Invalid(refusal(e), detail)
+    }
+
     fn outcome(b: &Bench, line: &str) -> Option<Expected> {
         match case(b, line) {
-            Err(e) => Some(Expected::Invalid(refusal(&e))),
+            Err(e) => Some(invalid(&e)),
             // as `check` takes them: the outcome, then the charge
             Ok(c) => match (checked(b, &c), b.charged(&c)) {
                 (Ok(shown), Ok(charge)) => Some(Expected::Checked(shown, charge)),
@@ -1435,11 +1526,11 @@ mod tests {
                 (f.next().unwrap_or_default(), f.next().unwrap_or_default(), f.next().unwrap_or_default().to_owned())
             })
             .collect();
-        assert_eq!(rows.len(), 34);
+        assert_eq!(rows.len(), 36);
         for (out, charge, line) in rows {
-            let want = expected(out, charge, line.split('\t').next().unwrap_or_default());
-            assert!(want.is_some(), "unreadable outcome {out} {charge}");
-            assert_eq!(outcome(&b, &line), want, "{line}");
+            let want = expected(out, charge, line.split('\t').next().unwrap_or_default())
+                .unwrap_or_else(|e| panic!("{line}: unreadable outcome: {e:?}"));
+            assert_eq!(outcome(&b, &line), Some(want), "{line}");
         }
     }
 }

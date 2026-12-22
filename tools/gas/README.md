@@ -131,7 +131,8 @@ measured, then read with its exponents or rationals counted, checked and compile
 nothing is priced, and never building its canonical form), a program held as a value (`value-program`: its JSON
 parsed before anything is timed, then evaluated against `null` as an evaluation given a program as a value is, its
 canonical form built, measured and walked, then compiled; the cases hold it in the branch an `if` does not take,
-against `1` there), a value's encoding (`decode-data`) or its JSON surface text (`parse-data`) read as an evaluation
+against `1` there, and a held program that compiles is run once before anything is timed, as its baseline is: the two
+must complete, with the same gas, since the case is charged its input alone), a value's encoding (`decode-data`) or its JSON surface text (`parse-data`) read as an evaluation
 given it as data reads it (the data of the program `{"var":""}`, at the operation charges alone: its length measured,
 then decoded or parsed, metered, and the one read of the whole data, charged alike to the baseline's), or a program's
 value (evaluated once, before anything is timed) measured as the result charge measures it and encoded

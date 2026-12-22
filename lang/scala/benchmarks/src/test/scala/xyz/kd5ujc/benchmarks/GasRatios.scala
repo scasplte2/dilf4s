@@ -91,6 +91,7 @@ object GasRatios extends IOApp {
     case UnusedData(name: String, work: Work, value: Preview)
     case RecipeWork(name: String, work: Work)
     case Unevaluated(name: String, cause: JlvmError)
+    case UnequalRuns(name: String, program: Long, baseline: Long)
     case Reader(name: String, cause: JlvmError)
     case Refused(name: String, cause: Refusal)
     case FailedBaseline(name: String, cause: JlvmError)
@@ -519,7 +520,10 @@ object GasRatios extends IOApp {
   /**
    * A case's tasks. An evaluation reads its data (a deduplication recipe brings its exact expectation); a result's
    * program and baseline are evaluated here, once, against surface data; an input's work reads its fields alone (a value
-   * program's parsed here, data read by [[DataReader]], compiled here), and its data must be `null`.
+   * program's parsed here, data read by [[DataReader]], compiled here), and its data must be `null`. A held program
+   * that compiles is run here once too, as is its baseline: the case is charged its input's adjustment alone, so the
+   * two must complete ([[Error.Unevaluated]]) and use the same gas ([[Error.UnequalRuns]]). One that does not compile
+   * is its evaluation's read refusal, which `check` reports whole.
    */
   private[benchmarks] def prepare(jlvm: Jlvm)(c: GasCase): Either[Error, Prepared] = {
     def compiled(text: String, refused: JlvmError => Error) = Parser.parse(text).flatMap(Compiled(_)).leftMap(refused)
@@ -527,6 +531,23 @@ object GasRatios extends IOApp {
     def value(p: Compiled, data: CanonicalValue) =
       jlvm.evaluate(p, data, Map.empty, unlimited).result.leftMap(Error.Unevaluated(c.name, _))
     def input = DedupInputs.read(c.data).leftMap(Error.Input(c.name, _))
+    // a held program's run at the harness's schedule, which charges no input: its gas, once it compiles
+    def ran(p: Program): Either[Error, Option[Long]] =
+      Compiled(p) match {
+        case Left(_) => Right(None)
+        case Right(compiled) =>
+          val o = jlvm.evaluate(compiled, CanonicalValue.CNull, Map.empty, unlimited)
+          o.result.bimap(Error.Unevaluated(c.name, _), _ => Some(o.gasUsed.value))
+      }
+    def alike(p: Program, b: Program): Either[Error, Unit] =
+      ran(p).flatMap(pg =>
+        ran(b).flatMap(bg =>
+          (pg, bg) match {
+            case (Some(x), Some(y)) if x != y => Left(Error.UnequalRuns(c.name, x, y))
+            case _                            => Right(())
+          }
+        )
+      )
     def reader = compiled(DataReader, Error.Reader(c.name, _))
     // checked before the input fields are read: an input's work reads no data
     def unused[A](prepared: => Either[Error, A]) =
@@ -556,12 +577,11 @@ object GasRatios extends IOApp {
         unused(hex(c.program).flatMap(p => hex(c.baseline).map(b => Prepared(c, Task.ProgramForm(p), Task.ProgramForm(b), None))))
       case Work.ValueProgram =>
         unused(
-          Parser
-            .parse(c.program)
-            .leftMap(Error.Program(c.name, _))
-            .flatMap(p =>
-              Parser.parse(c.baseline).bimap(Error.Baseline(c.name, _), b => Prepared(c, Task.ProgramValue(p), Task.ProgramValue(b), None))
-            )
+          for {
+            p <- Parser.parse(c.program).leftMap(Error.Program(c.name, _))
+            b <- Parser.parse(c.baseline).leftMap(Error.Baseline(c.name, _))
+            _ <- alike(p, b)
+          } yield Prepared(c, Task.ProgramValue(p), Task.ProgramValue(b), None)
         )
       case Work.DecodeData =>
         unused(
