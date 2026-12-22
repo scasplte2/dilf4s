@@ -660,7 +660,7 @@ host call the Rust library, so the guest, the host and the SDK share one impleme
 | §6 Cryptographic backends, loaded once | `lang/scala/jlvm/m/Jlvm.scala:243` (`Jlvm.load[F: Sync]`) | `rs/jlvm/src/native.rs:103` (`Native::new`, once per backend), handed to `rs/jlvm/src/lib.rs:168` (`Jlvm::new`) | built in; the SP1 verifying key is decoded once (`ts/jlvm/src/crypto.ts:320`) and reused (`:336`) |
 | §7 Gas schedule v3, equal to the spec's table | `lang/scala/jlvm/m/Gas.scala:283`; table check `lang/scala/jlvm/t/GasTable.scala:78` | `rs/jlvm/src/gas.rs:262`; table check `rs/jlvm/tests/gas_table.rs:74` | `ts/jlvm/src/gas.ts:309`; table check `ts/jlvm/test/dispatch.test.ts:107` |
 | §7 Inputs and results: a program and data given as text or canonical CBOR (`Input`), each charged from its length before any byte is read, each literal's exponent and each rational as the metered reader reaches it, in the order of an evaluation, and the result charge | `Input` at `lang/scala/jlvm/m/Reading.scala:17`, evaluated at `lang/scala/jlvm/m/Jlvm.scala:143`; metered readers `lang/scala/core/m/canonical/Cbor.scala:667`, `lang/scala/core/m/canonical/CanonicalJson.scala:60`; rates `lang/scala/jlvm/m/IoCharges.scala:133`, checked against the spec at `lang/scala/jlvm/t/IoChargesSuite.scala:57`; a lone surrogate in a text charged 3 bytes, as WTF-8 counts it, at `:218`, and in Java at `lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmGasLimitTest.java:91` and Python at `lang/python/tests/test_jlvm_vectors.py:446` (no vector row can hold one) | `Input` at `rs/jlvm/src/reading.rs:23`, evaluated at `rs/jlvm/src/lib.rs:205`; metered readers `rs/core/src/cbor.rs:500`, `rs/core/src/json.rs:63`; rates `rs/jlvm/src/io_charges.rs:33`, checked at `rs/jlvm/tests/io_charges.rs:32`; a Rust `str` holds no lone surrogate, and a host's transcribed text is charged the length it gives (`rs/jlvm/src/reading.rs:31`) | `Input` at `ts/jlvm/src/reading.ts:34`, evaluated at `ts/jlvm/src/index.ts:317`; metered readers `ts/core/src/cbor.ts:484`, `ts/core/src/json.ts:72`; rates `ts/jlvm/src/gas.ts:302`, checked at `ts/jlvm/test/io-charges.test.ts:35`; a lone surrogate in a text, at `:196` |
-| §7 Drivers: direct, stack machine, recursive, agreeing | all three (`lang/scala/jlvm/m/Machine.scala:685`, `:717`, `:730`); `lang/scala/jlvm/t/JlvmVectors.scala:685` | direct only (`rs/jlvm/src/machine.rs:421`) | direct only (`ts/jlvm/src/machine.ts:321`) |
+| §7 Drivers: direct, stack machine, recursive, agreeing | all three (`lang/scala/jlvm/m/Machine.scala:685`, `:717`, `:730`); `lang/scala/jlvm/t/JlvmVectors.scala:685` | direct only (`rs/jlvm/src/machine.rs:400`) | direct only (`ts/jlvm/src/machine.ts:304`) |
 | DoS regressions by count | `lang/scala/jlvm/t/MeteringSuite.scala` | `rs/jlvm/tests/metering.rs` | `ts/jlvm/test/metering.test.ts`, `ts/jlvm/test/linear.test.ts` |
 
 **Typed wire reasons: the JLVM.** `jlvm-errors.cddl` holds no free text. Each kind's reason is a closed family
@@ -731,7 +731,7 @@ Some reasons only one implementation can raise, each in the list of reasons no r
 `ProgramEncoding` and `ResultText` are the reference's alone (Rust's text holds no surrogate). `Render` and
 `HexTextSurface` are every JLVM's (Scala's, Rust's and TypeScript's): a program is checked to render when it is built,
 so reading a canonical form reaches them, and `decodings` rows pin both whole (only `Render` holding `TooLarge` has no
-row: a program's size bound keeps every literal under it); `IndexFault` is Rust's alone, an inconsistent deduplicating index in its evaluator (`rs/jlvm/src/values.rs:423`).
+row: a program's size bound keeps every literal under it); `IndexFault` is Rust's alone, an inconsistent deduplicating index in its evaluator (`rs/jlvm/src/values.rs:572`).
 The Lean model checks the kind and `op` of each error row in its scope, not its typed reason. Its operations are a
 closed type (`formal/Jlvm/Program.lean`'s `Op`, the 94 wire names of `jlvm-op` in schema order, each with its `wire`
 text and `Op.ofWire` proved its inverse), and its errors name their site as an operation or `var` (`Site`), never as
@@ -748,9 +748,9 @@ list: `lang/scala/jlvm/t/OpDispatchSuite.scala:33`, `ts/jlvm/test/dispatch.test.
 
 | `jlvm.md` | Group | Count | Operations | Scala | Rust | TS |
 |---|---|---|---|---|---|---|
-| §4.2 | lazy forms | 5 | `if`, `and`, `or`, `default`, `let` | `lang/scala/jlvm/m/Node.scala:88` (compile), `lang/scala/jlvm/m/Machine.scala` | `rs/jlvm/src/node.rs:169`, `rs/jlvm/src/machine.rs` | `ts/jlvm/src/node.ts:101`, `ts/jlvm/src/machine.ts` |
+| §4.2 | lazy forms | 5 | `if`, `and`, `or`, `default`, `let` | `lang/scala/jlvm/m/Node.scala:88` (compile), `lang/scala/jlvm/m/Machine.scala` | `rs/jlvm/src/node.rs:227`, `rs/jlvm/src/machine.rs` | `ts/jlvm/src/node.ts:172`, `ts/jlvm/src/machine.ts` |
 | §4.3 | callbacks | 8 | `map`, `filter`, `reduce`, `all`, `some`, `none`, `find`, `count` (`count [array]` is §5.3's length) | the same | the same | the same |
-| §4.4 | lookups | 2 | `missing`, `missing_some` | `lang/scala/jlvm/m/Lookups.scala:15` | `rs/jlvm/src/machine.rs:1101` | `ts/jlvm/src/node.ts:221`, `ts/jlvm/src/machine.ts` |
+| §4.4 | lookups | 2 | `missing`, `missing_some` | `lang/scala/jlvm/m/Lookups.scala:15` | `rs/jlvm/src/machine.rs:1140` | `ts/jlvm/src/node.ts:305`, `ts/jlvm/src/machine.ts` |
 | §5.1 | logic, comparison, arithmetic | 23 | `!`, `!!`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`, `min`, `max`, `abs`, `round`, `round_half_up`, `floor`, `ceil`, `pow` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:46` | `ts/jlvm/src/ops.ts:659` |
 | §5.2 | text | 10 | `cat`, `substr`, `lower`, `upper`, `join`, `split`, `trim`, `startsWith`, `endsWith`, `length` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:46` | `ts/jlvm/src/ops.ts:659` |
 | §5.3 | arrays | 8 | `merge`, `in`, `intersect`, `unique`, `slice`, `reverse`, `flatten`, `exists` | `lang/scala/jlvm/m/PureOps.scala:42` | `rs/jlvm/src/ops.rs:46` | `ts/jlvm/src/ops.ts:659` |
@@ -808,9 +808,9 @@ decoder enforces the range that the schema states with the limit.
 | `jlvm-max-program-depth` | 256 | `lang/scala/jlvm/m/Ast.scala:211` | `rs/jlvm/src/ast.rs:125` | `ts/jlvm/src/ast.ts:22` |
 | `jlvm-max-program-size` | 2^18 | `lang/scala/jlvm/m/Ast.scala:257` | `rs/jlvm/src/ast.rs:132` | `ts/jlvm/src/ast.ts:31` |
 | `jlvm-max-canonical-weight` | 2^24 | `lang/scala/jlvm/m/Parser.scala:538` | `rs/jlvm/src/ast.rs:136` | `ts/jlvm/src/ast.ts:34` |
-| `jlvm-max-number-bits` | 4096 | `lang/scala/jlvm/m/Values.scala:34` | `rs/jlvm/src/values.rs:19` | `ts/jlvm/src/values.ts:13` |
-| `jlvm-max-value-weight` | 2^24 | `lang/scala/jlvm/m/Values.scala:37` | `rs/jlvm/src/values.rs:22` | `ts/jlvm/src/values.ts:16` |
-| `jlvm-max-dedup-elements` | 2^22 | `lang/scala/jlvm/m/Values.scala:43` | `rs/jlvm/src/values.rs:26` | `ts/jlvm/src/values.ts:22` |
+| `jlvm-max-number-bits` | 4096 | `lang/scala/jlvm/m/Values.scala:34` | `rs/jlvm/src/values.rs:20` | `ts/jlvm/src/values.ts:13` |
+| `jlvm-max-value-weight` | 2^24 | `lang/scala/jlvm/m/Values.scala:37` | `rs/jlvm/src/values.rs:23` | `ts/jlvm/src/values.ts:16` |
+| `jlvm-max-dedup-elements` | 2^22 | `lang/scala/jlvm/m/Values.scala:43` | `rs/jlvm/src/values.rs:27` | `ts/jlvm/src/values.ts:22` |
 | `jlvm-max-pairs` | 64 | `lang/scala/jlvm/m/ZkOps.scala:241` | `rs/jlvm/src/crypto.rs:296` | `ts/jlvm/src/crypto.ts:38` |
 | `jlvm-max-exponent` | 999 | `lang/scala/jlvm/m/PureOps.scala:33` | `rs/jlvm/src/ops.rs:35` | `ts/jlvm/src/ops.ts:58` |
 | `jlvm-max-int-bytes` | 1024 | `lang/scala/jlvm/m/PureOps.scala:36` | `rs/jlvm/src/ops.rs:38` | `ts/jlvm/src/ops.ts:61` |
