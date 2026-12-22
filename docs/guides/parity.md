@@ -654,13 +654,13 @@ host call the Rust library, so the guest, the host and the SDK share one impleme
 | §1 Canonical form, CBOR and identity | `lang/scala/jlvm/m/Parser.scala:516`, `:555`, `:562` | `rs/jlvm/src/ast.rs:182`, `:187`, `:193` | `Program`, `id()` at `ts/jlvm/src/ast.ts:405`, `:442` |
 | §1 Reading a canonical form, in its order | `lang/scala/jlvm/m/Parser.scala:546`, `:558` | `rs/jlvm/src/canonical.rs:34`, `:44` | `ts/jlvm/src/index.ts:120`, `:125` |
 | §1 Compilation (`Malformed`, the inputs' charges kept) | `lang/scala/jlvm/m/Jlvm.scala:31` (`Compiled`) | `rs/jlvm/src/lib.rs:120` | `ts/jlvm/src/index.ts:226` |
-| §2 to §5 Evaluation, bounds, host bindings (null is a binding) | `lang/scala/jlvm/m/Jlvm.scala:119` (`evaluate`), direct driver `lang/scala/jlvm/m/Machine.scala:572` | `rs/jlvm/src/lib.rs:182`, `:217` | `ts/jlvm/src/index.ts:317` |
+| §2 to §5 Evaluation, bounds, host bindings (null is a binding) | `lang/scala/jlvm/m/Jlvm.scala:119` (`evaluate`), direct driver `lang/scala/jlvm/m/Machine.scala:685` | `rs/jlvm/src/lib.rs:182`, `:217` | `ts/jlvm/src/index.ts:317` |
 | §3 `JlvmError`, its site, typed reason and `Crypto` cause | native error/cause ADTs, projected onto the generated views (`lang/scala/jlvm/m/JlvmError.scala:352`, `lang/scala/jlvm/m/CryptoCause.scala:52`) | `JlvmError::view()`, `rs/jlvm/src/error.rs:152` | `toWire`, `ts/jlvm/src/error.ts:178` |
 | §3 Reasons one implementation alone raises (`jlvm.md` §3: no row pins them) | `Limit` `ProgramEncoding`, `Type` `ResultText` (`lang/scala/jlvm/m/JlvmError.scala:327`, `:247`) | `Malformed` `IndexFault`, an inconsistent deduplicating index (`rs/jlvm/src/error.rs:682`) | none |
 | §6 Cryptographic backends, loaded once | `lang/scala/jlvm/m/Jlvm.scala:243` (`Jlvm.load[F: Sync]`) | `rs/jlvm/src/native.rs:103` (`Native::new`, once per backend), handed to `rs/jlvm/src/lib.rs:168` (`Jlvm::new`) | built in; the SP1 verifying key is decoded once (`ts/jlvm/src/crypto.ts:320`) and reused (`:336`) |
-| §7 Gas schedule v3, equal to the spec's table | `lang/scala/jlvm/m/Gas.scala:273`; table check `lang/scala/jlvm/t/GasTable.scala:78` | `rs/jlvm/src/gas.rs:262`; table check `rs/jlvm/tests/gas_table.rs:74` | `ts/jlvm/src/gas.ts:309`; table check `ts/jlvm/test/dispatch.test.ts:107` |
+| §7 Gas schedule v3, equal to the spec's table | `lang/scala/jlvm/m/Gas.scala:283`; table check `lang/scala/jlvm/t/GasTable.scala:78` | `rs/jlvm/src/gas.rs:262`; table check `rs/jlvm/tests/gas_table.rs:74` | `ts/jlvm/src/gas.ts:309`; table check `ts/jlvm/test/dispatch.test.ts:107` |
 | §7 Inputs and results: a program and data given as text or canonical CBOR (`Input`), each charged from its length before any byte is read, each literal's exponent and each rational as the metered reader reaches it, in the order of an evaluation, and the result charge | `Input` at `lang/scala/jlvm/m/Reading.scala:17`, evaluated at `lang/scala/jlvm/m/Jlvm.scala:143`; metered readers `lang/scala/core/m/canonical/Cbor.scala:667`, `lang/scala/core/m/canonical/CanonicalJson.scala:60`; rates `lang/scala/jlvm/m/IoCharges.scala:133`, checked against the spec at `lang/scala/jlvm/t/IoChargesSuite.scala:57`; a lone surrogate in a text charged 3 bytes, as WTF-8 counts it, at `:218`, and in Java at `lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmGasLimitTest.java:91` and Python at `lang/python/tests/test_jlvm_vectors.py:446` (no vector row can hold one) | `Input` at `rs/jlvm/src/reading.rs:23`, evaluated at `rs/jlvm/src/lib.rs:205`; metered readers `rs/core/src/cbor.rs:500`, `rs/core/src/json.rs:63`; rates `rs/jlvm/src/io_charges.rs:33`, checked at `rs/jlvm/tests/io_charges.rs:32`; a Rust `str` holds no lone surrogate, and a host's transcribed text is charged the length it gives (`rs/jlvm/src/reading.rs:31`) | `Input` at `ts/jlvm/src/reading.ts:34`, evaluated at `ts/jlvm/src/index.ts:317`; metered readers `ts/core/src/cbor.ts:484`, `ts/core/src/json.ts:72`; rates `ts/jlvm/src/gas.ts:302`, checked at `ts/jlvm/test/io-charges.test.ts:35`; a lone surrogate in a text, at `:196` |
-| §7 Drivers: direct, stack machine, recursive, agreeing | all three (`lang/scala/jlvm/m/Machine.scala:572`, `:604`, `:617`); `lang/scala/jlvm/t/JlvmVectors.scala:685` | direct only (`rs/jlvm/src/machine.rs:421`) | direct only (`ts/jlvm/src/machine.ts:321`) |
+| §7 Drivers: direct, stack machine, recursive, agreeing | all three (`lang/scala/jlvm/m/Machine.scala:685`, `:717`, `:730`); `lang/scala/jlvm/t/JlvmVectors.scala:685` | direct only (`rs/jlvm/src/machine.rs:421`) | direct only (`ts/jlvm/src/machine.ts:321`) |
 | DoS regressions by count | `lang/scala/jlvm/t/MeteringSuite.scala` | `rs/jlvm/tests/metering.rs` | `ts/jlvm/test/metering.test.ts`, `ts/jlvm/test/linear.test.ts` |
 
 **Typed wire reasons: the JLVM.** `jlvm-errors.cddl` holds no free text. Each kind's reason is a closed family
@@ -769,7 +769,7 @@ section 2.
 Every limit is generated into each language (Scala `xyz.kd5ujc.models.limits`, `rs/core/src/generated/limits.rs`,
 `ts/core/src/generated/limits.ts`). Each cell is the main-source line that binds the generated constant. A scan on
 2026-11-08 found every one of these bindings used by a check outside its own line (for example, Scala's
-`Warning.Max` at `lang/scala/jlvm/m/Machine.scala:17`), so none is bound and left unenforced. "Codec" means the generated
+`Warning.Max` at `lang/scala/jlvm/m/Machine.scala:18`), so none is bound and left unenforced. "Codec" means the generated
 decoder enforces the range that the schema states with the limit.
 
 | Limit | Value | Scala | Rust | TS |
@@ -815,7 +815,7 @@ decoder enforces the range that the schema states with the limit.
 | `jlvm-max-exponent` | 999 | `lang/scala/jlvm/m/PureOps.scala:33` | `rs/jlvm/src/ops.rs:35` | `ts/jlvm/src/ops.ts:58` |
 | `jlvm-max-int-bytes` | 1024 | `lang/scala/jlvm/m/PureOps.scala:36` | `rs/jlvm/src/ops.rs:38` | `ts/jlvm/src/ops.ts:61` |
 | `jlvm-max-warnings` | 64 | `lang/scala/jlvm/m/Warning.scala:23` | `rs/jlvm/src/machine.rs:37` | `ts/jlvm/src/machine.ts:40` |
-| `jlvm-max-gas-limit` | 2^53 − 1 | `lang/scala/jlvm/m/Gas.scala:443` | `rs/jlvm/src/gas.rs:525` | `ts/jlvm/src/gas.ts:20` |
+| `jlvm-max-gas-limit` | 2^53 − 1 | `lang/scala/jlvm/m/Gas.scala:453` | `rs/jlvm/src/gas.rs:525` | `ts/jlvm/src/gas.ts:20` |
 
 The encoding and rendering ceilings are `limits.cddl`'s `canonical-max-encoded-bytes` and
 `canonical-max-render-bytes` (`conformance.md` §4), the same in every SDK (section 3.1).
