@@ -539,15 +539,16 @@ object GasRatios extends IOApp {
           val o = jlvm.evaluate(compiled, CanonicalValue.CNull, Map.empty, unlimited)
           o.result.bimap(Error.Unevaluated(c.name, _), _ => Some(o.gasUsed.value))
       }
+    // the program first: one that does not compile is refused by its read before its baseline is run
     def alike(p: Program, b: Program): Either[Error, Unit] =
-      ran(p).flatMap(pg =>
-        ran(b).flatMap(bg =>
-          (pg, bg) match {
-            case (Some(x), Some(y)) if x != y => Left(Error.UnequalRuns(c.name, x, y))
-            case _                            => Right(())
+      ran(p).flatMap {
+        case None => Right(())
+        case Some(pg) =>
+          ran(b).flatMap {
+            case Some(bg) if bg != pg => Left(Error.UnequalRuns(c.name, pg, bg))
+            case _                    => Right(())
           }
-        )
-      )
+      }
     def reader = compiled(DataReader, Error.Reader(c.name, _))
     // checked before the input fields are read: an input's work reads no data
     def unused[A](prepared: => Either[Error, A]) =

@@ -830,6 +830,9 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   /** Why a fixture line's outcome does not read: its text, and the typed cause where a decoder gives one. */
   enum Unreadable {
     case Outcome(outcome: String, charge: String)
+
+    /** A charge column that is neither `-` nor a number. */
+    case Charge(text: String)
     case ErrorJson(text: String, cause: CanonicalError)
     case ErrorSchema(text: String, cause: DecodeFailure)
   }
@@ -862,20 +865,25 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         }
       case _ => view(text).map(Detail.Error(_))
     }
-    (outcome.split(":", 3).toList, charge.toLongOption) match {
-      case (List("ok"), Some(c))       => Right(Expected.Checked(GasRatios.Shown.Ok, c))
-      case (List("false"), Some(c))    => Right(Expected.Checked(GasRatios.Shown.False, c))
-      case (List("error", k), Some(c)) => kind(k).map(k => Expected.Checked(GasRatios.Shown.Failed(k), c))
-      case (List("refused", "read", cause), Some(c)) =>
-        cause.split(":", 2).toList match {
-          case List(gas, error) => gas.toLongOption.toRight(unreadable).flatMap(g => view(error).map(Expected.RefusedRead(name, _, g, c)))
-          case _                => Left(unreadable)
-        }
-      case (List("refused", "baseline", k), None) => kind(k).map(Expected.RefusedBaseline(name, _))
-      case (List("invalid", r), None)             => named(r).map(Expected.Invalid(_, Detail.Named))
-      case (List("invalid", r, text), None)       => named(r).flatMap(r => detail(r, text).map(Expected.Invalid(r, _)))
-      case _                                      => Left(unreadable)
-    }
+    // the charge column: `-` for none, else the charge
+    val charged =
+      if (charge == "-") Right(None) else charge.toLongOption.map(Some(_)).toRight(Unreadable.Charge(charge))
+    charged.flatMap(c =>
+      (outcome.split(":", 3).toList, c) match {
+        case (List("ok"), Some(c))       => Right(Expected.Checked(GasRatios.Shown.Ok, c))
+        case (List("false"), Some(c))    => Right(Expected.Checked(GasRatios.Shown.False, c))
+        case (List("error", k), Some(c)) => kind(k).map(k => Expected.Checked(GasRatios.Shown.Failed(k), c))
+        case (List("refused", "read", cause), Some(c)) =>
+          cause.split(":", 2).toList match {
+            case List(gas, error) => gas.toLongOption.toRight(unreadable).flatMap(g => view(error).map(Expected.RefusedRead(name, _, g, c)))
+            case _                => Left(unreadable)
+          }
+        case (List("refused", "baseline", k), None) => kind(k).map(Expected.RefusedBaseline(name, _))
+        case (List("invalid", r), None)             => named(r).map(Expected.Invalid(_, Detail.Named))
+        case (List("invalid", r, text), None)       => named(r).flatMap(r => detail(r, text).map(Expected.Invalid(r, _)))
+        case _                                      => Left(unreadable)
+      }
+    )
   }
 
   /** An error's whole wire form (shared/schemas/jlvm-errors.cddl), as the fixture writes it: canonical JSON. */
@@ -948,7 +956,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           outcome(jlvm, fields.mkString("\t")).map(got => (fields.headOption, expected(out, charge, fields.headOption.getOrElse("")), got))
         case other => IO.pure((other.headOption, Left(Unreadable.Outcome(other.mkString("\t"), "")), None))
       }.map { results =>
-        results.foldLeft(expect.same(36, results.size)) {
+        results.foldLeft(expect.same(37, results.size)) {
           case (acc, (name, want, got)) => acc.and(expect.same((name, want.map(Option(_))), (name, Right(got))))
         }
       }

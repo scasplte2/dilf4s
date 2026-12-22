@@ -411,7 +411,9 @@ fn case(b: &Bench, line: &str) -> Result<Case, CaseError> {
                     o.result.map(|_| Some(o.gas_used.value())).map_err(CaseError::Unevaluated)
                 }
             };
-            if let (Some(x), Some(y)) = (ran(&p)?, ran(&q)?)
+            // the program first: one that does not compile is refused by its read before its baseline is run
+            if let Some(x) = ran(&p)?
+                && let Some(y) = ran(&q)?
                 && x != y
             {
                 return Err(CaseError::UnequalRuns(x, y));
@@ -1340,6 +1342,8 @@ mod tests {
     #[allow(dead_code, reason = "the payloads are read through Debug, when the test fails with them")]
     enum Unreadable {
         Outcome(String, String),
+        /// A charge, gas count or run's gas that is not a number (a charge column that is not `-` either).
+        Number(String, ParseIntError),
         // boxed: a typed decode failure, with its path, is large
         Kind(String, Box<DecodeFailure>),
         ErrorJson(String, Box<CanonicalError>),
@@ -1378,15 +1382,19 @@ mod tests {
         let unreadable = || Unreadable::Outcome(outcome.to_owned(), charge.to_owned());
         let named = |text: &str| reason(text).ok_or_else(unreadable);
         // an `invalid` line's detail: two runs' gas for unequal runs, else a program's whole error
+        let number = |n: &str| n.parse::<u64>().map_err(|e| Unreadable::Number(n.to_owned(), e));
         let detail = |r: Reason, text: &str| match r {
-            Reason::UnequalRuns => text
-                .split_once(':')
-                .and_then(|(p, q)| p.parse().ok().zip(q.parse().ok()))
-                .map(|(p, q)| Detail::Runs(p, q))
-                .ok_or_else(unreadable),
+            Reason::UnequalRuns => {
+                let (p, q) = text.split_once(':').ok_or_else(unreadable)?;
+                Ok(Detail::Runs(number(p)?, number(q)?))
+            }
             _ => view(text).map(Detail::Error),
         };
-        let charge = charge.parse::<i64>().ok();
+        // the charge column: `-` for none, else the charge
+        let charge = match charge {
+            "-" => None,
+            text => Some(text.parse::<i64>().map_err(|e| Unreadable::Number(text.to_owned(), e))?),
+        };
         match (outcome.split_once(':'), charge) {
             (None, Some(c)) if outcome == "ok" => Ok(Expected::Checked(Shown::Ok, c)),
             (None, Some(c)) if outcome == "false" => Ok(Expected::Checked(Shown::False, c)),
@@ -1394,7 +1402,7 @@ mod tests {
             (Some(("refused", rest)), Some(c)) => match rest.split_once(':') {
                 Some(("read", cause)) => {
                     let (gas, error) = cause.split_once(':').ok_or_else(unreadable)?;
-                    let gas = gas.parse().map_err(|_| unreadable())?;
+                    let gas = number(gas)?;
                     view(error).map(|e| Expected::RefusedRead(name.to_owned(), e, gas, c))
                 }
                 _ => Err(unreadable()),
@@ -1526,7 +1534,7 @@ mod tests {
                 (f.next().unwrap_or_default(), f.next().unwrap_or_default(), f.next().unwrap_or_default().to_owned())
             })
             .collect();
-        assert_eq!(rows.len(), 36);
+        assert_eq!(rows.len(), 37);
         for (out, charge, line) in rows {
             let want = expected(out, charge, line.split('\t').next().unwrap_or_default())
                 .unwrap_or_else(|e| panic!("{line}: unreadable outcome: {e:?}"));

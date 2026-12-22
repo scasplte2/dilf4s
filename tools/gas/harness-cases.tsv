@@ -30,6 +30,8 @@ refused:read:0:{"kind":"Malformed","reason":{"cause":{"kind":"TrailingBytes","of
 refused:read:0:{"kind":"Malformed","reason":{"cause":{"kind":"JsonSyntax","offset":1,"reason":"expectedMemberName"},"kind":"Data"}}	17	io	dataByte	17	{	[]	null	parse-data
 # parsed, then refused by its compilation: a data path that starts with a name its `let` binds
 refused:read:0:{"kind":"Malformed","reason":{"kind":"BindingShadow","name":{"head":"x","length":1},"path":{"head":"x","length":1}}}	17	io	programByte	17	{"let":[[["x",1]],{"var":"x"}]}	1	null	value-program
+# the program's read refusal first, though its baseline does not complete
+refused:read:0:{"kind":"Malformed","reason":{"kind":"BindingShadow","name":{"head":"x","length":1},"path":{"head":"x","length":1}}}	17	io	programByte	17	{"let":[[["x",1]],{"var":"x"}]}	{"/":[1,0]}	null	value-program
 # a baseline that fails: its gas and time would be a partial evaluation's, whatever its program does
 refused:baseline:Arithmetic	-	b	/	0	1	{"/":[1,0]}	null	evaluate
 invalid:adjust	-	n	g	x	1	1	null	evaluate
