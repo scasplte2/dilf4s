@@ -17,7 +17,7 @@ import scala.concurrent.ExecutionContext
 import scala.concurrent.duration.Duration
 import scala.jdk.CollectionConverters._
 
-import xyz.kd5ujc.core.canonical.{CanonicalError, CanonicalValue, Cbor, Preview}
+import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor, Preview}
 import xyz.kd5ujc.crypto.bls.Bls12381
 import xyz.kd5ujc.crypto.signing.Secp256k1
 import xyz.kd5ujc.jlvm._
@@ -73,6 +73,13 @@ object GasRatios extends IOApp {
    */
   private[benchmarks] val unlimited = Config(limit = GasLimit.Max, schedule = GasSchedule.V3.copy(io = None))
 
+  /**
+   * The program a data case evaluates its data with (`gas_ratios.rs`'s `DATA_READER`): the whole data, `""`, returned
+   * as read. Its run is one read, charged alike whatever the data, and at [[unlimited]]'s schedule its result is not
+   * measured, so a data case's evaluation and its baseline's differ in the data's read alone.
+   */
+  private[benchmarks] val DataReader: String = """{"var":""}"""
+
   enum Error {
     case InvalidAdjustment(value: Preview)
     case InvalidWork(value: Preview)
@@ -84,6 +91,7 @@ object GasRatios extends IOApp {
     case UnusedData(name: String, work: Work, value: Preview)
     case RecipeWork(name: String, work: Work)
     case Unevaluated(name: String, cause: JlvmError)
+    case Reader(name: String, cause: JlvmError)
     case Refused(name: String, cause: Refusal)
     case FailedBaseline(name: String, cause: JlvmError)
     case ChargeRange(name: String)
@@ -318,16 +326,18 @@ object GasRatios extends IOApp {
     case Evaluation(program: Compiled, data: CanonicalValue)
     case ProgramText(text: String)
     case ProgramForm(bytes: ByteVector)
-    case DataEncoding(bytes: ByteVector)
-    case DataText(text: String)
+    case ProgramValue(program: Program)
+    case DataEncoding(bytes: ByteVector, reader: Compiled)
+    case DataText(text: String, reader: Compiled)
     case Result(value: CanonicalValue)
   }
 
   /**
-   * Why a task's work did not complete: `check` then fails with it ([[Error.Refused]]), which fails a job's check. A
-   * program's read is refused whole ([[xyz.kd5ujc.jlvm.Refused]]: its error and the gas its charges took).
+   * Why a task's work did not complete: `check` then fails with it ([[Error.Refused]]), which fails a job's check. An
+   * input's read is refused whole ([[xyz.kd5ujc.jlvm.Refused]]: its error and the gas its charges took); a result, by
+   * the encoding's bound.
    */
-  type Refusal = JlvmError | xyz.kd5ujc.jlvm.Refused | CanonicalError | Cbor.TooLarge
+  type Refusal = xyz.kd5ujc.jlvm.Refused | Cbor.TooLarge
 
   /**
    * A program given as its text or its canonical encoding, read, checked and compiled as an evaluation given it reads it
@@ -389,6 +399,13 @@ object GasRatios extends IOApp {
     result.fold(e => 23L + e.kind.ordinal, digest(_, run))
 
   /**
+   * An evaluation timed for its read of an input, whose run cannot fail: its value, and its gas used plus the value's
+   * [[digest]]; or its error, its read's, refused whole with the gas it used.
+   */
+  private def completed(o: Outcome, run: Long): Either[xyz.kd5ujc.jlvm.Refused, (AnyRef, Long)] =
+    o.result.bimap(xyz.kd5ujc.jlvm.Refused(_, o.gasUsed), v => (v, o.gasUsed.value + digest(v, run)))
+
+  /**
    * `artifact` consumed whole: its identity hash, which needs the object itself, so it cannot be left unbuilt (the JVM
    * cannot scalar-replace an object whose identity is read). [[digest]] and [[program]] read a path the run chooses, so
    * what it holds, in order, reaches the batches' sum too.
@@ -424,9 +441,10 @@ object GasRatios extends IOApp {
    * What `task` does in run `run`, as a number read from what the work built, so every artifact is built in full and its
    * content reaches the batches' sum: the whole artifact, [[consumed]], plus a number read from it ([[once]]): an
    * evaluation's gas used plus its outcome's digest ([[outcome]]); a compiled program's digest ([[program]]); a decoded
-   * value's [[digest]]; an encoding's length and its byte at the run's position. Data is decoded or parsed; a program is
-   * read, checked and compiled as an evaluation given its text or encoding reads it ([[read]]); a result's encoded length
-   * is measured as the result charge measures it, and then it is encoded, as a node returns it.
+   * value's [[digest]]; an encoding's length and its byte at the run's position. A program is read, checked and
+   * compiled as an evaluation given its text or encoding reads it ([[read]]), or evaluated as a program given as a value
+   * is; data is read as an evaluation given it as an encoding or text reads it, as the data of [[DataReader]]; a result's
+   * encoded length is measured as the result charge measures it, and then it is encoded, as a node returns it.
    */
   private[benchmarks] def perform(jlvm: Jlvm, task: Task, run: Long): Either[Refusal, Long] =
     once(jlvm, task, run).map { case (artifact, read) => consumed(artifact) + read }
@@ -440,10 +458,11 @@ object GasRatios extends IOApp {
       case Task.Evaluation(p, data) =>
         val o = jlvm.evaluate(p, data, Map.empty, config)
         Right((o.result.fold(identity[AnyRef], identity[AnyRef]), o.gasUsed.value + outcome(o.result, run)))
-      case Task.ProgramText(text)   => read(Input.Text(text), config).map(c => (c, program(c, run)))
-      case Task.ProgramForm(bytes)  => read(Input.Cbor(bytes), config).map(c => (c, program(c, run)))
-      case Task.DataEncoding(bytes) => Cbor.decode(bytes).map(v => (v, digest(v, run)))
-      case Task.DataText(text)      => JsonSurface.parse(text).map(v => (v, digest(v, run)))
+      case Task.ProgramText(text)           => read(Input.Text(text), config).map(c => (c, program(c, run)))
+      case Task.ProgramForm(bytes)          => read(Input.Cbor(bytes), config).map(c => (c, program(c, run)))
+      case Task.ProgramValue(p)             => completed(jlvm.evaluate(p, CanonicalValue.CNull, Map.empty, config), run)
+      case Task.DataEncoding(bytes, reader) => completed(jlvm.evaluate(reader, Input.Cbor(bytes), Map.empty, config), run)
+      case Task.DataText(text, reader)      => completed(jlvm.evaluate(reader, Input.Text(text), Map.empty, config), run)
       case Task.Result(v) =>
         Cbor
           .encodedLengthWithin(v, Cbor.MaxEncodedBytes)
@@ -463,10 +482,11 @@ object GasRatios extends IOApp {
   final case class Prepared(c: GasCase, program: Task, baseline: Task, dedup: Option[Expectation]) {
 
     /**
-     * An evaluation's charge is its gas used net of its baseline's, plus `adjust`; any other work's is `adjust`. A
-     * baseline that fails is [[Error.FailedBaseline]], with its error: its gas is a partial evaluation's, so the net
-     * would charge, and its time would leave in the case's, the work after the point it failed at. Outside 64 signed bits
-     * the charge is [[Error.ChargeRange]] (`gas_ratios.rs` refuses both alike).
+     * An evaluation's charge is its gas used net of its baseline's, plus `adjust`; any other work's is `adjust`, an
+     * input's read too, though it is timed as an evaluation: its program's and its baseline's runs are alike, and the
+     * harness's schedule charges no input. A baseline that fails is [[Error.FailedBaseline]], with its error: its gas is
+     * a partial evaluation's, so the net would charge, and its time would leave in the case's, the work after the point
+     * it failed at. Outside 64 signed bits the charge is [[Error.ChargeRange]] (`gas_ratios.rs` refuses both alike).
      */
     def charged(jlvm: Jlvm): Either[Error, Long] =
       (program, baseline) match {
@@ -498,8 +518,8 @@ object GasRatios extends IOApp {
 
   /**
    * A case's tasks. An evaluation reads its data (a deduplication recipe brings its exact expectation); a result's
-   * program and baseline are evaluated here, once, against surface data; an input's work reads its fields alone, and its
-   * data must be `null`.
+   * program and baseline are evaluated here, once, against surface data; an input's work reads its fields alone (a value
+   * program's parsed here, data read by [[DataReader]], compiled here), and its data must be `null`.
    */
   private[benchmarks] def prepare(jlvm: Jlvm)(c: GasCase): Either[Error, Prepared] = {
     def compiled(text: String, refused: JlvmError => Error) = Parser.parse(text).flatMap(Compiled(_)).leftMap(refused)
@@ -507,6 +527,7 @@ object GasRatios extends IOApp {
     def value(p: Compiled, data: CanonicalValue) =
       jlvm.evaluate(p, data, Map.empty, unlimited).result.leftMap(Error.Unevaluated(c.name, _))
     def input = DedupInputs.read(c.data).leftMap(Error.Input(c.name, _))
+    def reader = compiled(DataReader, Error.Reader(c.name, _))
     // checked before the input fields are read: an input's work reads no data
     def unused[A](prepared: => Either[Error, A]) =
       Either.cond(c.data == "null", (), Error.UnusedData(c.name, c.work, Preview.of(c.data))).flatMap(_ => prepared)
@@ -529,12 +550,25 @@ object GasRatios extends IOApp {
           w        <- value(baseline, data)
         } yield Prepared(c, Task.Result(v), Task.Result(w), None)
       case Work.ParseProgram => unused(Right(Prepared(c, Task.ProgramText(c.program), Task.ProgramText(c.baseline), None)))
-      case Work.ParseData    => unused(Right(Prepared(c, Task.DataText(c.program), Task.DataText(c.baseline), None)))
+      case Work.ParseData    => unused(reader.map(r => Prepared(c, Task.DataText(c.program, r), Task.DataText(c.baseline, r), None)))
       // the program's field, then the baseline's, each only once the one before it reads
       case Work.DecodeProgram =>
         unused(hex(c.program).flatMap(p => hex(c.baseline).map(b => Prepared(c, Task.ProgramForm(p), Task.ProgramForm(b), None))))
+      case Work.ValueProgram =>
+        unused(
+          Parser
+            .parse(c.program)
+            .leftMap(Error.Program(c.name, _))
+            .flatMap(p =>
+              Parser.parse(c.baseline).bimap(Error.Baseline(c.name, _), b => Prepared(c, Task.ProgramValue(p), Task.ProgramValue(b), None))
+            )
+        )
       case Work.DecodeData =>
-        unused(hex(c.program).flatMap(p => hex(c.baseline).map(b => Prepared(c, Task.DataEncoding(p), Task.DataEncoding(b), None))))
+        unused(
+          hex(c.program).flatMap(p =>
+            hex(c.baseline).flatMap(b => reader.map(r => Prepared(c, Task.DataEncoding(p, r), Task.DataEncoding(b, r), None)))
+          )
+        )
     }
   }
 

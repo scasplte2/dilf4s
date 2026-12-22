@@ -42,17 +42,25 @@ object GasCases {
    *     reads it (`Compiled.read`);
    *   - `DecodeProgram`: the program field, a program's canonical form in hex, decoded and compiled as an evaluation
    *     given that encoding reads it;
-   *   - `DecodeData`: the program field, a value's canonical encoding in hex, decoded;
-   *   - `ParseData`: the program field, a value's JSON surface text, parsed;
+   *   - `ValueProgram`: the program field, a program's JSON text, parsed before anything is timed and held as a value,
+   *     then evaluated against `null` as an evaluation given a program as a value is (`Jlvm.evaluate(program: Program,
+   *     ...)`): its canonical form built, measured and walked for its rationals, then the program compiled and run;
+   *   - `DecodeData`: the program field, a value's canonical encoding in hex, read as an evaluation given data as that
+   *     encoding reads it: the data of [[GasRatios.DataReader]], evaluated (`Jlvm.evaluate(compiled, data: Input,
+   *     ...)`);
+   *   - `ParseData`: the program field, a value's JSON surface text, read as an evaluation given data as that text reads
+   *     it (its length measured, then read), the data of [[GasRatios.DataReader]];
    *   - `EncodeResult`: the program's value (evaluated once against the data, before anything is timed), its encoded
    *     length measured as the result charge measures it and then encoded.
    * The baseline field is read the same way. Only an evaluation is charged by its gas; every other case is charged its
-   * `adjust` alone.
+   * `adjust` alone, a value program and data too, whose evaluations run alike to their baselines' (an untaken branch,
+   * the reader) at the harness's schedule, which charges no input.
    */
   enum Work(val wire: String) {
     case Evaluate extends Work("evaluate")
     case ParseProgram extends Work("parse-program")
     case DecodeProgram extends Work("decode-program")
+    case ValueProgram extends Work("value-program")
     case DecodeData extends Work("decode-data")
     case ParseData extends Work("parse-data")
     case EncodeResult extends Work("encode-result")
