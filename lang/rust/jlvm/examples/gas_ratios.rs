@@ -895,7 +895,7 @@ mod tests {
     use super::*;
 
     fn bench() -> Bench {
-        let Ok(native) = Native::new() else { panic!("native crypto") };
+        let native = Native::new().unwrap_or_else(|e| panic!("native crypto: {e:?}"));
         Bench {
             jlvm: Jlvm::new(native),
             env: BTreeMap::new(),
@@ -909,6 +909,10 @@ mod tests {
 
     fn io(group: &str, work: &str, program: &str, baseline: &str, data: &str) -> String {
         format!("io\t{group}\t17\t{program}\t{baseline}\t{data}\t{work}")
+    }
+
+    fn program(text: &str) -> Program {
+        parse(text).unwrap_or_else(|e| panic!("{text}: {e:?}"))
     }
 
     fn prepared(b: &Bench, line: &str) -> Case {
@@ -954,17 +958,17 @@ mod tests {
         assert!(
             matches!((&c.program, &c.baseline), (Task::ProgramText(p), Task::ProgramText(q)) if p == "[1,2]" && q == "1")
         );
-        let Ok(bytes) = parse("[1,2]").and_then(|p| p.encode()) else { panic!("form") };
+        let bytes = program("[1,2]").encode().unwrap_or_else(|e| panic!("[1,2]: {e:?}"));
         let form = dilf4s_core::hex::encode(&bytes);
         let c = prepared(&b, &io("programByte", "decode-program", &form, "80", "null"));
         assert!(matches!(&c.program, Task::ProgramForm(p) if *p == bytes));
         let c = prepared(&b, &io("programByte", "value-program", "[1,2]", "1", "null"));
-        let (Ok(pair), Ok(one)) = (parse("[1,2]"), parse("1")) else { panic!("programs") };
+        let (pair, one) = (program("[1,2]"), program("1"));
         assert!(
             matches!((&c.program, &c.baseline), (Task::ProgramValue(p), Task::ProgramValue(q)) if *p == pair && *q == one)
         );
         // data's tasks each hold its input and the reader, compiled from `{"var":""}`, the whole data
-        let Ok(reader) = parse(DATA_READER) else { panic!("reader") };
+        let reader = program(DATA_READER);
         assert_eq!(DATA_READER, r#"{"var":""}"#);
         let c = prepared(&b, &io("dataByte", "decode-data", "AB", "80", "null"));
         assert!(matches!(
@@ -980,7 +984,7 @@ mod tests {
         ));
         let c =
             prepared(&b, &io("resultByte", "encode-result", r#"[{"var":"a0"},{"var":"a0"}]"#, "null", r#"{"a0":3}"#));
-        let Ok(three) = Value::array(vec![Value::int(3), Value::int(3)]) else { panic!("array") };
+        let three = Value::array(vec![Value::int(3), Value::int(3)]).unwrap_or_else(|e| panic!("[3,3]: {e:?}"));
         assert!(matches!((&c.program, &c.baseline), (Task::Result(v), Task::Result(Value::Null)) if *v == three));
         assert!(matches!(b.charged(&c), Ok(17)));
         // the reader's one read of the whole data, then the value's digest
@@ -999,8 +1003,8 @@ mod tests {
     #[test]
     fn a_value_program_is_evaluated_as_given_and_data_read_as_an_evaluation_reads_it() {
         let b = bench();
-        let Ok(pair) = parse("[1,2]") else { panic!("[1,2]") };
-        let Ok(reader) = compile(DATA_READER) else { panic!("reader") };
+        let pair = program("[1,2]");
+        let reader = compile(DATA_READER).unwrap_or_else(|e| panic!("{DATA_READER}: {e:?}"));
         let reader_bytes = reader.basis().bytes * 208;
         let gas_used = |t: &Task| match t {
             Task::ProgramValue(p) => b.jlvm.evaluate(p, &Value::Null, &b.env, &b.config).gas_used.value(),
@@ -1013,7 +1017,7 @@ mod tests {
             _ => panic!("an input's read"),
         };
         let digest_of = |text: &str| parse_value(text).map_or_else(|e| panic!("{text}: {e:?}"), |v| digest(&v));
-        let Ok(form) = pair.encode() else { panic!("form") };
+        let form = pair.encode().unwrap_or_else(|e| panic!("[1,2]: {e:?}"));
         assert_eq!((form.len(), reader.basis().bytes), (30, 18));
         // a held program and its baseline run alike: an `if` (20), its `false` and `1` (10 each) and its untaken branch
         // (11); the reader's one read of any data (70)
@@ -1118,6 +1122,18 @@ mod tests {
                 "{text}"
             );
         }
+        // a value program's data first, then its program's text, then its baseline's
+        let syntax = CanonicalError::JsonSyntax { offset: 1, reason: JsonSyntaxReason::ExpectedMemberName };
+        let malformed = JlvmError::Malformed(MalformedReason::Canonical(syntax));
+        assert_eq!(
+            refused(&b, &io("programByte", "value-program", "{", "1", "{}")),
+            CaseError::UnusedData(Work::ValueProgram, Preview::of("{}"))
+        );
+        assert_eq!(
+            refused(&b, &io("programByte", "value-program", "{", "{", "null")),
+            CaseError::Program(malformed.clone())
+        );
+        assert_eq!(refused(&b, &io("programByte", "value-program", "1", "{", "null")), CaseError::Baseline(malformed));
         assert_eq!(
             refused(&b, &io("resultByte", "encode-result", r#"{"var""#, "null", "dedup:int:5:ascending")),
             CaseError::RecipeWork(Work::EncodeResult)

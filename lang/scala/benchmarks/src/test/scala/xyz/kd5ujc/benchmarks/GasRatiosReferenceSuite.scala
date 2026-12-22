@@ -85,6 +85,17 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         val charges = reads.map(c => c.name -> GasRatios.prepare(jlvm)(c).flatMap(_.charged(jlvm)))
         def run(c:       GasCase) = if (c.work == Work.ValueProgram) Some(51L) else Some(70L)
         def adjust(name: String) = cases.find(_.name == name).map(c => (c.group, c.work, c.adjust))
+        // what an exported case's program evaluates to
+        def evaluated(name: String) =
+          cases.find(_.name == name).map { c =>
+            GasRatios
+              .prepare(jlvm)(c)
+              .map(p =>
+                Option(p.program).collect { case Task.Evaluation(e, data) => jlvm.evaluate(e, data, Map.empty, GasRatios.unlimited).result }
+              )
+          }
+        def json(text: String) = Some(Right(Some(JsonSurface.parse(text))))
+        def labels(n:  Int) = (0 until n).map(i => s"t$i")
         val shapes = List(
           "100,000 integer literals",
           "40,000 var reads",
@@ -114,6 +125,15 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
             expect.same(
               Some(("inputRationalLimbs2", Work.ValueProgram, 5L * 64L * 32768L)),
               adjust("value program: 32,768 literals 0.5")
+            )
+          )
+          // `cat` of a spread concatenates its texts; of one array argument, it copies the array
+          .and(
+            expect.same(
+              List(4, 4000).flatMap(n =>
+                List(json(labels(n).mkString("\"", "", "\"")), json(labels(n).map(l => s"\"$l\"").mkString("[", ",", "]")))
+              ),
+              List(4, 4000).flatMap(n => List(evaluated(s"cat: a spread of $n texts"), evaluated(s"cat: one array of $n texts")))
             )
           )
           .and(expect.same(List(Right(List(Right(deep(1)), Right(deep(31))))), path))
@@ -441,6 +461,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     def io(work: Work, program: String, baseline: String, data: String = "null") =
       GasCase("io", rate(work), program, baseline, data, 17L, work)
     val reader = FixtureFailure.get(Parser.parse(GasRatios.DataReader))
+    val syntax = JlvmError.Malformed(MalformedReason.Canonical(CanonicalError.JsonSyntax(1L, JsonSyntaxReason.ExpectedMemberName)))
     val (pair, unit) = (FixtureFailure.get(Parser.parse("[1,2]")), FixtureFailure.get(Parser.parse("1")))
     Jlvm.load[IO].map { jlvm =>
       val prepare = GasRatios.prepare(jlvm)
@@ -498,6 +519,15 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           expect.same(Left(GasRatios.Error.UnusedData("io", Work.DecodeData, Preview.of("1"))), tasks(io(Work.DecodeData, "8g", "80", "1")))
         )
         .and(expect.same(Left(GasRatios.Error.Hex("io", Preview.of("zz"))), tasks(io(Work.DecodeProgram, one.toHex, "zz"))))
+        // a value program's data first, then its program's text, then its baseline's
+        .and(
+          expect.same(
+            Left(GasRatios.Error.UnusedData("io", Work.ValueProgram, Preview.of("{}"))),
+            tasks(io(Work.ValueProgram, "{", "1", "{}"))
+          )
+        )
+        .and(expect.same(Left(GasRatios.Error.Program("io", syntax)), tasks(io(Work.ValueProgram, "{", "{"))))
+        .and(expect.same(Left(GasRatios.Error.Baseline("io", syntax)), tasks(io(Work.ValueProgram, "1", "{"))))
         // a recipe is refused from its prefix, before either program is read
         .and(
           expect.same(
