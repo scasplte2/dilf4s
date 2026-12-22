@@ -327,14 +327,21 @@ object GasCases {
       op("bytes, a 32,000-byte needle in 64,000", Op.In, CBytes(ByteVector.fill(32000)(1) :+ 2.toByte), CBytes(ByteVector.fill(64000)(1))),
       op("array membership, 4", Op.In, int(-1), ints(4)),
       op("array membership, 8000", Op.In, int(-1), ints(8000)),
-      op("4 texts", Op.Cat, texts(4)),
-      op("4000 texts", Op.Cat, texts(4000)),
+      // `cat` of one array argument concatenates arrays (every argument is one): it copies the array, element by element
+      op("one array of 4 texts", Op.Cat, texts(4)),
+      op("one array of 4000 texts", Op.Cat, texts(4000)),
       op("2 texts of 32,000", Op.Cat, text(32000), text(32000)),
       op("4 texts", Op.Join, texts(4), t(",")),
       op("8000 texts", Op.Join, texts(8000), t(",")),
-      op("4 64-bit integers", Op.Cat, a(Vector.fill(4)(wint(64, 1)))),
-      op("200 4000-bit integers", Op.Cat, a(Vector.fill(200)(wint(4000, 1))))
-    ) ++ rendering
+      op("one array of 4 64-bit integers", Op.Cat, a(Vector.fill(4)(wint(64, 1)))),
+      op("one array of 200 4000-bit integers", Op.Cat, a(Vector.fill(200)(wint(4000, 1))))
+    ) ++ textCats ++ rendering
+
+  /** `cat` of texts, each an argument: a spread, as [[rendering]]'s, so `cat` concatenates the texts themselves. */
+  private lazy val textCats: List[GasCase] =
+    List(4, 4000).map(n =>
+      pair(s"cat: a spread of $n texts", "cat", """{"cat": {"var": "a0"}}""", """{"var": "a0"}""", m("a0" -> texts(n)))
+    )
 
   /** Numbers `cat` and `join` render as decimal text: a spread, so every element is an argument. */
   private lazy val rendering: List[GasCase] = {

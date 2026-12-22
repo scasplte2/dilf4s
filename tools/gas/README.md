@@ -105,7 +105,7 @@ suite's control `node: a 32-segment path, against 2` reads 31 levels down its da
 key the data does not hold, so both its reads ended at the first segment).
 `shape.py --verify` checks that every suite's names are in an export, each once, that every line after the anchor and
 the reference is a case, that `proofs`, `layout-proofs` or `payload` names every case of those operations the export
-holds (`pmt_verify`, the Poseidon Merkle tree's, is not one of them), and that `REST` lists exactly the export's 288
+holds (`pmt_verify`, the Poseidon Merkle tree's, is not one of them), and that `REST` lists exactly the export's 290
 cases no suite names, each with its group, work and outcome: an export case in neither is refused (`UnlistedCase`), so
 a new export row is placed in a suite or in `REST` before any campaign runs. Each suite or `rest` case names the
 outcome its check must print (`shape.py --outcomes`): `ok`, or `false` for a comparison whose answer is false by
@@ -245,7 +245,7 @@ reversed and permuted inputs, and separately assess duplicate-heavy inputs befor
 `.github/workflows/gas-calibration.yml` runs a campaign when a branch named `calibration/<name>` is pushed, and never
 otherwise. `plan.py` expands that branch's `campaign.json` into independent jobs: `measure` groups (backends × kinds ×
 counts × orders × operations, `jobs` runner VMs each, `processes` processes of `rounds` rounds, JVM `heap` GiB),
-`suites` groups (backends × suites, with the same fields), `rest` groups (each backend's job times `REST`, the 288
+`suites` groups (backends × suites, with the same fields), `rest` groups (each backend's job times `REST`, the 290
 export cases no suite names, with the same fields) and `capacity` groups (one JVM check per operation and heap). A
 `rest` process at 201 rounds took about 15 minutes on the JVM and 10 on Rust locally, so 2 processes a job leave each
 well inside its timeout (`(330 - 40) × 60 / processes` seconds). A plan may set `max-parallel`, a positive count of at

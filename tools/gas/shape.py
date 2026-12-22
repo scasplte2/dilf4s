@@ -597,8 +597,9 @@ REST = (Expected(Case('node: map over 1000 elements, against 10', 'callbackRun',
     *((o, f'size {n}') for o in ('substr', 'startsWith', 'endsWith', 'split') for n in (16, 64000)),
     ('in', 'substring, size 16', FALSE), ('in', "substring, a ^32000 b in a^64000 (KMP's worst)", FALSE),
     ('in', 'bytes, a 32,000-byte needle in 64,000', FALSE), ('in', 'array membership, 4', FALSE),
-    ('cat', '4 texts'), ('cat', '4000 texts'), ('cat', '2 texts of 32,000'), ('join', '4 texts'), ('join', '8000 texts'),
-    ('cat', '4 64-bit integers'), ('cat', '200 4000-bit integers'),
+    ('cat', 'one array of 4 texts'), ('cat', 'one array of 4000 texts'), ('cat', '2 texts of 32,000'), ('join', '4 texts'),
+    ('join', '8000 texts'), ('cat', 'one array of 4 64-bit integers'), ('cat', 'one array of 200 4000-bit integers'),
+    ('cat', 'a spread of 4 texts'), ('cat', 'a spread of 4000 texts'),
     *((o, f'20 {w}') for w in ('64-bit integers', '4000-bit integers', '× 1/2^4000', '× 1/5^1700') for o in ('cat', 'join')),
     ('unique', 'size 4'), *((o, f'size {n}') for o in ('reverse', 'count', 'keys', 'values', 'entries') for n in (4, 8000)),
     ('merge', 'size 4, twice'), ('merge', 'size 4000, twice'), ('intersect', 'size 4, twice'),
@@ -1040,8 +1041,8 @@ def selftest():
     # rest: every case of REST, in its order, each with its outcome
     assert lines(export, Remainder()) == export[:2] + unnamed
     assert outcomes(Remainder()) == [Outcome.OK] * 2 + [e.outcome for e in REST]
-    # REST: exactly 288 cases, each once and none a suite's (so none excluded), all evaluations, these 25 printing false
-    assert len(REST) == 288 and len({e.case.name for e in REST}) == 288, len(REST)
+    # REST: exactly 290 cases, each once and none a suite's (so none excluded), all evaluations, these 25 printing false
+    assert len(REST) == 290 and len({e.case.name for e in REST}) == 290, len(REST)
     assert not {e.case.name for e in REST} & {e.case.name for s in Suite for e in SUITES[s]}
     assert all(e.case.work == Work.EVALUATE for e in REST)
     assert [e.case.name for e in REST if e.outcome == Outcome.FALSE] == [
