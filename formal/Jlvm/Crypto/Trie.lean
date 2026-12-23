@@ -55,10 +55,10 @@ abbrev Proof := Option Node
 
 /-! ### Hashing (section 3) -/
 
-def valueTag : Digest := Algorithm.sha256.hash "dilf4s/trie/value/v1".toUTF8.toList
-def leafTag : Digest := Algorithm.sha256.hash "dilf4s/trie/leaf/v1".toUTF8.toList
-def branchTag : Digest := Algorithm.sha256.hash "dilf4s/trie/branch/v1".toUTF8.toList
-def emptyRoot : Digest := tagged .sha256 "dilf4s/trie/empty/v1" []
+def valueTag : Digest := DomainTag.hash .sha256 ⟨"dilf4s/trie/value/v1", by decide⟩
+def leafTag : Digest := DomainTag.hash .sha256 ⟨"dilf4s/trie/leaf/v1", by decide⟩
+def branchTag : Digest := DomainTag.hash .sha256 ⟨"dilf4s/trie/branch/v1", by decide⟩
+def emptyRoot : Digest := tagged .sha256 ⟨"dilf4s/trie/empty/v1", by decide⟩ []
 
 def valueHash (b : List UInt8) : Digest := taggedFrom .sha256 valueTag b
 
@@ -104,7 +104,7 @@ inductive Record where
 def decodeSegment : Decoder RawSegment := fun v => do
   let es ← Decode.record ["n", "b"] v
   let count ← Decode.required es "n" (Decode.natUpTo (2 ^ 63 - 1))
-  pure ⟨count, ← Decode.required es "b" Decode.bytes⟩
+  pure ⟨count.val, ← Decode.required es "b" Decode.bytes⟩
 
 def decodeChildren : Decoder Children
   | .num q =>
@@ -373,13 +373,12 @@ def argumentEntries (mode : KeyMode) (entries : List (List UInt8 × Weighed)) :
     if v.value.isNull then throw (.encoding .nullEntryValue)
     pure (← argumentKey mode k, v)
 
-/-- `trie-lookup`. -/
+/-- `trie-lookup`: a proof checked, then a key looked up in it, so the key's own check comes after the proof's. -/
 def checkLookup (mode : KeyMode) (root key : List UInt8) (proof : Weighed) : Except TrieError Answer := do
   let root ← argumentRoot root
-  let path ← argumentKey mode key
   let proof ← decodeProof proof
   verify mode root proof
-  match lookup proof path with
+  match lookup proof (← argumentKey mode key) with
   | .notCovered => throw (.notCovered .key)
   | answer => pure answer
 

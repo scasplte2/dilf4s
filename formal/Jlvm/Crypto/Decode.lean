@@ -27,10 +27,10 @@ def bytes : Decoder (List UInt8)
   | v => mismatch .bytes v
 
 /-- An integer from 0 to `upper`. -/
-def natUpTo (upper : Nat) : Decoder Nat
+def natUpTo (upper : Nat) : Decoder { n : Nat // n ≤ upper }
   | .num q =>
     if q.den = 1 then
-      if 0 ≤ q.num ∧ q.num ≤ upper then .ok q.num.toNat else refuse (.integerRange (.of q.num) 0 upper)
+      if h : 0 ≤ q.num ∧ q.num ≤ upper then .ok ⟨q.num.toNat, by omega⟩ else refuse (.integerRange (.of q.num) 0 upper)
     else mismatch .int (.num q)
   | v => mismatch .int v
 

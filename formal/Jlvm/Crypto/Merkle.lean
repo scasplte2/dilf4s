@@ -12,8 +12,8 @@ inductive Profile where
   | rfc6962
   deriving DecidableEq, Repr
 
-def leafTag : Digest := Algorithm.sha256.hash "dilf4s/merkle/leaf/v1".toUTF8.toList
-def nodeTag : Digest := Algorithm.sha256.hash "dilf4s/merkle/node/v1".toUTF8.toList
+def leafTag : Digest := DomainTag.hash .sha256 ⟨"dilf4s/merkle/leaf/v1", by decide⟩
+def nodeTag : Digest := DomainTag.hash .sha256 ⟨"dilf4s/merkle/node/v1", by decide⟩
 
 def Profile.leaf : Profile → List UInt8 → Digest
   | .tagged, d => taggedFrom .sha256 leafTag d
@@ -24,7 +24,7 @@ def Profile.node : Profile → Digest → Digest → Digest
   | .rfc6962, l, r => Algorithm.sha256.hash (0x01 :: (l.val ++ r.val))
 
 def Profile.empty : Profile → Digest
-  | .tagged => Crypto.tagged .sha256 "dilf4s/merkle/empty/v1" []
+  | .tagged => Crypto.tagged .sha256 ⟨"dilf4s/merkle/empty/v1", by decide⟩ []
   | .rfc6962 => Algorithm.sha256.hash []
 
 /-- `MTH` over leaf hashes (section 1): split at the largest power of two below the number of leaves. -/
@@ -55,6 +55,7 @@ structure Inclusion where
   size : Nat
   path : List Digest
   inTree : index < size
+  bounded : size ≤ maxTreeIndex
 
 /-- A path between two sizes in order. -/
 structure Consistency where
@@ -62,6 +63,7 @@ structure Consistency where
   newSize : Nat
   path : List Digest
   inOrder : oldSize ≤ newSize
+  bounded : newSize ≤ maxTreeIndex
 
 def pathDigests : Nat → List (List UInt8) → List Digest → Except MerkleError (List Digest)
   | _, [], acc => .ok acc.reverse
@@ -72,25 +74,25 @@ def pathDigests : Nat → List (List UInt8) → List Digest → Except MerkleErr
 
 /-- The record's shape, then its path's digests, then its index (sections 3 and 4; conformance.md section 5). -/
 def decodeInclusion (v : Weighed) : Except MerkleError Inclusion := do
-  let (index, size, path) ← (Decode.proof (v := v) fun v => do
+  let (index, ⟨size, bounded⟩, path) ← (Decode.proof (v := v) fun v => do
     let es ← Decode.record ["index", "size", "path"] v
     let index ← Decode.required es "index" (Decode.natUpTo maxTreeIndex)
     let size ← Decode.required es "size" (Decode.natUpTo maxTreeIndex)
     let path ← Decode.required es "path" (Decode.array Decode.bytes)
-    pure (index, size, path)).mapError (.encoding ∘ .value)
+    pure (index.val, size, path)).mapError (.encoding ∘ .value)
   let path ← pathDigests 0 path []
-  if inTree : index < size then pure { index, size, path, inTree } else throw (.indexOutOfRange index size)
+  if inTree : index < size then pure { index, size, path, inTree, bounded } else throw (.indexOutOfRange index size)
 
 /-- The record's shape, then its path's digests, then its sizes. -/
 def decodeConsistency (v : Weighed) : Except MerkleError Consistency := do
-  let (oldSize, newSize, path) ← (Decode.proof (v := v) fun v => do
+  let (oldSize, ⟨newSize, bounded⟩, path) ← (Decode.proof (v := v) fun v => do
     let es ← Decode.record ["old", "new", "path"] v
     let oldSize ← Decode.required es "old" (Decode.natUpTo maxTreeIndex)
     let newSize ← Decode.required es "new" (Decode.natUpTo maxTreeIndex)
     let path ← Decode.required es "path" (Decode.array Decode.bytes)
-    pure (oldSize, newSize, path)).mapError (.encoding ∘ .value)
+    pure (oldSize.val, newSize, path)).mapError (.encoding ∘ .value)
   let path ← pathDigests 0 path []
-  if inOrder : oldSize ≤ newSize then pure { oldSize, newSize, path, inOrder }
+  if inOrder : oldSize ≤ newSize then pure { oldSize, newSize, path, inOrder, bounded }
   else throw (.invalidSizes oldSize newSize)
 
 /-- "Right-shift both equally until `LSB(fn)` is set or `fn` is 0." -/

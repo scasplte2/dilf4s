@@ -63,8 +63,8 @@ def decodeProof (v : Weighed) : Except PoseidonMerkleError Proof := do
     let es ← Decode.record ["position", "siblings"] v
     let position ← Decode.required es "position" (Decode.natUpTo (2 ^ 256 - 1))
     let siblings ← Decode.required es "siblings" (Decode.array (Decode.natUpTo (modulus - 1)) maxDepth)
-    pure (position, siblings)).mapError .encoding
-  let siblings := siblings.map (Fin.ofNat modulus)
+    pure (position.val, siblings)).mapError .encoding
+  let siblings : List Fr := siblings.map fun ⟨n, h⟩ => ⟨n, Nat.lt_of_le_of_lt h (by decide)⟩
   pure ⟨siblings, ← checkPosition siblings.length position⟩
 
 /-- Verification of a decoded proof at the verifier's depth: the depth, the number of siblings, then the fold. -/
