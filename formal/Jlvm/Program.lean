@@ -1,3 +1,4 @@
+import Jlvm.Cbor
 import Jlvm.Json
 
 /-
@@ -257,6 +258,15 @@ termination_by (sizeOf j, 2)
 decreasing_by all_goals (try subst h) <;> simp_wf <;> omega
 end
 
+/-- A `var` node of a canonical form: its path, which is text that parses, and its default. -/
+def varOf (path : Value) (dflt : Option Value) : Except Err Expr :=
+  match path with
+  | .text p =>
+    match VarRef.parse p with
+    | some r => .ok (.var r dflt)
+    | none => .error .malformed
+  | _ => .error .malformed
+
 /-! ### Bounds checked before anything runs (`Program.from`) -/
 
 /-- The largest program (`Program.MaxSize`, 2^18). -/
@@ -321,13 +331,217 @@ def Expr.canonicalDepthFields : List (String × Expr) → Nat
   | (_, x) :: fs => max x.canonicalDepth (Expr.canonicalDepthFields fs)
 end
 
-/-- The bounds of `Program.from`, all `Limit`: size, expression nesting, and the canonical form's depth (the program
-record `{"jlvm": 1, "expr": ...}` adds one level). The rendered surface's depth is not modelled (README). -/
+/-- Whether a map expression of this one key is written plainly: any other is written under `object`. -/
+def plainKey (k : String) : Bool := k.startsWith "_"
+
+/-- A literal or default as the surface writes it: an array or a map is quoted, a level deeper. -/
+def quotedDepth (v : Value) : Nat := if v.depth = 0 then 0 else 1 + v.depth
+
+def defaultDepth (d : Option Value) : Nat := (d.map quotedDepth).getD 0
+
+mutual
+/-- The depth of the program's surface text, every array and object counted, as `Parser.render` writes it (jlvm.md section
+1, "Rendering"): an operation with its arguments in an array; `let`'s names as they stand; a computed path's literal
+quoted, and its array bracketed, or it would read as `[path, default]`; a first element naming a call quoted. -/
+def Expr.surfaceDepth : Expr → Nat
+  | .lit v => quotedDepth v
+  | .var _ none => 1
+  | .var _ (some d) => 2 + quotedDepth d
+  | .varAt (.lit v) none => 2 + v.depth
+  | .varAt (.lit v) (some d) => max (3 + v.depth) (2 + quotedDepth d)
+  | .varAt (.arr xs) none => 3 + Expr.surfaceDepthList xs
+  | .varAt x none => 1 + x.surfaceDepth
+  | .varAt x (some d) => 2 + max x.surfaceDepth (quotedDepth d)
+  | .apply .«let» [.arr pairs, body] => max (3 + Expr.surfaceDepthPairs pairs) (2 + body.surfaceDepth)
+  | .apply _ as => 2 + Expr.surfaceDepthList as
+  | .spread _ a => 1 + a.surfaceDepth
+  | .arr (.lit (.text s) :: xs) => 1 + max (if callName s then 1 else 0) (Expr.surfaceDepthList xs)
+  | .arr xs => 1 + Expr.surfaceDepthList xs
+  | .obj [(k, x)] => (if plainKey k then 1 else 2) + x.surfaceDepth
+  | .obj fs => 1 + Expr.surfaceDepthFields fs
+termination_by x => sizeOf x
+def Expr.surfaceDepthList : List Expr → Nat
+  | [] => 0
+  | x :: xs => max x.surfaceDepth (Expr.surfaceDepthList xs)
+termination_by xs => sizeOf xs
+def Expr.surfaceDepthPairs : List Expr → Nat
+  | [] => 0
+  | .arr [.lit (.text _), x] :: ps => max (1 + x.surfaceDepth) (Expr.surfaceDepthPairs ps)
+  | x :: ps => max x.surfaceDepth (Expr.surfaceDepthPairs ps)
+termination_by ps => sizeOf ps
+def Expr.surfaceDepthFields : List (String × Expr) → Nat
+  | [] => 0
+  | (_, x) :: fs => max x.surfaceDepth (Expr.surfaceDepthFields fs)
+termination_by fs => sizeOf fs
+end
+
+/-- `d` with every factor `p` removed, and how many there were, at most `fuel`. -/
+def stripFactor (p : Nat) : (fuel d k : Nat) → Nat × Nat
+  | 0, d, k => (d, k)
+  | f + 1, d, k => if d % p = 0 ∧ d > 0 then stripFactor p f (d / p) (k + 1) else (d, k)
+
+/-- The decimal places a terminating rational takes, with the powers of 2 and of 5 in its denominator: `none` when it does
+not terminate. -/
+def decimalScale (q : Rat) : Option (Nat × Nat × Nat) :=
+  let (odd, twos) := stripFactor 2 (natBits q.den) q.den 0
+  let (rest, fives) := stripFactor 5 (natBits q.den) odd 0
+  if rest = 1 then some (max twos fives, twos, fives) else none
+
+/-- Whether JSON can write a number: a decimal of at most 10,000 places and as many significant digits. -/
+def decimalWithinBounds (q : Rat) : Bool :=
+  match decimalScale q with
+  | none => false
+  | some (scale, _, _) => scale ≤ Json.maxDigits && q.num.natAbs * 10 ^ scale < q.den * 10 ^ Json.maxDigits
+
+mutual
+/-- Whether a literal or default has a surface form: its numbers are decimals within JSON's bounds, and no text in it
+would read back as bytes. A map key never does (jlvm.md section 1, "Every program has a surface form"). -/
+def hasSurface : Value → Bool
+  | .null | .bool _ | .bytes _ => true
+  | .num q => decimalWithinBounds q
+  | .text s => (Json.hexBytes s).isNone
+  | .arr xs => hasSurfaceList xs
+  | .map es => hasSurfaceEntries es
+def hasSurfaceList : List Value → Bool
+  | [] => true
+  | x :: xs => hasSurface x && hasSurfaceList xs
+def hasSurfaceEntries : List (String × Value) → Bool
+  | [] => true
+  | (_, v) :: es => hasSurface v && hasSurfaceEntries es
+end
+
+mutual
+/-- Whether every spread is one the surface can write: of a variadic operation, and not of an array expression, which
+would be its argument list. -/
+def Expr.spreadsWritten : Expr → Bool
+  | .lit _ | .var _ _ => true
+  | .varAt x _ => x.spreadsWritten
+  | .apply _ as => Expr.spreadsWrittenList as
+  | .spread _ (.arr _) => false
+  | .spread op a => variadic.contains op && a.spreadsWritten
+  | .arr xs => Expr.spreadsWrittenList xs
+  | .obj fs => Expr.spreadsWrittenFields fs
+def Expr.spreadsWrittenList : List Expr → Bool
+  | [] => true
+  | x :: xs => x.spreadsWritten && Expr.spreadsWrittenList xs
+def Expr.spreadsWrittenFields : List (String × Expr) → Bool
+  | [] => true
+  | (_, x) :: fs => x.spreadsWritten && Expr.spreadsWrittenFields fs
+end
+
+mutual
+/-- Whether every literal and default has a surface form. -/
+def Expr.literalsWritten : Expr → Bool
+  | .lit v => hasSurface v
+  | .var _ d => d.all hasSurface
+  | .varAt x d => x.literalsWritten && d.all hasSurface
+  | .apply _ as => Expr.literalsWrittenList as
+  | .spread _ a => a.literalsWritten
+  | .arr xs => Expr.literalsWrittenList xs
+  | .obj fs => Expr.literalsWrittenFields fs
+def Expr.literalsWrittenList : List Expr → Bool
+  | [] => true
+  | x :: xs => x.literalsWritten && Expr.literalsWrittenList xs
+def Expr.literalsWrittenFields : List (String × Expr) → Bool
+  | [] => true
+  | (_, x) :: fs => x.literalsWritten && Expr.literalsWrittenFields fs
+end
+
+/-- What makes a syntax tree a program, in jlvm.md section 1's order: the bounds on its size and nesting (`Limit`), the
+spreads (`Malformed`), the depths of its surface text and of its canonical form, whose record `{"jlvm": 1, "expr": ...}`
+adds a level (`Limit`), then its literals' surface forms (`Malformed`), the costliest. A tree read from text never fails
+the second or the last. -/
 def checkProgram (e : Expr) : Except Err Unit :=
   if e.size > maxProgramSize then .error .limit
   else if e.nesting > 256 then .error .limit
+  else if !e.spreadsWritten then .error .malformed
+  else if e.surfaceDepth > 256 then .error .limit
   else if 1 + e.canonicalDepth > 256 then .error .limit
+  else if !e.literalsWritten then .error .malformed
   else .ok ()
+
+/-! ### The canonical form (shared/schemas/jlvm.cddl) -/
+
+mutual
+/-- An expression's canonical form. Its maps' entries are in canonical key order, the shorter key first. -/
+def Expr.form : Expr → Value
+  | .lit .null => .map []
+  | .lit v => .map [("lit", v)]
+  | .var r d => .map (("var", .text r.render) :: (d.map (("default", ·))).toList)
+  | .varAt x d => .map (("path", x.form) :: (d.map (("default", ·))).toList)
+  | .apply op as => .map [("op", .text op.wire), ("args", .arr (Expr.formList as))]
+  | .spread op a => .map [("arg", a.form), ("spread", .text op.wire)]
+  | .arr xs => .map [("arr", .arr (Expr.formList xs))]
+  | .obj fs => .map [("map", Value.mapOf (Expr.formFields fs))]
+def Expr.formList : List Expr → List Value
+  | [] => []
+  | x :: xs => x.form :: Expr.formList xs
+def Expr.formFields : List (String × Expr) → List (String × Value)
+  | [] => []
+  | (k, x) :: fs => (k, x.form) :: Expr.formFields fs
+end
+
+/-- A program's canonical form: the record of its language version and its expression. -/
+def canonicalForm (e : Expr) : Value := .map [("expr", e.form), ("jlvm", .num 1)]
+
+/-- An operation by its own name: the canonical form holds no alias. -/
+def ownOp (name : String) : Except Err Op :=
+  match Op.ofWire name with
+  | some op => .ok op
+  | none => .error .malformed
+
+mutual
+/-- The expression a canonical form denotes. A node of no expression's shape and a `var` path that does not parse are both
+`Malformed`, so jlvm.md's order between them cannot be seen here. -/
+def Expr.ofForm : Value → Except Err Expr
+  | .map [] => .ok (.lit .null)
+  | .map [(k, v)] =>
+    if k = "lit" then .ok (.lit v)
+    else if k = "var" then varOf v none
+    else if k = "path" then (.varAt · none) <$> Expr.ofForm v
+    else if k = "arr" then
+      match v with
+      | .arr xs => .arr <$> Expr.ofFormList xs
+      | _ => .error .malformed
+    else if k = "map" then
+      match v with
+      | .map es => (fun fs => .obj (sortFields fs)) <$> Expr.ofFormFields es
+      | _ => .error .malformed
+    else .error .malformed
+  | .map [(k, v), (k', v')] =>
+    if k = "var" ∧ k' = "default" then varOf v (some v')
+    else if k = "path" ∧ k' = "default" then (.varAt · (some v')) <$> Expr.ofForm v
+    else if k = "op" ∧ k' = "args" then
+      match v, v' with
+      | .text name, .arr as => do pure (.apply (← ownOp name) (← Expr.ofFormList as))
+      | _, _ => .error .malformed
+    else if k = "arg" ∧ k' = "spread" then
+      match v' with
+      | .text name => do pure (.spread (← ownOp name) (← Expr.ofForm v))
+      | _ => .error .malformed
+    else .error .malformed
+  | _ => .error .malformed
+def Expr.ofFormList : List Value → Except Err (List Expr)
+  | [] => .ok []
+  | x :: xs => do pure ((← Expr.ofForm x) :: (← Expr.ofFormList xs))
+def Expr.ofFormFields : List (String × Value) → Except Err (List (String × Expr))
+  | [] => .ok []
+  | (k, x) :: fs => do pure ((k, ← Expr.ofForm x) :: (← Expr.ofFormFields fs))
+end
+
+/-- The heaviest canonical form read (`jlvm-max-canonical-weight`): past every program's. -/
+def maxCanonicalWeight : Nat := 2 ^ 24
+
+/-- The program a canonical form denotes (`Parser.fromCanonical`): its weight first, before anything reads it. -/
+def ofCanonical (v : Value) : Except Err Expr :=
+  if v.weight > maxCanonicalWeight then .error .limit else
+    match v with
+    | .map [("expr", x), ("jlvm", version)] => do
+      if version ≠ .num 1 then throw .malformed
+      let e ← Expr.ofForm x
+      checkProgram e
+      pure e
+    | _ => .error .malformed
 
 /-! ### Compilation (`Node.compile`) -/
 
@@ -586,6 +800,31 @@ def readDataSpent (text : String) : Except (Err × Nat) (Value × Nat) :=
   match Json.parseSpent text with
   | .ok (j, units) => .ok (Json.toValue j, units)
   | .error (_, units) => .error (.malformed, units)
+
+/-- A program or data as an evaluation is given it: text, or canonical CBOR. -/
+inductive Input where
+  | text (s : String)
+  | cbor (bytes : List UInt8)
+
+/-- The bytes an input is charged for. -/
+def Input.size : Input → Nat
+  | .text s => s.utf8ByteSize
+  | .cbor b => b.length
+
+/-- A program as given, with the units its read spent: a literal's exponents in text, or a rational's limbs in CBOR. A
+canonical form nested too deep is `Limit`, as text is; anything else its decoding refuses is `Malformed`. -/
+def Input.program : Input → Except (Err × Nat) (Expr × Nat)
+  | .text s => readProgramSpent s
+  | .cbor b =>
+    match Cbor.decodeSpent b with
+    | .ok (v, units) => ((ofCanonical v).map (·, units)).mapError (·, units)
+    | .error (.depthExceeded, units) => .error (.limit, units)
+    | .error (_, units) => .error (.malformed, units)
+
+/-- Data as given, with the units its read spent: any refusal is `Malformed`, its depth included. -/
+def Input.data : Input → Except (Err × Nat) (Value × Nat)
+  | .text s => readDataSpent s
+  | .cbor b => (Cbor.decodeSpent b).mapError (fun (_, units) => (.malformed, units))
 
 /-- Program text to its evaluation form: `readProgram`, then compilation. -/
 def parseProgram (text : String) : Except Err Node := do

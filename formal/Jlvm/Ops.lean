@@ -83,18 +83,9 @@ def ordering (op : Op) (vs : List Value) (holds : Ordering → Bool) (between : 
 /-- An exact decimal, when the rational terminates (`Ratio.toDecimalString`). -/
 def decimal (q : Rat) : Option String :=
   if q.den = 1 then some (toString q.num) else
-    let rec twos (d k : Nat) (fuel : Nat) : Nat × Nat :=
-      match fuel with
-      | 0 => (d, k)
-      | f + 1 => if d % 2 = 0 ∧ d > 0 then twos (d / 2) (k + 1) f else (d, k)
-    let rec fives (d k : Nat) (fuel : Nat) : Nat × Nat :=
-      match fuel with
-      | 0 => (d, k)
-      | f + 1 => if d % 5 = 0 ∧ d > 0 then fives (d / 5) (k + 1) f else (d, k)
-    let (d1, a) := twos q.den 0 (natBits q.den)
-    let (d2, c) := fives d1 0 (natBits q.den)
-    if d2 ≠ 1 then none else
-      let s := max a c
+    match decimalScale q with
+    | none => none
+    | some (s, a, c) =>
       let scaled := q.num.natAbs * 5 ^ (s - c) * 2 ^ (s - a)
       let digits := (toString scaled).toList
       let padded := List.replicate (s + 1 - digits.length) '0' ++ digits

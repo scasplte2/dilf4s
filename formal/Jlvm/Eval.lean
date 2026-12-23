@@ -872,61 +872,68 @@ def evaluate (root : Node) (data : Value) (env : List (String × Value)) (limit 
 
 /-! ### Inputs and results (jlvm.md section 7) -/
 
-/-- Schedule v4's rates for what an evaluation of text reads and returns. A rational in text pays no rational charge,
-so `inputRationalLimbs2` is not modelled, nor is an input given as canonical CBOR (README). The result pays
+/-- Schedule v4's rates for what an evaluation reads and returns: a literal's exponents are charged in text, and a
+rational's limbs in canonical CBOR. The result pays
 `resultNode` per node from its count, then `resultByte` per byte: two charges, which have the reference's outcome and
 gas, since `OutOfGas` uses the whole limit whichever of them crosses it. -/
 def programByte : Nat := 208
 def dataByte : Nat := 53
 def literalExponent : Nat := 6
+def inputRationalLimbs2 : Nat := 5
 def resultNode : Nat := 25
 def resultByte : Nat := 2
 
-/-- The longest canonical encoding a result may have: 2^31 - 9 bytes, the encoding ceiling (conformance.md section 4). -/
-def maxEncodedBytes : Nat := 2 ^ 31 - 9
-
 /-- The byte part of the result charge, for an encoding of `len` bytes and `left` gas after the node charge. With `p` the
-bytes `left` pays for, an encoding no longer than `p` and than `maxEncodedBytes` pays `resultByte` a byte; a longer one is
+bytes `left` pays for, an encoding no longer than `p` and than `Cbor.maxEncodedBytes` pays `resultByte` a byte; a longer one is
 charged for `p + 1` bytes, the first unpaid, which passes `left` (jlvm.md section 7, "The result"). The model measures the
 whole encoding, where the SDKs measure at most `min p maxEncodedBytes + 1` bytes: the outcome and gas are the same. -/
 def resultBytesCharge (len left : Nat) : Nat :=
   let p := left / resultByte
-  if len ≤ p ∧ len ≤ maxEncodedBytes then gasMul resultByte len else gasMul resultByte (p + 1)
+  if len ≤ p ∧ len ≤ Cbor.maxEncodedBytes then gasMul resultByte len else gasMul resultByte (p + 1)
 
-/-- A read with the exponent units its parse spent: their charge, then the read's value or its refusal. One charge of
-the units together, where the parser charges each literal as it reaches it, has the same outcome and gas: the charges
+/-- What an input's units are charged each: exponents in text, a rational's limbs in CBOR. -/
+def Input.unitGas : Input → Nat
+  | .text _ => literalExponent
+  | .cbor _ => inputRationalLimbs2
+
+/-- A read with the units it spent, at `rate` each: their charge, then the read's value or its refusal. One charge of
+the units together, where the reader charges each number as it reaches it, has the same outcome and gas: the charges
 only add up, so the sum is over the limit exactly when one of them crosses it, and `OutOfGas` uses the whole limit. -/
-def readCharged {α : Type} (r : Except (Err × Nat) (α × Nat)) : Ev α :=
+def readCharged {α : Type} (rate : Nat) (r : Except (Err × Nat) (α × Nat)) : Ev α :=
   match r with
-  | .ok (a, units) => do charge (gasMul literalExponent units); Ev.pure a
-  | .error (e, units) => do charge (gasMul literalExponent units); fail e
+  | .ok (a, units) => do charge (gasMul rate units); Ev.pure a
+  | .error (e, units) => do charge (gasMul rate units); fail e
 
-/-- An evaluation of a program and data given as text, the bindings read, after the limit's range: in jlvm.md section
-7's order ("The order of an evaluation"), `programByte` per UTF-8 byte of the program, then `dataByte` per byte of the
-data, from the lengths alone; the program read, then the data, each with its exponents' charges; compilation; the
+/-- An evaluation of a program and data as they are given, the bindings read, after the limit's range: in jlvm.md section
+7's order ("The order of an evaluation"), `programByte` per byte of the program, then `dataByte` per byte of the
+data, from the lengths alone; the program read, then the data, each with its numbers' charges; compilation; the
 run; `resultNode` per node of the result, from its count alone, then `resultByte` per byte of its canonical CBOR, as
 `resultBytesCharge`: an encoding longer than the bytes the gas left pays for, or than the encoding ceiling, is charged for
 its first byte unpaid, which is the `required` of its `OutOfGas` (jlvm.md section 7, "The result"). -/
-def textEv (program data : String) (env : List (String × Value)) : Ev Value := do
-  charge (gasMul programByte program.utf8ByteSize)
-  charge (gasMul dataByte data.utf8ByteSize)
-  let e ← readCharged (readProgramSpent program)
-  let d ← readCharged (readDataSpent data)
+def inputEv (program data : Input) (env : List (String × Value)) : Ev Value := do
+  charge (gasMul programByte program.size)
+  charge (gasMul dataByte data.size)
+  let e ← readCharged program.unitGas program.program
+  let d ← readCharged data.unitGas data.data
   let root ← liftE (compile [] e)
   let v ← eval root ⟨d, env, []⟩
   charge (gasMul resultNode v.nodes)
   let left ← gasLeft
-  charge (resultBytesCharge (Cbor.encode v).length left)
+  charge (resultBytesCharge (Cbor.encodedLength v) left)
   Ev.pure v
 
-/-- Evaluates a program and data given as text against the host bindings, with a gas limit: a limit over
-`maxGasLimit` is `Limit`, with no gas used, before anything is read (jlvm.md section 7); then `textEv`. -/
-def evaluateText (program data : String) (env : List (String × Value)) (limit : Nat) : Outcome :=
+/-- Evaluates a program and data as they are given against the host bindings, with a gas limit: a limit over
+`maxGasLimit` is `Limit`, with no gas used, before anything is read (jlvm.md section 7); then `inputEv`. -/
+def evaluateInputs (program data : Input) (env : List (String × Value)) (limit : Nat) : Outcome :=
   if limit ≤ maxGasLimit then
-    match (textEv program data env).run (initial limit) with
+    match (inputEv program data env).run (initial limit) with
     | .ok v m => ⟨m.used, .ok v, m.warnings, m.steps⟩
     | .fail f m => ⟨m.used, .error f, m.warnings, m.steps⟩
   else ⟨0, .error (.err .limit), [], 0⟩
+
+/-- `evaluateInputs` of a program and data both given as text. -/
+def evaluateText (program data : String) (env : List (String × Value)) (limit : Nat) : Outcome :=
+  evaluateInputs (.text program) (.text data) env limit
 
 /-- The `required` and `available` of an `OutOfGas` outcome, and its gas used; `none` for any other. -/
 def Outcome.outOfGas? (o : Outcome) : Option (Nat × Nat × Nat) :=
@@ -962,8 +969,8 @@ pays per byte, and one byte past it is charged for the first byte the gas left d
 #guard resultBytesCharge 4 0 == 2
 #guard resultBytesCharge 4 8 == 8
 #guard resultBytesCharge 4 7 == 8
-#guard resultBytesCharge maxEncodedBytes (2 ^ 40) == resultByte * maxEncodedBytes
-#guard resultBytesCharge (maxEncodedBytes + 1) (2 ^ 40) == resultByte * (2 ^ 39 + 1)
+#guard resultBytesCharge Cbor.maxEncodedBytes (2 ^ 40) == resultByte * Cbor.maxEncodedBytes
+#guard resultBytesCharge (Cbor.maxEncodedBytes + 1) (2 ^ 40) == resultByte * (2 ^ 39 + 1)
 #guard match (evaluateText "\"abc\"" "null" [] 1295).result with
   | .ok (.text s) => s == "abc"
   | _ => false

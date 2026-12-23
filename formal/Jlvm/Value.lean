@@ -159,13 +159,56 @@ where
     | [] => 0
     | (k, v) :: es => 1 + k.utf8ByteSize + rawWeight v + rawWeightEntries es
 
+mutual
+/-- `rawWeight`, added to a total: a loop over a list's elements, so a list of any length is measured in constant
+stack. The compiler runs it for `rawWeight`, which `rawWeight_eq_loop` proves equal; `rawNodes` has the like. -/
+def addWeight (n : Nat) : Value → Nat
+  | .arr xs => addWeightList (n + 1) xs
+  | .map es => addWeightEntries (n + 1) es
+  | .null => n + 1
+  | .bool _ => n + 1
+  | .num q => if q.den = 1 then n + (1 + bitLength q.num / 64) else n + (2 + bitLength q.num / 64 + natBits q.den / 64)
+  | .text s => n + (1 + s.utf8ByteSize)
+  | .bytes b => n + (1 + b.length)
+def addWeightList (n : Nat) : List Value → Nat
+  | [] => n
+  | x :: xs => addWeightList (addWeight n x) xs
+def addWeightEntries (n : Nat) : List (String × Value) → Nat
+  | [] => n
+  | (k, v) :: es => addWeightEntries (addWeight (n + (1 + k.utf8ByteSize)) v) es
+end
+
+mutual
+theorem addWeight_eq : ∀ (v : Value) (n : Nat), addWeight n v = n + rawWeight v
+  | .arr xs, n => by simp only [addWeight, rawWeight, addWeightList_eq xs]; omega
+  | .map es, n => by simp only [addWeight, rawWeight, addWeightEntries_eq es]; omega
+  | .null, n => by simp only [addWeight, rawWeight]
+  | .bool _, n => by simp only [addWeight, rawWeight]
+  | .num q, n => by by_cases h : q.den = 1 <;> simp only [addWeight, rawWeight, h, ite_true, ite_false]
+  | .text _, n => by simp only [addWeight, rawWeight]
+  | .bytes _, n => by simp only [addWeight, rawWeight]
+theorem addWeightList_eq : ∀ (xs : List Value) (n : Nat), addWeightList n xs = n + rawWeight.rawWeightList xs
+  | [], n => by simp only [addWeightList, rawWeight.rawWeightList, Nat.add_zero]
+  | x :: xs, n => by simp only [addWeightList, rawWeight.rawWeightList, addWeight_eq x, addWeightList_eq xs]; omega
+theorem addWeightEntries_eq : ∀ (es : List (String × Value)) (n : Nat),
+    addWeightEntries n es = n + rawWeight.rawWeightEntries es
+  | [], n => by simp only [addWeightEntries, rawWeight.rawWeightEntries, Nat.add_zero]
+  | (k, v) :: es, n => by
+    simp only [addWeightEntries, rawWeight.rawWeightEntries, addWeight_eq v, addWeightEntries_eq es]; omega
+end
+
+def rawWeightLoop (v : Value) : Nat := addWeight 0 v
+
+@[csimp] theorem rawWeight_eq_loop : @rawWeight = @rawWeightLoop := by
+  funext v; rw [rawWeightLoop, addWeight_eq, Nat.zero_add]
+
 /-- The weight, saturating at `2^63 - 1`. A saturating left fold of non-negative terms is the saturated sum, so this
 is the reference's `foldLeft(1L)(Weight.add)` (core `CanonicalValue.weight`). -/
 def weight (v : Value) : Nat := min v.rawWeight satMax
 
 /-- The node count of a value written out in full, before saturation: its weight with every payload term removed.
 A null, boolean, integer, text or byte string is one node, a rational two (numerator and denominator), and each map
-key one. No charge reads it. -/
+key one. -/
 def rawNodes : Value → Nat
   | .null => 1
   | .bool _ => 1
@@ -181,6 +224,48 @@ where
   rawNodesEntries : List (String × Value) → Nat
     | [] => 0
     | (_, v) :: es => 1 + rawNodes v + rawNodesEntries es
+
+mutual
+/-- `rawNodes`, added to a total, as `addWeight` is `rawWeight`. -/
+def addNodes (n : Nat) : Value → Nat
+  | .arr xs => addNodesList (n + 1) xs
+  | .map es => addNodesEntries (n + 1) es
+  | .null => n + 1
+  | .bool _ => n + 1
+  | .num q => if q.den = 1 then n + 1 else n + 2
+  | .text _ => n + 1
+  | .bytes _ => n + 1
+def addNodesList (n : Nat) : List Value → Nat
+  | [] => n
+  | x :: xs => addNodesList (addNodes n x) xs
+def addNodesEntries (n : Nat) : List (String × Value) → Nat
+  | [] => n
+  | (_, v) :: es => addNodesEntries (addNodes (n + 1) v) es
+end
+
+mutual
+theorem addNodes_eq : ∀ (v : Value) (n : Nat), addNodes n v = n + rawNodes v
+  | .arr xs, n => by simp only [addNodes, rawNodes, addNodesList_eq xs]; omega
+  | .map es, n => by simp only [addNodes, rawNodes, addNodesEntries_eq es]; omega
+  | .null, n => by simp only [addNodes, rawNodes]
+  | .bool _, n => by simp only [addNodes, rawNodes]
+  | .num q, n => by by_cases h : q.den = 1 <;> simp only [addNodes, rawNodes, h, ite_true, ite_false]
+  | .text _, n => by simp only [addNodes, rawNodes]
+  | .bytes _, n => by simp only [addNodes, rawNodes]
+theorem addNodesList_eq : ∀ (xs : List Value) (n : Nat), addNodesList n xs = n + rawNodes.rawNodesList xs
+  | [], n => by simp only [addNodesList, rawNodes.rawNodesList, Nat.add_zero]
+  | x :: xs, n => by simp only [addNodesList, rawNodes.rawNodesList, addNodes_eq x, addNodesList_eq xs]; omega
+theorem addNodesEntries_eq : ∀ (es : List (String × Value)) (n : Nat),
+    addNodesEntries n es = n + rawNodes.rawNodesEntries es
+  | [], n => by simp only [addNodesEntries, rawNodes.rawNodesEntries, Nat.add_zero]
+  | (_, v) :: es, n => by
+    simp only [addNodesEntries, rawNodes.rawNodesEntries, addNodes_eq v, addNodesEntries_eq es]; omega
+end
+
+def rawNodesLoop (v : Value) : Nat := addNodes 0 v
+
+@[csimp] theorem rawNodes_eq_loop : @rawNodes = @rawNodesLoop := by
+  funext v; rw [rawNodesLoop, addNodes_eq, Nat.zero_add]
 
 /-- The payload units of a value written out in full, before saturation: the terms of its weight that `rawNodes`
 drops. These are the UTF-8 bytes of its texts and keys, the bytes of its byte strings, and the 64-bit limbs of each

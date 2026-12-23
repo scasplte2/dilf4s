@@ -1,7 +1,7 @@
 import Jlvm.Eval
 
 /-
-The theorems of the spike (formal/README.md states them in plain words).
+The theorems (formal/README.md states them in plain words).
 
 Termination is not a theorem here but a property Lean's kernel checks: `eval` and its helpers are defined by
 well-founded recursion, with no `partial` and no fuel, on (the size of the node, the elements a callback has left),
@@ -68,26 +68,26 @@ theorem steps_bounded_by_gas (root : Node) (data : Value) (env : List (String ×
       exact ⟨hinv.2, hlim ▸ Nat.le_trans hinv.2 hinv.1⟩
   · exact ⟨Nat.le_refl _, Nat.zero_le _⟩
 
-/-- The soundness of an evaluation of text, read off the meter it ends with. -/
-theorem textEv_sound (program data : String) (env : List (String × Value)) (limit : Nat) (hl : limit < satMax) :
-    let r := (textEv program data env).run (initial limit)
+/-- The soundness of an evaluation of inputs, read off the meter it ends with. -/
+theorem inputEv_sound (program data : Input) (env : List (String × Value)) (limit : Nat) (hl : limit < satMax) :
+    let r := (inputEv program data env).run (initial limit)
     Inv r.meter ∧ r.meter.limit = limit ∧
       (∀ q a m', r = .fail (.outOfGas q a) m' → m'.used = m'.limit) :=
-  let h := (textEv program data env).sound (initial limit) (initial_inv limit) hl
+  let h := (inputEv program data env).sound (initial limit) (initial_inv limit) hl
   ⟨h.1, h.2.1, h.2.2.2⟩
 
-/-- **Theorem 1 for an evaluation of text.** The inputs' and the result's charges are `charge`'s like every other, so
-the gas an evaluation given its program and data as text uses never exceeds the limit either, and running out of gas
-uses the whole limit (jlvm.md section 7, "The order of an evaluation"). -/
-theorem gas_within_limit_text (program data : String) (env : List (String × Value)) (limit : Nat) :
-    (evaluateText program data env limit).gasUsed ≤ limit ∧
-      (∀ q a, (evaluateText program data env limit).result = .error (.outOfGas q a) →
-        (evaluateText program data env limit).gasUsed = limit) := by
-  unfold evaluateText
+/-- **Theorem 1 for an evaluation of inputs**, each given as text or as canonical CBOR. The inputs' and the result's
+charges are `charge`'s like every other, so the gas such an evaluation uses never exceeds the limit either, and running
+out of gas uses the whole limit (jlvm.md section 7, "The order of an evaluation"). -/
+theorem gas_within_limit_inputs (program data : Input) (env : List (String × Value)) (limit : Nat) :
+    (evaluateInputs program data env limit).gasUsed ≤ limit ∧
+      (∀ q a, (evaluateInputs program data env limit).result = .error (.outOfGas q a) →
+        (evaluateInputs program data env limit).gasUsed = limit) := by
+  unfold evaluateInputs
   split
   · rename_i hmax
     obtain ⟨hinv, hlim, hoog⟩ :=
-      textEv_sound program data env limit (Nat.lt_of_le_of_lt hmax maxGasLimit_lt_satMax)
+      inputEv_sound program data env limit (Nat.lt_of_le_of_lt hmax maxGasLimit_lt_satMax)
     split
     · rename_i v m h
       simp only [h, Res.meter] at hinv hlim
@@ -99,11 +99,18 @@ theorem gas_within_limit_text (program data : String) (env : List (String × Val
       exact hlim ▸ hoog q a m rfl
   · exact ⟨Nat.zero_le _, fun q a he => by cases he⟩
 
+/-- **Theorem 1 for an evaluation of text**: `gas_within_limit_inputs` for a program and data both given as text. -/
+theorem gas_within_limit_text (program data : String) (env : List (String × Value)) (limit : Nat) :
+    (evaluateText program data env limit).gasUsed ≤ limit ∧
+      (∀ q a, (evaluateText program data env limit).result = .error (.outOfGas q a) →
+        (evaluateText program data env limit).gasUsed = limit) :=
+  gas_within_limit_inputs (.text program) (.text data) env limit
+
 /-- **Theorem 3 (node count).** A value's node count is its weight with every payload term removed (`Value.nodes`,
 `Value.payload`). Every value is at least one node and weighs at least its node count. Its weight is its node count
 plus its payload units, added as weights add, saturating at `2^63 - 1`, and exactly that sum below the saturation
 point. An array's or map's node count is the saturating sum, from 1, of its parts' counts, as its weight is. The
-equality family's size charge and the result charge read the node count (`rates`, `textEv`). -/
+equality family's size charge and the result charge read the node count (`rates`, `inputEv`). -/
 theorem node_count :
     (∀ v : Value, 1 ≤ v.nodes) ∧
     (∀ v : Value, v.nodes ≤ v.weight) ∧
@@ -133,12 +140,22 @@ theorem eq_size_le (v : Value) :
   simp only [rates, units, List.foldl, gasAdd, gasMul, satMax]
   omega
 
+/-- **Theorem 5 (encoded length).** The result charge measures a value's canonical CBOR without writing it, exactly;
+and no encoding is shorter than its value's weight (jlvm.md section 2), so a weight over the bytes the gas left pays for
+is refused as an encoding over them would be (section 7, "The result"). -/
+theorem encoded_length (v : Value) :
+    Cbor.encodedLength v = (Cbor.encode v).length ∧ v.weight ≤ (Cbor.encode v).length :=
+  ⟨Cbor.encodedLength_eq v,
+    Cbor.encodedLength_eq v ▸ Nat.le_trans (Nat.min_le_left _ _) (Cbor.rawWeight_le_encodedLength v)⟩
+
 end Jlvm
 
 -- No `sorry` and no axiom beyond Lean's standard ones (propext, Classical.choice, Quot.sound): CI checks this output.
 #print axioms Jlvm.gas_within_limit
 #print axioms Jlvm.steps_bounded_by_gas
+#print axioms Jlvm.gas_within_limit_inputs
 #print axioms Jlvm.gas_within_limit_text
 #print axioms Jlvm.node_count
 #print axioms Jlvm.mixed_le
 #print axioms Jlvm.eq_size_le
+#print axioms Jlvm.encoded_length
