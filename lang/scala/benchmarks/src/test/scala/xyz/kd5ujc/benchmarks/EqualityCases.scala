@@ -318,14 +318,8 @@ object EqualityCases {
     }
   }
 
-  /**
-   * The node of the level below at the index `$current.<side>`, taken as a slice of one: a computed path reads the data
-   * alone, so no index a program computes reaches into `$accumulator` by a path.
-   */
-  private def child(side: Int): Json = {
-    val i = v(s"$$current.$side")
-    let(List("one" -> call("slice", v("$accumulator"), i, call("+", i, Json.fromInt(1)))), v("$one.0"))
-  }
+  /** The node of the level below, `$accumulator`, at the index `$current.<side>`. */
+  private def child(side: Int): Json = call("get", v("$accumulator"), v(s"$$current.$side"))
 
   /** Each parent of a level `[[i, j], ...]` (indices into the level below) as `[child i, child j]`. */
   private val levelBody: Json = call("map", v("$current"), Json.arr(child(0), child(1)))
