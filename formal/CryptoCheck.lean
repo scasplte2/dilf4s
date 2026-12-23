@@ -408,11 +408,13 @@ def checkHashing (dir : String) : Run Bool := do
   let c ← exactly "digests of the 64-byte functions" (wide "digests") 9
   let d ← exactly "tagged hashes of the 64-byte functions" (wide "taggedHash") 9
   let contentTag : Read DomainTag := do domainTag (← text file "contentHashTag")
-  let hashed := ((rows file "json").getD [] ++ (rows file "model").getD []).filter fun r => (field r "contentHash").isSome
+  let (hashed, unhashed) := ((rows file "json").getD [] ++ (rows file "model").getD []).partition fun r =>
+    (field r "contentHash").isSome
   let e ← report "canonical_encoding_v4.json contentHash" 82 <| hashed.map fun r =>
     compareDigest "content hash" do
       let v ← cbor (← bytes r "cbor")
       pure (tagged .sha256 (← contentTag) (Cbor.encode v), ← digest r "contentHash")
+  let e ← (· && e) <$> exactly "refused texts, with no content hash" unhashed.length 67
   let limits := ((rows file "limits").getD []).map fun r => (r, (text r "encoding").bind LimitEncoding.named)
   let within (which : LimitEncoding) (write : Weighed → Int → Read (Except TooLarge (List UInt8))) : List Check :=
     (limits.filter (·.2 = some which)).map fun (r, _) => compare ((text r "name").getD "(unnamed)") do
@@ -1439,6 +1441,16 @@ def ruleCounts (label : String) (rules : List RowRule) (want : List (RowRule × 
     ok := (← exactly s!"{label} {repr rule}" got n) && ok
   pure ok
 
+/-- `signing-part`, in a key's decoding: signing keys are not defined here. -/
+inductive KeyPart where
+  | verifyingKey | signingKey
+  deriving DecidableEq
+
+def KeyPart.named : String → Option KeyPart
+  | "verifyingKey" => some .verifyingKey
+  | "signingKey" => some .signingKey
+  | _ => none
+
 def checkSigning (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/signing_v3.json"
   let ruled (key : String) := ((rows file key).getD []).map fun r => (r, (text r "scheme").bind RowRule.named)
@@ -1461,7 +1473,8 @@ def checkSigning (dir : String) : Run Bool := do
     | some rule => rule.verify.map fun verify => compare (label r) do
       pure (verdictWire (verify (← bytes k "verifyingKey") (← bytes s "message") (← bytes s "signature")), .text "valid")
   let d ← exactly "signatures of the other schemes" (signatures.filter (·.2.1 = some .other)).length 18
-  let keys := (ruled "keyDecoding").filter fun (r, _) => text r "part" = some "verifyingKey"
+  let decodings := (ruled "keyDecoding").map fun row => (row, (text row.1 "part").bind KeyPart.named)
+  let keys := (decodings.filter (·.2 ≠ some .signingKey)).map fun (row, part) => (row.1, part *> row.2)
   let e ← report "signing_v3.json verifying keys" 36 <| keys.filterMap fun (r, rule) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
@@ -1471,6 +1484,12 @@ def checkSigning (dir : String) : Run Bool := do
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
   let f ← exactly "verifying keys of the other schemes" (keys.filter (·.2 = some .other)).length 21
+  let j ← exactly "signing keys, left out" (decodings.filter (·.2 = some .signingKey)).length 48
+  let derived := (field file "ed25519Bip32").getD .null
+  let l ← report "signing_v3.json Ed25519-BIP32 signatures" 3 <| ((rows derived "signatures").getD []).map fun s =>
+    compare "under the address's verifying key" do
+      let key ← bytes derived "addressVerifyingKey"
+      pure (verdictWire (Edwards25519.verify .zip215 key (← bytes s "message") (← bytes s "signature")), .text "valid")
   let h ← report "signing_v3.json proofs of possession" 3 <| ((rows file "blsPop").getD []).map fun r =>
     compare "proof of possession" do
       pure (verdictWire (Bls.verifyPossession (← bytes r "verifyingKey") (← bytes r "proof")), .text "valid")
@@ -1484,7 +1503,7 @@ def checkSigning (dir : String) : Run Bool := do
       pure (got, Json.toCanonical (← field r "result"))
   let i ← exactly "addresses of given public keys, left out"
     (((field file "ecrecover").bind (rows · "publicKeys")).getD []).length 34
-  pure (a && b && c && d && e && f && g && h && i)
+  pure (a && b && c && d && e && f && g && h && i && j && l)
 
 /-! ### zk_v3.json -/
 
@@ -1601,14 +1620,17 @@ def checkSigma (dir : String) : Run Bool := do
     pure (Sigma.sigmaVerify (.of (← surface r "proposition")) (← bytesOf r "proof") (← bytesOf r "message"))
   let mut ok := true
   for (name, key) in [("sigma_v1.json", "ergoCases"), ("sigma_dilf4s_v2.json", "dilf4sCases")] do
-    let cases := ((rows (← readFile s!"{dir}/{name}") "cases").getD []).map fun r => (r, result r)
+    let cases := ((rows (← readFile s!"{dir}/{name}") "cases").getD []).map fun r =>
+      (r, (text r "kind").bind SigmaKind.named, result r)
     let wants := (rows outcomes key).getD []
+    ok := (← exactly s!"{name}, cases" cases.length 120) && ok
     ok := (← exactly key wants.length 120) && ok
-    ok := (← report name 120 <| (cases.zip wants).map fun ((r, got), want) =>
+    ok := (← report name 120 <| (cases.zip wants).map fun ((r, kind, got), want) =>
       compare s!"{(text r "name").getD "?"} {(text r "kind").getD "?"}" do
+        discard <| (kind : Read SigmaKind)
         pure (sigmaWire (← got), Json.toCanonical want)) && ok
-    let judged := cases.filter fun (r, _) => (((text r "kind").bind SigmaKind.named).map SigmaKind.agrees).getD true
-    ok := (← report s!"{name}, Ergo's verdicts" 80 <| judged.map fun (r, got) =>
+    let judged := cases.filter fun (_, kind, _) => kind.any SigmaKind.agrees
+    ok := (← report s!"{name}, Ergo's verdicts" 80 <| judged.map fun (r, _, got) =>
       compare s!"{(text r "name").getD "?"} {(text r "kind").getD "?"}" do
         let .bool ergo := Json.toCanonical (← field r "ergo") | throw .unreadableRow
         pure (sigmaWire (← got), sigmaWire (.ok ergo))) && ok
@@ -1717,6 +1739,14 @@ def insideContracts : List String := [
   "dilf4s sigma_verify: 4097 leaves, 17 ors of 241: refused at the 4097th leaf",
   "dilf4s sigma_verify: heavier than the heaviest valid proposition: refused before it is decoded"]
 
+/-- What those that end in one of these operations' refusals record. -/
+def insideRefusals : List (String × CurveOp × CurveReason) := [
+  ("contract multisig_wallet: an unrecoverable signature is an error", .ecrecover, .noRecoveredKey),
+  ("dilf4s sigma_verify: 4097 leaves, 17 ors of 241: refused at the 4097th leaf", .sigmaVerify,
+    .refused .argument (.sigma (.invalidProposition (.leaves 4096)))),
+  ("dilf4s sigma_verify: heavier than the heaviest valid proposition: refused before it is decoded", .sigmaVerify,
+    .refused .argument (.sigma (.invalidProposition (.weight 7900416))))]
+
 /-- A case that runs out of gas before the operation is applied: the limit it runs at, its own or the file's, and what
 it records. -/
 structure Exhausted where
@@ -1754,12 +1784,13 @@ def jlvmOutcome (fileLimit : Option Nat) (c : Json) : Read JlvmOutcome := do
 inductive JlvmCase where
   | run (op : Operation) (args : List Weighed) (want : JlvmOutcome)
   /-- Its arguments need an evaluator. -/
-  | inside
+  | inside (want : JlvmOutcome)
   | exhausted (limit available gasUsed : Nat)
 
 def jlvmCase (fileLimit : Option Nat) (c program : Json) : Read JlvmCase := do
-  let some (op, args) ← direct c program | pure .inside
-  match ← jlvmOutcome fileLimit c with
+  let outcome ← jlvmOutcome fileLimit c
+  let some (op, args) ← direct c program | pure (.inside outcome)
+  match outcome with
   | .outOfGas limit available gasUsed => pure (.exhausted limit available gasUsed)
   | want => pure (.run op args want)
 
@@ -1776,20 +1807,22 @@ def operationCounts : List (Operation × Nat) := [
 
 def checkJlvm (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/jlvm_v6.json"
-  let named := ((rows file "cases").getD []).filterMap fun c => do
-    let program ← (Json.parse (← text c "program")).toOption
+  let programs := ((rows file "cases").getD []).map fun c => (c, do (Json.parse (← text c "program")).toOption)
+  let unparsed := programs.filter (·.2.isNone)
+  let named := programs.filterMap fun (c, program) => do
+    let program ← program
     if namesOp program then some (c, program) else none
   let cases := named.map fun (c, program) =>
     ((text c "name").getD "(unnamed)", jlvmCase (nat file "gasLimit") c program)
   let inside := cases.filterMap fun (name, c) => match c with
-    | .ok .inside => some name
+    | .ok (.inside want) => some (name, want)
     | .ok (.run _ _ _) | .ok (.exhausted _ _ _) | .error _ => none
   let exhausted := cases.filterMap fun (name, c) => match c with
     | .ok (.exhausted limit available gasUsed) => some (Exhausted.mk name limit available gasUsed)
-    | .ok (.run _ _ _) | .ok .inside | .error _ => none
+    | .ok (.run _ _ _) | .ok (.inside _) | .error _ => none
   let run := cases.filterMap fun (name, c) => match c with
     | .ok (.run op args want) => some (name, op, args, want)
-    | .ok .inside | .ok (.exhausted _ _ _) | .error _ => none
+    | .ok (.inside _) | .ok (.exhausted _ _ _) | .error _ => none
   let unread := cases.filterMap fun (name, c) => match c with
     | .error e => some (Check.mk name (some e))
     | .ok _ => none
@@ -1809,16 +1842,52 @@ def checkJlvm (dir : String) : Run Bool := do
     IO.println s!"    {op.op.wire} {got}"
     ok := (← exactly op.op.wire got want) && ok
   let b ← exactly "cases that name one of these operations" named.length 940
-  let c ← exactNames "inside contracts, not run" inside insideContracts
+  let c ← exactNames "inside contracts, not run" (inside.map (·.1)) insideContracts
+  let e ← report "jlvm_v6.json refusals inside contracts, as recorded" 3 <| inside.filterMap fun (name, want) =>
+    match want with
+    | .value _ => none
+    | .refused recorded => some <| compare name do
+      let (op, reason) ← insideRefusals.lookup name
+      pure (recorded, CurveRefusal.wire op (.crypto reason))
+    | .outOfGas _ _ _ => some (compare name (throw .otherOutcome))
+  -- a program the parser refuses names no operation, and its case records a refusal
+  let f ← report "jlvm_v6.json programs refused as text" 22 <| unparsed.map fun (c, _) =>
+    compare ((text c "name").getD "(unnamed)") do
+      discard <| (text c "program" : Read String)
+      let .refused _ ← jlvmOutcome (nat file "gasLimit") c | throw .otherOutcome
+      pure (.null, .null)
   let d ← exactNames "out of gas, not run" exhausted outOfGas
-  pure (a && ok && b && c && d)
+  pure (a && ok && b && c && d && e && f)
+
+/-! ### zk_jlvm_v6.json -/
+
+/-- The calls whose proof is pinned. -/
+def provedCalls : List String := ["contract multisig_wallet: 2 of 3 owners sign"]
+
+/-- Each pinned proof of the guest verifies under the guest's key, and only for its own public values. -/
+def checkZkJlvm (dir : String) : Run Bool := do
+  let file ← readFile s!"{dir}/zk_jlvm_v6.json"
+  let calls := (rows file "calls").getD []
+  let proved := calls.filter fun c => (field c "proofBytes").isSome
+  let named ← exactNames "calls with a proof" (proved.map fun c => (text c "name").getD "(unnamed)") provedCalls
+  let count ← exactly "calls" calls.length 10
+  let flipped (b : List UInt8) := b.dropLast ++ (b.getLast?.map (· ^^^ 1)).toList
+  let checks := proved.flatMap fun c =>
+    let verify (what : String) (key values : List UInt8 → List UInt8) (holds : Bool) := compare what do
+      let args := [key (← bytes file "programVKey"), values (← bytes c "publicValues"), ← bytes c "proofBytes"]
+      let got := (Operation.curve .groth16Verify).run (args.map fun b => .of (.bytes b))
+      pure (outcome id id got, wanted "value" (.bool holds))
+    [verify "the guest's proof" id id true, verify "other public values" id flipped false,
+      verify "another key" flipped id false]
+  let a ← report "zk_jlvm_v6.json groth16_verify" 3 checks
+  pure (named && count && a)
 
 def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
   let start ← IO.monoMsNow
   let results ← [checkPublished, checkRules, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir,
     checkRefusals dir, checkBip340, checkEdwards, checkBls, checkCurveRules, checkSigning dir, checkVrf dir, checkZk dir,
-    checkSigma dir, checkJlvm dir].mapM fun check => do
+    checkSigma dir, checkJlvm dir, checkZkJlvm dir].mapM fun check => do
       let ok ← match ← check.run with
         | .ok ok => pure ok
         | .error e => IO.println s!"  FAIL {e.render}"; pure false

@@ -131,15 +131,19 @@ reason included.
   tree's, and a trie proof answers every query it covers as its fixture's entries do.
 - `refusals_v3.json`: 80 proof checks. The 43 rows of the versioned trie are counted and left out.
 - `signing_v3.json`: verification, signatures and verifying keys of the schemes defined here (683, 45 and 36 rows), the
-  proofs of possession and the signer recoveries. P-256, ristretto255 and
-  the addresses of given public keys are counted and left out. Signing and key derivation are not modelled.
+  three signatures of the Ed25519-BIP32 key, the proofs of possession and the signer recoveries. P-256, ristretto255,
+  signing keys and the addresses of given public keys are counted and left out. Signing and key derivation are not
+  modelled.
 - `vrf_v3.json`: the 9 proofs and 12 rejections of the try-and-increment suite. The two Elligator 2 suites are counted
   and left out.
 - `zk_v3.json`: every row (115).
 - `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v3.json`: every verification, with Ergo's verdict where it
   must agree.
 - `jlvm_v6.json`: 912 of the 940 cases that name one of the 25 operations. Left out by exact name are 25 inside
-  contracts and 3 that run out of gas, whose limit is all available and all used.
+  contracts and 3 that run out of gas, whose limit is all available and all used. The 3 refusals among the 25 are
+  compared as recorded.
+- `zk_jlvm_v6.json`: the guest's pinned proof verifies through `groth16_verify`, and does not for other public values or
+  another key. The other nine calls have no proof.
 
 The standards' own values run too: BIP-340's, RFC 8032's, RFC 9381's and RFC 9380's, and Ethereum's for decoding BLS
 points and for fast aggregate verification.
