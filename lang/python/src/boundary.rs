@@ -743,10 +743,9 @@ pub(crate) fn i64_saturating_arg<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result
     Ok(if negative { i64::MIN } else { i64::MAX })
 }
 
-/// An integer of any width that is not wider than `max_bits` in Python's `bit_length` (a bound on its allocation:
-/// Java's `bitLength`, which the data model bounds, is never greater), or `Ok(None)` when it is wider; anything but an
-/// `int` is a `TypeMismatch` (`integer`). Read with `int`'s own `bit_length` and `to_bytes`, never through decimal text
-/// (superlinear, and capped by Python).
+/// An integer of any width that is not wider than `max_bits` in Java's `bitLength`, which the data model bounds, or
+/// `Ok(None)` when it is wider, before it is converted; anything but an `int` is a `TypeMismatch` (`integer`). Read with
+/// `int`'s own methods, never through decimal text (superlinear, and capped by Python).
 pub(crate) fn bigint<'py>(obj: &Bound<'py, PyAny>, at: At, max_bits: u64) -> Result<Option<BigInt>, Fail<'py>> {
     let py = obj.py();
     let n = int(obj).ok_or_else(|| at.refused(HostType::Integer))?;
@@ -755,7 +754,14 @@ pub(crate) fn bigint<'py>(obj: &Bound<'py, PyAny>, at: At, max_bits: u64) -> Res
     }
     let int_type = INT.get_or_try_init(py, || Ok::<_, PyErr>(py.get_type::<PyInt>().into_any().unbind()))?.bind(py);
     let bits: u64 = int_type.getattr("bit_length")?.call1((n,))?.extract()?;
-    if bits > max_bits {
+    // Python's bit length is Java's, or one more for a -2**k alone: only one bit past the bound can the two disagree
+    let java_bits: u64 =
+        if bits.checked_sub(1) == Some(max_bits) && int_type.getattr("__lt__")?.call1((n, 0))?.extract()? {
+            int_type.getattr("bit_length")?.call1((int_type.getattr("__invert__")?.call1((n,))?,))?.extract()?
+        } else {
+            bits
+        };
+    if java_bits > max_bits {
         return Ok(None);
     }
     // the sign takes one more bit

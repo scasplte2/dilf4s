@@ -9,17 +9,17 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::hash::{Hash as _, Hasher as _};
 
-use dilf4s_core::error::{DecodeReason, DecodeRefusal, HostType, NumberError, SchemaReason};
+use dilf4s_core::error::{DecodeReason, DecodeRefusal, HostType, NonCanonicalReason, NumberError, SchemaReason};
 use dilf4s_core::value::{MAX_DEPTH, Map, MapShape, Rational, Text};
-use dilf4s_core::{CanonicalError, MAX_INTEGER_BITS, MAX_RATIONAL_BITS, Value};
+use dilf4s_core::{BigInt, CanonicalError, MAX_INTEGER_BITS, MAX_RATIONAL_BITS, Value};
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyInt, PyList, PyMemoryView, PyString, PyTuple, PyType};
 
 use crate::boundary::{
-    At, Fail, at, bigint, bytes, call, entries, items, py_bool, py_bytes, py_int, py_none, py_str, py_tuple, text,
-    u64_arg,
+    At, Fail, at, bigint, bytes, call, entries, is_int, items, py_bool, py_bytes, py_int, py_none, py_str, py_tuple,
+    text, u64_arg,
 };
 use crate::errors::Refusal;
 
@@ -52,30 +52,43 @@ fn surrogate(py: Python<'_>) -> Fail<'_> {
 fn integer<'py>(obj: &Bound<'py, PyAny>, at: At) -> Result<Value, Fail<'py>> {
     let py = obj.py();
     let too_wide = || refuse(py, &CanonicalError::IntegerTooWide { limit: MAX_INTEGER_BITS });
-    // Python's bit length is Java's or one more (-2^k), so one more bit is allocated, never one fewer accepted
-    let n = bigint(obj, at, MAX_INTEGER_BITS.saturating_add(1))?.ok_or_else(too_wide)?;
+    let n = bigint(obj, at, MAX_INTEGER_BITS)?.ok_or_else(too_wide)?;
     Value::integer(n).map_err(|_| too_wide())
 }
 
-/// The number of a `fractions.Fraction` (its class's own, never a subclass), whose parts are `int`s in lowest terms with
-/// a denominator from 1: an integer, or a rational refused only as too wide. Its parts are read as [`of`] reads a part.
+/// The number of a `fractions.Fraction` (its class's own, never a subclass): an integer when its denominator is 1, else
+/// a rational of its parts exactly as they are, never reduced here. Python can hold a malformed one (3.14's constructor
+/// trusts an `as_integer_ratio()`), so it is checked as a decoder checks a rational, in the same order and refused for
+/// the same reasons (`canonical-encoding.md` §2): the numerator's width, the denominator's, a denominator of at least 2,
+/// then lowest terms, the one gcd. A refusal's offset is 0, where the rational starts in its own encoding, whatever
+/// holds it: Python data has no offsets. Its parts are read as [`of`] reads a part: one that is absent (deleted from the object) is no
+/// `int`, as one of another type is, and is refused in its turn.
 fn fraction<'py>(obj: &Bound<'py, PyAny>, level: usize) -> Result<Value, Fail<'py>> {
     let py = obj.py();
-    let numerator = obj.getattr("numerator")?;
-    let denominator = obj.getattr("denominator")?;
-    if denominator.extract::<i64>().is_ok_and(|d| d == 1) {
-        return integer(&numerator, at(0)).map_err(|f| part(f, level.saturating_add(1)));
+    let numerator = obj.getattr_opt("numerator")?;
+    let denominator = obj.getattr_opt("denominator")?;
+    let inner = |f| part(f, level.saturating_add(1));
+    let absent = || inner(at(0).refused(HostType::Integer));
+    if denominator.as_ref().is_some_and(|d| is_int(d) && d.extract::<i64>().is_ok_and(|d| d == 1)) {
+        return integer(numerator.as_ref().ok_or_else(absent)?, at(0)).map_err(inner);
     }
-    let too_wide = || refuse(py, &CanonicalError::RationalTooWide { limit: MAX_RATIONAL_BITS });
-    let cap = MAX_RATIONAL_BITS.saturating_add(1);
-    let read = |x: &Bound<'py, PyAny>| bigint(x, at(0), cap).map_err(|f| part(f, level.saturating_add(1)));
-    let n = read(&numerator)?.ok_or_else(too_wide)?;
-    let d = read(&denominator)?.ok_or_else(too_wide)?;
-    Rational::new(n, d).map(Value::Rational).ok_or_else(too_wide)
+    let read = |x: Option<&Bound<'py, PyAny>>| {
+        bigint(x.ok_or_else(absent)?, at(0), MAX_RATIONAL_BITS)
+            .map_err(inner)?
+            .ok_or_else(|| refuse(py, &CanonicalError::RationalTooWide { limit: MAX_RATIONAL_BITS }))
+    };
+    let non_canonical = |reason| refuse(py, &CanonicalError::NonCanonical { offset: 0, reason });
+    let n = read(numerator.as_ref())?;
+    let d = read(denominator.as_ref())?;
+    if d < BigInt::from(2) {
+        return Err(non_canonical(NonCanonicalReason::RationalDenominator));
+    }
+    // the widths and the range hold, so all that is left to refuse is a common factor
+    Rational::new(n, d).map(Value::Rational).ok_or_else(|| non_canonical(NonCanonicalReason::RationalNotReduced))
 }
 
 /// An `int` of any width (every one is within `u64::MAX` bits), else a `TypeMismatch` (`integer`, at `place`).
-fn whole<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<dilf4s_core::BigInt, Fail<'py>> {
+fn whole<'py>(obj: &Bound<'py, PyAny>, place: At) -> Result<BigInt, Fail<'py>> {
     bigint(obj, place, u64::MAX)?.ok_or_else(|| place.refused(HostType::Integer))
 }
 
@@ -401,7 +414,9 @@ impl PyValue {
 
     /// A value of Python data: `None`, `bool`, `int`, `fractions.Fraction`, `str`, `bytes`-like, `list` and `tuple`
     /// (arrays), `dict` with `str` keys (maps; `None` values dropped), and `Value`. A container that occurs more than
-    /// once is converted once and shared; a cycle is `DepthExceeded`.
+    /// once is converted once and shared; a cycle is `DepthExceeded`. A malformed `Fraction` is refused as a decoder
+    /// refuses its encoding, and the `offset` of its `NonCanonical` is always 0, the start of the `Fraction`'s own
+    /// encoding, not its place in the data, whether it is nested or not.
     #[staticmethod]
     fn of(obj: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = obj.py();
