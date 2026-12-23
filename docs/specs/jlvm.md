@@ -825,7 +825,9 @@ by `GasRatios export`), through the evaluator on the direct driver:
   left it. The JVM's serial collector runs in whichever batch triggers it; each batch's and each round's collections
   are counted. A round whose two baselines of one occurrence differ by more than 5% of that unit's cost, or with a
   collection anywhere but in the case's own program batches, is rejected and counted and never sets a price, and a
-  case with such rounds in more than 5% of a process's rounds is unconverged.
+  case with such rounds in more than 5% of a process's rounds is unconverged. A round that passes the probe,
+  baseline and collection checks while either occurrence of the case costs nothing or less is rejected too, and leaves
+  the case without a price in that process; where one of the anchor or the reference does, the process is refused.
 - **Probes.** The probe is a fixed compute-bound kernel (a chain of 2^17 xorshift steps). Before its first case, each
   process warms up the probe and the anchor, a probe and an anchor occurrence a step, judged in windows of 1024 steps
   by their median probe. It settles after at least 16 windows, once the median of its last 4 windows' levels is within

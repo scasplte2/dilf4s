@@ -53,10 +53,15 @@ unconverged, never refused.
   take the level from the median lower baseline of the rounds being judged alone, which a shift in most of them
   moves.) Both are checked in every round, whatever its probes: a case where either happens in more than 5% of any
   process's rounds is flagged `baseline` or `collections` and unconverged;
-- each rejected round is counted once, under its first reason in the order migration, probe, baseline, collection;
+- a round that passes those tests but in which an occurrence of the case costs nothing or less (its program took no
+  longer than its baselines, which agree at their clean level) is rejected as `nonpositive`, and the case has no price
+  in that process, whatever its other rounds read: dropping such rounds alone would price it from the rest, which read
+  high. Its other cases keep theirs. The process is refused (`NonpositiveCost`) when the anchor or the reference costs
+  nothing or less in such a round: every case's ratio rests on them;
+- each rejected round is counted once, under its first reason in the order migration, probe, baseline, collection,
+  nonpositive;
 - the case's ratio to the anchor in a round is mean(case) / mean(anchor) over the palindrome, and the same against
-  the reference (sha256 of 1024 bytes); a nonpositive or nonfinite cost or ratio in an accepted round fails the
-  analysis;
+  the reference (sha256 of 1024 bytes); a nonfinite cost or ratio fails the analysis;
 - rounds rejected by their probes alone (baselines agreeing, no foreign collection) are kept aside: when at least 3 of
   them agree (within 5%) above the accepted ratio, they are a minority mode (a slower core too rare to cluster), and
   the case is priced from the highest such group and left unconverged. A round whose own timings are suspect never
@@ -70,13 +75,13 @@ unconverged, never refused.
   JVM file must name alike, and which the table names; every file must name the same protocol;
 - the cross-check: median(case/reference) x median(reference/anchor) against median(case/anchor).
 
-A case is converged when no process fails a condition of convergence (`conditions`, `Condition`): an accepted round,
-its interval half-width at most 5% (the widest over its clusters) and its cross-check within 5%, baseline
+A case is converged when no process fails a condition of convergence (`conditions`, `Condition`): an accepted round
+and no nonpositive one, its interval half-width at most 5% (the widest over its clusters) and its cross-check within 5%, baseline
 disagreements and collections outside the case's program batches each in at most 5% of all its rounds (whatever else
 rejected them), clean levels verified and above its rounds' by at most 5% of the unit's cost, and a warm-up that
 settled; a case no process prices is unconverged too. Processes that
 disagree by more than 5% are flagged `spread`, and priced from the highest. A case with no
-accepted round in a process is flagged `no-accepted` there; a case no backend prices is `unpriced`, never compared
+accepted round in a process is flagged `no-accepted` there, and one with a `nonpositive` round `nonpositive`; a case no backend prices is `unpriced`, never compared
 with its charge. Both backends must name each case alike. Gas is ratio x the anchor's own charge; the schedule's
 charge is beside it.
 
@@ -125,9 +130,6 @@ MIGRATION = 0.10
 BASELINE = 0.05
 SHARE = 0.05
 CONVERGED = 0.05  # the widest interval half-width and cross-check of a converged case
-OCCURRENCES = ('anchor1', 'anchor2', 'case1', 'case2', 'reference')
-BATCHES = ('program', 'baseline1', 'baseline2')
-G_FIELDS = {p: 4 + 2 + len(OCCURRENCES) * len(BATCHES) * 3 + (1 if p.counts_rounds else 0) for p in Protocol}
 CLEAN_BATCHES = 15  # `B` rows per case (GasRatios.CleanBatches, CLEAN_BATCHES in gas_ratios.rs)
 # the process's warm-up (GasRatios.WarmUpWindow, WarmUpFloor and WarmUpCap; WARM_UP_* in gas_ratios.rs): its steps are
 # whole windows, a settled one ran at least the floor's and ended by the cap, a capped one ended at or after it
@@ -148,6 +150,60 @@ class Unit(enum.Enum):
     REFERENCE = 'reference'
 
 
+class Role(enum.Enum):
+    """An occurrence of a round, in the order a `G` row prints its five."""
+    ANCHOR_1 = 'anchor1'
+    ANCHOR_2 = 'anchor2'
+    CASE_1 = 'case1'
+    CASE_2 = 'case2'
+    REFERENCE = 'reference'
+
+    @property
+    def unit(self):
+        """The unit it times."""
+        match self:
+            case Role.ANCHOR_1 | Role.ANCHOR_2:
+                return Unit.ANCHOR
+            case Role.CASE_1 | Role.CASE_2:
+                return Unit.CASE
+            case Role.REFERENCE:
+                return Unit.REFERENCE
+
+
+class Timed(enum.Enum):
+    """A gross batch: an occurrence's three, in the order a `G` row prints them, or a `B` row's clean baseline."""
+    PROGRAM = 'program'
+    BASELINE_1 = 'baseline1'
+    BASELINE_2 = 'baseline2'
+    CLEAN = 'clean'
+
+
+BATCHES = (Timed.PROGRAM, Timed.BASELINE_1, Timed.BASELINE_2)
+
+
+class Part(enum.Enum):
+    """A column of a batch, in the order a row prints its three."""
+    COST = 'cost'
+    SETTLE = 'settle'
+    COLLECTIONS = 'collections'
+
+
+@dataclass(frozen=True)
+class BatchColumn:
+    """A batch's column in a raw row, as `InvalidTiming` names it: `of` is the occurrence's `Role` in a `G` row, the
+    `Unit` in a `B` row."""
+    of: object
+    batch: Timed
+    part: Part
+
+    @property
+    def label(self):
+        """Its name in a table."""
+        batch = f'baseline.{self.of.value}' if self.batch is Timed.CLEAN else f'{self.of.value}.{self.batch.value}'
+        return batch if self.part is Part.COST else f'{batch}.{self.part.value}'
+
+
+G_FIELDS = {p: 4 + 2 + len(Role) * len(BATCHES) * 3 + (1 if p.counts_rounds else 0) for p in Protocol}
 B_FIELDS = 4 + len(Unit) * 3 + 1
 
 
@@ -157,6 +213,7 @@ class Rejection(enum.Enum):
     PROBE = 'probe'
     BASELINE = 'baseline'
     COLLECTION = 'collection'
+    NONPOSITIVE = 'nonpositive'  # the case's own cost not above zero, every other test passed: the case is not priced
 
 
 class Cluster(enum.Enum):
@@ -172,6 +229,7 @@ class Flag(enum.Enum):
     BASELINE = 'baseline'
     COLLECTIONS = 'collections'
     NO_ACCEPTED = 'no-accepted'
+    NONPOSITIVE = 'nonpositive'
     CLEAN = 'clean'  # a cluster whose clean baselines are above its rounds' usual ones, or too few to verify it
     WARM_UP = 'warm-up'  # a process whose warm-up reached its cap before the probe settled (`Settling.CAPPED`)
     GROSS_1 = 'gross-1'  # an earlier protocol, read only when admitted
@@ -210,6 +268,7 @@ class Condition(enum.Enum):
     spec's interval and cross-check within 5% (`CONVERGED`), and the tool's accepted rounds, baseline and collection
     shares within 5% (`SHARE`), verified clean levels and a settled warm-up."""
     NO_ACCEPTED = 'no-accepted'  # no accepted round: no interval or cross-check to judge
+    NONPOSITIVE = 'nonpositive'  # a round the case costs nothing or less in (`Rejection.NONPOSITIVE`): not priced
     INTERVAL = 'interval'  # a cluster's interval half-width above CONVERGED, or a cluster too small for one
     CROSS = 'cross'  # a cluster's cross-check above CONVERGED
     BASELINE = 'baseline'  # baselines that disagree, or both above the clean level, in more than SHARE of its rounds
@@ -224,9 +283,11 @@ def conditions(result):
     none when that process converged on it. A case converges over processes (`backend`, `Flag.UNCONVERGED`) when no
     process fails one."""
     out = []
-    if result['ratio'] is None:
+    if result['accepted'] == 0:
         out.append(Condition.NO_ACCEPTED)
-    else:
+    if result['rejected'][Rejection.NONPOSITIVE]:
+        out.append(Condition.NONPOSITIVE)
+    if result['ratio'] is not None:
         if result['half'] > CONVERGED:
             out.append(Condition.INTERVAL)
         if result['cross'] > CONVERGED:
@@ -283,7 +344,7 @@ class AnalysisError(Exception):
 class InvalidTiming(AnalysisError):
     path: str
     line: int
-    columns: tuple
+    columns: tuple  # each a BatchColumn, or the name of a column that is no batch's
 
 
 @dataclass
@@ -396,9 +457,12 @@ class Unadmitted(AnalysisError):
 
 @dataclass
 class NonpositiveCost(AnalysisError):
+    """A round that passes every other test, in which `occurrences` cost nothing or less, one of them the anchor's or
+    the reference's: every ratio of the process rests on those. The case's alone reject the round and unprice the case
+    (`Rejection.NONPOSITIVE`)."""
     path: str
     line: int
-    occurrences: tuple
+    occurrences: tuple  # each a Role
 
 
 @dataclass
@@ -467,7 +531,7 @@ class Round:
     line: int
     probe1: float
     probe2: float
-    occurrences: tuple  # Occurrence per OCCURRENCES
+    occurrences: tuple  # Occurrence per Role
     total: object  # collections over the whole round (protocol gross 2), or None
 
     def in_batches(self):
@@ -587,18 +651,19 @@ def integer(path, line, fields, text, low=1):
     return int(text)
 
 
-def parse_batch(path, line_number, name, columns, invalid):
-    """A gross batch from its three columns (per evaluation, settle, collections), naming each invalid one in
-    `invalid`."""
-    per_eval = number(path, line_number, name, columns[0])
-    settle = number(path, line_number, f'{name}.settle', columns[1])
+def parse_batch(path, line_number, of, batch, columns, invalid):
+    """A gross batch from its three columns (`Part`), adding each invalid one to `invalid` as `of`'s `batch`'s
+    (`BatchColumn`)."""
+    cost, settling, collected = (BatchColumn(of, batch, part) for part in Part)
+    per_eval = number(path, line_number, cost, columns[0])
+    settle = number(path, line_number, settling, columns[1])
     collections = int(columns[2]) if re.fullmatch(r'[0-9]{1,9}', columns[2]) else -1
     if not math.isfinite(per_eval) or per_eval <= 0:
-        invalid.append(name)
+        invalid.append(cost)
     if not math.isfinite(settle) or settle < 0:
-        invalid.append(f'{name}.settle')
+        invalid.append(settling)
     if collections < 0:
-        invalid.append(f'{name}.collections')
+        invalid.append(collected)
     return Batch(per_eval, settle, collections)
 
 
@@ -750,7 +815,7 @@ def parse_clean(path, line_number, f):
     probe = number(path, line_number, 'baseline.probe', f[3])
     if not math.isfinite(probe) or probe <= 0:
         invalid.append('baseline.probe')
-    batches = {unit: parse_batch(path, line_number, f'baseline.{unit.value}', f[4 + 3 * i:7 + 3 * i], invalid)
+    batches = {unit: parse_batch(path, line_number, unit, Timed.CLEAN, f[4 + 3 * i:7 + 3 * i], invalid)
                for i, unit in enumerate(Unit)}
     total = int(f[-1]) if re.fullmatch(r'[0-9]{1,9}', f[-1]) else -1
     if total < sum(b.collections for b in batches.values()):
@@ -770,11 +835,11 @@ def parse_round(path, line_number, f, protocol):
         if not math.isfinite(v) or v <= 0:
             invalid.append(name)
     occurrences = []
-    for i, occurrence in enumerate(OCCURRENCES):
+    for i, role in enumerate(Role):
         batches = []
         for j, batch in enumerate(BATCHES):
             k = 2 + 9 * i + 3 * j
-            batches.append(parse_batch(path, line_number, f'{occurrence}.{batch}', values[k:k + 3], invalid))
+            batches.append(parse_batch(path, line_number, role, batch, values[k:k + 3], invalid))
         occurrences.append(Occurrence(*batches))
     total = None
     if protocol.counts_rounds:
@@ -898,12 +963,13 @@ def configured(named):
     return next(iter(configs))
 
 
-def unpriced(raw, idx, rejected, baseline, foreign, clean, flags):
+def unpriced(raw, idx, rejected, accepted, collections, baseline, foreign, clean, flags):
     rs = raw.rounds[idx]
-    return dict(meta=raw.meta[idx], rejected=rejected, rounds_total=len(rs), collections=(0, 0, 0), clean=clean,
+    return dict(meta=raw.meta[idx], rejected=rejected, rounds_total=len(rs), collections=collections, clean=clean,
                 warm_up=raw.warm_up,
                 baseline_share=baseline / len(rs) if rs else 0.0, collection_share=foreign / len(rs) if rs else 0.0,
-                ratio=None, top_half=float('inf'), half=float('inf'), cross=float('inf'), clusters={}, rounds={}, accepted=0,
+                ratio=None, top_half=float('inf'), half=float('inf'), cross=float('inf'), clusters={}, rounds={},
+                accepted=accepted,
                 x_ns=float('nan'), a_ns=float('nan'), settle=float('nan'), flags=flags)
 
 
@@ -1006,7 +1072,7 @@ def measured(raw):
         eligible = [r for r, (why, _) in zip(rs, probed[idx]) if why is None] or rs
         case_scale = median([clean(r, k, size) for r in eligible for k in (2, 3)]) if eligible else 1.0
         scales = (anchor_scale, anchor_scale, case_scale, case_scale, reference_scale)
-        units = (Unit.ANCHOR, Unit.ANCHOR, Unit.CASE, Unit.CASE, Unit.REFERENCE)
+        units = tuple(role.unit for role in Role)
         sizes = sized(idx)
         reasons = set()  # why the case is flagged `clean`
         if raw.protocol.clean_baselines:
@@ -1072,9 +1138,12 @@ def measured(raw):
                         math.isfinite(x / a) and x / a > 0 and math.isfinite(x / a * raw.anchor):
                     outliers.append(x / a)
                 continue
-            nonpositive = tuple(name for name, v in zip(OCCURRENCES, nets) if v <= 0)
-            if nonpositive:
+            nonpositive = tuple(role for role, v in zip(Role, nets) if v <= 0)
+            if any(role.unit != Unit.CASE for role in nonpositive):
                 raise NonpositiveCost(path, r.line, nonpositive)
+            if nonpositive:
+                rejected[Rejection.NONPOSITIVE] += 1
+                continue
             settle = midpoint(c[2][3], c[3][3])
             sample = (x / a, x / ref, ref / a, x, a, settle / x)
             if not all(math.isfinite(v) for v in sample) or not all(v > 0 for v in sample[:5]) or \
@@ -1093,8 +1162,11 @@ def measured(raw):
             per[name] = dict(ratio=m, half=max(hi - m, m - lo) / abs(m), cross=abs(cross - m) / abs(m), n=len(v),
                              x_ns=median([t[3] for t in v]), a_ns=median([t[4] for t in v]),
                              settle=median([t[5] for t in v]))
-        if not per:
-            out[idx] = unpriced(raw, idx, rejected, baseline_disagreements, foreign_collections, frozenset(reasons), [])
+        # a round in which the case costs nothing or less unprices it here: its other rounds, read without that one,
+        # would read high
+        if not per or rejected[Rejection.NONPOSITIVE]:
+            out[idx] = unpriced(raw, idx, rejected, sum(len(v) for v in by.values()), tuple(collections),
+                                baseline_disagreements, foreign_collections, frozenset(reasons), [])
             continue
         # rejected rounds that agree with one another and sit above the accepted ratio are a mode of their own: the
         # case is priced from them and left unconverged; the highest coherent group, so cheaper ones cannot mask it
@@ -1141,8 +1213,10 @@ def combined(runs):
         flags = []
         if len(priced) < 3:
             flags.append(Flag.PROCESSES)
-        if len(priced) < len(per):
+        if any(Condition.NO_ACCEPTED in conditions(p) for p in per):
             flags.append(Flag.NO_ACCEPTED)
+        if any(Condition.NONPOSITIVE in conditions(p) for p in per):
+            flags.append(Flag.NONPOSITIVE)
         if any(p['baseline_share'] > SHARE for p in per):
             flags.append(Flag.BASELINE)
         if any(p['collection_share'] > SHARE for p in per):
@@ -1235,7 +1309,7 @@ def main(d, filt='', admitted=()):
     cols = ['name', 'group', 'charged']
     for be in FILE_LABEL.values():
         cols += [f'{be}_gas', f'{be}_ci%', f'{be}_agree%', f'{be}_cross%', f'{be}_clusters', f'{be}_rej/acc', f'{be}_us',
-                 f'{be}_2nd', f'{be}_near', f'{be}_rej_m/p/b/c', f'{be}_settle%', f'{be}_gc_a/x/r']
+                 f'{be}_2nd', f'{be}_near', f'{be}_rej_m/p/b/c/n', f'{be}_settle%', f'{be}_gc_a/x/r']
     cols += ['worst', 'worst/charged', 'flags']
     print('# anchors ' + ', '.join(f'{k} {v}' for k, v in anchors.items()))
     for be, config in configs.items():
@@ -1347,9 +1421,9 @@ def selftest():
             rows.append(g_row(2, k, p, occ, between=0 if between is None else between(k)))
         return rows
 
-    def counts(migration=0, probe=0, baseline=0, collection=0):
+    def counts(migration=0, probe=0, baseline=0, collection=0, nonpositive=0):
         return {Rejection.MIGRATION: migration, Rejection.PROBE: probe, Rejection.BASELINE: baseline,
-                Rejection.COLLECTION: collection}
+                Rejection.COLLECTION: collection, Rejection.NONPOSITIVE: nonpositive}
 
     # a median's middle pair is halved before it is added: finite values never overflow
     assert median([9e307] * 8) == 9e307 and median([1.0, 3.0]) == 2.0 and median([3, 1, 2]) == 2, \
@@ -1695,21 +1769,21 @@ def selftest():
 
         case = 'C\t2\tcase\tg\t6000\t1\t512\n'
         good = [occurrence(30000.0)] * 5
-        for i, occurrence_name in enumerate(OCCURRENCES):
+        for i, role in enumerate(Role):
             for j, batch in enumerate(BATCHES):
                 for invalid in ('0', '-1', 'nan', 'inf', '-inf'):
                     occ = [list(map(list, o)) for o in good]
                     occ[i][j][0] = invalid
-                    refused(case + g_row(2, 0, 100, occ), InvalidTiming(path, 8, (f'{occurrence_name}.{batch}',)))
+                    refused(case + g_row(2, 0, 100, occ), InvalidTiming(path, 8, (BatchColumn(role, batch, Part.COST),)))
                 occ = [list(map(list, o)) for o in good]
                 occ[i][j][1] = '-1'
-                refused(case + g_row(2, 0, 100, occ), InvalidTiming(path, 8, (f'{occurrence_name}.{batch}.settle',)))
+                refused(case + g_row(2, 0, 100, occ), InvalidTiming(path, 8, (BatchColumn(role, batch, Part.SETTLE),)))
                 occ[i][j][1] = '0'
                 occ[i][j][2] = 'x'
-                refused(case + g_row(2, 0, 100, occ), InvalidTiming(path, 8, (f'{occurrence_name}.{batch}.collections',)))
+                refused(case + g_row(2, 0, 100, occ), InvalidTiming(path, 8, (BatchColumn(role, batch, Part.COLLECTIONS),)))
         occ = [list(map(list, o)) for o in good]
         occ[2][0][0] = 'x'
-        error = refused(case + g_row(2, 0, 100, occ), InvalidTiming(path, 8, ('case1.program',)))
+        error = refused(case + g_row(2, 0, 100, occ), InvalidTiming(path, 8, (BatchColumn(Role.CASE_1, Timed.PROGRAM, Part.COST),)))
         assert isinstance(error.__cause__, ValueError), f'the conversion is retained: {error.__cause__!r}'
         for invalid in ('0', 'nan'):
             row = g_row(2, 0, 100, good).split('\t')
@@ -1765,10 +1839,11 @@ def selftest():
         refused(case + 'B\t2\n', MalformedRow(path, 8, 2))
         refused(case + b_row(2, 0, clean), MalformedRow(path, 7, B_FIELDS), head=header(1, protocol=Protocol.GROSS_2))
         for i, unit in enumerate(Unit):
-            for column, invalid, suffix in ((0, '0', ''), (0, 'nan', ''), (1, '-1', '.settle'), (2, 'x', '.collections')):
+            for column, invalid, part in ((0, '0', Part.COST), (0, 'nan', Part.COST), (1, '-1', Part.SETTLE),
+                                          (2, 'x', Part.COLLECTIONS)):
                 batches = [list(b) for b in clean]
                 batches[i][column] = invalid
-                refused(case + b_row(2, 0, batches), InvalidTiming(path, 8, (f'baseline.{unit.value}{suffix}',)))
+                refused(case + b_row(2, 0, batches), InvalidTiming(path, 8, (BatchColumn(unit, Timed.CLEAN, part),)))
         for invalid in ('0', '-1', 'inf'):
             refused(case + b_row(2, 0, clean, probe=invalid), InvalidTiming(path, 8, ('baseline.probe',)))
         # a row's collections are at least those of its batches
@@ -1787,16 +1862,19 @@ def selftest():
                 head=header(1, protocol=Protocol.GROSS_2))
         # baselines that agree with each other but exceed the program: an accepted round costing nothing fails
         cheap = [occurrence(30000.0)] * 4 + [((100.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))]
-        refused(cleaned + ''.join(g_row(2, k, 100, cheap) for k in range(3)), NonpositiveCost(path, first, ('reference',)),
+        refused(cleaned + ''.join(g_row(2, k, 100, cheap) for k in range(3)), NonpositiveCost(path, first, (Role.REFERENCE,)),
                 rounds=3)
-        refused(cleaned + ''.join(g_row(2, k, 100, [occurrence(30000.0)] * 2 + [occurrence(-100.0)] * 2 + [occurrence(5000.0)])
-                                  for k in range(3)), NonpositiveCost(path, first, ('case1', 'case2')), rounds=3)
+        # so does an anchor's, and one beside the case's is named with it
+        refused(cleaned + g_row(2, 0, 100, [occurrence(0.0)] + [occurrence(30000.0)] * 3 + [occurrence(5000.0)]),
+                NonpositiveCost(path, first, (Role.ANCHOR_1,)))
+        refused(cleaned + g_row(2, 0, 100, [occurrence(30000.0)] * 2 + [occurrence(-100.0), occurrence(30000.0)] +
+                                [occurrence(0.0)]), NonpositiveCost(path, first, (Role.CASE_1, Role.REFERENCE)))
         huge = [occurrence(30000.0)] * 2 + [occurrence(1e308, settle=1e308)] * 2 + [occurrence(5000.0)]
         refused(cleaned + g_row(2, 0, 100, huge), NonfiniteCost(path, first))
         refused(case + g_row(2, 0, 100, good).replace('\tAXA\t', '\tAXB\t'), MalformedRow(path, 8, G_FIELDS[PROTOCOL]))
         occ = [list(map(list, o)) for o in good]
         occ[0][0][0] = '1' * 33
-        refused(case + g_row(2, 0, 100, occ), InvalidTiming(path, 8, ('anchor1.program',)))
+        refused(case + g_row(2, 0, 100, occ), InvalidTiming(path, 8, (BatchColumn(Role.ANCHOR_1, Timed.PROGRAM, Part.COST),)))
         refused(case + g_row(2, 0, 100, good), MalformedHeader(path, 1), head=header(1).replace('JVM selftest', 'selftest'))
         # the warm-up's `W` row (gross 4): exactly one, after both units, before the first case; read exactly
         body = cleaned + g_row(2, 0, 100, good)
@@ -2005,10 +2083,73 @@ def selftest():
             raise AssertionError('expected gross 3 unadmitted')
         assert analyse(f'{d}/gross3', (Protocol.GROSS_3,))[2]['2']['jvm']['flags'] == [Flag.PROCESSES, Flag.GROSS_3]
         assert admissions(['--gross-3', '--gross-1', 'x']) == ((Protocol.GROSS_3, Protocol.GROSS_1), ['x'])
+        # a round in which the case alone costs nothing or less, every other test passed, is rejected as `nonpositive`
+        # and unprices the case in that process, however its other rounds read; another case of the file keeps the price
+        # the same rounds give it alone, and a process without such a round still prices the case
+        def two_cases(rows):
+            other = shaped([(180000, 2)] * 20, jitter=0)
+            return (header(20, cases=2) + 'C\t2\tcase\tg\t6000\t1\t512\nC\t3\tother\tg\t6000\t1\t512\n' + clean_rows(2) +
+                    ''.join(rows) + clean_rows(3) + ''.join(r.replace('G\t2\t', 'G\t3\t', 1) for r in other))
+
+        def nonpositive_round(k, *nets):
+            return g_row(2, k, 180000, [occurrence(30000.0)] * 2 + [occurrence(x) for x in nets] + [occurrence(5000.0)])
+        plain = shaped([(180000, 2)] * 20, jitter=0)
+        disagreeing = shaped([(180000, 2)] * 20, jitter=0, first_baseline=lambda k: 70000.0)
+        os.makedirs(f'{d}/nonpositive')
+        for name, rows, rejections, passing, failed in (
+                # one such round among 19 good ones, whichever occurrence costs nothing or less, at zero or below it
+                ('both', plain[:7] + [nonpositive_round(7, -100.0, -100.0)] + plain[8:], counts(nonpositive=1), 19,
+                 [Condition.NONPOSITIVE]),
+                ('one', plain[:7] + [nonpositive_round(7, 60000.0, 0.0)] + plain[8:], counts(nonpositive=1), 19,
+                 [Condition.NONPOSITIVE]),
+                # every round so, and a case the protocol cannot price, one of whose rounds' baselines tie
+                # (which also puts its clean level above its rounds' by more than a share of a cost below zero)
+                ('every', [nonpositive_round(k, -100.0, -100.0) for k in range(20)], counts(nonpositive=20), 0,
+                 [Condition.NO_ACCEPTED, Condition.NONPOSITIVE, Condition.CLEAN_ABOVE]),
+                ('tie', disagreeing[:7] + [nonpositive_round(7, -100.0, -100.0)] + disagreeing[8:],
+                 counts(baseline=19, nonpositive=1), 0,
+                 [Condition.NO_ACCEPTED, Condition.NONPOSITIVE, Condition.BASELINE])):
+            with open(f'{d}/nonpositive/jvm-1.tsv', 'w') as f:
+                f.write(two_cases(rows))
+            got = process(f'{d}/nonpositive/jvm-1.tsv')[1]
+            c = got['2']
+            assert (c['ratio'], c['rejected'], c['accepted'], c['rounds_total']) == (None, rejections, passing, 20), (name, c)
+            assert conditions(c) == failed, (name, conditions(c))
+            assert (got['3']['ratio'], got['3']['accepted'], conditions(got['3'])) == (2.0, 20, []), (name, got['3'])
+        with open(f'{d}/nonpositive/jvm-2.tsv', 'w') as f:
+            f.write(two_cases(plain))
+        per_case = backend([f'{d}/nonpositive/jvm-1.tsv', f'{d}/nonpositive/jvm-2.tsv'])[1]
+        assert (per_case['2']['ratio'], per_case['2']['priced'], per_case['2']['flags']) == \
+            (2.0, 1, [Flag.PROCESSES, Flag.NO_ACCEPTED, Flag.NONPOSITIVE, Flag.BASELINE, Flag.UNCONVERGED]), per_case['2']
+        assert (per_case['3']['priced'], per_case['3']['flags']) == (2, [Flag.PROCESSES]), per_case['3']
+        # the collections of its accepted rounds are kept, as any case's are: one in a case program's batch
+        collected = g_row(2, 3, 180000, [occurrence(30000.0)] * 2 + [occurrence(60000.0, gc=(1, 0, 0)), occurrence(60000.0)] +
+                          [occurrence(5000.0)])
+        write(path, plain[:3] + [collected] + plain[4:7] + [nonpositive_round(7, -100.0, -100.0)] + plain[8:])
+        c = process(path)[1]['2']
+        assert (c['ratio'], c['rejected'], c['accepted'], c['collections']) == (None, counts(nonpositive=1), 19, (0, 1, 0)), c
+        assert backend([path])[1]['2']['collections'] == (0, 1, 0)
+        # a round rejected for another reason first is counted under it, and unprices or refuses nothing: its probes
+        # disagree or its baselines do, or a collection ran in a baseline, whichever unit costs nothing or less
+        free = {role: [occurrence(-100.0 if r == role else x) for r, x in zip(Role, (30000.0, 30000.0, 60000.0, 60000.0, 5000.0))]
+                for role in Role}
+        for role, occ in free.items():
+            migrated = g_row(2, 7, 180000, occ).split('\t')
+            migrated[5] = '216000'
+            collecting = [((p, s, 0), (b, t, 1), last) for (p, s, _), (b, t, _), last in occ]
+            for row, rejections in (('\t'.join(migrated), counts(migration=1)), (g_row(2, 7, 300000, occ), counts(probe=1)),
+                                    (g_row(2, 7, 180000, collecting), counts(collection=1))):
+                write(path, plain[:7] + [row] + plain[8:])
+                c = process(path)[1]['2']
+                assert (c['ratio'], c['rejected'], c['accepted']) == (2.0, rejections, 19), (role, c)
+        slower = g_row(2, 7, 180000, [occurrence(30000.0)] * 2 + [occurrence(-100.0, base1=70000.0)] * 2 + [occurrence(5000.0)])
+        write(path, plain[:7] + [slower] + plain[8:])
+        c = process(path)[1]['2']
+        assert (c['ratio'], c['rejected'], c['accepted']) == (2.0, counts(baseline=1), 19), c
         negative = [occurrence(30000.0)] * 4 + [occurrence(5000.0)]
         rows = ''.join(g_row(2, k, 100, negative) for k in range(5))
         rows += g_row(2, 5, 100, [occurrence(30000.0)] * 4 + [((250.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))])
-        refused(cleaned + rows, NonpositiveCost(path, first + 5, ('reference',)), rounds=6)
+        refused(cleaned + rows, NonpositiveCost(path, first + 5, (Role.REFERENCE,)), rounds=6)
         # JVM files must name one configuration, as each one's load read it
         for named, expected in ((['-Xms4g', '-Xms12g'], MixedConfigurations(frozenset({'-Xms4g', '-Xms12g'}))),
                                 (['-Xms4g', None], MixedConfigurations(frozenset({'-Xms4g', None})))):
@@ -2091,7 +2232,7 @@ def selftest():
     # one process's conditions of convergence: each failing one by itself, at its bound and past it, then all at once
     settled = WarmUp(Settling.SETTLED, 16384, 21 * 10 ** 9, 180000)
     priced = dict(ratio=2.0, half=CONVERGED, cross=CONVERGED, baseline_share=SHARE, collection_share=SHARE,
-                  clean=frozenset(), warm_up=settled)
+                  clean=frozenset(), warm_up=settled, rejected=counts(), accepted=20)
     assert conditions(priced) == []
     for key, condition in (('half', Condition.INTERVAL), ('cross', Condition.CROSS),
                            ('baseline_share', Condition.BASELINE), ('collection_share', Condition.COLLECTIONS)):
@@ -2108,13 +2249,19 @@ def selftest():
         Condition.INTERVAL, Condition.CROSS, Condition.BASELINE, Condition.COLLECTIONS, Condition.CLEAN_ABOVE,
         Condition.CLEAN_UNVERIFIED, Condition.WARM_UP]
     # an unpriced process has no interval or cross-check to judge: its shares and clean levels still count
-    unpriced_ = dict(priced, ratio=None, half=float('inf'), cross=float('inf'))
+    unpriced_ = dict(priced, ratio=None, accepted=0, half=float('inf'), cross=float('inf'))
     assert conditions(unpriced_) == [Condition.NO_ACCEPTED]
     assert conditions(dict(unpriced_, baseline_share=0.5, clean=frozenset({CleanReason.UNVERIFIED}))) == [
         Condition.NO_ACCEPTED, Condition.BASELINE, Condition.CLEAN_UNVERIFIED]
-    assert [c.value for c in Condition] == ['no-accepted', 'interval', 'cross', 'baseline', 'collections', 'clean-above',
+    # a round the case costs nothing or less in fails its own condition, beside no accepted round when there is none
+    assert conditions(dict(unpriced_, rejected=counts(baseline=19, nonpositive=1), baseline_share=0.95)) == [
+        Condition.NO_ACCEPTED, Condition.NONPOSITIVE, Condition.BASELINE]
+    assert conditions(dict(unpriced_, accepted=19, rejected=counts(nonpositive=1))) == [Condition.NONPOSITIVE]
+    assert [r.value for r in Rejection] == ['migration', 'probe', 'baseline', 'collection', 'nonpositive']
+    assert [c.value for c in Condition] == ['no-accepted', 'nonpositive', 'interval', 'cross', 'baseline', 'collections', 'clean-above',
                                             'clean-unverified', 'warm-up']
-    assert [f.value for f in Flag] == ['procs', 'unconverged', 'spread', 'baseline', 'collections', 'no-accepted', 'clean',
+    assert [f.value for f in Flag] == ['procs', 'unconverged', 'spread', 'baseline', 'collections', 'no-accepted',
+                                       'nonpositive', 'clean',
                                        'warm-up', 'gross-1', 'gross-2', 'gross-3']
     print('selftest ok')
 
