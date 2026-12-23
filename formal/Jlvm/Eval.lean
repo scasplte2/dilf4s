@@ -64,6 +64,13 @@ def StrictOp.base : StrictOp → Nat
   | .slice => 120
   | .reverse => 55
   | .keys => 130
+  | .substr | .trim => 75
+  | .lower | .hex | .bytesToInt => 45
+  | .upper | .startsWith | .endsWith => 50
+  | .join => 110
+  | .split => 85
+  | .unhex | .hexToInt => 80
+  | .intToBytes => 70
   | .values => 80
   | .entries => 160
   | .get | .has => 40
@@ -125,7 +132,11 @@ def rates : StrictOp → List (Nat × SizeUnit)
   | .slice => [(7, .elements)]
   | .reverse => [(12, .elements)]
   | .flatten | .values => [(7, .weight)]
-  | .length => [(1, .weight)]
+  | .length | .substr | .lower | .upper | .trim | .startsWith | .endsWith | .hex | .bytesToInt => [(1, .weight)]
+  | .join => [(1, .weight), (14, .elements)]
+  | .split => [(6, .weight)]
+  | .unhex | .intToBytes => [(2, .weight)]
+  | .hexToInt => [(4, .weight)]
   | .keys => [(5, .weight)]
   | .entries => [(11, .weight)]
   | .get | .has | .set | .unset | .typeOf => []
@@ -183,7 +194,9 @@ def withMaps (op : StrictOp) (vs : List Value) (each : Nat) : Nat :=
   | .set | .unset => gasAdd each (searching setPerLevel setPerBlock vs)
   | .not | .truthy | .eq | .ne | .strictEq | .strictNe | .lt | .le | .gt | .ge | .add | .sub | .mul | .div | .mod | .min
   | .max | .abs | .round | .roundHalfUp | .floor | .ceil | .pow | .cat | .count | .«in» | .intersect | .unique
-  | .slice | .reverse | .flatten | .length | .keys | .values | .entries | .«exists» | .typeOf => each
+  | .slice | .reverse | .flatten | .length | .keys | .values | .entries | .«exists» | .typeOf | .substr
+  | .lower | .upper | .join | .split | .trim | .startsWith | .endsWith | .hex | .unhex | .hexToInt | .bytesToInt
+  | .intToBytes => each
 
 /-- The size charge of `op` on its evaluated arguments. -/
 def sized (op : StrictOp) (vs : List Value) : Nat := withMaps op vs (vs.foldl (withSize op) 0)
@@ -620,6 +633,23 @@ def operate (op : StrictOp) (vs : List Value) : Ev Value :=
   | .unset => liftE (binary op.op vs (fun m k => update op.op m k .null))
   | .«exists» => Ev.pure (.bool (vs.all (!·.isNull)))
   | .typeOf => liftE (unary op.op vs (fun v => .ok (.text v.kind)))
+  | .substr => liftE (substr vs)
+  | .lower => liftE (unary op.op vs (mapText op.op (·.map lowerAscii)))
+  | .upper => liftE (unary op.op vs (mapText op.op (·.map upperAscii)))
+  | .trim => liftE (unary op.op vs (mapText op.op trimmed))
+  | .startsWith => liftE (binary op.op vs (affix op.op List.isPrefixOf))
+  | .endsWith => liftE (binary op.op vs (affix op.op List.isSuffixOf))
+  | .join => do
+    charge (renderCharge (joinRendered vs))
+    let j ← liftE (joining vs)
+    charge j.separatorBytes
+    liftE (bounded (.text j.text))
+  | .split => liftE (binary op.op vs split)
+  | .hex => liftE (unary op.op vs hex)
+  | .unhex => liftE (unary op.op vs (fun v => do bounded (.bytes (← hexOrBytes op.op v))))
+  | .hexToInt => liftE (unary op.op vs (fun v => do unsigned (← hexOrBytes op.op v)))
+  | .bytesToInt => liftE (unary op.op vs (fun v => do unsigned (← rawBytes op.op v)))
+  | .intToBytes => liftE (intToBytes vs)
 
 /-! ### Evaluation -/
 

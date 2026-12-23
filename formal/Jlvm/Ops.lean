@@ -376,6 +376,142 @@ def set (vs : List Value) : Except Err Value :=
   | [m, k, v] => update .set m k v
   | _ => .error (.arity (.op .set))
 
+/-! ### Text (jlvm.md section 2) -/
+
+/-- `substr`: the text, then the start, then the length are read before any is used. A negative length drops that many
+from the end of the text. -/
+def substr (vs : List Value) : Except Err Value :=
+  let cut (s start : Value) (length : Option Value) : Except Err Value := do
+    let cs := (← textOf .substr s).toList
+    let i ← position .substr start
+    let l ← length.mapM (position .substr)
+    let lo := clamp i cs.length
+    let to := match l with
+      | none => cs.length
+      | some l => if l < 0 then clamp l cs.length else lo + min l.toNat (cs.length - lo)
+    bounded (.text (String.ofList ((cs.take to).drop lo)))
+  match vs with
+  | [s, start] => cut s start none
+  | [s, start, length] => cut s start (some length)
+  | _ => .error (.arity (.op .substr))
+
+/-- The `White_Space` code points, as jlvm.md section 2 lists them. -/
+def whiteSpace (c : Char) : Bool :=
+  let n := c.toNat
+  (0x9 ≤ n && n ≤ 0xD) || n == 0x20 || n == 0x85 || n == 0xA0 || n == 0x1680 || (0x2000 ≤ n && n ≤ 0x200A) ||
+    n == 0x2028 || n == 0x2029 || n == 0x202F || n == 0x205F || n == 0x3000
+
+def trimmed (cs : List Char) : List Char :=
+  ((cs.dropWhile whiteSpace).reverse.dropWhile whiteSpace).reverse
+
+/-- Only `A` to `Z` have a lower case here, and only `a` to `z` an upper: no Unicode version is involved. -/
+def lowerAscii (c : Char) : Char := if 'A' ≤ c ∧ c ≤ 'Z' then Char.ofNat (c.toNat + 32) else c
+def upperAscii (c : Char) : Char := if 'a' ≤ c ∧ c ≤ 'z' then Char.ofNat (c.toNat - 32) else c
+
+def mapText (op : Op) (f : List Char → List Char) (v : Value) : Except Err Value := do
+  bounded (.text (String.ofList (f (← textOf op v).toList)))
+
+/-- `startsWith` and `endsWith`: null text, or a null affix of a text, is not there. -/
+def affix (op : Op) (holds : List Char → List Char → Bool) (s part : Value) : Except Err Value :=
+  match s, part with
+  | .null, _ | .text _, .null => .ok (.bool false)
+  | _, _ => do
+    let a ← textOf op s
+    let b ← textOf op part
+    pure (.bool (holds b.toList a.toList))
+
+/-- The pieces of a text between occurrences of `sep`, empty ones included. `skip` is what is left of the occurrence
+being passed, and `piece` the piece so far, last first. -/
+def cuts (sep : List Char) (skip : Nat) (piece : List Char) : List Char → List (List Char)
+  | [] => [piece.reverse]
+  | c :: cs =>
+    if skip ≠ 0 then cuts sep (skip - 1) piece cs
+    else if sep.isPrefixOf (c :: cs) then piece.reverse :: cuts sep (sep.length - 1) [] cs
+    else cuts sep 0 (c :: piece) cs
+
+def split (s sep : Value) : Except Err Value := do
+  let cs := (← textOf .split s).toList
+  let separator := (← textOf .split sep).toList
+  if separator.isEmpty then throw (.domain (.op .split))
+  bounded (.arr ((cuts separator 0 [] cs).map (fun p => .text (String.ofList p))))
+
+/-- A `join` whose pieces are rendered and whose result fits: what is left is to pay for the separators and build it. -/
+structure Joining where
+  pieces : List String
+  separator : String
+
+/-- The separator bytes the result copies. -/
+def Joining.separatorBytes (j : Joining) : Nat := j.separator.utf8ByteSize * (j.pieces.length - 1)
+
+/-- `join`'s checks: the array's kind, the separator's, every piece's, then their rendering, then the result's weight. -/
+def joining (vs : List Value) : Except Err Joining :=
+  match vs with
+  | [a, sep] => do
+    let xs ← arrayOf .join a
+    let separator ← textOf .join sep
+    xs.forM (renderable .join)
+    let j : Joining := ⟨← xs.mapM (piece .join), separator⟩
+    if maxWeight < 1 + (j.pieces.map String.utf8ByteSize).sum + j.separatorBytes then throw .limit
+    pure j
+  | _ => .error (.arity (.op .join))
+
+def Joining.text (j : Joining) : String := j.separator.intercalate j.pieces
+
+/-- The numbers `join` renders, priced before any check: those of its first argument, when it has two and that is an
+array. -/
+def joinRendered : List Value → List Value
+  | [.arr xs, _] => xs.filter (fun | .num _ => true | _ => false)
+  | _ => []
+
+/-! ### Bytes (jlvm.md section 5) -/
+
+def rawBytes (op : Op) : Value → Except Err (List UInt8)
+  | .bytes b => .ok b
+  | _ => .error (.type (.op op))
+
+/-- Bytes, or the lowercase `0x` text of them. -/
+def hexOrBytes (op : Op) : Value → Except Err (List UInt8)
+  | .bytes b => .ok b
+  | .text s =>
+    match Json.hexBytes s with
+    | some b => .ok b
+    | none => .error (.domain (.op op))
+  | _ => .error (.type (.op op))
+
+def hexDigits (b : UInt8) : List Char := [Nat.digitChar (b.toNat / 16), Nat.digitChar (b.toNat % 16)]
+
+/-- `hex`: the text's weight, 3 and 2 a byte, is checked before it is written. -/
+def hex (v : Value) : Except Err Value := do
+  let b ← rawBytes .hex v
+  if maxWeight < 3 + 2 * b.length then throw .limit
+  bounded (.text (String.ofList ('0' :: 'x' :: b.flatMap hexDigits)))
+
+/-- The unsigned big-endian integer of some bytes, refused from their count when it is past the number bound. -/
+def unsigned (b : List UInt8) : Except Err Value :=
+  let significant := b.dropWhile (· == 0)
+  if maxNumberBits < 8 * significant.length then .error .limit
+  else numResult ((significant.foldl (fun n x => n * 256 + x.toNat) 0 : Nat) : Int)
+
+/-- The widest `int_to_bytes` pads to (`jlvm-max-int-bytes`). -/
+def maxIntBytes : Nat := 1024
+
+/-- `int_to_bytes`: the integer's kind and sign, then the width's kind and range, then the fit, then the bytes. -/
+def intToBytes (vs : List Value) : Except Err Value :=
+  let natural (v : Value) : Except Err Nat := do
+    let i ← integral .intToBytes v
+    if i < 0 then throw (.domain (.op .intToBytes))
+    pure i.toNat
+  match vs with
+  | [i] => do bounded (.bytes (Cbor.magnitude (← natural i)))
+  | [i, width] => do
+    let n ← natural i
+    let w ← integral .intToBytes width
+    if w < 0 ∨ (maxIntBytes : Int) < w then throw (.domain (.op .intToBytes))
+    if w.toNat < (natBits n + 7) / 8 then throw (.domain (.op .intToBytes))
+    let b := Cbor.magnitude n
+    bounded (.bytes (List.replicate (w.toNat - b.length) 0 ++ b))
+  | _ => .error (.arity (.op .intToBytes))
+
 /-! ### Lookups (jlvm.md section 4.4) -/
 
 /-- What `missing` or `missing_some` is asked: the keys to read as data paths, and how many must be present for none to be

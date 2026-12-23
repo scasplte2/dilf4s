@@ -335,7 +335,8 @@ def checkProgram (e : Expr) : Except Err Unit :=
 inductive StrictOp where
   | not | truthy | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub | mul | div | mod | min | max | abs
   | round | roundHalfUp | floor | ceil | pow | cat | merge | count | «in» | intersect | unique | slice | reverse | flatten
-  | length | keys | values | entries | get | has | set | unset | «exists» | typeOf
+  | length | keys | values | entries | get | has | set | unset | «exists» | typeOf | substr | lower | upper | join | split | trim
+  | startsWith | endsWith | hex | unhex | hexToInt | bytesToInt | intToBytes
   deriving DecidableEq, Repr, Inhabited
 
 /-- The lazy logic operations of the slice. -/
@@ -362,7 +363,9 @@ def StrictOp.op : StrictOp → Op
   | .count => .count | .«in» => .«in» | .intersect => .intersect | .unique => .unique | .slice => .slice
   | .reverse => .reverse | .flatten => .flatten | .length => .length | .keys => .keys | .values => .values
   | .entries => .entries | .get => .get | .has => .has | .set => .set | .unset => .unset | .«exists» => .«exists»
-  | .typeOf => .typeOf
+  | .typeOf => .typeOf | .substr => .substr | .lower => .lower | .upper => .upper | .join => .join | .split => .split
+  | .trim => .trim | .startsWith => .startsWith | .endsWith => .endsWith | .hex => .hex | .unhex => .unhex
+  | .hexToInt => .hexToInt | .bytesToInt => .bytesToInt | .intToBytes => .intToBytes
 
 def LookupOp.op : LookupOp → Op
   | .missing => .missing | .missingSome => .missingSome
@@ -409,8 +412,11 @@ def Op.form (args : Nat) : Op → SliceForm
   | .values => .strict .values | .entries => .strict .entries | .get => .strict .get | .has => .strict .has
   | .set => .strict .set | .unset => .strict .unset | .«exists» => .strict .«exists» | .typeOf => .strict .typeOf
   | .missing => .lookup .missing | .missingSome => .lookup .missingSome
-  | .substr | .lower | .upper | .join | .split | .trim | .startsWith | .endsWith | .hex | .unhex | .hexToInt | .bytesToInt
-  | .intToBytes | .sha256 | .sha3_256 | .keccak256 | .blake2b256 | .ed25519Verify | .ed25519VerifyStrict
+  | .substr => .strict .substr | .lower => .strict .lower | .upper => .strict .upper | .join => .strict .join
+  | .split => .strict .split | .trim => .strict .trim | .startsWith => .strict .startsWith
+  | .endsWith => .strict .endsWith | .hex => .strict .hex | .unhex => .strict .unhex | .hexToInt => .strict .hexToInt
+  | .bytesToInt => .strict .bytesToInt | .intToBytes => .strict .intToBytes
+  | .sha256 | .sha3_256 | .keccak256 | .blake2b256 | .ed25519Verify | .ed25519VerifyStrict
   | .secp256k1Verify | .bip340Verify | .ecrecover | .blsVerify | .blsAggregateVerify | .poseidon | .pmtVerify
   | .groth16Verify | .ecvrfVerify | .bn254Add | .bn254Mul | .bn254Pairing | .schnorrVerify | .sigmaVerify
   | .merkleVerify | .merkleConsistencyVerify | .trieVerify | .triePrefixVerify | .trieRangeVerify => .other
@@ -438,8 +444,9 @@ example : (Op.every.filter Op.inSlice).map Op.wire =
     ["if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/",
      "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter",
      "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique",
-     "slice", "reverse", "flatten", "length", "cat", "keys", "values", "entries", "get", "has", "set", "unset", "exists",
-     "missing", "missing_some", "typeof"] := by decide
+     "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim",
+     "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing",
+     "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes"] := by decide
 
 /-- The evaluation form. `other` is an operation outside the modelled slice: no in-scope program has one. -/
 inductive Node where
