@@ -1,3 +1,4 @@
+import Jlvm.Crypto.Commitment
 import Jlvm.Crypto.ConsistencyTheorems
 import Jlvm.Crypto.CurveOps
 import Jlvm.Crypto.MerkleTheorems
@@ -39,3 +40,9 @@ The main theorems of Jlvm/Crypto, with the axioms it rests on. CI compares what 
 #print axioms Jlvm.Crypto.Trie.bits_prefix
 #print axioms Jlvm.Crypto.Trie.prefixHolds_sound
 #print axioms Jlvm.Crypto.Trie.rangeHolds_sound
+#print axioms Jlvm.Crypto.commit_injective
+#print axioms Jlvm.Crypto.Merkle.inclusionHolds_values
+#print axioms Jlvm.Crypto.Merkle.consistencyHolds_values
+#print axioms Jlvm.Crypto.Trie.keyHolds_values
+#print axioms Jlvm.Crypto.Trie.prefixHolds_values
+#print axioms Jlvm.Crypto.Trie.rangeHolds_values

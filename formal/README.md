@@ -36,7 +36,7 @@ lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its o
 | `Jlvm/Crypto/*.lean` | SHA-256, SHA-512, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; the JLVM operations over them (`Ops.lean`), with typed refusals in order; and the families of operations the evaluator runs (`Family.lean`). |
 | `Jlvm/Crypto/Field.lean`, `Weierstrass.lean`, `Pairing.lean` | Prime fields, short Weierstrass curves by one complete addition formula, and the ate pairing. |
 | `Jlvm/Crypto/Secp256k1.lean`, `Sigma.lean`, `Edwards25519.lean`, `Ecvrf.lean`, `Bn254.lean`, `Groth16.lean`, `Bls.lean` | ECDSA, BIP-340, tagged Schnorr and signer recovery; sigma protocols; Ed25519 under its three rules; the VRF's try-and-increment suite; the EVM's BN254 operations; Groth16 and SP1's wrapper; BLS signatures and RFC 9380's hash to G2. |
-| `Jlvm/Crypto/*Theorems.lean`, `Collision.lean`, `Results.lean`, `TrieEncoding.lean` | The theorems about the proofs built on hashes, and what they rest on. |
+| `Jlvm/Crypto/*Theorems.lean`, `Commitment.lean`, `Collision.lean`, `Results.lean`, `TrieEncoding.lean` | The theorems about the proofs built on hashes, and what they rest on. |
 | `Jlvm/Crypto/CurveOps.lean` | The JLVM's 14 signature and curve operations over them. |
 | `Jlvm/VectorFile.lean` | Reading a vector file, for both runs. |
 | `CryptoCheck.lean` | The cryptography's own run. |
@@ -209,6 +209,12 @@ so a theorem ending in that would say nothing; here a search of the two named li
   added, none missing, each with its own value; or there is a collision. They are in key order, and no key has two
   (`Holds.sorted`). Keys are paths of bits here, and `bits_prefix` carries prefixes back to bytes: one key starts with
   another exactly when their paths do.
+- **A commitment is of one value** (`commit_injective`, `Commitment.lean`, from theorem 6). Two values with one
+  commitment are the same value. The first must be one a tree can hold (`Encodable`: allowed by the data model, at most
+  256 deep, its encoding within the ceiling), the second allowed by the data model and at most 256 deep (`Canonical`).
+  With it the theorems above speak of values, for trees and tries built from values: `inclusionHolds_values`,
+  `consistencyHolds_values`, `keyHolds_values`, `prefixHolds_values` and `rangeHolds_values`. A claimed value must be
+  `Canonical`; that every value an evaluation makes is so is not proved.
 
 ## How it is checked against the vectors
 
