@@ -42,11 +42,54 @@ def SigningError.wire : SigningError → Value
     kind "InvalidEncoding" [("subject", subject.wire), ("reason", reason.wire)]
   | .invalidKey reason => kind "InvalidKey" [("reason", reason.wire)]
 
+def Sigma.PointRole.wire : Sigma.PointRole → Value
+  | .pk => .text "pk"
+  | .g => .text "g"
+  | .h => .text "h"
+  | .u => .text "u"
+  | .v => .text "v"
+
+def Sigma.PropositionType.wire : Sigma.PropositionType → Value
+  | .dlog => .text "dlog"
+  | .dhtuple => .text "dhtuple"
+  | .and => .text "and"
+  | .or => .text "or"
+  | .threshold => .text "threshold"
+
+def Sigma.GroupReason.wire : Sigma.GroupReason → Value
+  | .width expected actual => kind "Width" [("expected", nat expected), ("actual", nat actual)]
+  | .invalidPrefix b => kind "InvalidPrefix" [("actual", nat b.toNat)]
+  | .coordinateRange => kind "CoordinateRange"
+  | .notOnCurve => kind "NotOnCurve"
+
+def Sigma.PropositionReason.wire : Sigma.PropositionReason → Value
+  | .identity role => kind "Identity" [("role", role.wire)]
+  | .depth max => kind "Depth" [("max", nat max)]
+  | .leaves max => kind "Leaves" [("max", nat max)]
+  | .threshold k count => kind "Threshold" [("k", .int k), ("children", nat count)]
+  | .emptyChildren => kind "EmptyChildren"
+  | .children max => kind "Children" [("max", nat max)]
+  | .weight max => kind "Weight" [("max", nat max)]
+  | .pointBytes role actual =>
+    kind "PointBytes" (("role", role.wire) :: (actual.map fun k => ("actual", k.wire)).toList)
+  | .childrenArray => kind "ChildrenArray"
+  | .thresholdInteger => kind "ThresholdInteger"
+  | .unknownType => kind "UnknownType"
+  | .expectedObject => kind "ExpectedObject"
+  | .fields t count => kind "Fields" [("proposition", t.wire), ("count", nat count)]
+
+def Sigma.SigmaError.wire : Sigma.SigmaError → Value
+  | .invalidProposition reason => kind "InvalidProposition" [("reason", reason.wire)]
+  | .invalidPoint role reason => kind "InvalidPoint" [("role", role.wire), ("reason", reason.wire)]
+  | .proofLength expected actual => kind "ProofLength" [("expected", nat expected), ("actual", nat actual)]
+  | .responseOutOfRange => kind "ResponseOutOfRange"
+
 def CurveRole.wire : CurveRole → Value
   | .argument => kind "Argument"
 
 def CurveCause.wire : CurveCause → Value
   | .signing e => kind "Signing" [("error", e.wire)]
+  | .sigma e => kind "Sigma" [("error", e.wire)]
 
 /-- `jlvm-error`, whose `op` is the operation's wire name. -/
 def CurveRefusal.wire (op : CurveOp) (r : CurveRefusal) : Value :=

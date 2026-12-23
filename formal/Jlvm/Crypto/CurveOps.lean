@@ -1,5 +1,6 @@
 import Jlvm.Crypto.Ops
 import Jlvm.Crypto.Secp256k1
+import Jlvm.Crypto.Sigma
 
 /-
 The JLVM's signature and curve operations (docs/specs/jlvm.md section 6) over evaluated arguments: every argument's
@@ -13,9 +14,11 @@ inductive CurveOp where
   | secp256k1Verify
   | bip340Verify
   | ecrecover
+  | schnorrVerify
+  | sigmaVerify
   deriving DecidableEq, Repr
 
-def CurveOp.every : List CurveOp := [.secp256k1Verify, .bip340Verify, .ecrecover]
+def CurveOp.every : List CurveOp := [.secp256k1Verify, .bip340Verify, .ecrecover, .schnorrVerify, .sigmaVerify]
 
 theorem CurveOp.mem_every (o : CurveOp) : o ∈ CurveOp.every := by cases o <;> decide
 
@@ -24,6 +27,8 @@ def CurveOp.op : CurveOp → Op
   | .secp256k1Verify => .secp256k1Verify
   | .bip340Verify => .bip340Verify
   | .ecrecover => .ecrecover
+  | .schnorrVerify => .schnorrVerify
+  | .sigmaVerify => .sigmaVerify
 
 def CurveOp.ofOp (o : Op) : Option CurveOp := CurveOp.every.find? (·.op = o)
 
@@ -39,6 +44,7 @@ inductive CurveRole where
 /-- `jlvm-crypto-cause`: the family that refused, and its error. -/
 inductive CurveCause where
   | signing (error : SigningError)
+  | sigma (error : Sigma.SigmaError)
   deriving DecidableEq, Repr
 
 /-- `jlvm-crypto-reason`, a family's refusal with the cause the error holds beside it. -/
@@ -93,6 +99,18 @@ def runEcrecover : List Value → CurveChecked Value
     | none => throw (.crypto .noRecoveredKey)
   | args => .error (.arity (.exactly 2) args.length)
 
+/-- `[key, message, proof]`: one `dlog` leaf. -/
+def runSchnorr : List Value → CurveChecked Value :=
+  three fun key message proof => .bool <$> refusedBy .argument .sigma (Sigma.schnorrVerify key message proof)
+
+/-- `[proposition, proof, message]`: the proof's kind and the message's before the proposition is read. -/
+def runSigma : List Weighed → CurveChecked Value
+  | [proposition, proof, message] => do
+    let proof ← bytes .argument proof.value
+    let message ← bytes .argument message.value
+    .bool <$> refusedBy .argument .sigma (Sigma.sigmaVerify proposition proof message)
+  | args => .error (.arity (.exactly 3) args.length)
+
 /-- An operation applied to its evaluated arguments. -/
 def CurveOp.run (op : CurveOp) (args : List Weighed) : CurveChecked Value :=
   let values := args.map (·.value)
@@ -100,5 +118,7 @@ def CurveOp.run (op : CurveOp) (args : List Weighed) : CurveChecked Value :=
   | .secp256k1Verify => runSignature Secp256k1.verifyEcdsa values
   | .bip340Verify => runSignature Secp256k1.verifyBip340 values
   | .ecrecover => runEcrecover values
+  | .schnorrVerify => runSchnorr values
+  | .sigmaVerify => runSigma args
 
 end Jlvm.Crypto

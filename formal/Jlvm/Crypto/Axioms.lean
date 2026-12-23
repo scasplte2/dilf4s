@@ -12,3 +12,4 @@ Every theorem of Jlvm/Crypto, with the axioms it rests on. CI compares what the 
 #print axioms Jlvm.Crypto.HashOp.run_digest
 #print axioms Jlvm.Crypto.CurveOp.mem_every
 #print axioms Jlvm.Crypto.CurveOp.ofOp_op
+#print axioms Jlvm.Crypto.Sigma.sizeOf_lookup

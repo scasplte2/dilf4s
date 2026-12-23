@@ -260,13 +260,15 @@ def checkPublished : Run Bool := do
 
 /-! ### Rules the vectors do not pin -/
 
-/-- An outcome against the one a rule states. -/
-def states {ε α : Type} [BEq ε] [BEq α] (name : String) (got want : Except ε α) : Check :=
-  let same := match got, want with
+instance {ε α : Type} [BEq ε] [BEq α] : BEq (Except ε α) where
+  beq
     | .ok a, .ok b => a == b
     | .error a, .error b => a == b
     | .ok _, .error _ | .error _, .ok _ => false
-  ⟨name, if same then none else some .otherOutcome⟩
+
+/-- An outcome against the one a rule states. -/
+def states {α : Type} [BEq α] (name : String) (got want : α) : Check :=
+  ⟨name, if got == want then none else some .otherOutcome⟩
 
 /-- Rules of the specs that no row of the shared vectors tells from a likely mistake, each stated with its outcome. -/
 def checkRules : Run Bool := do
@@ -307,8 +309,8 @@ def checkRules : Run Bool := do
     states "trie-verify: a short key and a proof that is no array" (Trie.checkVerify (.fixed 1) zeros.val [] none bad)
       (.error (.invalidKey (.fixedLength 1 0))),
     -- canonical-encoding.md section 1: a map holds no null
-    states "a null leaf in a map's template" (.ok (fill bad template).value : Except Unit Value) (.ok (.map [])),
-    states "its weight" (.ok (fill bad template).weight : Except Unit Nat) (.ok 1),
+    states "a null leaf in a map's template" (fill bad template).value (.map []),
+    states "its weight" (fill bad template).weight 1,
     -- proofs-errors.cddl: a consistency proof between different sizes with no path, a perfect old tree's too
     states "sizes 1 to 2 with no path" (consistency zeros ones 1 2 []) (.error (.invalidProof .emptyPath)),
     states "sizes 3 to 4 with no path" (consistency zeros ones 3 4 []) (.error (.invalidProof .emptyPath)),
@@ -881,9 +883,36 @@ def secp256k1Rules : List Check :=
     states "secp256k1_verify: bytes, an integer, then text"
       (CurveOp.secp256k1Verify.run [Weighed.of (.bytes []), int, words]) (.error (kind .int))]
 
+def sigmaRules : List Check :=
+  let g : List UInt8 := 0x02 :: word 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798
+  let leaf (pk : List UInt8) := Weighed.of (Value.mapOf [("type", .text "dlog"), ("pk", .bytes pk)])
+  let tuple := Weighed.of
+    (Value.mapOf (("type", .text "dhtuple") :: ["g", "h", "u", "v"].map fun k => (k, Value.bytes g)))
+  let node (type : String) (children : List Weighed) := Weighed.map [("type", .of (.text type)), ("children", .arr children)]
+  let threshold (k : Int) (children : List Weighed) :=
+    Weighed.map [("k", .of (.int k)), ("type", .of (.text "threshold")), ("children", .arr children)]
+  -- one-child connectives around a node
+  let nested (n : Nat) (wrap : List Weighed → Weighed) (v : Weighed) := Nat.fold n (fun _ _ v => wrap [v]) v
+  let decodes (v : Weighed) := (Sigma.decode v).map fun _ => ()
+  let refused (reason : Sigma.PropositionReason) : Except Sigma.SigmaError Unit := .error (.invalidProposition reason)
+  -- section 3's heaviest proposition: 255 thresholds over 4096 chains of 61 around a `dhtuple`
+  let chain := nested 61 (threshold 1) tuple
+  let heaviest := threshold 1 ((List.range 255).map fun i => threshold 1 (List.replicate (if i < 16 then 17 else 16) chain))
+  -- 17 `or`s of 241 leaves, the 4097th of them no point
+  let ors := List.replicate 16 (node "or" (List.replicate 241 (leaf g))) ++
+    [node "or" (List.replicate 240 (leaf g) ++ [leaf []])]
+  [ states "the heaviest proposition" heaviest.weight 7900416,
+    states "it decodes" (decodes heaviest) (.ok ()),
+    states "a leaf one heavier" (decodes (leaf (List.replicate 7900402 0))) (refused (.weight 7900416)),
+    states "4097 leaves, the last no point" (decodes (node "and" ors)) (refused (.leaves 4096)),
+    states "64 deep" (decodes (nested 63 (node "and") (leaf g))) (.ok ()),
+    states "65 deep" (decodes (nested 64 (node "and") (leaf g))) (refused (.depth 64))]
+
 /-- Rules that no row of the shared vectors tells from a likely mistake, each stated with its outcome. -/
 def checkCurveRules : Run Bool := do
-  report "secp256k1 rules the vectors do not pin" 7 secp256k1Rules
+  let a ← report "secp256k1 rules the vectors do not pin" 7 secp256k1Rules
+  let b ← report "sigma rules the vectors do not pin" 6 sigmaRules
+  pure (a && b)
 
 /-! ### signing_v3.json -/
 
@@ -986,6 +1015,58 @@ def checkSigning (dir : String) : Run Bool := do
       pure (got, Json.toCanonical (← field r "result"))
   pure (a && b && c && d && e && f && g)
 
+/-! ### Sigma protocols: sigma_v1.json, sigma_dilf4s_v2.json and sigma_refusals_v3.json -/
+
+/-- `sigma-kind`: a proof, or what was done to it. -/
+inductive SigmaKind where
+  | valid | otherMessage | flippedResponse | flippedChallenge | trailingByte | truncated
+
+def SigmaKind.named : String → Option SigmaKind
+  | "valid" => some .valid
+  | "other-message" => some .otherMessage
+  | "flipped-response" => some .flippedResponse
+  | "flipped-challenge" => some .flippedChallenge
+  | "trailing-byte" => some .trailingByte
+  | "truncated" => some .truncated
+  | _ => none
+
+/-- Whether Ergo's verdict is ours: its verifier reads a proof of the wrong length, which is malformed here. -/
+def SigmaKind.agrees : SigmaKind → Bool
+  | .valid | .otherMessage | .flippedResponse | .flippedChallenge => true
+  | .trailingByte | .truncated => false
+
+def sigmaWire : Except Sigma.SigmaError Bool → Value
+  | .ok holds => .text (if holds then "accepted" else "rejected")
+  | .error e => Value.mapOf [("error", e.wire)]
+
+def checkSigma (dir : String) : Run Bool := do
+  let outcomes ← readFile s!"{dir}/sigma_refusals_v3.json"
+  let surface (r : Json) (k : String) : Read Value := do pure (Json.toValue (← field r k))
+  let bytesOf (r : Json) (k : String) : Read (List UInt8) := do
+    let .bytes b ← surface r k | throw .unreadableRow
+    pure b
+  let result (r : Json) : Read (Except Sigma.SigmaError Bool) := do
+    pure (Sigma.sigmaVerify (.of (← surface r "proposition")) (← bytesOf r "proof") (← bytesOf r "message"))
+  let mut ok := true
+  for (name, key) in [("sigma_v1.json", "ergoCases"), ("sigma_dilf4s_v2.json", "dilf4sCases")] do
+    let cases := ((rows (← readFile s!"{dir}/{name}") "cases").getD []).map fun r => (r, result r)
+    let wants := (rows outcomes key).getD []
+    ok := (← exactly key wants.length 120) && ok
+    ok := (← report name 120 <| (cases.zip wants).map fun ((r, got), want) =>
+      compare s!"{(text r "name").getD "?"} {(text r "kind").getD "?"}" do
+        pure (sigmaWire (← got), Json.toCanonical want)) && ok
+    let judged := cases.filter fun (r, _) => (((text r "kind").bind SigmaKind.named).map SigmaKind.agrees).getD true
+    ok := (← report s!"{name}, Ergo's verdicts" 80 <| judged.map fun (r, got) =>
+      compare s!"{(text r "name").getD "?"} {(text r "kind").getD "?"}" do
+        let .bool ergo := Json.toCanonical (← field r "ergo") | throw .unreadableRow
+        pure (sigmaWire (← got), sigmaWire (.ok ergo))) && ok
+  let refusals ← report "sigma_refusals_v3.json" 21 <| ((rows outcomes "cases").getD []).map fun r =>
+    compare ((text r "name").getD "(unnamed)") do
+      let proposition ← cbor (← bytes r "proposition")
+      pure (sigmaWire (Sigma.sigmaVerify (.of proposition) (← bytes r "proof") (← bytes r "message")),
+        Json.toCanonical (← field r "outcome"))
+  pure (ok && refusals)
+
 /-! ### jlvm_v6.json -/
 
 /-- An operation defined under Jlvm/Crypto. -/
@@ -1055,7 +1136,8 @@ def direct (c program : Json) : Read (Option (Operation × List Weighed)) := do
     | .data _ | .bound _ _ => none
   pure ((argumentList lookup args).map (op, ·))
 
-/-- The cases that use one of these operations inside a contract, whose arguments only an evaluator can give. -/
+/-- The cases that use one of these operations inside a contract or a `let`, whose arguments only an evaluator can
+give. The last two are among `sigmaRules`. -/
 def insideContracts : List String := [
   "contract multisig_wallet: 2 of 3 owners sign",
   "contract multisig_wallet: one owner twice is rejected",
@@ -1067,11 +1149,21 @@ def insideContracts : List String := [
   "contract merkle_airdrop: another amount is rejected",
   "contract sealed_bid_auction: reveal a committed bid",
   "contract sealed_bid_auction: a bid that does not match is rejected",
+  "contract crowdfunding: the project claims a funded campaign",
+  "contract crowdfunding: a backer cannot claim",
+  "contract crowdfunding: a backer refunds a missed goal",
   "contract oracle_pool: update to the median",
   "contract oracle_pool: one datapoint per oracle",
   "contract oracle_pool: datapoints signed for another pool are invalid",
+  "contract stealth_address: the receiver spends",
+  "contract stealth_address: the proof does not spend another transaction",
+  "contract auction_house: a first bid at the reserve",
+  "contract auction_house: a late bid extends the end",
+  "contract auction_house: settle with no bids returns the item",
   "contract threshold_treasury: 2 of 3 sign",
-  "contract threshold_treasury: no replay at the next nonce"]
+  "contract threshold_treasury: no replay at the next nonce",
+  "dilf4s sigma_verify: 4097 leaves, 17 ors of 241: refused at the 4097th leaf",
+  "dilf4s sigma_verify: heavier than the heaviest valid proposition: refused before it is decoded"]
 
 /-- A case that runs out of gas before the operation is applied: the limit it runs at, its own or the file's, and what
 it records. -/
@@ -1085,6 +1177,7 @@ structure Exhausted where
 /-- Each such case with its limit, all of which was available and is used. -/
 def outOfGas : List Exhausted := [
   ("metakit gas oog: poseidon size pre-charge at 400", 32122),
+  ("metakit gas oog: sigma_verify threshold below its base at 44999", 283473),
   ("dilf4s proof weight: merkle_verify, 508400 padded digests, at the default limit: out of gas", 16777216)
   ].map fun (name, limit) => ⟨name, limit, limit, limit⟩
 
@@ -1124,7 +1217,8 @@ def operationCounts : List (Operation × Nat) := [
   (.hash (.digest .blake2b256), 29), (.hash .poseidon, 38), (.hash .pmtVerify, 55), (.hash .merkleVerify, 34),
   (.hash .merkleConsistencyVerify, 29), (.hash .trieVerify, 69), (.hash .triePrefixVerify, 32),
   (.hash .trieRangeVerify, 36),
-  (.curve .secp256k1Verify, 29), (.curve .bip340Verify, 30), (.curve .ecrecover, 27)]
+  (.curve .secp256k1Verify, 29), (.curve .bip340Verify, 30), (.curve .ecrecover, 27), (.curve .schnorrVerify, 36),
+  (.curve .sigmaVerify, 76)]
 
 def checkJlvm (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/jlvm_v6.json"
@@ -1150,17 +1244,17 @@ def checkJlvm (dir : String) : Run Bool := do
     | .value b => pure (result op args, wanted "value" (.bytes b))
     | .refused e => pure (result op args, wanted "error" e)
     | .outOfGas _ _ _ => throw .otherOutcome
-  let a ← report "jlvm_v6.json operations" 495 (checks ++ unread)
+  let a ← report "jlvm_v6.json operations" 607 (checks ++ unread)
   let values := (run.filter fun (_, _, _, o) => match o with
     | .value _ => true
     | .refused _ | .outOfGas _ _ _ => false).length
   IO.println s!"  {values} values, {run.length - values} refusals; by operation:"
-  let mut ok ← exactly "values" values 85
+  let mut ok ← exactly "values" values 99
   for (op, want) in operationCounts do
     let got := (run.filter fun (_, o, _, _) => o = op).length
     IO.println s!"    {op.op.wire} {got}"
     ok := (← exactly op.op.wire got want) && ok
-  let b ← exactly "cases that name one of these operations" named.length 512
+  let b ← exactly "cases that name one of these operations" named.length 635
   let c ← exactNames "inside contracts, not run" inside insideContracts
   let d ← exactNames "out of gas, not run" exhausted outOfGas
   pure (a && ok && b && c && d)
@@ -1169,7 +1263,7 @@ def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
   let start ← IO.monoMsNow
   let results ← [checkPublished, checkRules, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir,
-    checkRefusals dir, checkBip340, checkCurveRules, checkSigning dir, checkJlvm dir].mapM fun check => do
+    checkRefusals dir, checkBip340, checkCurveRules, checkSigning dir, checkSigma dir, checkJlvm dir].mapM fun check => do
       let ok ← match ← check.run with
         | .ok ok => pure ok
         | .error e => IO.println s!"  FAIL {e.render}"; pure false
