@@ -1,9 +1,9 @@
 # formal: a Lean 4 model of a JLVM slice
 
 A Lean 4 executable model of the JLVM (docs/specs/jlvm.md): the semantics and proofs in Lean, with the model as an oracle
-for the production implementations. It covers every operation that needs no cryptography (69 of the 94), proves five
-theorems about them, and runs the pinned vectors through it. Lean core only (no Batteries, no Mathlib), toolchain
-pinned in `lean-toolchain`.
+for the production implementations. Its evaluator covers every operation that needs no cryptography (69 of the 94), with
+five theorems about it; beside it, `Jlvm/Crypto` defines 11 of the 25 that hash or verify. The pinned vectors run through
+both. Lean core only (no Batteries, no Mathlib), toolchain pinned in `lean-toolchain`.
 
 ```
 lake build                              # builds the model and checks every proof
@@ -32,8 +32,9 @@ The evaluator does not call the operations of `Jlvm/Crypto` yet, so their gas is
 the specs put on an implementation's work do not apply to it, since it never runs on a node: it lists a trie before it
 compares a claim, walks a trie by recursion, and writes an encoding before it measures it.
 
-Not modelled: the 25 operations that hash or verify, the text of a rendered program (its depth is), program identity (a
-hash), the checks of host binding names (section 7, step 2), inputs given as values, and an error's typed reason.
+Not modelled by the evaluator: the 25 operations that hash or verify, the text of a rendered program (its depth is),
+program identity (a hash), the checks of host binding names (section 7, step 2), inputs given as values, and an error's
+typed reason. `Jlvm/Crypto` does not define the 14 of those operations that verify signatures or compute on curves.
 
 One order of work is not modelled either, though its outcome and gas are exact: a text's exponents are charged together
 once it is parsed, where section 7 charges each before its literal is converted. (A rational in canonical CBOR is charged
@@ -116,8 +117,8 @@ sharing at all. The definitions are the specification; the production implementa
 **`jlvm_v6.json`**, every case in scope, run as every harness runs it: each binding's text first, the first refusal
 the outcome with no gas, then one evaluation of the program and the data as given (`evaluateInputs`):
 - the outcome: the result's canonical CBOR, or the error's kind and `op` and an `Arity`'s expected and actual counts
-  (a typed reason is not modelled), the row's kind, `op` and counts read into the model's closed types, so an unknown kind or site is a failure; an `OutOfGas`'s
-  `available`;
+  (a typed reason is not modelled), the row's kind, `op` and counts read into the model's closed types, so an unknown
+  kind or site is a failure; an `OutOfGas`'s `available`;
 - the gas used and every warning’s kind, preview text and full UTF-8 length, in order.
 
 The gas an `OutOfGas` would have needed is not compared: it is informative (jlvm.md section 3), so the schema has no
@@ -131,14 +132,15 @@ canonical form and read back.
 
 A case is in scope when the program it runs, its canonical CBOR where the row gives that, calls only the operations
 modelled, aliases included. Every place an expression stands is looked at, the fields of an `object` included, and no
-literal, default or result key. The test reads the program, never its expected outcome. An
-`object` or a `var` refused for its shape calls nothing. A program that is not JSON, or not CBOR, is in scope, since its outcome is its reader's alone.
+literal, default or result key. The test reads the program, never its expected outcome. An `object` or a `var` refused
+for its shape calls nothing. A program that is not JSON, or not CBOR, is in scope, since its outcome is its reader's
+alone.
 
 Current shared-corpus checks:
 - encoding: all 138 JSON rows, the 71 accepted encodings decoded back and all 87 CBOR refusals pass;
 - `jlvm_v6.json`: 3615 cases, 2675 in scope and 940 excluded for an operation that hashes or verifies. Of those in
-  scope, 1051 expect a value and 1624 an error, 784 of them `Arity` and 35 `OutOfGas`; 22 give an input as canonical CBOR and 25 have
-  `built` bindings. All 2675 pass;
+  scope, 1051 expect a value and 1624 an error, 784 of them `Arity` and 35 `OutOfGas`; 22 give an input as canonical
+  CBOR and 25 have `built` bindings. All 2675 pass;
 - its 37 `decodings` and 4 `aliases` pass, and all 3538 programs that read from text read back from their canonical form.
 
 The run takes 10 to 15 seconds and 300 MB.
