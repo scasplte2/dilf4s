@@ -889,9 +889,125 @@ theorem encode_injective {v w : Value} (hv : WF v) (hw : WF w) (dv : v.depth ≤
 theorem decode_injective {a b : List UInt8} {v : Value} (ha : decode a = .ok v) (hb : decode b = .ok v) : a = b :=
   (encode_decode ha).1.symm.trans (encode_decode hb).1
 
+/-! ### A decoder that pays -/
+
+/-- A decoder's step that does the same in every monad: it makes some payments, then gives one answer. -/
+def Pays {α : Type} (f : ∀ (m : Type → Type) [Monad m], (Nat → m Unit) → Decoder m α) : Prop :=
+  ∃ (us : List Nat) (x : Except Error α), ∀ (m : Type → Type) [Monad m] [LawfulMonad m] (pay : Nat → m Unit),
+    f m pay = (do payAll pay us; liftM x)
+
+theorem Pays.of_eq {α : Type} {f g : ∀ (m : Type → Type) [Monad m], (Nat → m Unit) → Decoder m α}
+    (h : ∀ (m : Type → Type) [Monad m] (pay : Nat → m Unit), f m pay = g m pay) (hg : Pays g) : Pays f := by
+  obtain ⟨us, x, hx⟩ := hg
+  exact ⟨us, x, fun m _ _ pay => (h m pay).trans (hx m pay)⟩
+
+theorem Pays.lift {α : Type} (x : Except Error α) : Pays (fun _ _ _ => liftM x) :=
+  ⟨[], x, fun m _ _ pay => by rw [payAll_nil, pure_bind]⟩
+
+theorem Pays.pure {α : Type} (a : α) : Pays (fun _ _ _ => Pure.pure a) := Pays.lift (.ok a)
+
+theorem Pays.throw {α : Type} (e : Error) : Pays (α := α) (fun _ _ _ => MonadExcept.throw e) :=
+  Pays.lift (.error e)
+
+theorem Pays.pay (u : Nat) : Pays (fun _ _ pay => liftM (pay u)) :=
+  ⟨[u], .ok (), fun m _ _ pay => by simp [payAll, lift_ok]⟩
+
+theorem Pays.bind {α β : Type} {f : ∀ (m : Type → Type) [Monad m], (Nat → m Unit) → Decoder m α}
+    {g : ∀ (m : Type → Type) [Monad m], (Nat → m Unit) → α → Decoder m β} (hf : Pays f)
+    (hg : ∀ a, Pays (fun m _ pay => g m pay a)) : Pays (fun m _ pay => f m pay >>= g m pay) := by
+  obtain ⟨us, x, hx⟩ := hf
+  cases x with
+  | ok a =>
+    obtain ⟨vs, y, hy⟩ := hg a
+    refine ⟨us ++ vs, y, fun m _ _ pay => ?_⟩
+    simp only [hx, lift_ok, bind_assoc, pure_bind, hy, payAll_append]
+  | error e =>
+    refine ⟨us, .error e, fun m _ _ pay => ?_⟩
+    simp only [hx, bind_assoc]
+    congr 1
+    funext _
+    show ExceptT.bind (ExceptT.mk (Pure.pure (Except.error e))) _ = _
+    simp [ExceptT.bind, ExceptT.mk, ExceptT.bindCont]
+    rfl
+
+theorem Pays.ite {α : Type} {c : Prop} [Decidable c]
+    {f g : ∀ (m : Type → Type) [Monad m], (Nat → m Unit) → Decoder m α} (hf : c → Pays f) (hg : ¬ c → Pays g) :
+    Pays (fun m _ pay => if c then f m pay else g m pay) := by
+  by_cases h : c
+  · simpa only [h, ite_true] using hf h
+  · simpa only [h, ite_false] using hg h
+
+theorem Pays.dite {α : Type} {c : Prop} [Decidable c]
+    {f : c → ∀ (m : Type → Type) [Monad m], (Nat → m Unit) → Decoder m α}
+    {g : ¬ c → ∀ (m : Type → Type) [Monad m], (Nat → m Unit) → Decoder m α} (hf : ∀ h, Pays (f h))
+    (hg : ∀ h, Pays (g h)) : Pays (fun m _ pay => if h : c then f h m pay else g h m pay) := by
+  by_cases h : c
+  · simpa only [h, dite_true] using hf h
+  · simpa only [h, dite_false] using hg h
+
+/-- A refusal, and what follows it otherwise. -/
+theorem Pays.unless {α : Type} {c : Prop} [Decidable c] {e : Error}
+    {f : ∀ (m : Type → Type) [Monad m], (Nat → m Unit) → Decoder m α} (hf : Pays f) :
+    Pays (fun m _ pay => if c then (do let _ ← (MonadExcept.throw e : Decoder m PUnit); f m pay) else f m pay) :=
+  .ite (fun _ => .bind (.throw _) fun _ => hf) fun _ => hf
+
+theorem readTagged_pays (tag : Nat) (bs : List UInt8) : Pays (fun _ _ pay => readTagged pay tag bs) := by
+  refine Pays.of_eq (fun m _ pay => readTagged.eq_1 pay tag bs) ?_
+  refine .ite (fun _ => ?_) fun _ => .ite (fun _ => ?_) fun _ => .throw _
+  · exact .bind (.lift _) fun ⟨_, _, _⟩ => .pure _
+  · refine .bind (.lift _) fun ⟨_, _, _⟩ => .unless ?_
+    refine .bind (.lift _) fun ⟨_, _, _⟩ => .bind (.lift _) fun ⟨_, _, _⟩ => .unless ?_
+    exact .bind (.pay _) fun _ => .dite (fun _ => .pure _) fun _ => .throw _
+
+mutual
+theorem item_pays (d : Nat) (bs : List UInt8) : Pays (fun _ _ pay => item pay d bs) := by
+  refine Pays.of_eq (fun m _ pay => item.eq_1 pay d bs) ?_
+  refine .bind (.lift _) fun ⟨major, arg, rest⟩ => ?_
+  refine .ite (fun _ => .pure _) fun _ => .ite (fun _ => .pure _) fun _ => .ite (fun _ => ?_) fun _ =>
+    .ite (fun _ => ?_) fun _ => .ite (fun _ => ?_) fun _ => .ite (fun _ => ?_) fun _ =>
+    .ite (fun _ => readTagged_pays _ _) fun _ => .ite (fun _ => .pure _) fun _ => .ite (fun _ => .pure _) fun _ =>
+    .ite (fun _ => .pure _) fun _ => .throw _
+  · exact .bind (.lift _) fun ⟨_, _⟩ => .pure _
+  · exact .bind (.lift _) fun ⟨_, _⟩ => .pure _
+  · exact .ite (fun _ => .throw _) fun _ => .ite (fun _ => .throw _) fun _ => items_pays (d + 1) _ _ _
+  · exact .ite (fun _ => .throw _) fun _ => .ite (fun _ => .throw _) fun _ => entries_pays (d + 1) _ _ _ _
+termination_by (maxDepth + 1 - d, 0, 0)
+theorem items_pays (d n : Nat) (bs : List UInt8) (acc : List Value) : Pays (fun _ _ pay => items pay d n bs acc) := by
+  cases n with
+  | zero => exact Pays.of_eq (fun m _ pay => items.eq_1 pay d bs acc) (.pure _)
+  | succ n =>
+    exact Pays.of_eq (fun m _ pay => items.eq_2 pay d bs acc n)
+      (.bind (item_pays d bs) fun ⟨_, _⟩ => items_pays d n _ _)
+termination_by (maxDepth + 1 - d, 1, n)
+theorem entries_pays (d n : Nat) (bs : List UInt8) (last : Option String) (acc : List (String × Value)) :
+    Pays (fun _ _ pay => entries pay d n bs last acc) := by
+  cases n with
+  | zero => exact Pays.of_eq (fun m _ pay => entries.eq_1 pay d bs last acc) (.pure _)
+  | succ n =>
+    refine Pays.of_eq (fun m _ pay => entries.eq_2 pay d bs last acc n) (.bind (item_pays d bs) fun ⟨k, _⟩ => ?_)
+    cases k with
+    | text key =>
+      exact .unless (.bind (item_pays d _) fun ⟨_, _⟩ => .unless (entries_pays d n _ _ _))
+    | null | bool _ | num _ | bytes _ | arr _ | map _ => exact .throw _
+termination_by (maxDepth + 1 - d, 1, n)
+end
+
+/-- What a decoder that pays answers is what `decode` answers, after payments that depend on the bytes alone. -/
+theorem decodePaying_eq (bs : List UInt8) : ∃ us : List Nat, ∀ (m : Type → Type) [Monad m] [LawfulMonad m]
+    (pay : Nat → m Unit), decodePaying pay bs = (do payAll pay us; liftM (decode bs)) := by
+  have h : Pays (fun _ _ pay => decodePaying pay bs) :=
+    .bind (item_pays 0 bs) fun ⟨_, _⟩ => .ite (fun _ => .pure _) fun _ => .throw _
+  obtain ⟨us, x, h⟩ := h
+  have h1 := h Id free
+  rw [payAll_free, pure_bind] at h1
+  have h2 : decode bs = x := h1
+  exact ⟨us, fun m _ _ pay => by rw [h2]; exact h m pay⟩
+
 end Jlvm.Cbor
 
 #print axioms Jlvm.Cbor.decode_encode
 #print axioms Jlvm.Cbor.encode_decode
 #print axioms Jlvm.Cbor.encode_injective
 #print axioms Jlvm.Cbor.decode_injective
+#print axioms Jlvm.Cbor.decodePaying_encode
+#print axioms Jlvm.Cbor.decodePaying_eq

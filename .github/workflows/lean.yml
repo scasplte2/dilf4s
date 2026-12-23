@@ -50,6 +50,8 @@ jobs:
           grep -oE "'[^']+' (depends on axioms: \[[^]]*\]|does not depend on any axioms)" "$RUNNER_TEMP/build.log" |
             LC_ALL=C sort > "$RUNNER_TEMP/axioms.txt"
           diff - "$RUNNER_TEMP/axioms.txt" <<'EOF'
+          'Jlvm.Cbor.decodePaying_encode' depends on axioms: [propext, Classical.choice, Quot.sound]
+          'Jlvm.Cbor.decodePaying_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Cbor.decode_encode' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Cbor.decode_injective' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Cbor.encode_decode' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -60,6 +62,7 @@ jobs:
           'Jlvm.Crypto.commit_bytes_ne' depends on axioms: [propext, Quot.sound]
           'Jlvm.Crypto.length_beBytes' depends on axioms: [propext]
           'Jlvm.cryptoOp_form' does not depend on any axioms
+          'Jlvm.decodeCharged_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.encoded_length' depends on axioms: [propext, Quot.sound]
           'Jlvm.eq_size_le' depends on axioms: [propext, Quot.sound]
           'Jlvm.gas_within_limit' depends on axioms: [propext, Classical.choice, Quot.sound]

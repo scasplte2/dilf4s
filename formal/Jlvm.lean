@@ -9,3 +9,4 @@ import Jlvm.Eval
 import Jlvm.Statement
 import Jlvm.Theorems
 import Jlvm.CborTheorems
+import Jlvm.InputTheorems
