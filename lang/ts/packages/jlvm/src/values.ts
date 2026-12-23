@@ -6,6 +6,7 @@ import { ArrayValue, BoolValue, BytesValue, cbor, equals, IntValue, models, Null
 import { compareCodePoints } from "@kd5ujc/dilf4s-core/internal";
 
 import { canonicalLimit, expectedKind, KINDS, limit, operation, typeError, type Construct, type JlvmError } from "./error.js";
+import { UNPAID, type Searches, type Unpaid } from "./gas.js";
 import type { JlvmOp } from "./op.js";
 import { RadixIndex, radixKey, type RadixKey } from "./radix.js";
 
@@ -198,10 +199,15 @@ function index(seg: string): number | undefined {
   return Number(seg);
 }
 
-/** The value at `path`: an object segment is a key; an array segment is a decimal index without leading zeros. Anything absent is null. */
-export function at(v: Value, path: readonly string[]): Value {
+/**
+ * The value at `path`: an object segment is a key; an array segment is a decimal index without leading zeros. Anything
+ * absent is null. Each map is paid for before it is searched, and a search that cannot be paid for ends the walk,
+ * {@link UNPAID}.
+ */
+export function walk(v: Value, path: readonly string[], searches: Searches): Value | Unpaid {
   let here = v;
   for (const seg of path) {
+    if (!searches.pay(here, seg)) return UNPAID;
     let next: Value | undefined;
     if (here.kind === "map") next = here.get(seg);
     else if (here.kind === "array") {
@@ -312,6 +318,9 @@ export function renderedBits(v: Value): number {
 
 /** A path segment's count: 1, plus one per {@link KEY_BLOCK} of its UTF-16 length. */
 export const segmentCount = (s: string): number => Math.floor(s.length / KEY_BLOCK) + 1;
+
+/** A written path's segments, each counted as {@link segmentCount}. */
+export const pathCount = (p: readonly string[]): number => p.reduce((n, s) => n + segmentCount(s), 0);
 
 /** A computed path's segment: text as {@link segmentCount}, anything else (an index) as one. */
 export const pathSegments = (v: Value): number => (v.kind === "text" ? segmentCount(v.value) : 1);

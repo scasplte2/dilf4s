@@ -26,7 +26,9 @@ use crate::node::{self, Checked, Iteration, Logical, NameId, Names, Node, Segmen
 use crate::op::Op;
 use crate::ops::{self, Joining};
 use crate::ratio::Ratio;
-use crate::values::{self, ComputedPath, Probe, Segment, path_segments, segment_count, truthy, walk, written};
+use crate::values::{
+    self, ComputedPath, Probe, Searches, Segment, Unpaid, path_segments, segment_count, truthy, walk, written,
+};
 
 /// Lint findings recorded during evaluation, `jlvm-errors.cddl`'s generated `jlvm-warning`. They never change a result
 /// or its gas. A path is the caller's, so it is held as a preview (docs/specs/conformance.md section 8): two long paths
@@ -140,20 +142,27 @@ impl Scope {
 /// A plain data path (`Scope.resolve`): `""` is the innermost element, or the data outside callbacks. Otherwise the
 /// path is read from the innermost frame binding its first key, else from the data; it is ambiguous when an outer frame
 /// or the data also binds that key.
+///
+/// Each map searched is paid for in `searches` before it is searched: the data for the first key, wherever that is
+/// found, since a frame binding it is checked against the data; then each map the walk goes on through. The frames' own
+/// searches are paid for with the access ([`Machine::frame_cost`]). A search that cannot be paid for ends the read,
+/// [`Unpaid`].
 fn resolve<'s, 'p>(
     data: &'s Value,
     scope: &'s Scope,
     path: impl IntoIterator<Item = Segment<'p>>,
-) -> (&'s Value, bool) {
+    searches: &mut Searches,
+) -> Result<(&'s Value, bool), Unpaid> {
     let mut path = path.into_iter();
     let Some(first) = path.next() else {
-        return (scope.element(data), false);
+        return Ok((scope.element(data), false));
     };
+    searches.pay(data, first)?;
     let digits = core::cell::OnceCell::new();
     let first = Probe::new(first, &digits);
     match scope.binding(data, &first) {
-        Some((inner, ambiguous)) => (walk(Some(inner), path), ambiguous),
-        None => (walk(first.step(data), path), false),
+        Some((inner, ambiguous)) => walk(Some(inner), path, searches).map(|v| (v, ambiguous)),
+        None => walk(first.step(data), path, searches).map(|v| (v, false)),
     }
 }
 
@@ -408,17 +417,8 @@ impl<'a> Machine<'a> {
                 },
                 Step::Fail(e) => return Err(e),
                 Step::Charge(g, then) => {
-                    let total = self.meter.used.plus(g);
-                    if total <= self.meter.limit {
-                        self.meter.used = total;
-                        self.after(then)
-                    } else {
-                        self.meter.used = self.meter.limit;
-                        return Err(JlvmError::OutOfGas {
-                            required: total.value(),
-                            available: self.meter.limit.value(),
-                        });
-                    }
+                    self.pay(g)?;
+                    self.after(then)
                 }
                 Step::Eval(n, s, k) => {
                     if !matches!(k, Kont::Return) {
@@ -437,6 +437,38 @@ impl<'a> Machine<'a> {
     /// The gas left: what a charge can still be paid from.
     fn left(&self) -> Gas {
         Gas::new(self.meter.limit.value().saturating_sub(self.meter.used.value()))
+    }
+
+    /// Takes `g` from the gas left, or refuses it, leaving none.
+    fn pay(&mut self, g: Gas) -> Result<(), JlvmError> {
+        let total = self.meter.used.plus(g);
+        if total <= self.meter.limit {
+            self.meter.used = total;
+            Ok(())
+        } else {
+            Err(self.exhausted(total))
+        }
+    }
+
+    /// What `searches` read, once they are paid for (`Step.Metered`): work whose cost is known only as it goes, which
+    /// stops before the first search the gas left cannot pay for, so nothing unpaid is searched. Unpaid work is refused
+    /// for what it needed so far, and has no value to go on with.
+    fn metered<T>(&mut self, searches: &Searches, read: Result<T, Unpaid>) -> Result<T, JlvmError> {
+        match read {
+            Ok(v) => self.pay(searches.spent()).map(|()| v),
+            Err(Unpaid { needed }) => Err(self.exhausted(self.meter.used.plus(needed))),
+        }
+    }
+
+    /// The refusal of a run that needed `total`, more than its limit: the whole limit is used.
+    fn exhausted(&mut self, total: Gas) -> JlvmError {
+        self.meter.used = self.meter.limit;
+        JlvmError::OutOfGas { required: total.value(), available: self.meter.limit.value() }
+    }
+
+    /// The searches a path may pay for with the gas left, at `get`'s rates.
+    fn searches(&self) -> Searches {
+        Searches::new(self.schedule.cost(Op::Get).search, self.left())
     }
 
     fn base(&self, op: Op) -> Gas {
@@ -555,7 +587,21 @@ impl<'a> Machine<'a> {
             Then::Cat { vs } => result(ops::apply(Op::Cat, vs)),
             Then::LookupRun { op, vs, scope } => {
                 let data = self.data;
-                result(lookups(op, &vs, |key| *resolve(data, &scope, key_path(key)).0 == Value::Null))
+                let asked = match requested(op, &vs) {
+                    Ok(asked) => asked,
+                    Err(e) => return Step::Fail(e),
+                };
+                let mut searches = self.searches();
+                let per_segment = self.schedule.per_path_segment;
+                let gone = absent(asked.keys(), |key| {
+                    // the key's segments, then the maps it is looked up in
+                    searches.pay_segments(per_segment, key_path(key))?;
+                    resolve(data, &scope, key_path(key), &mut searches).map(|(v, _)| *v == Value::Null)
+                });
+                match self.metered(&searches, gone) {
+                    Ok(gone) => result(asked.result(&gone)),
+                    Err(e) => Step::Fail(e),
+                }
             }
             Then::CryptoRun { op, vs } => result(crypto::apply(self.backend, op, &vs)),
         }
@@ -763,15 +809,22 @@ impl<'a> Machine<'a> {
         Step::Charge(g, Then::Lookup { path, default, scope })
     }
 
-    /// Reads a path already paid for (`Machine.scala:260-272`); a `$name` by its number, if the program binds the name.
-    fn lookup(&self, r: &VarRef, id: Option<NameId>, default: Option<&'a Value>, scope: &Scope) -> Step<'a> {
+    /// Reads a path whose access, segments and frames are paid for (`Machine.scala` `lookup`), paying for each map it
+    /// searches as it goes; a `$name` by its number, if the program binds the name.
+    fn lookup(&mut self, r: &VarRef, id: Option<NameId>, default: Option<&'a Value>, scope: &Scope) -> Step<'a> {
         match r {
             VarRef::Data(path) => {
-                let (v, ambiguous) = resolve(self.data, scope, written(path));
-                noted(or_default(v, default), ambiguous.then(|| r.render()))
+                let mut searches = self.searches();
+                let read = resolve(self.data, scope, written(path), &mut searches);
+                noted(self.metered(&searches, read), default, || r.render())
             }
             VarRef::Bound(name, path) => match self.binding(id, name) {
-                Some(v) => Step::Done(or_default(walk(Some(v), written(path)), default)),
+                Some(v) => {
+                    let mut searches = self.searches();
+                    // a read that reached its value is one the gas left pays for
+                    let read = walk(Some(v), written(path), &mut searches).map(|v| or_default(v, default));
+                    result(self.metered(&searches, read))
+                }
                 None => match default {
                     Some(d) => Step::Done(d.clone()),
                     None => Step::Fail(JlvmError::malformed(MalformedReason::UnboundBinding(Preview::of(name)))),
@@ -780,14 +833,15 @@ impl<'a> Machine<'a> {
         }
     }
 
-    /// Reads a computed array path already paid for (`Machine.scala` `readData`): every value must be a segment, the
+    /// Reads a computed array path, paid for as [`Machine::lookup`]'s is (`Machine.scala` `readComputed`): every value must be a segment, the
     /// first that is not refused before anything is looked up.
-    fn read_segments(&self, segments: &Array, default: Option<&'a Value>, scope: &Scope) -> Step<'a> {
+    fn read_segments(&mut self, segments: &Array, default: Option<&'a Value>, scope: &Scope) -> Step<'a> {
         match ComputedPath::checked(segments.items()) {
-            Ok(path) => match resolve(self.data, scope, path.segments()) {
-                (v, false) => Step::Done(or_default(v, default)),
-                (v, true) => noted(or_default(v, default), Some(path.rendered())),
-            },
+            Ok(path) => {
+                let mut searches = self.searches();
+                let read = resolve(self.data, scope, path.segments(), &mut searches);
+                noted(self.metered(&searches, read), default, || path.rendered())
+            }
             Err(e) => Step::Fail(e),
         }
     }
@@ -1111,12 +1165,17 @@ fn or_default(v: &Value, default: Option<&Value>) -> Value {
     if *v == Value::Null { default.cloned().unwrap_or(Value::Null) } else { v.clone() }
 }
 
-/// A plain path's value, noting the path (as `var` writes it) when a frame and the data, or two frames, bind its first
-/// key.
-fn noted<'a>(value: Value, ambiguous: Option<String>) -> Step<'a> {
-    match ambiguous {
-        Some(path) => Step::Note(Warning::AmbiguousPath { path: Preview::of(&path) }, value),
-        None => Step::Done(value),
+/// A plain path's value once it is paid for, or its default, noting the path (as `var` writes it) when a frame and the
+/// data, or two frames, bind its first key: only then is `path` rendered.
+fn noted<'a>(
+    read: Result<(&Value, bool), JlvmError>,
+    default: Option<&Value>,
+    path: impl FnOnce() -> String,
+) -> Step<'a> {
+    match read {
+        Ok((v, true)) => Step::Note(Warning::AmbiguousPath { path: Preview::of(&path()) }, or_default(v, default)),
+        Ok((v, false)) => Step::Done(or_default(v, default)),
+        Err(e) => Step::Fail(e),
     }
 }
 
@@ -1136,9 +1195,42 @@ fn lookup_paths(op: Op, args: &[Value]) -> &[Value] {
     }
 }
 
-/// `missing` and `missing_some`: which data paths are absent, as `absent` says of each key.
-fn lookups(op: Op, args: &[Value], absent: impl Fn(&str) -> bool) -> Result<Value, JlvmError> {
-    // every key's kind before any is read, and the keys shared, not copied
+/// A lookup whose arguments are checked: the keys it looks up, shared, not copied, and what it returns given those that
+/// are absent.
+enum Request<'v> {
+    Missing {
+        keys: Vec<&'v Text>,
+    },
+    /// Empty when at least `minimum` keys are present, else the missing keys.
+    MissingSome {
+        minimum: dilf4s_core::BigInt,
+        keys: Vec<&'v Text>,
+    },
+}
+
+impl<'v> Request<'v> {
+    fn keys(&self) -> &[&'v Text] {
+        match self {
+            Self::Missing { keys } | Self::MissingSome { keys, .. } => keys,
+        }
+    }
+
+    fn result(&self, gone: &[&Text]) -> Result<Value, JlvmError> {
+        let (op, enough) = match self {
+            Self::Missing { .. } => (Op::Missing, false),
+            Self::MissingSome { minimum, keys } => {
+                let present = len_u64(keys.len()).saturating_sub(len_u64(gone.len()));
+                (Op::MissingSome, dilf4s_core::BigInt::from(present) >= *minimum)
+            }
+        };
+        let out = if enough { Vec::new() } else { gone.iter().map(|k| Value::Text((*k).clone())).collect() };
+        values::array(op, out)
+    }
+}
+
+/// The lookup `op` asks for: its arguments checked before any path is read, `missing_some`'s minimum before its keys, and
+/// those in order.
+fn requested(op: Op, args: &[Value]) -> Result<Request<'_>, JlvmError> {
     fn keys(op: Op, ks: &[Value]) -> Result<Vec<&Text>, JlvmError> {
         let list = match ks {
             [Value::Array(inner)] => inner.items(),
@@ -1151,28 +1243,192 @@ fn lookups(op: Op, args: &[Value], absent: impl Fn(&str) -> bool) -> Result<Valu
             })
             .collect()
     }
-    let missing = |ks: Vec<&Text>| -> Vec<Value> {
-        ks.into_iter().filter(|k| absent(k.as_str())).map(|k| Value::Text(k.clone())).collect()
-    };
     match op {
-        Op::Missing => values::array(op, missing(keys(op, args)?)),
+        Op::Missing => Ok(Request::Missing { keys: keys(op, args)? }),
         Op::MissingSome => match args {
             [min, ks @ Value::Array(_)] => {
-                let n = values::integer(op, min)?.clone();
-                let all = keys(op, core::slice::from_ref(ks))?;
-                let total = len_u64(all.len());
-                let gone = missing(all);
-                let present = total.saturating_sub(len_u64(gone.len()));
-                if dilf4s_core::BigInt::from(present) >= n {
-                    values::array(op, Vec::new())
-                } else {
-                    values::array(op, gone)
-                }
+                let minimum = values::integer(op, min)?.clone();
+                Ok(Request::MissingSome { minimum, keys: keys(op, core::slice::from_ref(ks))? })
             }
             _ => Err(JlvmError::arity(op, ArgumentCount::Exactly(2), args.len())),
         },
         other => {
             Err(JlvmError::malformed(MalformedReason::UnsupportedOperation { op: other, form: OperationForm::Lookup }))
         }
+    }
+}
+
+/// The keys `is_absent` says are absent, in order; the first it could not pay to look up ends the lookup, and no later
+/// key is read.
+fn absent<'v>(
+    keys: &[&'v Text],
+    mut is_absent: impl FnMut(&str) -> Result<bool, Unpaid>,
+) -> Result<Vec<&'v Text>, Unpaid> {
+    keys.iter()
+        .filter_map(|k| match is_absent(k.as_str()) {
+            Ok(true) => Some(Ok(*k)),
+            Ok(false) => None,
+            Err(unpaid) => Some(Err(unpaid)),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::collections::BTreeMap;
+    use alloc::vec::Vec;
+    use core::cell::Cell;
+
+    use super::{Frame, Machine, Meter, Request, Scope, Step, Warning, absent, noted, requested, resolve, written};
+    use crate::ast::VarRef;
+    use crate::error::{JlvmError, Raise, Role, ValueKind};
+    use crate::gas::{Gas, GasSchedule};
+    use crate::op::Op;
+    use crate::values::{ComputedPath, Searches, Segment, Unpaid};
+    use dilf4s_core::value::Text;
+    use dilf4s_core::{Preview, Value};
+
+    const PER_SEGMENT: Gas = Gas::new(69);
+
+    fn keys(texts: &[&str]) -> Vec<Value> {
+        texts.iter().map(|t| Value::text(*t)).collect()
+    }
+
+    fn asked(vs: &[Value]) -> Vec<&Text> {
+        match requested(Op::Missing, vs) {
+            Ok(Request::Missing { keys }) => keys,
+            Ok(Request::MissingSome { .. }) | Err(_) => Vec::new(),
+        }
+    }
+
+    /// `key`'s segments, counting in `split` each one read.
+    fn counted<'k>(key: &'k str, split: &'k Cell<usize>) -> impl Iterator<Item = Segment<'k>> {
+        key.split('.').map(Segment::Text).inspect(|_| split.set(split.get().saturating_add(1)))
+    }
+
+    /// Three keys of one, two and four segments: the first charge the gas left cannot pay ends the lookup, so no later
+    /// key is read, and it has no result.
+    #[test]
+    fn a_lookup_reads_no_key_after_the_first_charge_the_gas_left_cannot_pay() {
+        let vs = keys(&["a", "b.c", "d.e.f.g"]);
+        let ks = asked(&vs);
+        assert_eq!(ks.len(), 3);
+        // the gas left, what the lookup needed, and how many keys and segments are read
+        for (left, needed, read, segments) in [
+            (68, 69, 1, 1),
+            (69, 3 * 69, 2, 3),
+            (3 * 69 - 1, 3 * 69, 2, 3),
+            (3 * 69, 7 * 69, 3, 7),
+            (7 * 69 - 1, 7 * 69, 3, 7),
+        ] {
+            let (visited, split) = (Cell::new(0usize), Cell::new(0usize));
+            let mut searches = Searches::new(None, Gas::new(left));
+            let gone = absent(&ks, |key| {
+                visited.set(visited.get().saturating_add(1));
+                searches.pay_segments(PER_SEGMENT, counted(key, &split)).map(|()| true)
+            });
+            assert_eq!(gone, Err(Unpaid { needed: Gas::new(needed) }), "{left} gas left");
+            assert_eq!((visited.get(), split.get()), (read, segments), "keys and segments read with {left} gas left");
+        }
+        let mut searches = Searches::new(None, Gas::new(7 * 69));
+        let gone = absent(&ks, |key| searches.pay_segments(PER_SEGMENT, counted(key, &Cell::new(0))).map(|()| true));
+        assert_eq!(gone, Ok(ks));
+        assert_eq!(searches.spent(), Gas::new(7 * 69));
+    }
+
+    /// Once unpaid, a meter reads no segment of another path and keeps what it needed.
+    #[test]
+    fn an_exhausted_meter_counts_no_segment() {
+        let split = Cell::new(0usize);
+        let mut searches = Searches::new(None, Gas::new(68));
+        let unpaid = Err(Unpaid { needed: PER_SEGMENT });
+        assert_eq!(searches.pay_segments(PER_SEGMENT, counted("a", &split)), unpaid);
+        assert_eq!(searches.pay_segments(PER_SEGMENT, counted("b.c.d", &split)), unpaid);
+        assert_eq!(split.get(), 1);
+    }
+
+    /// A real lookup of a path that the element and the data both bind, so it is ambiguous, paying for its searches as
+    /// it goes: its path is rendered once when the gas left pays for them all, and never when that runs out at the last
+    /// map searched. Both reads, of a written path and of a computed array's, end so.
+    #[test]
+    fn an_ambiguous_lookup_out_of_gas_at_its_last_map_renders_no_path() {
+        let backend = crate::Native::new().unwrap();
+        let program = crate::node::compile(&crate::parse("null").unwrap()).unwrap();
+        let data = crate::parse_value(r#"{"a": {"b": 1}}"#).unwrap();
+        let element = crate::parse_value(r#"{"a": {"b": 2}}"#).unwrap();
+        let env = BTreeMap::new();
+        let scope = Scope { frames: None, frame_count: 0, frame_levels: 0 }.enter(Frame::Element(element));
+        let machine = |limit: Gas| Machine {
+            schedule: GasSchedule::V4,
+            backend: &backend,
+            data: &data,
+            env: &env,
+            names: &program.names,
+            bound: Vec::new(),
+            innermost: Vec::new(),
+            let_names_bound: 0,
+            meter: Meter { used: Gas::ZERO, limit, warnings: Vec::new() },
+        };
+        let segments = match Value::array(keys(&["a", "b"])) {
+            Ok(Value::Array(vs)) => Some(vs),
+            _ => None,
+        }
+        .unwrap();
+        let computed = ComputedPath::checked(segments.items()).unwrap();
+        let names: Vec<alloc::string::String> = ["a", "b"].map(Into::into).into();
+        let path = VarRef::Data(names.clone());
+
+        let rendered = Cell::new(0usize);
+        let counting = |text: alloc::string::String| {
+            rendered.set(rendered.get().saturating_add(1));
+            text
+        };
+        // each read twice: through `noted` with its rendering counted, and as the machine makes it
+        let reads = |limit: Gas| {
+            let mut m = machine(limit);
+            let mut searches = m.searches();
+            let read = resolve(&data, &scope, written(&names), &mut searches);
+            let counted_written = noted(m.metered(&searches, read), None, || counting(path.render()));
+            let mut m = machine(limit);
+            let mut searches = m.searches();
+            let read = resolve(&data, &scope, computed.segments(), &mut searches);
+            let counted_computed = noted(m.metered(&searches, read), None, || counting(computed.rendered()));
+            [
+                counted_written,
+                counted_computed,
+                machine(limit).lookup(&path, None, None, &scope),
+                machine(limit).read_segments(&segments, None, &scope),
+            ]
+        };
+
+        let mut whole = machine(Gas::new(1 << 24));
+        assert!(matches!(whole.lookup(&path, None, None, &scope), Step::Note(..)));
+        let needed = whole.meter.used.value();
+        for step in reads(Gas::new(needed)) {
+            assert!(matches!(
+                step,
+                Step::Note(Warning::AmbiguousPath { path }, v) if v == Value::int(2) && path == Preview::of("a.b")
+            ));
+        }
+        assert_eq!(rendered.replace(0), 2, "each paid read renders its path once");
+        let unambiguous = noted(Ok((&Value::int(1), false)), None, || counting(path.render()));
+        assert!(matches!(unambiguous, Step::Done(v) if v == Value::int(1)));
+        assert_eq!(rendered.get(), 0, "an unambiguous read renders nothing");
+        let available = needed.saturating_sub(1);
+        for step in reads(Gas::new(available)) {
+            assert!(matches!(step, Step::Fail(e) if e == JlvmError::OutOfGas { required: needed, available }));
+        }
+        assert_eq!(rendered.get(), 0, "a read out of gas renders nothing");
+    }
+
+    /// `missing_some`'s minimum is checked before its keys: both refused, the minimum is the refusal.
+    #[test]
+    fn a_minimum_is_refused_before_a_key() {
+        let ks = Value::array([Value::int(1)].into()).unwrap_or(Value::Null);
+        let refusal = |min: Value| requested(Op::MissingSome, &[min, ks.clone()]).map(|_| ());
+        let bad_minimum = JlvmError::expected(Op::MissingSome, Role::Argument, &[ValueKind::Int], &Value::text("1"));
+        assert_eq!(refusal(Value::text("1")), Err(bad_minimum));
+        let bad_key = JlvmError::expected(Op::MissingSome, Role::Key, &[ValueKind::Text], &Value::int(1));
+        assert_eq!(refusal(Value::int(1)), Err(bad_key));
     }
 }

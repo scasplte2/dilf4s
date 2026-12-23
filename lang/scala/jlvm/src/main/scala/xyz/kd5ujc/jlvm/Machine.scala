@@ -18,8 +18,11 @@ final case class Meter(used: Gas, limit: Gas, warnings: Vector[Warning] = Vector
     if (warnings.size >= Warning.Max || warnings.contains(w)) this else copy(warnings = warnings :+ w)
 }
 
-/** Where a plain data path resolved, and whether an outer element or the data also holds its first key. */
-final case class Resolved(value: CanonicalValue, ambiguous: Boolean)
+/**
+ * Where a plain data path resolved, whether an outer element or the data also holds its first key, and what the maps it
+ * searched cost.
+ */
+final case class Resolved(value: CanonicalValue, ambiguous: Boolean, cost: Gas)
 
 /**
  * An enclosing callback's contribution to plain paths: the element, or in `reduce` the pair `{current, accumulator}`
@@ -67,26 +70,39 @@ final case class Scope private (
    * A plain data path. `""` is the innermost element, or the data outside callbacks. Otherwise the path is read from
    * the innermost frame binding its first key, else from the data: metakit's merged scope, with the element's keys
    * shadowing the data's.
+   *
+   * Each map searched is paid for before it is searched, out of `left`: the data for the first key, wherever that is
+   * found, since a frame binding it is checked against the data; then each map the walk goes on through. The frames'
+   * own searches are paid for with the access ([[frameLevels]]). A search `left` cannot pay for ends the read,
+   * [[Unpaid]].
    */
-  def resolve[S](path: Vector[S])(using segment: PathSegment[S]): Resolved =
+  def resolve[S: PathSegment](path: Vector[S], left: Gas, schedule: GasSchedule): Resolved | Unpaid =
     path.headOption match {
       case scala.Some(first) =>
-        origin(first) match {
-          case Origin.InFrame(inner, ambiguous) => Resolved(Values.at(inner, path, 1), ambiguous)
-          case Origin.InData                    => Resolved(Values.at(data, path), ambiguous = false)
-        }
-      case scala.None => Resolved(frames.headOption.fold(data)(_.element), ambiguous = false)
+        val cost = schedule.stepped(data, first)
+        if (cost <= left) {
+          def walked(start: CanonicalValue, ambiguous: Boolean): Resolved | Unpaid =
+            Values.walk(start, path, 1, cost, left, schedule) match {
+              case Walk(spent, value) => Resolved(value, ambiguous, spent)
+              case unpaid: Unpaid     => unpaid
+            }
+          origin(first) match {
+            case Origin.InFrame(inner, ambiguous) => walked(inner, ambiguous)
+            case Origin.InData(value)             => walked(value, ambiguous = false)
+          }
+        } else Unpaid(cost)
+      case scala.None => Resolved(frames.headOption.fold(data)(_.element), ambiguous = false, Gas.Zero)
     }
 
   /** Where a plain path whose first segment is `first` starts ([[resolve]]): its innermost frame binding the key, else the data. */
   def origin[S](first: S)(using segment: PathSegment[S]): Origin =
-    if (frames.isEmpty) Origin.InData
+    if (frames.isEmpty) Origin.InData(Values.step(data, first))
     else {
       val key = segment.key(first)
       Scope.innermost(frames, key) match {
         case scala.Some((inner, outer)) =>
           Origin.InFrame(inner, outer.exists(_.lookup(key).isDefined) || Scope.present(Values.step(data, first)))
-        case scala.None => Origin.InData
+        case scala.None => Origin.InData(Values.step(data, first))
       }
     }
 }
@@ -100,8 +116,8 @@ enum Origin {
    */
   case InFrame(value: CanonicalValue, ambiguous: Boolean)
 
-  /** The data: the walk starts at the first segment. */
-  case InData
+  /** The data: what the first segment names there, null if nothing. The walk goes on from the second segment. */
+  case InData(value: CanonicalValue)
 }
 
 object Scope {
@@ -141,6 +157,9 @@ object Scope {
   }
 }
 
+/** Work metered as it went, all of it paid for by the gas left: what it cost, and the step once that is taken. */
+final case class Paid(cost: Gas, next: () => Step)
+
 /**
  * One step of evaluation, as data. The semantics ([[Semantics]]) says what each node does in terms of these steps; the
  * two drivers ([[Machine.stackMachine]], [[Machine.recursive]]) only decide how to run them, so they cannot disagree
@@ -158,6 +177,13 @@ enum Step {
    * the first sum the gas left cannot pay ([[GasSchedule.within]]), so nothing is sized that is not paid for.
    */
   case ChargeWithin(amount: Gas => Gas, next: () => Step)
+
+  /**
+   * Work whose cost is known only as it goes (a path pays for each map it reaches): `run` does as much as the gas left,
+   * which it is given, can pay for, and says what that cost and the step after it. Work it cannot pay for is [[Unpaid]],
+   * which has no step: it is refused as a [[Charge]] of what it needed is.
+   */
+  case Metered(run: Gas => Paid | Unpaid)
 
   /** Evaluate `node` in `scope`, then continue with its value. */
   case Eval(node: Node, scope: Scope, k: CanonicalValue => Step)
@@ -190,7 +216,7 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
     node match {
       case Const(v) => Charge(schedule.literal, () => Done(v))
 
-      case Read(ref, default) => read(ref, default, scope)
+      case Read(path, default) => read(path, default, scope)
 
       // a computed path is paid for before it is parsed or converted: text by its size, an array by its segments
       case ReadAt(path, default) =>
@@ -201,7 +227,13 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
             case t @ CText(text) =>
               Charge(
                 schedule.pathText(t),
-                () => VarRef.parse(text).fold(e => Fail(JlvmError.Domain(Site.Var, DomainReason.ComputedPath(e))), read(_, default, scope))
+                () =>
+                  VarRef
+                    .parse(text)
+                    .fold(
+                      e => Fail(JlvmError.Domain(Site.Var, DomainReason.ComputedPath(e))),
+                      r => read(CountedPath(r), default, scope)
+                    )
               )
             // each segment's count is O(1), and the segments are counted only as far as the gas left can pay for
             case CArray(ss) =>
@@ -314,7 +346,28 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
                       g + schedule.pathText(keys(i)) + frameCost(scope, segments(keys(i)), searches(keys(i)))
                     )
                     .merge,
-                () => result(Lookups(op, vs, p => scope.resolve(p).value))
+                () =>
+                  Lookups
+                    .requested(op, vs)
+                    .fold(
+                      Fail(_),
+                      asked =>
+                        Metered { left =>
+                          Lookups.absent(
+                            asked.keys,
+                            left,
+                            schedule.perPathSegment,
+                            (path, rest) =>
+                              scope.resolve(path, rest, schedule) match {
+                                case Resolved(value, _, cost) => Walk(cost, value)
+                                case unpaid: Unpaid           => unpaid
+                              }
+                          ) match {
+                            case Lookups.Absent(cost, gone) => Paid(cost, () => result(asked.result(gone)))
+                            case unpaid: Unpaid             => unpaid
+                          }
+                        }
+                    )
               )
             }
         )
@@ -357,7 +410,7 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
 
   /** [[frameCost]], searching the map frames only when `searches`: a `missing` key of `""` is the empty path. */
   private def frameCost(scope: Scope, firstSegment: Long, searches: Boolean): Gas =
-    schedule.perPathSegment * scope.frameCount * firstSegment + (schedule.frameSearch match {
+    schedule.perPathSegment * scope.frameCount * firstSegment + (schedule.pathSearch match {
       case scala.Some(s) if searches => (s.perLevel + s.perBlock * firstSegment) * scope.frameLevels
       case _                         => Gas.Zero
     })
@@ -366,36 +419,34 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
    * Charges for the access and each segment (a binding name counts as one, and each counts once more per
    * [[Values.KeyBlock]] of its length), and for each frame a plain path may search ([[frameCost]]), then reads.
    */
-  private def read(ref: VarRef, default: Option[CanonicalValue], scope: Scope): Step = {
-    val cost = ref match {
-      case VarRef.Data(p) if p.isEmpty => readCost(0L)
-      case VarRef.Data(p)              => readCost(count(p)) + frameCost(scope, Values.segmentCount(p(0)))
-      case VarRef.Bound(n, p)          => readCost(Values.segmentCount(n) + count(p))
-    }
-    Charge(cost, () => lookup(ref, default, scope))
-  }
+  private def read(path: CountedPath, default: Option[CanonicalValue], scope: Scope): Step =
+    Charge(readCost(path.all) + frameCost(scope, path.first), () => lookup(path.ref, default, scope))
 
-  /** A written path's segments, each counted as [[Values.segmentCount]]: summed by position, boxing nothing. */
-  private def count(p: Vector[String]): Long = {
-    @tailrec
-    def go(i: Int, n: Long): Long = if (i >= p.length) n else go(i + 1, n + Values.segmentCount(p(i)))
-    go(0, 0L)
-  }
-
-  /** Reads a path already paid for. */
+  /** Reads a path whose access, segments and frames are paid for, paying for each map it searches as it goes. */
   private def lookup(ref: VarRef, default: Option[CanonicalValue], scope: Scope): Step =
     ref match {
       case VarRef.Data(path) => readData(path, default, scope)
       case VarRef.Bound(name, path) =>
         scope.bindings.get(name) match {
-          case scala.Some(v) => Done(orDefault(Values.at(v, path), default))
-          case scala.None    => default.fold(Fail(JlvmError.Malformed(MalformedReason.UnboundBinding(Preview.of(name)))))(Done(_))
+          case scala.Some(v) =>
+            Metered { left =>
+              Values.walk(v, path, 0, Gas.Zero, left, schedule) match {
+                case Walk(cost, value) => Paid(cost, () => Done(orDefault(value, default)))
+                case unpaid: Unpaid    => unpaid
+              }
+            }
+          case scala.None => default.fold(Fail(JlvmError.Malformed(MalformedReason.UnboundBinding(Preview.of(name)))))(Done(_))
         }
     }
 
   /** Reads a data path already paid for, written or computed; a read the data and a frame both answer is noted. */
   private def readData[S: PathSegment](path: Vector[S], default: Option[CanonicalValue], scope: Scope): Step =
-    resolved(scope.resolve(path), path, default)
+    Metered { left =>
+      scope.resolve(path, left, schedule) match {
+        case r: Resolved    => Paid(r.cost, () => resolved(r, path, default))
+        case unpaid: Unpaid => unpaid
+      }
+    }
 
   /** What `path` resolved to ([[Scope.resolve]]), or `default` for null, noting first an ambiguous read. */
   private def resolved[S: PathSegment](r: Resolved, path: Vector[S], default: Option[CanonicalValue]): Step = {
@@ -443,32 +494,49 @@ final class Semantics private[jlvm] (schedule: GasSchedule, crypto: CryptoOps, k
             segment(head).fold(
               Fail(_),
               first =>
-                scope.origin(first) match {
-                  case Origin.InFrame(inner, true) =>
-                    pathOf(ss).fold(Fail(_), path => resolved(Resolved(Values.at(inner, path, 1), ambiguous = true), path, default))
-                  case Origin.InFrame(inner, false) => walkedFrom(inner, ss, 1, default)
-                  case Origin.InData                => walkedFrom(scope.data, ss, 0, default)
+                Metered { left =>
+                  // the data's search for the first key, as [[Scope.resolve]] pays for it
+                  val cost = schedule.stepped(scope.data, first)
+                  if (cost <= left)
+                    scope.origin(first) match {
+                      case Origin.InFrame(inner, true) =>
+                        walkedFrom(inner, ss, cost, left)(v =>
+                          pathOf(ss).fold(Fail(_), resolved(Resolved(v, ambiguous = true, cost), _, default))
+                        )
+                      case Origin.InFrame(inner, false) => walkedFrom(inner, ss, cost, left)(v => Done(orDefault(v, default)))
+                      case Origin.InData(value)         => walkedFrom(value, ss, cost, left)(v => Done(orDefault(v, default)))
+                    }
+                  else Unpaid(cost)
                 }
             )
         }
     }
 
-  /** The value at the checked computed path `ss` from `v`, from its segment `from` on ([[walked]]), or `default` for null. */
-  private def walkedFrom(v: CanonicalValue, ss: Vector[CanonicalValue], from: Int, default: Option[CanonicalValue]): Step =
-    walked(v, ss, from).fold(Fail(_), w => Done(orDefault(w, default)))
+  /** The walk of the checked computed path `ss` from `v`, from its second segment on ([[walked]]), then `next` with its value. */
+  private def walkedFrom(v: CanonicalValue, ss: Vector[CanonicalValue], spent: Gas, left: Gas)(
+    next: CanonicalValue => Step
+  ): Paid | Unpaid =
+    walked(v, ss, 1, spent, left) match {
+      case Left(e)                  => Paid(spent, () => Fail(e))
+      case Right(Walk(cost, value)) => Paid(cost, () => next(value))
+      case Right(unpaid: Unpaid)    => unpaid
+    }
 
-  /** The value at the computed path `ss` from `v`, from its segment `from` on, as [[Values.at]] walks. */
+  /** The value at the computed path `ss` from `v`, from its segment `from` on, paid for as [[Values.walk]] pays. */
   @tailrec
-  private def walked(v: CanonicalValue, ss: Vector[CanonicalValue], from: Int): Either[JlvmError, CanonicalValue] =
-    if (from >= ss.length) Right(v)
+  private def walked(v: CanonicalValue, ss: Vector[CanonicalValue], from: Int, spent: Gas, left: Gas): Either[JlvmError, Walk | Unpaid] =
+    if (from >= ss.length) Right(Walk(spent, v))
     else
       segment(ss(from)) match {
         case Left(e) => Left(e)
         case Right(s) =>
-          Values.step(v, s) match {
-            case CNull => Right(CNull)
-            case next  => walked(next, ss, from + 1)
-          }
+          val cost = spent + schedule.stepped(v, s)
+          if (cost <= left)
+            Values.step(v, s) match {
+              case CNull => Right(Walk(cost, CNull))
+              case next  => walked(next, ss, from + 1, cost, left)
+            }
+          else Right(Unpaid(cost))
       }
 
   /** The first value of `ss` from `from` on that is not a segment ([[segment]]), refused; building nothing for the others. */
@@ -695,23 +763,36 @@ object Machine {
         case Fail(e) => (m, Left(e))
         case Charge(g, next) =>
           val total = m.used + g
-          if (total <= m.limit) loop(next(), ks, m.copy(used = total))
-          else (m.copy(used = m.limit), Left(JlvmError.OutOfGas(total.value, m.limit.value)))
+          if (total <= m.limit) loop(next(), ks, m.copy(used = total)) else exhausted(m, total)
         case ChargeWithin(amount, next) => loop(Charge(amount(m.limit - m.used), next), ks, m)
-        case Eval(n, s, k)              => loop(semantics.start(n, s), k :: ks, m)
-        case Note(w, next)              => loop(next(), ks, m.warn(w))
+        case Metered(run) =>
+          run(m.limit - m.used) match {
+            case Paid(cost, next) => loop(Charge(cost, next), ks, m)
+            case Unpaid(needed)   => exhausted(m, m.used + needed)
+          }
+        case Eval(n, s, k) => loop(semantics.start(n, s), k :: ks, m)
+        case Note(w, next) => loop(next(), ks, m.warn(w))
       }
     loop(first, Nil, meter)
   }
+
+  /** The run ends: `total`, more than the limit, was needed, and the whole limit is used. */
+  private def exhausted(m: Meter, total: Gas): (Meter, Either[JlvmError, Nothing]) =
+    (m.copy(used = m.limit), Left(JlvmError.OutOfGas(total.value, m.limit.value)))
 
   import Step._
 
   private def charge[F[_]: Monad](amount: Gas)(using S: Stateful[F, Meter], R: Raise[F, JlvmError]): F[Unit] =
     S.get.flatMap { m =>
       val total = m.used + amount
-      if (total <= m.limit) S.set(m.copy(used = total))
-      else S.set(m.copy(used = m.limit)) >> R.raise(JlvmError.OutOfGas(total.value, m.limit.value))
+      if (total <= m.limit) S.set(m.copy(used = total)) else exhaust(m, total)
     }
+
+  /** [[exhausted]], in `F`. */
+  private def exhaust[F[_]: Monad, A](m: Meter, total: Gas)(using S: Stateful[F, Meter], R: Raise[F, JlvmError]): F[A] = {
+    val (spent, refused) = exhausted(m, total)
+    S.set(spent) >> refused.fold(R.raise, identity)
+  }
 
   /** An explicit continuation stack, run by `tailRecM`: constant host stack whatever the program. */
   def stackMachine[F[_]: Monad](semantics: Semantics, first: Step)(using S: Stateful[F, Meter], R: Raise[F, JlvmError]): F[CanonicalValue] =
@@ -722,6 +803,13 @@ object Machine {
       case (Charge(g, next), ks) => charge[F](g).map(_ => (next(), ks).asLeft[CanonicalValue])
       case (ChargeWithin(amount, next), ks) =>
         S.get.map(m => (Charge(amount(m.limit - m.used), next), ks).asLeft[CanonicalValue])
+      case (Metered(run), ks) =>
+        S.get.flatMap { m =>
+          run(m.limit - m.used) match {
+            case Paid(cost, next) => (Charge(cost, next), ks).asLeft[CanonicalValue].pure[F]
+            case Unpaid(needed)   => exhaust(m, m.used + needed)
+          }
+        }
       case (Eval(n, s, k), ks) => (semantics.start(n, s), k :: ks).asLeft[CanonicalValue].pure[F]
       case (Note(w, next), ks) => S.modify(_.warn(w)).map(_ => (next(), ks).asLeft[CanonicalValue])
     }
@@ -734,6 +822,13 @@ object Machine {
       case Charge(g, next) => charge[F](g) >> recursive(semantics, next())
       case ChargeWithin(amount, next) =>
         S.get.flatMap(m => recursive(semantics, Charge(amount(m.limit - m.used), next)))
+      case Metered(run) =>
+        S.get.flatMap { m =>
+          run(m.limit - m.used) match {
+            case Paid(cost, next) => recursive(semantics, Charge(cost, next))
+            case Unpaid(needed)   => exhaust(m, m.used + needed)
+          }
+        }
       case Eval(n, s, k) => recursive(semantics, semantics.start(n, s)).flatMap(v => recursive(semantics, k(v)))
       case Note(w, next) => S.modify(_.warn(w)) >> recursive(semantics, next())
     }

@@ -5,11 +5,11 @@
  * kinds, gas gaps, and equal gas for colliding and ordinary inputs. Cases that would take hours if the guard failed
  * (a whole walk of `2^40` units, a copy of every entry per update) finish within the suite's timeout.
  */
-import { ArrayValue, MapValue, Preview, Value, type Value as V } from "@kd5ujc/dilf4s-core";
+import { ArrayValue, MapValue, Preview, TextValue, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { base, compared, sized, units, type GasSchedule } from "../src/gas.js";
-import { run } from "../src/machine.js";
+import { base, compared, GAS_CAP, MAX_GAS_LIMIT, Searches, sized, units, UNPAID, type GasSchedule } from "../src/gas.js";
+import { absent, run } from "../src/machine.js";
 import { compile } from "../src/node.js";
 import {
   DEFAULT_GAS_LIMIT,
@@ -17,7 +17,7 @@ import {
   messageOf,
   parse,
   parseValue,
-  SCHEDULE_V3,
+  SCHEDULE_V4,
   siteOf,
   toWire,
   type JlvmError,
@@ -26,11 +26,11 @@ import {
 import { expectOk } from "./vectors.js";
 
 /**
- * Schedule v3's operation costs without its input and result charges: these tests pin what the operations charge,
+ * Schedule v4's operation costs without its input and result charges: these tests pin what the operations charge,
  * which the inputs' and the result's charges (io-charges.test.ts, and the vectors) only add to. No published schedule
  * is this one, so the machine runs it directly, after the program is compiled.
  */
-const S: GasSchedule = { ...SCHEDULE_V3, io: undefined };
+const S: GasSchedule = { ...SCHEDULE_V4, io: undefined };
 
 const t = (s: string): V => expectOk(Value.text(s), "text");
 const int = (n: number | bigint): V => expectOk(Value.int(BigInt(n)), "an integer");
@@ -119,11 +119,11 @@ describe("metering", { timeout: 120_000 }, () => {
     ];
     for (const [v, n, w] of sizes) expect([units("Nodes", v), units("Weight", v)], `${n.toString()} nodes`).toEqual([n, w]);
     for (const op of ["==", "!=", "===", "!=="] as const) {
-      expect(sized(S, op, [long, long]), op).toBe(2 * (11 * 1 + 64_001));
-      expect(sized(S, op, [record, record]), op).toBe(2 * (11 * 5 + 58));
+      expect(sized(S, op, [long, long]), op).toBe(2 * (14 * 1 + 64_001));
+      expect(sized(S, op, [record, record]), op).toBe(2 * (14 * 5 + 58));
     }
-    // in: 17 per node, 1 per unit of weight and 1 per element of each argument
-    expect(sized(S, "in", [long, texts])).toBe(17 * 1 + 64_001 + 1 + (17 * 4 + 192_004 + 3));
+    // in: 22 per node, 1 per unit of weight and 1 per element of each argument
+    expect(sized(S, "in", [long, texts])).toBe(22 * 1 + 64_001 + 1 + (22 * 4 + 192_004 + 3));
     // unique and intersect: their per-element rate, 20 per node and 4 per unit of weight
     expect(sized(S, "unique", [texts])).toBe(711 * 3 + 20 * 4 + 4 * 192_004);
     expect(sized(S, "intersect", [texts, texts])).toBe(2 * (462 * 3 + 20 * 4 + 4 * 192_004));
@@ -154,7 +154,7 @@ describe("metering", { timeout: 120_000 }, () => {
 
   it("unique and intersect cost the same for colliding strings", () => {
     // both within the default limit: intersect keys both arrays of 2^13 strings, each string one node and 27 units of
-    // weight, about 9.7 million gas at schedule v3's rates (past the limit at schedule v2's 24 per unit of weight)
+    // weight, about 9.7 million gas at schedule v4's rates (past the limit at schedule v2's 24 per unit of weight)
     const same = arr(colliding(13).map(t));
     const other = arr(control(13).map(t));
     const unique = '{"unique": {"var": "xs"}}';
@@ -250,6 +250,159 @@ describe("metering", { timeout: 120_000 }, () => {
     for (const frames of [1, 2, 3]) {
       const delta = evaluated(nested(frames, `${"k".repeat(95)}a`), data).gasUsed - evaluated(nested(frames, "a"), data).gasUsed;
       expect(delta, `${frames.toString()} frames`).toBe(3 * S.perPathSegment * (1 + frames) + searched * frames);
+    }
+  });
+
+  it("a path pays for each map it is looked up in, and one gas short is refused by that search", () => {
+    // get's search: 17 a level, and 1 more for each 128 UTF-16 units of the key, over ceil(log2(entries + 1)) + 1 levels
+    const [read, segment] = [70, 69];
+    const filled = (n: number, more: readonly (readonly [string, V])[]): V => obj([...Array.from({ length: n - more.length }, (_, i): readonly [string, V] => [`filler${i.toString()}`, int(0)]), ...more]);
+    const costs = (p: string, data: V, cost: number): void => {
+      const paid = evalLimit(p, data, cost);
+      expect([paid.result.ok, paid.gasUsed], p).toEqual([true, cost]);
+      const short = evalLimit(p, data, cost - 1);
+      expect([short.result, short.gasUsed], p).toStrictEqual([{ ok: false, error: { kind: "OutOfGas", required: cost, available: cost - 1 } }, cost - 1]);
+    };
+    // 3, 1000 and 1 entries: 3, 11 and 2 levels
+    const chain = filled(3, [["a", filled(1000, [["b", obj([["c", int(7)]])]])]]);
+    costs('{"var": "a.b.c"}', chain, read + 3 * segment + 17 * (3 + 11 + 2));
+    costs('{"var": "x.b.c"}', chain, read + 3 * segment + 17 * 3);
+    const second = read + 3 * segment + 17 * (3 + 11);
+    expect(evalLimit('{"var": "a.b.c"}', chain, second - 1).result, "the second map's search").toStrictEqual({ ok: false, error: { kind: "OutOfGas", required: second, available: second - 1 } });
+    costs('{"var": "999.0"}', arr(repeat(arr([int(1)]), 1000)), read + 2 * segment);
+    // 100 entries are 8 levels
+    const keys: readonly (readonly [string, number, number])[] = [
+      ["k".repeat(127), 4, 0],
+      ["k".repeat(128), 5, 1],
+      ["k".repeat(256), 9, 2],
+      ["\u{1f600}".repeat(63), 4, 0],
+      ["\u{1f600}".repeat(64), 5, 1],
+      ["\u20ac".repeat(127), 4, 0],
+    ];
+    for (const [key, count, blocks] of keys) costs(`{"var": "${key}"}`, filled(100, []), read + segment * count + (17 + blocks) * 8);
+    // missing and missing_some pay as var does: 1000 entries against 3 are 8 levels more, 100 against 1 are 6 more
+    const small = filled(3, [["a", obj([["b", int(1)]])]]);
+    const large = filled(1000, [["a", filled(100, [["b", int(1)]])]]);
+    const gaps: readonly (readonly [string, number])[] = [
+      ['{"var": "a.b"}', 8 + 6],
+      ['{"missing": ["a.b", "z.b", ""]}', 8 + 6 + 8],
+      ['{"missing_some": [1, ["a.b", "z.b"]]}', 8 + 6 + 8],
+      ['{"missing": ["a.b", 1]}', 0],
+      ['{"missing_some": ["1", ["a.b"]]}', 0],
+      ['{"map": [[{"object": {"a": 1}}], {"var": "a"}]}', 8],
+    ];
+    for (const [p, levels] of gaps) expect(evaluated(p, large).gasUsed - evaluated(p, small).gasUsed, p).toBe(17 * levels);
+  });
+
+  it("a missing key pays for its segments as a written path does, before each of its searches", () => {
+    const segment = 69;
+    // the base, then per key a literal, its element, and split's rate for each unit of its text's weight
+    const upTo = (...keys: string[]): number => keys.reduce((n, k) => n + 10 + 20 + S.costs.split.perUnit * Number(t(k).weight), 65);
+    const lookup = (...keys: string[]): string => `{"missing": [${keys.map((k) => `"${k}"`).join(", ")}]}`;
+    const refused = (p: string, data: V, limit: number, required: number): void => {
+      const out = evalLimit(p, data, limit);
+      expect([out.result, out.gasUsed], `${p} at ${limit.toString()}`).toStrictEqual([{ ok: false, error: { kind: "OutOfGas", required, available: limit } }, limit]);
+    };
+    const costs = (p: string, data: V, cost: number): void => {
+      const paid = evalLimit(p, data, cost);
+      expect([paid.result.ok, paid.gasUsed], p).toEqual([true, cost]);
+      refused(p, data, cost - 1, cost);
+    };
+    // 3 and 1 entries: 3 and 2 levels
+    const data = obj([["a", obj([["b", int(1)]])], ["k", int(0)], ["x", int(0)]]);
+    const two = lookup("k", "a.b");
+    const second = upTo("k", "a.b") + (segment + 17 * 3) + 2 * segment;
+    costs(two, data, second + 17 * 3 + 17 * 2);
+    // one gas short of the second key's segments, and none left for the search after them
+    refused(two, data, second - 1, second);
+    refused(two, data, second, second + 17 * 3);
+    costs(lookup("999.0", "1000.0"), arr(repeat(arr([int(1)]), 1000)), upTo("999.0", "1000.0") + 4 * segment);
+    // 1 for `z`, 3 for 64 units
+    const long = `z.${"u".repeat(64)}`;
+    costs(lookup(long), data, upTo(long) + 4 * segment + 17 * 3);
+    costs(lookup("a.b", ""), data, upTo("a.b", "") + 2 * segment + 17 * (3 + 2));
+    // in a callback, once an element, besides the frame's charge, which counts the whole text: 1 either way
+    const xs = obj([["xs", arr([int(1), int(2)])]]);
+    const inside = (key: string): number => evaluated(`{"map": [{"var": "xs"}, {"missing": ["${key}"]}]}`, xs).gasUsed;
+    expect(inside("z.y.x") - inside("z")).toBe(2 * (2 * segment + S.costs.split.perUnit * Number(t("z.y.x").weight - t("z").weight)));
+  });
+
+  it("a lookup reads no key after the first charge the gas left cannot pay, and has no result", () => {
+    const segment = S.perPathSegment;
+    const keys = ["a", "b.c", "d.e.f.g"].map((k) => expectOk(TextValue.of(k), k));
+    const lookup = (left: number): { readonly gone: unknown; readonly spent: number; readonly read: readonly string[] } => {
+      const read: string[] = [];
+      const searches = new Searches(S, left);
+      const gone = absent(keys, (k) => {
+        read.push(k.value);
+        return searches.paySegments(segment, k.value.split(".").length) ? true : UNPAID;
+      });
+      return { gone, spent: searches.spent, read };
+    };
+    // the gas left, what the lookup needed, and how many keys it read
+    const short: readonly (readonly [number, number, number])[] = [
+      [segment - 1, segment, 1],
+      [segment, 3 * segment, 2],
+      [3 * segment - 1, 3 * segment, 2],
+      [3 * segment, 7 * segment, 3],
+      [7 * segment - 1, 7 * segment, 3],
+    ];
+    for (const [left, spent, count] of short) expect(lookup(left), left.toString()).toStrictEqual({ gone: UNPAID, spent, read: ["a", "b.c", "d.e.f.g"].slice(0, count) });
+    expect(lookup(7 * segment)).toStrictEqual({ gone: keys, spent: 7 * segment, read: ["a", "b.c", "d.e.f.g"] });
+  });
+
+  it("an ambiguous read's path is rendered for its warning only once the read is paid for", () => {
+    let joined = 0;
+    class Counted extends Array<string> {
+      override join(separator?: string): string {
+        joined += 1;
+        return super.join(separator);
+      }
+    }
+    const checked = expectOk(compile(expectOk(parse('{"map": [{"var": "xs"}, {"var": "a.b"}]}'), "parses")), "compiles");
+    const each = checked.root;
+    if (each.t !== "each" || each.body.t !== "read") return expect.unreachable("a map of a read");
+    const program = { ...checked, root: { ...each, body: { ...each.body, ref: { bound: false, path: Counted.from(["a", "b"]) } as const } } };
+    const ab = obj([["b", int(1)]]);
+    const data = obj([["a", ab], ["xs", arr([obj([["a", ab]])])]]);
+    const whole = run(S, program, data, undefined, DEFAULT_GAS_LIMIT, 0);
+    expect([whole.warnings, joined]).toStrictEqual([[{ kind: "AmbiguousPath", path: Preview.of("a.b") }], 1]);
+    // the read's searches are the run's last charge
+    const short = run(S, program, data, undefined, whole.used - 1, 0);
+    expect([short.result, short.warnings, joined]).toStrictEqual([{ ok: false, error: { kind: "OutOfGas", required: whole.used, available: whole.used - 1 } }, [], 1]);
+  });
+
+  it("missing_some checks its minimum before its keys", () => {
+    const refusal = (p: string): unknown => evaluated(p).result;
+    expect(refusal('{"missing_some": ["1", [1]]}')).toStrictEqual({ ok: false, error: { kind: "Type", op: "missing_some", reason: { kind: "Expected", expected: ["int"], actual: "text", role: { kind: "Argument" } } } });
+    expect(refusal('{"missing_some": [1, [1]]}')).toStrictEqual({ ok: false, error: { kind: "Type", op: "missing_some", reason: { kind: "Expected", expected: ["text"], actual: "int", role: { kind: "Key" } } } });
+  });
+
+  it("a computed array path needs only up to its first unpaid segment", () => {
+    const p = '{"var": [["a", "b", "c"]]}';
+    const segment = S.perPathSegment;
+    // the array expression and its literals, then the access and each segment
+    const first = 4 * S.literal + 3 * S.element + S.varAccess + segment;
+    for (const [limit, required] of [[first - 1, first], [first, first + segment], [first + segment, first + 2 * segment]] as const) {
+      expect(evalLimit(p, Value.null, limit).result).toStrictEqual({ ok: false, error: { kind: "OutOfGas", required, available: limit } });
+    }
+    expect(evalLimit(p, Value.null, first + 2 * segment).result).toStrictEqual({ ok: true, value: Value.null });
+  });
+
+  it("the gas a lookup needed is exact below 2^53 and saturates there, where Scala's and Rust's goes on", () => {
+    const p = expectOk(compile(expectOk(parse('{"missing": ["a"]}'), "parses")), "compiles");
+    const segment = S.perPathSegment;
+    const besides = S.costs.missing.base + S.costs.missing.perUnit + S.costs.split.perUnit * Number(t("a").weight);
+    // the lookup's result at `limit`, its key's segment charged with `left` of the limit left
+    const at = (limit: number, left: number, perPathSegment = segment): unknown =>
+      run({ ...S, literal: limit - left - besides, perPathSegment }, p, Value.null, undefined, limit, 0).result;
+    const refused = (required: number, available: number): unknown => ({ ok: false, error: { kind: "OutOfGas", required, available } });
+    expect([MAX_GAS_LIMIT, GAS_CAP]).toEqual([2 ** 53 - 1, 2 ** 53]);
+    expect(at(MAX_GAS_LIMIT - 1, segment - 1), "exact: the largest limit").toStrictEqual(refused(MAX_GAS_LIMIT, MAX_GAS_LIMIT - 1));
+    expect(at(MAX_GAS_LIMIT, segment - 1), "exact: the cap itself").toStrictEqual(refused(GAS_CAP, MAX_GAS_LIMIT));
+    // by the exact sum 2^53 + 1, 2^53 + 68 and 2^54 - 1
+    for (const [left, rate] of [[segment - 2, segment], [0, segment], [0, GAS_CAP]] as const) {
+      expect(at(MAX_GAS_LIMIT, left, rate), "past the cap").toStrictEqual(refused(GAS_CAP, MAX_GAS_LIMIT));
     }
   });
 
@@ -380,8 +533,11 @@ describe("metering", { timeout: 120_000 }, () => {
     const big = t("k".repeat(1 << 20));
     const data = obj([["p", arr(repeat(big, 1000))], ["m", obj([["k", int(1)]])], ["k", big]]);
     expect(kind(evalLimit('{"var": {"var": "p"}}', data, 20))).toBe("OutOfGas");
-    // 100 of them at the default limit: each segment is a 1 MiB key, priced by its blocks
-    expect(valueOf(evaluated('{"var": {"var": "p"}}', obj([["p", arr(repeat(t("k".repeat(1 << 20)), 100))]])))).toEqual(Value.null);
+    // 100 of them at a limit of 2^28: each segment is a 1 MiB key, priced by its blocks, 2^15 + 1 counts; and the two
+    // reads search the data, the second for a key of 2^13 blocks
+    const paid = evalLimit('{"var": {"var": "p"}}', obj([["p", arr(repeat(t("k".repeat(1 << 20)), 100))]]), 2 ** 28);
+    expect(valueOf(paid)).toEqual(Value.null);
+    expect(paid.gasUsed).toBe(2 * 70 + 69 + 17 * 2 + (17 + 2 ** 13) * 2 + 100 * 69 * (2 ** 15 + 1));
     for (const p of ['{"get": [{"var": "m"}, {"var": "k"}]}', '{"has": [{"var": "m"}, {"var": "k"}]}', '{"set": [{"var": "m"}, {"var": "k"}, 1]}', '{"unset": [{"var": "m"}, {"var": "k"}]}']) {
       expect(kind(evalLimit(p, data, 100)), p).toBe("OutOfGas");
     }

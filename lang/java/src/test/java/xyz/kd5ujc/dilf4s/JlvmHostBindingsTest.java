@@ -162,9 +162,9 @@ public class JlvmHostBindingsTest {
   void namesGivenOnceEvaluateAndAProgramThatDoesNotCompileIsRefusedAfterThem() {
     final Jlvm.Outcome o = ok(Jlvm.evaluate(backends(), READ_A, DATA, Map.of("a", integer(7), "b", Value.nul()), Jlvm.DEFAULT_GAS_LIMIT), "evaluate");
     assertEquals("7", ok(Jlvm.renderValue(ok(o.result(), "the value")), "its rendering"), "the binding read");
-    // refused after the inputs' charges (jlvm.md section 7): 208 per byte of the program's canonical encoding, 49 for
+    // refused after the inputs' charges (jlvm.md section 7): 208 per byte of the program's canonical encoding, 53 for
     // the null data's one byte
-    final long inputs = 208L * ok(Jlvm.encode(UNCOMPILABLE), "encode").length + 49L;
+    final long inputs = 208L * ok(Jlvm.encode(UNCOMPILABLE), "encode").length + 53L;
     final Jlvm.Outcome refusal = ok(Jlvm.evaluate(backends(), UNCOMPILABLE, DATA, Map.of("a", integer(7)), Jlvm.DEFAULT_GAS_LIMIT), "evaluate");
     assertAll(
       () -> assertEquals(Optional.of(notText(new Preview("a.b", 3, false))), refusal.result().failure(), "a let name with '.': the refusal"),

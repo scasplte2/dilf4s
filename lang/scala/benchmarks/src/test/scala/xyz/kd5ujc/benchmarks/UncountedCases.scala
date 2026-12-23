@@ -16,8 +16,9 @@ import GasCases.{GasCase, op, pair, prefixed, prefixedMap, word}
  * evaluation, charged as [[GasCases]]' are, in the group of the rate it tests:
  *   - data paths (`perPathSegment`): static and computed paths down chains of nested arrays and one-key maps, read hot
  *     (one path, many times) and cold (a different path into a different chain each time); a computed path whose first
- *     key is absent, which converts every segment and walks nothing; and static paths whose every segment searches a
- *     large map, where `get` would pay its search;
+ *     key is absent, which converts every segment and walks nothing; static paths whose every segment searches a
+ *     large map, paying `get`'s search for each; and `missing` keys down the same chains, hot and cold, each beside
+ *     `var` of the same text, whose rate its segments share;
  *   - map lookups with varying keys (`get`, `has`, and `var` of a computed path `[m, key]`) in maps of 2^16 and 2^20
  *     keys, beside one key looked up again and again;
  *   - map expressions (`element`): short keys, many keys and keys sharing a long prefix, written in order and shuffled;
@@ -31,7 +32,7 @@ import GasCases.{GasCase, op, pair, prefixed, prefixedMap, word}
  */
 object UncountedCases {
 
-  private val schedule = GasSchedule.V3
+  private val schedule = GasSchedule.V4
   private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
   private def t(s:                                 String): CanonicalValue = get(CanonicalValue.text(s))
   private def a(vs:                                Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
@@ -171,7 +172,7 @@ object UncountedCases {
   /**
    * `levels` maps of `keys` keys nested by their last key (`k` and a 6-digit index), each other key holding an integer:
    * a path down them searches a map of `keys` keys at every segment after the first, which pays `perPathSegment`
-   * alone, where `get` pays its search by the map's levels.
+   * and `get`'s search by the map's levels.
    */
   private def searchedChain(levels: Int, keys: Int): CanonicalValue =
     (1 to levels).foldLeft[CanonicalValue](CInt(1)) { (inner, _) =>
@@ -190,6 +191,44 @@ object UncountedCases {
           m("c" -> searchedChain(levels, keys), "n" -> zeros(Reads))
         )
     }
+
+  /** What reads a path given as text, with what it calls the text and how it reads it from `path`. */
+  private enum TextReader(val wire: String, val text: String, val read: String => Json) {
+    case Missing extends TextReader("missing", "key", path => Json.obj("missing" -> Json.arr(v(path))))
+    case Var extends TextReader("var", "path", path => Json.obj("var" -> v(path)))
+  }
+
+  /**
+   * [[hotPaths]]' and [[coldPaths]]' walks from a path given as text, by `missing` and by `var`: one text read
+   * [[Reads]] times, then [[Reads]] texts, each into its own chain in a random order. Each pair does the same split and
+   * walk and pays the same segments and searches, so what they cost can be compared.
+   */
+  private val textPaths: List[GasCase] =
+    for {
+      cold  <- List(false, true)
+      chain <- List(Chain.Arrays, Chain.OneKeyMaps)
+      down = Vector.fill(Depth)(chain.key)
+      o <- TextReader.values.toList
+    } yield
+      if (cold)
+        pair(
+          s"${o.wire}: $Reads ${Depth + 2}-segment text ${o.text}s into $Reads chains of $Depth nested ${chain.what}",
+          "perPathSegment",
+          each("p", o.read("")),
+          each("p", v("")),
+          m(
+            "c" -> a(Vector.fill(Reads)(chain.value(Depth))),
+            "p" -> a(EqualityCases.shuffled(Reads, 0x9e3779b97f4a7c15L).map(i => t(("c" +: i.toString +: down).mkString("."))))
+          )
+        )
+      else
+        pair(
+          s"${o.wire}: a ${Depth + 1}-segment text ${o.text} down a chain of $Depth nested ${chain.what}, $Reads times",
+          "perPathSegment",
+          each("n", o.read("p")),
+          each("n", v("p")),
+          m("c" -> chain.value(Depth), "p" -> t(("c" +: down).mkString(".")), "n" -> zeros(Reads))
+        )
 
   // ---------------------------------------------------------------- map lookups with varying keys
 
@@ -357,5 +396,5 @@ object UncountedCases {
     }
 
   def all: List[GasCase] =
-    hotPaths ++ coldPaths ++ searchedPaths ++ lookups ++ mapExpressions ++ rounding ++ products ++ whiteSpace ++ bindings
+    hotPaths ++ coldPaths ++ searchedPaths ++ textPaths ++ lookups ++ mapExpressions ++ rounding ++ products ++ whiteSpace ++ bindings
 }

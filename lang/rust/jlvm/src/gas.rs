@@ -125,15 +125,17 @@ pub fn levels(entries: u64) -> u64 {
 }
 
 impl Search {
+    /// The charge for a key of `blocks` search blocks in a map of `entries` entries.
+    #[inline]
+    pub(crate) fn of(self, blocks: u64, entries: u64) -> Gas {
+        Gas::new(self.per_block).times(blocks).plus(Gas::new(self.per_level)).times(levels(entries))
+    }
+
     /// The charge on a map and a key: 0 unless they are a map and text.
     pub fn charge(self, map: &Value, key: &Value) -> Gas {
         match (map, key) {
             (Value::Map(m), Value::Text(k)) => {
-                let entries = u64::try_from(m.len()).unwrap_or(u64::MAX);
-                Gas::new(self.per_block)
-                    .times(k.utf16_len() / values::SEARCH_BLOCK)
-                    .plus(Gas::new(self.per_level))
-                    .times(levels(entries))
+                self.of(k.utf16_len() / values::SEARCH_BLOCK, u64::try_from(m.len()).unwrap_or(u64::MAX))
             }
             _ => Gas::ZERO,
         }
@@ -258,21 +260,21 @@ pub struct GasSchedule {
 }
 
 impl GasSchedule {
-    /// Version 3 (`GasSchedule.V3`): the operations' costs, and the charges for what an evaluation reads and returns.
-    pub const V3: Self = Self {
-        version: 3,
-        costs: v3,
+    /// Version 4 (`GasSchedule.V4`): the operations' costs, and the charges for what an evaluation reads and returns.
+    pub const V4: Self = Self {
+        version: 4,
+        costs: v4,
         literal: Gas::new(10),
         element: Gas::new(11),
         var_access: Gas::new(70),
-        per_path_segment: Gas::new(4),
+        per_path_segment: Gas::new(69),
         callback_run: Gas::new(18),
         rendering: Gas::new(2),
-        io: Some(IoCharges::V3),
+        io: Some(IoCharges::V4),
     };
 
     /// The latest schedule.
-    pub const LATEST: Self = Self::V3;
+    pub const LATEST: Self = Self::V4;
 
     /// What `op` costs.
     pub fn cost(&self, op: Op) -> OpCost {
@@ -382,11 +384,11 @@ impl<'v> Sizing<'v> {
     }
 }
 
-/// Schedule version 3, operation by operation (`Gas.scala` `GasSchedule.V3`). An exhaustive match: every operation
+/// Schedule version 4, operation by operation (`Gas.scala` `GasSchedule.V4`). An exhaustive match: every operation
 /// has a cost, so the reference's fallback (`OpCost(1, 0, None)` for an operation missing from the table) is never
 /// used.
 #[allow(clippy::match_same_arms, reason = "one row per operation, as in the reference table")]
-const fn v3(op: Op) -> OpCost {
+const fn v4(op: Op) -> OpCost {
     use SizeUnit::{Arguments, Elements, Limbs2, Nodes, None, RationalLimbs2, RationalWeight, Weight};
     let c = OpCost::new;
     match op {
@@ -399,10 +401,10 @@ const fn v3(op: Op) -> OpCost {
         Op::Let => c(30, 0, None),
         // a structural walk, priced per node at its slowest memory layout, a tree whose nodes lie scattered, and per unit
         // of weight for the payload it compares (jlvm.md §7, "Walks")
-        Op::Eq => c(50, 11, Nodes).plus(1, Weight),
-        Op::Ne => c(50, 11, Nodes).plus(1, Weight),
-        Op::StrictEq => c(50, 11, Nodes).plus(1, Weight),
-        Op::StrictNe => c(50, 11, Nodes).plus(1, Weight),
+        Op::Eq => c(50, 14, Nodes).plus(1, Weight),
+        Op::Ne => c(50, 14, Nodes).plus(1, Weight),
+        Op::StrictEq => c(50, 14, Nodes).plus(1, Weight),
+        Op::StrictNe => c(50, 14, Nodes).plus(1, Weight),
         Op::Lt => c(65, 1, Weight).plus(14, RationalWeight),
         Op::Le => c(65, 1, Weight).plus(14, RationalWeight),
         Op::Gt => c(65, 1, Weight).plus(14, RationalWeight),
@@ -416,10 +418,10 @@ const fn v3(op: Op) -> OpCost {
         Op::Min => c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
         Op::Max => c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
         Op::Abs => c(60, 0, None).plus(2, RationalLimbs2),
-        Op::Round => c(60, 8, Weight),
-        Op::RoundHalfUp => c(140, 8, Weight),
-        Op::Floor => c(60, 8, Weight),
-        Op::Ceil => c(60, 8, Weight),
+        Op::Round => c(60, 19, Weight),
+        Op::RoundHalfUp => c(140, 19, Weight),
+        Op::Floor => c(60, 19, Weight),
+        Op::Ceil => c(60, 19, Weight),
         // priced at its worst case, a 4096-bit rational result
         Op::Pow => c(20000, 0, None),
         Op::Map => c(40, 18, Elements),
@@ -433,7 +435,7 @@ const fn v3(op: Op) -> OpCost {
         Op::Merge => c(210, 8, Weight).merging_maps(12, 2),
         // the needle walked against each element, per node at the slowest layout and per unit of weight for the payload
         // (jlvm.md §7, "Walks")
-        Op::In => c(70, 17, Nodes).plus(1, Weight).plus(1, Elements),
+        Op::In => c(70, 22, Nodes).plus(1, Weight).plus(1, Elements),
         // a typed equality key per element, built and indexed: per element, per node at the slowest layout, and per unit
         // of weight (which bounds the keys' bytes); both arrays for intersect. The element rate covers
         // MAX_DEDUP_ELEMENTS, the most an array may hold (jlvm.md §7, "Walks")
@@ -455,8 +457,8 @@ const fn v3(op: Op) -> OpCost {
         Op::Keys => c(130, 5, Weight),
         Op::Values => c(80, 7, Weight),
         Op::Entries => c(160, 11, Weight),
-        Op::Get => c(40, 0, None).searching(3, 1),
-        Op::Has => c(40, 0, None).searching(3, 1),
+        Op::Get => c(40, 0, None).searching(17, 1),
+        Op::Has => c(40, 0, None).searching(17, 1),
         Op::Set => c(60, 0, None).searching(18, 2),
         Op::Unset => c(60, 0, None).searching(18, 2),
         Op::Exists => c(60, 1, Elements),
@@ -501,12 +503,12 @@ const fn v3(op: Op) -> OpCost {
     }
 }
 
-/// Every row of [`v3`], evaluated at compile time: a row that names more extra rates than [`OpCost`] holds fails the
+/// Every row of [`v4`], evaluated at compile time: a row that names more extra rates than [`OpCost`] holds fails the
 /// build here (`OpCost::plus`), instead of losing a rate at run time.
 const EVERY_ROW_FITS: () = {
     let mut ops: &[Op] = &Op::ALL;
     while let [op, rest @ ..] = ops {
-        let _ = v3(*op);
+        let _ = v4(*op);
         ops = rest;
     }
 };

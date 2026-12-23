@@ -116,19 +116,19 @@ theorem node_count :
     Value.weight_eq_nodes_add_payload, Value.nodes_arr, Value.nodes_map⟩
 
 /-- **Theorem 4 (a split charge is a lowering).** Charging `rn` per node and `rw` per unit of weight never exceeds
-charging `rn + rw` per unit of weight, and never falls below `rw` per unit of weight. Schedule 3 splits the equality
-family's 12 per unit of weight into 11 per node and 1 per unit of weight this way (`rates`), so no value pays more for
-`==`, `!=`, `===` or `!==` than under schedule 2 (`eq_size_le`). -/
+charging `rn + rw` per unit of weight, and never falls below `rw` per unit of weight. Schedule 4 charges the equality
+family 14 per node and 1 per unit of weight (`rates`), so no value pays more for `==`, `!=`, `===` or `!==` than 15 per
+unit of weight (`eq_size_le`). -/
 theorem mixed_le (rn rw : Nat) (v : Value) :
     rn * v.nodes + rw * v.weight ≤ (rn + rw) * v.weight ∧ rw * v.weight ≤ rn * v.nodes + rw * v.weight := by
   have := Value.nodes_le_weight v
   refine ⟨?_, Nat.le_add_left _ _⟩
   rw [Nat.add_mul]; exact Nat.add_le_add_right (Nat.mul_le_mul_left rn this) _
 
-/-- The equality family's size charge on one argument, as `sized` takes it, is at most schedule 2's 12 per unit of
-weight, saturation included. -/
+/-- The equality family's size charge on one argument, as `sized` takes it, is at most 15 per unit of weight, the sum
+of its two rates, saturation included. -/
 theorem eq_size_le (v : Value) :
-    (rates .eq).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) 0 ≤ gasMul 12 v.weight := by
+    (rates .eq).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) 0 ≤ gasMul 15 v.weight := by
   have := Value.nodes_le_weight v
   simp only [rates, units, List.foldl, gasAdd, gasMul, satMax]
   omega

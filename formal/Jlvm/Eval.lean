@@ -13,12 +13,12 @@ and `warn` build one, and each is proved sound once. So every evaluation is soun
 
 namespace Jlvm
 
-/-! ### Gas schedule v3, for the slice -/
+/-! ### Gas schedule v4, for the slice -/
 
 def literalGas : Nat := 10
 def elementGas : Nat := 11
 def varAccess : Nat := 70
-def perPathSegment : Nat := 4
+def perPathSegment : Nat := 69
 def callbackRun : Nat := 18
 def renderingGas : Nat := 2
 /-- `perUnit(split)`, the rate a path parsed at run time pays per unit of its weight. -/
@@ -75,7 +75,7 @@ def units : SizeUnit → Value → Nat
 /-- The rates charged on every argument of a strict operation. -/
 def rates : StrictOp → List (Nat × SizeUnit)
   | .not | .truthy => []
-  | .eq | .ne | .strictEq | .strictNe => [(11, .nodes), (1, .weight)]
+  | .eq | .ne | .strictEq | .strictNe => [(14, .nodes), (1, .weight)]
   | .lt | .le | .gt | .ge => [(1, .weight), (14, .rationalWeight)]
   | .add => [(4, .weight), (7, .rationalLimbs2), (40, .elements)]
   | .sub => [(3, .weight), (7, .rationalLimbs2), (60, .elements)]
@@ -101,12 +101,29 @@ def merging (vs : List Value) : Nat :=
     let weight := (later.map (fun es => (Value.map es).weight)).foldl gasAdd 0
     gasMul (gasAdd (gasMul 12 entries) (gasMul 2 (weight / 128))) (levels total)
 
-/-- The size charge of `op` on its evaluated arguments. -/
-def sized (op : StrictOp) (vs : List Value) : Nat :=
-  let each := vs.foldl (fun t v => (rates op).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) t) 0
+/-- `total` and one argument's size charge. -/
+def withSize (op : StrictOp) (total : Nat) (v : Value) : Nat :=
+  (rates op).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) total
+
+/-- `each`, the arguments' size charges summed, and `merge`'s charge for merging them. -/
+def withMerging (op : StrictOp) (vs : List Value) (each : Nat) : Nat :=
   match op with
   | .merge => gasAdd each (merging vs)
   | .not | .truthy | .eq | .ne | .strictEq | .strictNe | .lt | .le | .gt | .ge | .add | .sub | .mul | .cat => each
+
+/-- The size charge of `op` on its evaluated arguments. -/
+def sized (op : StrictOp) (vs : List Value) : Nat := withMerging op vs (vs.foldl (withSize op) 0)
+
+/-- `sized`, stopping at the first sum above `left`, the gas left: the sum so far, already more than can be paid, is then
+the charge (`GasSchedule.sizedWithin`). -/
+def sizedWithin (op : StrictOp) (vs : List Value) (left : Nat) : Nat :=
+  go vs 0
+where
+  go : List Value → Nat → Nat
+    | [], total => withMerging op vs total
+    | v :: rest, total =>
+      let sum := withSize op total v
+      if sum ≤ left then go rest sum else sum
 
 /-- The bits of a number's decimal expansion, bounded from its size (`Values.renderedBits`). -/
 def renderedBits : Value → Nat
@@ -267,20 +284,12 @@ def indexOf (seg : String) : Option Nat :=
     | c :: _ => if c ≠ '0' ∧ cs.length ≤ 9 ∧ cs.all Json.isDigit then some (Json.digitValue cs) else none
     | [] => none
 
-/-- The value at a path; anything absent is null. -/
-def valueAt (v : Value) : List String → Value
-  | [] => v
-  | seg :: rest =>
-    match v with
-    | .map es => match Value.lookup es seg with
-      | some x => valueAt x rest
-      | none => .null
-    | .arr xs => match indexOf seg with
-      | some i => match xs[i]? with
-        | some x => valueAt x rest
-        | none => .null
-      | none => .null
-    | _ => .null
+/-- What a segment names in a value: in a map its key, in an array the element at its index. -/
+def valueStep (v : Value) (seg : String) : Option Value :=
+  match v with
+  | .map es => Value.lookup es seg
+  | .arr xs => (indexOf seg).bind (fun i => xs[i]?)
+  | _ => none
 
 /-! ### Scope -/
 
@@ -296,7 +305,7 @@ def segmentCount (s : String) : Nat := 1 + utf16Length s / 32
 def readCost (segments : Nat) : Nat := gasAdd varAccess (gasMul perPathSegment segments)
 
 /-- `get`'s search rates: per level of a map, and per level and block of the key. -/
-def getPerLevel : Nat := 3
+def getPerLevel : Nat := 17
 def getPerBlock : Nat := 1
 
 /-- The levels a lookup in a frame searches: a map element's, as `get` pays; any other frame's is constant work. -/
@@ -315,28 +324,53 @@ def frameCost (sc : Scope) (first : Nat) : Nat :=
 theorem readCost_ge (n x : Nat) : 10 ≤ gasAdd (readCost n) x := by
   unfold readCost gasAdd varAccess satMax; omega
 
+/-- What looking a segment up in a value costs besides the segment's own charge: a map's search, as `get` pays for
+one, and nothing for anything else (`GasSchedule.stepped`). -/
+def searchCharge (v : Value) (seg : String) : Nat :=
+  match v with
+  | .map es => gasMul (gasAdd getPerLevel (gasMul getPerBlock (utf16Length seg / 128))) (levels es.length)
+  | _ => 0
+
+/-- The value at a path, each map paid for before it is searched; anything absent is null (`Values.walk`). -/
+def walk (v : Value) : List String → Ev Value
+  | [] => Ev.pure v
+  | seg :: rest => do
+    charge (searchCharge v seg)
+    match valueStep v seg with
+    | some x => walk x rest
+    | none => Ev.pure .null
+
 /-- A plain data path: the innermost frame binding its first key, else the data; ambiguous when it is not the only
-place that binds it (`Scope.resolve`). -/
-def resolve (sc : Scope) : List String → Value × Bool
-  | [] => (sc.frames.head?.getD sc.data, false)
-  | key :: rest =>
+place that binds it (`Scope.resolve`). The data's search for the first key is paid for wherever the key is found, since
+a frame binding it is checked against the data. -/
+def resolve (sc : Scope) : List String → Ev (Value × Bool)
+  | [] => Ev.pure (sc.frames.head?.getD sc.data, false)
+  | key :: rest => do
+    charge (searchCharge sc.data key)
+    let found := (valueStep sc.data key).getD .null
     let hits := sc.frames.filterMap (fun f => match f with
       | .map es => Value.lookup es key
       | _ => none)
     match hits with
-    | inner :: outer => (valueAt inner rest, !outer.isEmpty || valueAt sc.data [key] != .null)
-    | [] => (valueAt sc.data (key :: rest), false)
+    | inner :: outer => do
+      let v ← walk inner rest
+      Ev.pure (v, !outer.isEmpty || found != .null)
+    | [] => do
+      let v ← walk found rest
+      Ev.pure (v, false)
 
-/-- Reads a path already paid for. -/
+/-- Reads a path whose access, segments and frames are paid for, paying for each map it searches as it goes. -/
 def lookupRef (ref : VarRef) (dflt : Option Value) (sc : Scope) : Ev Value :=
   let orDefault (v : Value) : Value := if v = .null then dflt.getD .null else v
   match ref with
-  | .data p =>
-    let (v, ambiguous) := resolve sc p
+  | .data p => do
+    let (v, ambiguous) ← resolve sc p
     if ambiguous then do warn (preview ref.render); Ev.pure (orDefault v) else Ev.pure (orDefault v)
   | .bound n p =>
     match Value.lookup sc.bindings n with
-    | some v => Ev.pure (orDefault (valueAt v p))
+    | some v => do
+      let w ← walk v p
+      Ev.pure (orDefault w)
     | none => match dflt with
       | some d => Ev.pure d
       | none => fail .malformed
@@ -371,6 +405,26 @@ def segment : Value → Except Err String
 def segCountOf : Value → Nat
   | .text t => segmentCount t
   | _ => 1
+
+/-- `total` and the segments of `ss`, summed only until the sum exceeds `left`, the gas left (`GasSchedule.within`):
+the sum so far, already more than can be paid, is then the charge. -/
+def segmentsWithin (left : Nat) : List Value → Nat → Nat
+  | [], total => total
+  | s :: ss, total =>
+    let sum := gasAdd total (gasMul perPathSegment (segCountOf s))
+    if sum ≤ left then segmentsWithin left ss sum else sum
+
+theorem segmentsWithin_ge (left : Nat) (ss : List Value) (total : Nat) (h : 10 ≤ total) :
+    10 ≤ segmentsWithin left ss total := by
+  induction ss generalizing total with
+  | nil => exact h
+  | cons s ss ih =>
+    have hs : 10 ≤ gasAdd total (gasMul perPathSegment (segCountOf s)) := by unfold gasAdd satMax; omega
+    unfold segmentsWithin
+    dsimp only
+    split
+    · exact ih _ hs
+    · exact hs
 
 /-! ### Strict operations (`PureOps.scala`) -/
 
@@ -587,7 +641,9 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
       | none => fail (.domain .var)
     | .arr ss => do
       let first := (ss.head?.map segCountOf).getD 0
-      chargeStep (gasAdd (readCost ((ss.map segCountOf).sum)) (frameCost sc first)) (readCost_ge _ _)
+      let left ← gasLeft
+      chargeStep (segmentsWithin left ss (gasAdd (readCost 0) (frameCost sc first)))
+        (segmentsWithin_ge _ _ _ (readCost_ge _ _))
       let p ← liftE (ss.mapM segment)
       lookupRef (.data p) d sc
     | _ => fail (.type .var)
@@ -610,7 +666,8 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
     match v with
     | .arr vs => do
       charge (gasMul elementGas vs.length)
-      charge (sized op vs)
+      let left ← gasLeft
+      charge (sizedWithin op vs left)
       operate op vs
     | _ => fail (.type (.op op.op))
   | .cond branches otherwise => do
@@ -717,12 +774,12 @@ def evaluate (root : Node) (data : Value) (env : List (String × Value)) (limit 
 
 /-! ### Inputs and results (jlvm.md section 7) -/
 
-/-- Schedule v3's rates for what an evaluation of text reads and returns. A rational in text pays no rational charge,
+/-- Schedule v4's rates for what an evaluation of text reads and returns. A rational in text pays no rational charge,
 so `inputRationalLimbs2` is not modelled, nor is an input given as canonical CBOR (README). The result pays
 `resultNode` per node from its count, then `resultByte` per byte: two charges, which have the reference's outcome and
 gas, since `OutOfGas` uses the whole limit whichever of them crosses it. -/
 def programByte : Nat := 208
-def dataByte : Nat := 49
+def dataByte : Nat := 53
 def literalExponent : Nat := 6
 def resultNode : Nat := 25
 def resultByte : Nat := 2
@@ -775,20 +832,35 @@ def evaluateText (program data : String) (env : List (String × Value)) (limit :
     | .fail f m => ⟨m.used, .error f, m.warnings, m.steps⟩
   else ⟨0, .error (.err .limit), [], 0⟩
 
-/-- The `required` and the gas used of an `OutOfGas` outcome; `none` for any other. -/
-def Outcome.outOfGas? (o : Outcome) : Option (Nat × Nat) :=
+/-- The `required` and `available` of an `OutOfGas` outcome, and its gas used; `none` for any other. -/
+def Outcome.outOfGas? (o : Outcome) : Option (Nat × Nat × Nat) :=
   match o.result with
-  | .error (.outOfGas required _) => some (required, o.gasUsed)
+  | .error (.outOfGas required available) => some (required, available, o.gasUsed)
   | _ => none
 
-/- The result charge of `"abc"` on null data, one node of four encoded bytes after 1246 gas: the node part alone over
+/- The result charge of `"abc"` on null data, one node of four encoded bytes after 1262 gas: the node part alone over
 the limit requires its node charge; a limit 2 bytes past the node charge requires the first byte unpaid, not all four;
 one byte short requires the whole encoding; the whole encoding paid is the value. -/
-#guard (evaluateText "\"abc\"" "null" [] 1270).outOfGas? == some (1271, 1270)
-#guard (evaluateText "\"abc\"" "null" [] 1271).outOfGas? == some (1273, 1271)
-#guard (evaluateText "\"abc\"" "null" [] 1278).outOfGas? == some (1279, 1278)
-#guard (evaluateText "\"abc\"" "null" [] 1279).outOfGas? == none
-#guard (evaluateText "\"abc\"" "null" [] 1279).gasUsed == 1279
+#guard (evaluateText "\"abc\"" "null" [] 1286).outOfGas? == some (1287, 1286, 1286)
+#guard (evaluateText "\"abc\"" "null" [] 1287).outOfGas? == some (1289, 1287, 1287)
+#guard (evaluateText "\"abc\"" "null" [] 1294).outOfGas? == some (1295, 1294, 1294)
+#guard (evaluateText "\"abc\"" "null" [] 1295).outOfGas? == none
+#guard (evaluateText "\"abc\"" "null" [] 1295).gasUsed == 1295
+/- A computed array path of three segments, after the inputs' bytes, the array expression and its literals: the access and
+each segment, summed only until the gas left cannot pay. One gas short of the first requires the first alone, 5208, not all
+three; and at it, the second. -/
+#guard 23 * programByte + 4 * dataByte + (literalGas + 3 * elementGas) + 3 * literalGas + varAccess + perPathSegment == 5208
+#guard (evaluateText "{\"var\":[[\"a\",\"b\",\"c\"]]}" "null" [] 5207).outOfGas? == some (5208, 5207, 5207)
+#guard (evaluateText "{\"var\":[[\"a\",\"b\",\"c\"]]}" "null" [] 5208).outOfGas? ==
+  some (5208 + perPathSegment, 5208, 5208)
+/- A spread of three elements, each paying `element` before any is sized: one gas short of the first's size requires the
+first's alone. An affordable spread of maps pays `sized`, merge's own charge in it once. -/
+#guard 16 * programByte + 7 * dataByte + StrictOp.base .add + varAccess + 3 * elementGas == 3842
+#guard (evaluateText "{\"+\":{\"var\":\"\"}}" "[1,1,1]" [] (3842 + sized .add [.num 1] - 1)).outOfGas? ==
+  some (3842 + sized .add [.num 1], 3842 + sized .add [.num 1] - 1, 3842 + sized .add [.num 1] - 1)
+#guard
+  let maps := [Value.map [("a", .num 1)], Value.map [("b", .num 2)]]
+  merging maps > 0 && sizedWithin .merge maps satMax == sized .merge maps
 /- The byte charge at the encoding ceiling, from lengths alone: with gas for far more bytes, an encoding of the ceiling
 pays per byte, and one byte past it is charged for the first byte the gas left does not pay for. -/
 #guard resultBytesCharge 4 0 == 2
@@ -796,7 +868,7 @@ pays per byte, and one byte past it is charged for the first byte the gas left d
 #guard resultBytesCharge 4 7 == 8
 #guard resultBytesCharge maxEncodedBytes (2 ^ 40) == resultByte * maxEncodedBytes
 #guard resultBytesCharge (maxEncodedBytes + 1) (2 ^ 40) == resultByte * (2 ^ 39 + 1)
-#guard match (evaluateText "\"abc\"" "null" [] 1279).result with
+#guard match (evaluateText "\"abc\"" "null" [] 1295).result with
   | .ok (.text s) => s == "abc"
   | _ => false
 

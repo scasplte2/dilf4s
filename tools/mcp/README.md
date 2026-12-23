@@ -69,7 +69,7 @@ anything runs, naming the binding and the offset of a JSON error.
 
 The closed list of operations, or the one named (`{"op": "merkle_verify"}`; an alias names its operation). Each entry
 gives its summary, aliases, class (`form`, `strict` or `crypto`), arity, argument kinds (`typeof`'s names, `integer`
-and `any`), an example program and data that run, and its gas cost from schedule v3. The result also gives the
+and `any`), an example program and data that run, and its gas cost from schedule v4. The result also gives the
 schedule's scalar charges, its charges for what an evaluation reads and returns (`programByte`, `dataByte`,
 `resultNode`, `resultByte`, `literalExponent`, `inputRationalLimbs2`), the default limit and the server's gas cap.
 
@@ -97,9 +97,9 @@ A host embedding the server calls `createServer({ gasCap })` and connects it to 
 
 ## What it guarantees
 
-- **The nodes' outcomes.** The TS JLVM gives the value, error, gas and warnings of `shared/vectors/jlvm_v5.json` on
+- **The nodes' outcomes.** The TS JLVM gives the value, error, gas and warnings of `shared/vectors/jlvm_v6.json` on
   every case, as the Scala and Rust nodes do. This package's tests run every case a text can carry through
-  `jlvm_evaluate` from an MCP client, and every call of `shared/vectors/zk_jlvm_v5.json`, whose statements and public
+  `jlvm_evaluate` from an MCP client, and every call of `shared/vectors/zk_jlvm_v6.json`, whose statements and public
   values it reproduces. The 31 cases whose bindings are built with shared parts are heavier than any text the server
   accepts, and the 22 that give their program or data as canonical CBOR are not texts.
 - **Bounded.** Each text (a program, data, a binding) measures at most 1 MiB, the bindings 1 MiB together (names

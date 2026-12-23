@@ -14,12 +14,12 @@ import type { MapShape } from "@kd5ujc/dilf4s-core/internal";
 import { segments as splitPath, parseVar, type VarRef } from "./ast.js";
 import { CRYPTO } from "./crypto.js";
 import { arity, domain, exactly, expectedKind, KINDS, malformed, type JlvmError } from "./error.js";
-import { amount, base, compared, levels, perUnit, pathText, plus, rendered as renderCharge, sized, sizedWithin, times, type GasSchedule } from "./gas.js";
+import { amount, base, compared, levels, perUnit, pathText, plus, rendered as renderCharge, Searches, sized, sizedWithin, times, UNPAID, type GasSchedule, type Unpaid } from "./gas.js";
 import { resultedCharge } from "./io-charges.js";
 import { ACCUMULATOR, callbackName, CURRENT, INDEX, letNameNumber, type Bindings as LetBindings, type Checked, type Iteration, type Logical, type Names, type Node } from "./node.js";
 import type { CryptoOp, StrictOp, VariadicOp } from "./op.js";
 import * as ops from "./ops.js";
-import { array, ARRAY_LITERAL, arrayAt, at, bad, bool, compareNumbers, count, FALSE, integer, mapAt, MAX_RESULT_WEIGHT, NULL, num, OBJECT_LITERAL, overWeight, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, type Num, type Out } from "./values.js";
+import { array, ARRAY_LITERAL, arrayAt, bad, bool, compareNumbers, count, FALSE, integer, mapAt, MAX_RESULT_WEIGHT, NULL, num, OBJECT_LITERAL, overWeight, pathCount, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, walk, type Num, type Out } from "./values.js";
 
 /**
  * A lint finding recorded during evaluation, `jlvm-errors.cddl`'s generated `jlvm-warning`. It never changes a result
@@ -95,22 +95,33 @@ const enter = (scope: Scope, frame: Frame): Scope => ({
   frameLevels: plus(scope.frameLevels, frameLevels(frame)),
 });
 
+/** What a plain data path reads, and whether an outer frame or the data also binds its first key. */
+type Resolved = readonly [Value, boolean];
+
 /**
  * A plain data path (`Scope.resolve`): `""` is the innermost element, or the data outside callbacks. Otherwise the
  * path is read from the innermost frame binding its first key, else from the data; it is ambiguous when an outer frame
  * or the data also binds that key.
+ *
+ * Each map searched is paid for in `searches` before it is searched: the data for the first key, wherever that is found,
+ * since a frame binding it is checked against the data; then each map the walk goes on through. The frames' own searches
+ * are paid for with the access (`frameCost`). A search that cannot be paid for ends the read, {@link UNPAID}.
  */
-function resolve(data: Value, scope: Scope, path: readonly string[]): readonly [Value, boolean] {
+function resolve(data: Value, scope: Scope, path: readonly string[], searches: Searches): Resolved | Unpaid {
   const [key, ...rest] = path;
   if (key === undefined) return [scope.frames === undefined ? data : frameElement(scope.frames.frame), false];
+  const found = walk(data, [key], searches);
+  if (found === UNPAID) return UNPAID;
   for (let f = scope.frames; f !== undefined; f = f.parent) {
     const inner = frameLookup(f.frame, key);
     if (inner === undefined) continue;
-    let ambiguous = at(data, [key]).kind !== "null";
+    let ambiguous = found.kind !== "null";
     for (let g = f.parent; g !== undefined && !ambiguous; g = g.parent) ambiguous = frameLookup(g.frame, key) !== undefined;
-    return [at(inner, rest), ambiguous];
+    const read = walk(inner, rest, searches);
+    return read === UNPAID ? UNPAID : [read, ambiguous];
   }
-  return [at(data, path), false];
+  const read = walk(found, rest, searches);
+  return read === UNPAID ? UNPAID : [read, false];
 }
 
 // ------------------------------------------------------------------------------------------------ steps
@@ -141,6 +152,8 @@ type Elements = readonly Value[];
 type Then =
   /** `Machine.scala:113` */
   | { readonly t: "done"; readonly value: Value }
+  /** `Step.Metered`: what follows work whose cost was known only once it was done, built once that is paid. */
+  | { readonly t: "paid"; readonly next: () => Step }
   /** `Machine.scala:256`: reads a path already paid for; a `$name` by its number, if the program binds the name. */
   | { readonly t: "lookup"; readonly ref: VarRef; readonly name: number | undefined; readonly default: Value | undefined; readonly scope: Scope }
   /** `Machine.scala:256`: reads a computed path already paid for; its `$name`'s number is found now. */
@@ -249,6 +262,8 @@ type Step =
   | { readonly t: "fail"; readonly error: JlvmError }
   /** Pay, then do the work: nothing is done before it is paid for. */
   | { readonly t: "charge"; readonly gas: number; readonly then: Then }
+  /** Refuse work the gas left cannot pay for: it needed `gas`, more than is left. */
+  | { readonly t: "unpaid"; readonly gas: number }
   /** Evaluate the node, then continue with its value. */
   | { readonly t: "eval"; readonly node: Node; readonly scope: Scope; readonly k: Kont }
   /** Record a warning (free), then finish with the value. */
@@ -318,14 +333,13 @@ class Machine {
           return this.ran({ ok: false, error: step.error }, steps);
         case "charge": {
           const total = plus(this.#used, step.gas);
-          if (total > this.limit) {
-            this.#used = this.limit;
-            return this.ran({ ok: false, error: { kind: "OutOfGas", required: total, available: this.limit } }, steps);
-          }
+          if (total > this.limit) return this.ran(this.exhausted(total), steps);
           this.#used = total;
           step = this.after(step.then);
           break;
         }
+        case "unpaid":
+          return this.ran(this.exhausted(plus(this.#used, step.gas)), steps);
         case "eval":
           if (step.k.t !== "return") ks.push(step.k);
           step = this.start(step.node, step.scope);
@@ -343,13 +357,15 @@ class Machine {
     const io = this.schedule.io;
     if (io === undefined) return { ok: true, value };
     const charge = resultedCharge(io, value, this.limit - this.#used);
-    if (charge.t === "over") {
-      const required = plus(this.#used, charge.gas);
-      this.#used = this.limit;
-      return { ok: false, error: { kind: "OutOfGas", required, available: this.limit } };
-    }
+    if (charge.t === "over") return this.exhausted(plus(this.#used, charge.gas));
     this.#used = plus(this.#used, charge.gas);
     return { ok: true, value };
+  }
+
+  /** The refusal of a run that needed `required`, more than its limit: the whole limit is used. */
+  private exhausted(required: number): Ran["result"] {
+    this.#used = this.limit;
+    return { ok: false, error: { kind: "OutOfGas", required, available: this.limit } };
   }
 
     private ran(result: Ran["result"], steps: number): Ran {
@@ -367,6 +383,17 @@ class Machine {
   /** The gas left: what a charge can still be paid from. */
   private left(): number {
     return Math.max(this.limit - this.#used, 0);
+  }
+
+  /**
+   * Work whose map searches are paid for as it goes (`Step.Metered`), then `next` with what it read once they are paid:
+   * it stops before the first search the gas left cannot pay for, so nothing unpaid is searched, and is then refused for
+   * what it needed so far, with nothing for `next` to go on with.
+   */
+  private metered<A>(work: (searches: Searches) => A | Unpaid, next: (read: A) => Step): Step {
+    const searches = new Searches(this.schedule, this.left());
+    const read = work(searches);
+    return read === UNPAID ? { t: "unpaid", gas: searches.spent } : charge(searches.spent, { t: "paid", next: () => next(read) });
   }
 
   /** `Semantics.start` (`Machine.scala:111-237`). */
@@ -413,6 +440,8 @@ class Machine {
     switch (then.t) {
       case "done":
         return done(then.value);
+      case "paid":
+        return then.next();
       case "lookup":
         return this.lookup(then.ref, then.name, then.default, then.scope);
       case "lookupComputed":
@@ -476,8 +505,22 @@ class Machine {
         return result(ops.joined(then.j));
       case "cat":
         return result(ops.cat(then.vs));
-      case "lookupRun":
-        return result(lookups(then.op, then.vs, (p) => resolve(this.data, then.scope, p)[0].kind === "null"));
+      case "lookupRun": {
+        const asked = requested(then.op, then.vs);
+        if (!asked.ok) return fail(asked.error);
+        const { keys, minimum } = asked.value;
+        return this.metered(
+          (searches) =>
+            absent(keys, (k) => {
+              // the key's segments, then the maps it is looked up in
+              const path = k.value.length === 0 ? [] : splitPath(k.value);
+              if (!searches.paySegments(this.schedule.perPathSegment, pathCount(path))) return UNPAID;
+              const read = resolve(this.data, then.scope, path, searches);
+              return read === UNPAID ? UNPAID : read[0].kind === "null";
+            }),
+          (gone) => result(array(then.op, minimum !== undefined && BigInt(keys.length - gone.length) >= minimum ? [] : gone)),
+        );
+      }
       case "cryptoRun":
         return result(CRYPTO[then.op](then.vs));
     }
@@ -584,23 +627,34 @@ class Machine {
 
   /** Charges for the access, each segment and each frame searched, then reads (`Machine.scala:249-257`). */
   private read(ref: VarRef, d: Value | undefined, scope: Scope): Step {
-    const counted = (p: readonly string[]): number => p.reduce((n, s) => plus(n, segmentCount(s)), 0);
     const g = ref.bound
-      ? this.readCost(plus(segmentCount(ref.name), counted(ref.path)))
-      : plus(this.readCost(counted(ref.path)), this.frameCost(scope, ref.path[0] === undefined ? 0 : segmentCount(ref.path[0])));
+      ? this.readCost(plus(segmentCount(ref.name), pathCount(ref.path)))
+      : plus(this.readCost(pathCount(ref.path)), this.frameCost(scope, ref.path[0] === undefined ? 0 : segmentCount(ref.path[0])));
     return charge(g, { t: "lookupComputed", ref, default: d, scope });
   }
 
-  /** Reads a path already paid for (`Machine.scala:260-272`): a `$name` by `name`, its number. */
+  /**
+   * Reads a path whose access, segments and frames are paid for (`Machine.scala` `lookup`), paying for each map it
+   * searches as it goes: a `$name` by `name`, its number.
+   */
   private lookup(ref: VarRef, name: number | undefined, d: Value | undefined, scope: Scope): Step {
     const orDefault = (v: Value): Value => (v.kind === "null" ? (d ?? NULL) : v);
     if (!ref.bound) {
-      const [v, ambiguous] = resolve(this.data, scope, ref.path);
-      const value = orDefault(v);
-      return ambiguous ? { t: "note", warning: { kind: "AmbiguousPath", path: Preview.of(ref.path.join(".")) }, value } : done(value);
+      return this.metered(
+        (searches) => resolve(this.data, scope, ref.path, searches),
+        ([v, ambiguous]) => {
+          const value = orDefault(v);
+          return ambiguous ? { t: "note", warning: { kind: "AmbiguousPath", path: Preview.of(ref.path.join(".")) }, value } : done(value);
+        },
+      );
     }
     const v = this.binding(name, ref.name);
-    if (v !== undefined) return done(orDefault(at(v, ref.path)));
+    if (v !== undefined) {
+      return this.metered(
+        (searches) => walk(v, ref.path, searches),
+        (read) => done(orDefault(read)),
+      );
+    }
     return d !== undefined ? done(d) : fail(malformed({ kind: "UnboundBinding", name: Preview.of(ref.name) }));
   }
 
@@ -882,11 +936,19 @@ function lookupPaths(op: "missing" | "missing_some", args: Elements): Elements {
   return op === "missing" ? args : [];
 }
 
-/** `missing` and `missing_some`: which data paths are absent, as `absent` says. */
-function lookups(op: "missing" | "missing_some", args: Elements, absent: (path: readonly string[]) => boolean): Out {
-  // the keys are kept as the values they are: only the result is bounded, once it is chosen (an absent key is never
-  // bounded on its own, as `missing_some` may discard it)
-  const keys = (ks: Elements): Out<readonly TextValue[]> => {
+/** A lookup whose arguments are checked: the keys it looks up, and `missing_some`'s minimum of them to be present. */
+interface Request {
+  readonly keys: readonly TextValue[];
+  readonly minimum: bigint | undefined;
+}
+
+/**
+ * The lookup `op` asks for: its arguments checked before any path is read, `missing_some`'s minimum before its keys, and
+ * those in order. The keys are kept as the values they are: only the result is bounded, once it is chosen (an absent key
+ * is never bounded on its own, as `missing_some` may discard it).
+ */
+function requested(op: "missing" | "missing_some", args: Elements): Out<Request> {
+  const keys = (ks: Elements, minimum: bigint | undefined): Out<Request> => {
     const [only] = ks;
     const list = ks.length === 1 && only?.kind === "array" ? only.items : ks;
     const out: TextValue[] = [];
@@ -894,23 +956,27 @@ function lookups(op: "missing" | "missing_some", args: Elements, absent: (path: 
       if (k.kind !== "text") return bad(expectedKind(op, KINDS.text, k, { kind: "Key" }));
       out.push(k);
     }
-    return { ok: true, value: out };
+    return { ok: true, value: { keys: out, minimum } };
   };
-  const missing = (ks: readonly TextValue[]): readonly Value[] => ks.filter((k) => absent(k.value.length === 0 ? [] : splitPath(k.value)));
-  if (op === "missing") {
-    const ks = keys(args);
-    if (!ks.ok) return ks;
-    return array(op, missing(ks.value));
-  }
+  if (op === "missing") return keys(args, undefined);
   const [min, ks] = args;
   if (args.length !== 2 || min === undefined || ks?.kind !== "array") return bad(arity(op, exactly(2), args.length));
   const n = integer(op, min);
-  if (!n.ok) return n;
-  const all = keys([ks]);
-  if (!all.ok) return all;
-  const gone = missing(all.value);
-  const present = all.value.length - gone.length;
-  return array(op, BigInt(present) >= n.value.value ? [] : gone);
+  return n.ok ? keys([ks], n.value.value) : n;
+}
+
+/**
+ * The keys `isAbsent` says are absent, in order; the first it could not pay to look up ends the lookup, {@link UNPAID},
+ * and no later key is read. Exported for the tests, which count the keys it reads.
+ */
+export function absent(keys: readonly TextValue[], isAbsent: (key: TextValue) => boolean | Unpaid): readonly TextValue[] | Unpaid {
+  const gone: TextValue[] = [];
+  for (const k of keys) {
+    const is = isAbsent(k);
+    if (is === UNPAID) return UNPAID;
+    if (is) gone.push(k);
+  }
+  return gone;
 }
 
 /** Evaluates a compiled program (`Machine.run`): the gas used, the value or error, and the warnings. */

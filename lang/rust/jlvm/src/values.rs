@@ -13,6 +13,7 @@ use crate::error::{
     Construct, DomainReason, JlvmError, LimitReason, MalformedReason, NUMBER, Raise, Role, Site, TypeReason, ValueKind,
     kind_of,
 };
+use crate::gas::{Gas, Search};
 use crate::op::Op;
 use crate::ratio::Ratio;
 
@@ -217,6 +218,24 @@ impl<'s> Segment<'s> {
         }
     }
 
+    /// Its count in a written path: text's [`segment_count`], and 1 for an integer.
+    fn count(self) -> u64 {
+        match self {
+            Self::Text(key) => segment_count(key),
+            Self::Int(_) => 1,
+        }
+    }
+
+    /// The [`SEARCH_BLOCK`]s of the key it is in an object: an integer's decimal form, at most 20 characters, has none.
+    /// Text of fewer bytes than a block has fewer units, so only longer text is measured.
+    #[inline]
+    fn search_blocks(self) -> u64 {
+        match self {
+            Self::Text(key) if usize_u64(key.len()) >= SEARCH_BLOCK => utf16_len(key) / SEARCH_BLOCK,
+            Self::Text(_) | Self::Int(_) => 0,
+        }
+    }
+
     /// The segment as `var` writes it, appended to `out`: text as it is, an integer in decimal.
     pub(crate) fn render(self, out: &mut String) {
         match self {
@@ -307,10 +326,83 @@ fn numbered(v: &Value, n: i64) -> Option<&Value> {
     }
 }
 
-/// The value at the end of `path` from `start`; anything absent is null. The walk stops at the first segment that names
-/// nothing.
-pub(crate) fn walk<'v, 'p>(start: Option<&'v Value>, mut path: impl Iterator<Item = Segment<'p>>) -> &'v Value {
-    start.and_then(|v| path.try_fold(v, |here, segment| segment.step(here))).unwrap_or(&NULL)
+/// Work metered as it goes that the gas left could not pay for: it stopped before what it could not pay for, and has no
+/// value. `needed`, more than the gas left, is what it had paid with the charge that stopped it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Unpaid {
+    pub(crate) needed: Gas,
+}
+
+/// What a path's reads pay for the maps they search, as `get` pays for one, out of the gas left: each before it is
+/// searched ([`Searches::pay`]). A `var` path's segments and access are paid for apart (`GasSchedule.stepped`); a
+/// `missing` key's segments are paid for here, key by key ([`Searches::pay_segments`]).
+pub(crate) struct Searches {
+    rates: Option<Search>,
+    left: Gas,
+    spent: Gas,
+}
+
+impl Searches {
+    pub(crate) const fn new(rates: Option<Search>, left: Gas) -> Self {
+        Self { rates, left, spent: Gas::ZERO }
+    }
+
+    /// What the searches cost, up to and with the first that could not be paid for ([`Unpaid`]).
+    pub(crate) const fn spent(&self) -> Gas {
+        self.spent
+    }
+
+    /// Pays for a `missing` key's segments, each counted as a written path's ([`segment_count`]), before the key is looked
+    /// up. [`Unpaid`] once the gas left cannot pay, and then the key must not be; the spending stops there, and no later
+    /// path's segments are read.
+    pub(crate) fn pay_segments<'p>(
+        &mut self,
+        per_segment: Gas,
+        path: impl Iterator<Item = Segment<'p>>,
+    ) -> Result<(), Unpaid> {
+        self.payable()?;
+        let count = path.fold(0u64, |n, s| n.saturating_add(s.count()));
+        self.spent = self.spent.plus(per_segment.times(count));
+        self.payable()
+    }
+
+    /// Whether the gas left pays for everything so far.
+    #[inline]
+    fn payable(&self) -> Result<(), Unpaid> {
+        if self.spent <= self.left { Ok(()) } else { Err(Unpaid { needed: self.spent }) }
+    }
+
+    /// Pays for looking `segment` up in `v`: a map's search, and nothing for anything else, read in constant time.
+    /// [`Unpaid`] once the gas left cannot pay, and then `v` must not be searched; the spending stops there.
+    #[inline]
+    pub(crate) fn pay(&mut self, v: &Value, segment: Segment<'_>) -> Result<(), Unpaid> {
+        self.payable()?;
+        if let (Some(rates), Value::Map(m)) = (self.rates, v) {
+            let entries = u64::try_from(m.len()).unwrap_or(u64::MAX);
+            self.spent = self.spent.plus(rates.of(segment.search_blocks(), entries));
+        }
+        self.payable()
+    }
+}
+
+/// The value at the end of `path` from `start`; anything absent is null. Each map is paid for before it is searched, and
+/// the walk stops at the first segment that names nothing, or, [`Unpaid`], whose search cannot be paid for.
+pub(crate) fn walk<'v, 'p>(
+    start: Option<&'v Value>,
+    path: impl Iterator<Item = Segment<'p>>,
+    searches: &mut Searches,
+) -> Result<&'v Value, Unpaid> {
+    let Some(mut here) = start else {
+        return Ok(&NULL);
+    };
+    for s in path {
+        searches.pay(here, s)?;
+        match s.step(here) {
+            Some(next) => here = next,
+            None => return Ok(&NULL),
+        }
+    }
+    Ok(here)
 }
 
 /// The segments of a written path.

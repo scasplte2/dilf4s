@@ -484,7 +484,12 @@ SUITES = {
             *(f'var: {PATH_READS} computed {PATH_DEPTH + 2}-segment paths into {chains} chains of {PATH_DEPTH} nested {what}'
               for chains, what in ((8, 'arrays'), (PATH_READS, 'arrays'), (PATH_READS, 'one-key maps'))),
             *(f'var: a static {levels + 1}-segment path down {levels} nested maps of {keys} keys, by the last key of each, '
-              f'{PATH_READS} times' for levels, keys in SEARCHED_PATHS))))),
+              f'{PATH_READS} times' for levels, keys in SEARCHED_PATHS),
+            # `missing` keys, whose segments share `var`'s rate, each beside `var` of the same text
+            *(f'{op}: a {PATH_DEPTH + 1}-segment text {what} down a chain of {PATH_DEPTH} nested {chain}, {PATH_READS} times'
+              for chain in ('arrays', 'one-key maps') for op, what in (('missing', 'key'), ('var', 'path'))),
+            *(f'{op}: {PATH_READS} {PATH_DEPTH + 2}-segment text {what} into {PATH_READS} chains of {PATH_DEPTH} nested {chain}'
+              for chain in ('arrays', 'one-key maps') for op, what in (('missing', 'keys'), ('var', 'paths'))))))),
     # 65,536 lookups of varying keys by `get`, `has` and `var` of the computed path [m, key], and of one key repeated
     Suite.LOOKUPS: ok(Case(f'{op}: 65,536 {what} in {n} keys, 1-character prefix', op, Work.EVALUATE)
                       for n in LOOKUP_MAPS for op, what in (
@@ -1245,7 +1250,15 @@ def selftest():
                 'var: 1024 computed 242-segment paths into 1024 chains of 240 nested arrays',
                 'var: 1024 computed 242-segment paths into 1024 chains of 240 nested one-key maps',
                 'var: a static 65-segment path down 64 nested maps of 1024 keys, by the last key of each, 1024 times',
-                'var: a static 17-segment path down 16 nested maps of 16384 keys, by the last key of each, 1024 times'))],
+                'var: a static 17-segment path down 16 nested maps of 16384 keys, by the last key of each, 1024 times',
+                'missing: a 241-segment text key down a chain of 240 nested arrays, 1024 times',
+                'var: a 241-segment text path down a chain of 240 nested arrays, 1024 times',
+                'missing: a 241-segment text key down a chain of 240 nested one-key maps, 1024 times',
+                'var: a 241-segment text path down a chain of 240 nested one-key maps, 1024 times',
+                'missing: 1024 242-segment text keys into 1024 chains of 240 nested arrays',
+                'var: 1024 242-segment text paths into 1024 chains of 240 nested arrays',
+                'missing: 1024 242-segment text keys into 1024 chains of 240 nested one-key maps',
+                'var: 1024 242-segment text paths into 1024 chains of 240 nested one-key maps'))],
         Suite.LOOKUPS: [
             ('get: 65,536 lookups of varying keys in 65536 keys, 1-character prefix', 'get'),
             ('has: 65,536 lookups of varying keys in 65536 keys, 1-character prefix', 'has'),
@@ -1359,7 +1372,7 @@ def selftest():
     else:
         raise AssertionError('expected MismatchedCase')
     assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 10, 27, 30, 24,
-                                               8, 14, 7, 12, 28, 9, 6, 4], [
+                                               8, 22, 7, 12, 28, 9, 6, 4], [
         len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)
     # the cases whose answer is false by design, each an evaluation (other work prints ok once it completes)

@@ -145,7 +145,7 @@ object HostBindingsSuite extends IOSuite {
         // the program and the data, given as values, are charged as their encodings before the program is compiled
         .and(
           expect.same(
-            Outcome(IoCharges.V3.program(Parser.encode(uncompilable).fixture.size) + IoCharges.V3.data(1L), Left(refusedLet)),
+            Outcome(IoCharges.V4.program(Parser.encode(uncompilable).fixture.size) + IoCharges.V4.data(1L), Left(refusedLet)),
             jlvm.evaluate(uncompilable, CNull, entries, Config())
           )
         )

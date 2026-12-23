@@ -159,7 +159,7 @@ object PathWalkSuite extends IOSuite with Checkers {
   }
 
   private def outcome(json: String, data: String)(using jlvm: Jlvm): Outcome =
-    jlvm.evaluate(Parser.parse(json).fixture, JsonSurface.parse(data).fixture, Map.empty, Config(schedule = GasSchedule.V3.copy(io = None)))
+    jlvm.evaluate(Parser.parse(json).fixture, JsonSurface.parse(data).fixture, Map.empty, Config(schedule = GasSchedule.V4.copy(io = None)))
 
   private def result(json: String, data: String)(using Jlvm): Either[JlvmError, CanonicalValue] = outcome(json, data).result
 
@@ -220,18 +220,43 @@ object PathWalkSuite extends IOSuite with Checkers {
 
   // ---- resolution and the computed read, against their first definitions
 
-  /** [[Scope.resolve]] as first written: every frame's binding listed, then the innermost one read. */
-  private def resolvedBefore[S](data: CanonicalValue, frames: List[Frame], path: Vector[S])(using segment: PathSegment[S]): Resolved =
+  /** The search charge of each map the path is looked up in from `v` on, by its definition: `get`'s rates, its levels. */
+  private def searchesBefore[S](v: CanonicalValue, path: Vector[S])(using segment: PathSegment[S]): List[Gas] =
+    path.headOption.fold(List.empty[Gas]) { s =>
+      val own = v match {
+        case CMap(m) =>
+          List(
+            (Gas(17L) + Gas(1L) * (segment.key(s).length / 128).toLong) * (64L - java.lang.Long.numberOfLeadingZeros(m.size.toLong) + 1L)
+          )
+        case _ => Nil
+      }
+      own ++ (Values.step(v, s) match {
+        case CNull => Nil
+        case next  => searchesBefore(next, path.drop(1))
+      })
+    }
+
+  /**
+   * [[Scope.resolve]] as first written: every frame's binding listed, then the innermost one read. It pays for the data's
+   * search for the first key, wherever that is found, then for each map after it.
+   */
+  private def resolvedBefore[S](data: CanonicalValue, frames: List[Frame], path: Vector[S])(using segment: PathSegment[S]): Resolved = {
+    def paid(searches: List[Gas]): Gas = searches.foldLeft(Gas.Zero)(_ + _)
     path.headOption match {
-      case Some(first) if frames.nonEmpty =>
+      case Some(first) =>
         val key = segment.key(first)
         frames.flatMap(_.lookup(key).toList) match {
-          case inner :: outer => Resolved(Values.at(inner, path, 1), outer.nonEmpty || Values.step(data, first) != CNull)
-          case Nil            => Resolved(Values.at(data, path), ambiguous = false)
+          case inner :: outer =>
+            Resolved(
+              Values.at(inner, path, 1),
+              outer.nonEmpty || Values.step(data, first) != CNull,
+              paid(searchesBefore(data, path.take(1)) ++ searchesBefore(inner, path.drop(1)))
+            )
+          case Nil => Resolved(Values.at(data, path), ambiguous = false, paid(searchesBefore(data, path)))
         }
-      case Some(_) => Resolved(Values.at(data, path), ambiguous = false)
-      case None    => Resolved(frames.headOption.fold(data)(_.element), ambiguous = false)
+      case None => Resolved(frames.headOption.fold(data)(_.element), ambiguous = false, Gas.Zero)
     }
+  }
 
   private given Show[Frame] = Show.fromToString
 
@@ -270,8 +295,34 @@ object PathWalkSuite extends IOSuite with Checkers {
     forall(gen) {
       case (d, frames, path, segments) =>
         expect
-          .same(resolvedBefore(d, frames, path), scoped(d, frames).resolve(path))
-          .and(expect.same(resolvedBefore(d, frames, segments), scoped(d, frames).resolve(segments)))
+          .same[Resolved | Unpaid](resolvedBefore(d, frames, path), scoped(d, frames).resolve(path, GasLimit.Max.amount, GasSchedule.V4))
+          .and(
+            expect.same[Resolved | Unpaid](
+              resolvedBefore(d, frames, segments),
+              scoped(d, frames).resolve(segments, GasLimit.Max.amount, GasSchedule.V4)
+            )
+          )
+    }
+  }
+
+  test("a walk stops before the first map search the gas left cannot pay for, at the cost of that search and those before") {
+    val gen = resolutions.map { case (d, _, path) => (d, path.toVector) }
+    forall(gen) {
+      case (d, path) =>
+        val sums = searchesBefore(d, path).scanLeft(Gas.Zero)(_ + _).drop(1)
+        sums.zipWithIndex.map {
+          case (sum, i) =>
+            val short = Values.walk(d, path, 0, Gas.Zero, sum - Gas(1L), GasSchedule.V4)
+            val enough = Values.walk(d, path, 0, Gas.Zero, sum, GasSchedule.V4)
+            // paid for exactly, the walk ends there or stops at the next search
+            val reached = enough match {
+              case Walk(cost, _)  => (cost, true)
+              case Unpaid(needed) => (needed, false)
+            }
+            expect
+              .same[Walk | Unpaid](Unpaid(sum), short)
+              .and(expect.same(sums.lift(i + 1).fold((sum, true))((_, false)), reached))
+        }.foldLeft(success)(_ and _)
     }
   }
 
@@ -316,7 +367,7 @@ object PathWalkSuite extends IOSuite with Checkers {
       spoiled.fold(values) { case (at, bad) => values.patch(at, Vector(bad), if (at < n) 1 else 0) }
     }
 
-  private def config = Config(schedule = GasSchedule.V3.copy(io = None))
+  private def config = Config(schedule = GasSchedule.V4.copy(io = None))
 
   private def array(vs: Vector[CanonicalValue]): CanonicalValue = CanonicalValue.array(vs).fixture
 

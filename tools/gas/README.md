@@ -90,9 +90,10 @@ the numbers' arrays also element by element), then `merkle_verify` and `trie_ver
 work grows along a dimension their charge does not count (issues #291 to #295), each after the export's rows it is
 charged beside. `paths` reads one static or computed 241-segment path down a chain of 240 nested arrays or one-key maps
 1024 times (computed by integer indexes, text indexes or text keys), a computed path whose first key is absent (241 and
-10,000 segments: the conversion alone), 1024 computed paths into 8 or 1024 chains (cold), and static paths whose every
-segment searches a map of 1024 or 16,384 keys. `lookups` makes 65,536 `get`, `has` and computed `var` lookups of keys
-drawn at random from maps of 2^16 and 2^20 keys (and declares 65,536 `get`s of one key in the larger, which no job
+10,000 segments: the conversion alone), 1024 computed paths into 8 or 1024 chains (cold), static paths whose every segment
+searches a map of 1024 or 16,384 keys, and `missing` keys given as text down the same chains, one key 1024 times (hot)
+and 1024 keys into 1024 chains (cold), each beside `var` of the same text. `lookups` makes 65,536 `get`, `has` and
+computed `var` lookups of keys drawn at random from maps of 2^16 and 2^20 keys (and declares 65,536 `get`s of one key in the larger, which no job
 times). `rounding` rounds `±n/5^k` for a 4096-bit `n` four ways, over `5^441`, `5^882` and `5^1763` (1024-, 2048- and
 4094-bit denominators: quotients of about 3072, 2048 and 2 bits against one numerator, so a formula in the quotient's
 width can be told from one in the denominator's); `products` multiplies 1024- to 4095-bit Jacobsthal and Fibonacci

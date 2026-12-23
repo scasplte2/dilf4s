@@ -11,7 +11,7 @@ import { compareCodePoints, MapShape } from "@kd5ujc/dilf4s-core/internal";
 import { parseVar, programExpr, sortedFields, view, type Expr, type Program, type VarRef } from "./ast.js";
 import { atLeast, between, canonicalLimit, exactly, malformed, type MalformedReason, type ValueKind } from "./error.js";
 import { isCrypto, isStrict, isVariadic, type CryptoOp, type JlvmOp, type StrictOp, type VariadicOp } from "./op.js";
-import { bad, count, good, segmentCount, type Out } from "./values.js";
+import { bad, count, good, pathCount, segmentCount, type Out } from "./values.js";
 
 /** `and`, `or`, `default`. */
 export type Logical = "and" | "or" | "default";
@@ -220,8 +220,7 @@ function plan(e: Expr, lets: Lets, numbering: Numbering): Planned {
       if (!ref.bound && head !== undefined && inScope(lets, head)) {
         return failed({ kind: "BindingShadow", path: Preview.of(v.path), name: Preview.of(head) });
       }
-      const counted = (p: readonly string[]): number => p.reduce((n, s) => n + segmentCount(s), 0);
-      const [all, first] = ref.bound ? [segmentCount(ref.name) + counted(ref.path), 0] : [counted(ref.path), head === undefined ? 0 : segmentCount(head)];
+      const [all, first] = ref.bound ? [segmentCount(ref.name) + pathCount(ref.path), 0] : [pathCount(ref.path), head === undefined ? 0 : segmentCount(head)];
       // a `let` around this read has numbered its names already: a name not numbered yet is no binding here
       const name = ref.bound ? nameNumber(numbering.names, ref.name) : undefined;
       return good({ t: "read", ref, text: v.path, default: v.default, all, first, name });

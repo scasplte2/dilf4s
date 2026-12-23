@@ -1,6 +1,6 @@
 package xyz.kd5ujc.jlvm
 
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.{AtomicLong, AtomicReference}
 
 import cats.effect.{IO, Resource}
 import cats.syntax.all._
@@ -28,10 +28,10 @@ object MeteringSuite extends IOSuite {
   def sharedResource: Resource[IO, Jlvm] = Resource.eval(Jlvm.load[IO])
 
   /**
-   * Schedule v3's operation costs without its input and result charges: this suite pins what the operations charge,
+   * Schedule v4's operation costs without its input and result charges: this suite pins what the operations charge,
    * which the inputs' and the result's charges (IoChargesSuite, and the vectors) only add to.
    */
-  private val S = GasSchedule.V3.copy(io = None)
+  private val S = GasSchedule.V4.copy(io = None)
 
   private def get[A](e:     Either[?, A]): A = e.fixture
   private def t(s:          String): CanonicalValue = get(CanonicalValue.text(s))
@@ -435,7 +435,9 @@ object MeteringSuite extends IOSuite {
     def gas(schedule: GasSchedule, element: CanonicalValue): Long =
       jlvm.evaluate(read, obj("xs" -> arr(Vector(element))), Map.empty, Config(schedule = schedule)).gasUsed.value
     val (map, int) = (obj("k" -> t("v")), CInt(1))
-    // `get`'s search rates doubled, and `get` with no search: only the frame's search moves
+    // the read inside the callback pays for the data's search too, whatever the element: as many for a map as for an integer
+    val inData = 2 * PathSearch.of(S, 1)
+    // `get`'s search rates doubled, and `get` with no search: only the searches move
     val doubled = S.copy(ops = S.ops.updated(Op.Get, get.copy(search = get.search.map(s => Search(s.perLevel * 2, s.perBlock * 2)))))
     val unsearched = S.copy(ops = S.ops.updated(Op.Get, get.copy(search = None)))
     val searched = get.search.fold(0L)(s => (s.perLevel + s.perBlock).value * GasSchedule.levels(1L))
@@ -444,7 +446,8 @@ object MeteringSuite extends IOSuite {
         .and(expect.same(searched, gas(S, map) - gas(S, int)))
         .and(expect.same(2 * searched, gas(doubled, map) - gas(doubled, int)))
         .and(expect.same(gas(unsearched, int), gas(unsearched, map)))
-        .and(expect.same(gas(S, int), gas(unsearched, int)))
+        .and(expect.same(gas(S, int), gas(unsearched, int) + inData))
+        .and(expect.same(gas(doubled, int), gas(unsearched, int) + 2 * inData))
     )
   }
 
@@ -455,6 +458,8 @@ object MeteringSuite extends IOSuite {
     val path = names.mkString(".")
     val per = S.perPathSegment.value
     val data = obj("a" -> obj(("b" * 31) -> CInt(1)))
+    // the data and the map at "a" are searched, one entry each; the walk ends at the integer after them
+    val searched = 2 * PathSearch.of(S, 1)
     def gas(json: String, env: Map[String, CanonicalValue] = Map.empty) =
       jlvm.evaluate(program(json), data, env, Config(schedule = S)).gasUsed.value
     // inside a callback the first segment also pays once for the one frame, whose element is no map
@@ -463,10 +468,314 @@ object MeteringSuite extends IOSuite {
       expect
         .same(List(1L, 1L, 2L, 2L, 3L, 4L), counts)
         .and(expect.same(S.varAccess.value, gas("""{"var": ""}""")))
-        .and(expect.same(S.varAccess.value + per * counts.sum, gas(s"""{"var": "$path"}""")))
-        .and(expect.same(S.varAccess.value + per * (1L + counts.sum), gas(s"""{"var": "$$x.$path"}""", Map("x" -> data))))
+        .and(expect.same(S.varAccess.value + per * counts.sum + searched, gas(s"""{"var": "$path"}""")))
+        .and(expect.same(S.varAccess.value + per * (1L + counts.sum) + searched, gas(s"""{"var": "$$x.$path"}""", Map("x" -> data))))
         .and(expect.same(S.varAccess.value + per * 3L, gas(s"""{"var": "$$${"x" * 64}"}""", Map(("x" * 64) -> data))))
-        .and(expect.same(per * (counts.sum + counts.head), inMap))
+        .and(expect.same(per * (counts.sum + counts.head) + searched, inMap))
+    )
+  }
+
+  // ---- 4b. the maps a path is looked up in
+
+  /** `json` over `data` costs exactly `cost`, and one gas less is refused by its last charge, under every driver. */
+  private def costs(jlvm: Jlvm, name: String, json: String, data: CanonicalValue, env: Map[String, CanonicalValue], cost: Long) =
+    Config.Driver.values.toList.foldMap { d =>
+      def at(limit: Long) = jlvm.evaluate(program(json), data, env, Config(limit = GasLimit.of(limit), schedule = S, driver = d))
+      expect
+        .same((name, d, Gas(cost), true), (name, d, at(cost).gasUsed, at(cost).result.isRight))
+        .and(
+          expect.same((name, d, Outcome(Gas(cost - 1), Left(JlvmError.OutOfGas(cost, cost - 1)))), (name, d, at(cost - 1)))
+        )
+    }
+
+  private def keyed(n: Int, more: (String, CanonicalValue)*): CanonicalValue =
+    obj((0 until n - more.size).map(i => s"filler$i" -> CInt(i)) ++ more*)
+
+  test("a path pays for each map it is looked up in, a level at a time, and one gas short is refused by the last search") { jlvm =>
+    val (access, per) = (S.varAccess.value, S.perPathSegment.value)
+    // 3, 1000 and 1 entries: 3, 11 and 2 levels
+    val chain = keyed(3, "a" -> keyed(1000, "b" -> obj("c" -> CInt(7))))
+    val searches = 17L * (3 + 11 + 2)
+    val beforeLast = access + 3 * per + 17L * (3 + 11)
+    val read = """{"var": "a.b.c"}"""
+    IO(
+      expect
+        .same(searches, List(3, 1000, 1).map(PathSearch.of(S, _)).sum)
+        .and(costs(jlvm, "written", read, chain, Map.empty, access + 3 * per + searches))
+        // a computed path pays its literals and its text too, whatever it reaches: here only the searches are compared
+        .and(
+          expect.same(
+            17L * (11 + 2),
+            eval(jlvm, program("""{"var": [["a", "b", "c"]]}"""), chain).gasUsed.value -
+            eval(jlvm, program("""{"var": [["a", "b", "c"]]}"""), keyed(3, "a" -> CInt(1))).gasUsed.value
+          )
+        )
+        // each earlier search is refused at its own sum, not at the whole path's
+        .and(refusedAfter(jlvm, program(read), chain, beforeLast - 1, beforeLast, beforeLast + 1, "the second search"))
+        .and(refusedAfter(jlvm, program(read), chain, access + 3 * per, access + 3 * per + 17L * 3, beforeLast, "the first search"))
+        // the walk ends at the first absent key: the maps after it are neither searched nor paid for
+        .and(costs(jlvm, "absent", """{"var": "x.b.c"}""", chain, Map.empty, access + 3 * per + 17L * 3))
+    )
+  }
+
+  test("a binding's path pays for the bound value's maps and not the data's; its name alone pays for none") { jlvm =>
+    val (access, per) = (S.varAccess.value, S.perPathSegment.value)
+    val bound = Map("x" -> keyed(100, "a" -> obj("b" -> CInt(1))))
+    val data = keyed(1000)
+    IO(
+      costs(jlvm, "two maps", """{"var": "$x.a.b"}""", data, bound, access + 3 * per + 17L * (8 + 2))
+        .and(costs(jlvm, "the name", """{"var": "$x"}""", data, bound, access + per))
+    )
+  }
+
+  test("inside a callback a read pays for the data's search even where the element binds the key") { jlvm =>
+    val (access, per) = (S.varAccess.value, S.perPathSegment.value)
+    val element = obj("k" -> obj("v" -> CInt(1)))
+    def cost(data: CanonicalValue): Long = eval(jlvm, program("""{"map": [{"var": "xs"}, {"var": "k.v"}]}"""), data).gasUsed.value
+    val xs = "xs" -> arr(Vector(element))
+    // over the data's 1 and 1000 entries, both reads search the data: 2 levels and 11
+    val whole = S.cost(Op.Map).base.value + S.cost(Op.Map).perUnit.value + S.callbackRun.value +
+      (access + per + 17L * 2) +
+      // the frame: its segment, and its own one-entry map at `get`'s rates for one segment
+      (access + 3 * per + (17L + 1L) * 2) +
+      // the data, then the map the element holds at the key
+      17L * 2 + 17L * 2
+    IO(
+      costs(jlvm, "bound by the element", """{"map": [{"var": "xs"}, {"var": "k.v"}]}""", obj(xs), Map.empty, whole)
+        .and(expect.same(2 * 17L * (11 - 2), cost(keyed(1000, xs)) - cost(obj(xs))))
+    )
+  }
+
+  test("missing and missing_some pay for the maps each key is looked up in, as var does; a refused lookup pays for none") { jlvm =>
+    val small = keyed(3, "a" -> obj("b" -> CInt(1)))
+    val large = keyed(1000, "a" -> keyed(100, "b" -> CInt(1)))
+    def gap(json: String): Long = eval(jlvm, program(json), large).gasUsed.value - eval(jlvm, program(json), small).gasUsed.value
+    // 1000 against 3 entries is 8 levels more, and 100 against 1 is 6 more
+    IO(
+      List(
+        ("""{"var": "a.b"}""", 17L * (8 + 6)),
+        ("""{"missing": ["a.b"]}""", 17L * (8 + 6)),
+        ("""{"missing": ["a.b", "z.b", ""]}""", 17L * (8 + 6 + 8)),
+        ("""{"missing_some": [1, ["a.b", "z.b"]]}""", 17L * (8 + 6 + 8)),
+        // every key is checked before any is read
+        ("""{"missing": ["a.b", 1]}""", 0L),
+        ("""{"missing_some": ["1", ["a.b"]]}""", 0L)
+      ).foldMap { case (json, expected) => expect.same((json, expected), (json, gap(json))) }
+    )
+  }
+
+  test("a missing key pays for its segments as a written path does, before each of its searches") { jlvm =>
+    val per = S.perPathSegment.value
+    def rate(op: Op): Long = S.cost(op).perUnit.value
+
+    /** A lookup of literal keys up to its first key: the base, the arguments and the keys' split. */
+    def upTo(keys: String*): Long =
+      S.cost(Op.Missing).base.value +
+      keys.map(k => S.literal.value + rate(Op.Missing) + rate(Op.Split) * t(k).weight).sum
+    def lookup(keys: String*): String = keys.map(k => s""""$k"""").mkString("""{"missing": [""", ", ", "]}")
+    // 3 and 1 entries: 3 and 2 levels
+    val data = keyed(3, "a" -> obj("b" -> CInt(1)), "k" -> CInt(0))
+    val two = lookup("k", "a.b")
+    val second = upTo("k", "a.b") + (per + 17L * 3) + 2 * per
+    val whole = second + 17L * 3 + 17L * 2
+    val long = "u" * 64
+    // 1 for `z`, 3 for 64 units
+    val longKey = upTo(s"z.$long") + (1 + 3) * per + 17L * 3
+    val nested = arr(Vector.fill(1000)(arr(Vector(CInt(1)))))
+    IO(
+      costs(jlvm, "two keys", two, data, Map.empty, whole)
+        .and(refusedAfter(jlvm, program(two), data, second - 1, second, whole, "the second key's segments"))
+        .and(refusedAfter(jlvm, program(two), data, second, second + 17L * 3, whole, "the search after them"))
+        .and(costs(jlvm, "down arrays", lookup("999.0", "1000.0"), nested, Map.empty, upTo("999.0", "1000.0") + 4 * per))
+        .and(costs(jlvm, "a long segment", lookup(s"z.$long"), data, Map.empty, longKey))
+        .and(costs(jlvm, "an empty key", lookup("a.b", ""), data, Map.empty, upTo("a.b", "") + 2 * per + 17L * (3 + 2)))
+    )
+  }
+
+  /** Three keys of one, two and four segments, the paths they are, and what a counted read of each answers and costs. */
+  private val lookedUp = Vector("a", "b.c", "d.e.f.g")
+  private val searched = 5L
+
+  /** `lookedUp` looked up with `left` to spend, each found absent for `searched`: the outcome and the paths read. */
+  private def lookingUp(left: Long): IO[(Lookups.Absent | Unpaid, Vector[Vector[String]])] =
+    IO(new AtomicReference(Vector.empty[Vector[String]])).map { reads =>
+      val out = Lookups.absent(
+        lookedUp.map(k => CanonicalValue.text(k).fixture),
+        Gas(left),
+        S.perPathSegment,
+        (path, rest) => {
+          reads.updateAndGet(_ :+ path): Unit
+          if (Gas(searched) <= rest) Walk(Gas(searched), CNull) else Unpaid(Gas(searched))
+        }
+      )
+      (out, reads.get)
+    }
+
+  test("a lookup reads no key after the first charge the gas left cannot pay, and has no result") { _ =>
+    val per = S.perPathSegment.value
+    val paths = Vector(Vector("a"), Vector("b", "c"), Vector("d", "e", "f", "g"))
+    val first = per + searched
+    val second = first + 2 * per + searched
+    val whole = second + 4 * per + searched
+    // the gas left, what the lookup then comes to, and how many keys are read: a later key's segments, had they been
+    // counted, would be in what was needed
+    List[(Long, Lookups.Absent | Unpaid, Int)](
+      (per - 1, Unpaid(Gas(per)), 0),
+      (first - 1, Unpaid(Gas(first)), 1),
+      (first, Unpaid(Gas(first + 2 * per)), 1),
+      (second - 1, Unpaid(Gas(second)), 2),
+      (second, Unpaid(Gas(second + 4 * per)), 2),
+      (whole - 1, Unpaid(Gas(whole)), 3),
+      (whole, Lookups.Absent(Gas(whole), lookedUp.map(k => CanonicalValue.text(k).fixture)), 3)
+    ).foldMapM {
+      case (left, outcome, read) =>
+        lookingUp(left).map {
+          case (out, reads) =>
+            expect.same[Lookups.Absent | Unpaid](outcome, out).and(expect.same(paths.take(read), reads))
+        }
+    }
+  }
+
+  test("missing_some checks its minimum before it reads a key, and its keys up to the first refused") { _ =>
+    val keys = arr(Vector(t("a"), CInt(1), t("b")))
+    def requested(minimum: CanonicalValue): IO[(Either[JlvmError, Lookups.Request], Long)] =
+      IO(new AtomicLong).map { read =>
+        val out = Lookups.requested(
+          Op.MissingSome,
+          Vector(minimum, keys),
+          (op, v) => {
+            read.incrementAndGet(): Unit
+            v match {
+              case k: CText => Right(k)
+              case other    => Left(notAKey(op, other))
+            }
+          }
+        )
+        (out, read.get)
+      }
+    def notAKey(op: Op, v: CanonicalValue): JlvmError =
+      JlvmError.Type(op, JlvmError.TypeReason.Expected(Vector(ValueKind.Text), ValueKind.of(v), JlvmError.Role.Key))
+    val notAnInteger =
+      JlvmError.Type(Op.MissingSome, JlvmError.TypeReason.Expected(Vector(ValueKind.Int), ValueKind.Text))
+    for {
+      refused <- requested(t("1"))
+      checked <- requested(CInt(1))
+    } yield
+      expect
+        .same((Left(notAnInteger), 0L), refused)
+        .and(expect.same((Left(notAKey(Op.MissingSome, CInt(1))), 2L), checked))
+  }
+
+  test("a compiled path holds the counts of its own segments, and each read is charged by them") { _ =>
+    val long = "u" * 32
+    def compiled(path: String): Either[JlvmError, Node] = Node.compile(program(s"""{"var": "$path"}"""), Kernels.Default)
+    // the path, its counts: all, and the first a frame compares
+    val paths = List(
+      ("", VarRef.Data(Vector.empty), 0L, 0L),
+      (s"a.$long", VarRef.Data(Vector("a", long)), 3L, 1L),
+      (s"$long.a", VarRef.Data(Vector(long, "a")), 3L, 2L),
+      (s"$$n.a.$long", VarRef.Bound("n", Vector("a", long)), 4L, 0L)
+    )
+    val outside = Scope(CNull, scala.collection.immutable.SortedMap[String, CanonicalValue]("n" -> CNull))
+    val inside = outside.enter(Frame.Element(CInt(1)))
+    CryptoOps.load[IO].map(new Semantics(S, _, Kernels.Default)).map { semantics =>
+      def charged(node: Node, scope: Scope): Long =
+        Machine.direct(semantics, semantics.start(node, scope), Meter(Gas.Zero, GasLimit.Max.amount))._1.used.value
+      paths.foldMap {
+        case (text, ref, all, first) =>
+          val read = S.varAccess.value + S.perPathSegment.value * all
+          compiled(text) match {
+            case Right(node @ Node.Read(path, None)) =>
+              expect
+                .same((ref, all, first), (path.ref, path.all, path.first))
+                .and(expect.same(List(read, read), List.fill(2)(charged(node, outside))))
+                .and(expect.same(read + S.perPathSegment.value * first, charged(node, inside)))
+            case other => failure(s"$text compiles to $other")
+          }
+      }
+    }
+  }
+
+  test("a computed array path needs only up to its first unpaid segment") { jlvm =>
+    val p = program("""{"var": [["a", "b", "c"]]}""")
+    val per = S.perPathSegment.value
+    // the array expression and its literals, then the access and each segment
+    val first = S.literal.value * 4 + S.element.value * 3 + S.varAccess.value + per
+    IO(
+      List(first - 1 -> first, first -> (first + per), (first + per) -> (first + 2 * per)).foldMap {
+        case (limit, required) =>
+          expect.same(Left(JlvmError.OutOfGas(required, limit)), eval(jlvm, p, CNull, limit).result)
+      }.and(expect.same(Right(CNull), eval(jlvm, p, CNull, first + 2 * per).result))
+    )
+  }
+
+  test("the gas a lookup needed is exact past 2^53, and saturates at 2^63 - 1") { jlvm =>
+    val p = program("""{"missing": ["a"]}""")
+    val max = GasLimit.Max.amount.value
+    val per = S.perPathSegment.value
+    val besides = S.cost(Op.Missing).base.value + S.cost(Op.Missing).perUnit.value + S.cost(Op.Split).perUnit.value * t("a").weight
+
+    /** The lookup's `required` at `limit`, its key's segment charged with `left` of the limit left. */
+    def required(limit: Long, left: Long, perSegment: Gas = S.perPathSegment): Either[JlvmError, CanonicalValue] = {
+      val schedule = S.copy(literal = Gas(limit - left - besides), perPathSegment = perSegment)
+      jlvm.evaluate(p, CNull, Map.empty, Config(limit = GasLimit(Gas(limit)), schedule = schedule)).result
+    }
+    def refused(needed: Long, limit: Long) = Left(JlvmError.OutOfGas(needed, limit))
+    IO(
+      expect
+        .same((1L << 53) - 1, max)
+        .and(expect.same(refused(max, max - 1), required(max - 1, per - 1)))
+        .and(expect.same(refused(1L << 53, max), required(max, per - 1)))
+        .and(expect.same(refused((1L << 53) + 1, max), required(max, per - 2)))
+        .and(expect.same(refused(max + per, max), required(max, 0L)))
+        .and(expect.same(refused(Long.MaxValue, max), required(max, 0L, Gas(Long.MaxValue - max))))
+        .and(expect.same(refused(Long.MaxValue, max), required(max, 0L, Gas.Max)))
+    )
+  }
+
+  test("inside a callback a missing key pays its segments once, besides the frames' charge, as var does") { jlvm =>
+    val per = S.perPathSegment.value
+    // the frames' charge counts the whole key's text, 1 either way: only the segments and the text's weight differ
+    def cost(key: String): Long =
+      eval(jlvm, program(s"""{"map": [{"var": "xs"}, {"missing": ["$key"]}]}"""), obj("xs" -> arr(Vector(CInt(1), CInt(2))))).gasUsed.value
+    val split = S.cost(Op.Split).perUnit.value * (t("z.y.x").weight - t("z").weight)
+    IO(expect.same(2 * (2 * per + split), cost("z.y.x") - cost("z")))
+  }
+
+  test("a key of 128 UTF-16 units pays get's block rate at every level; an integer segment has no block") { jlvm =>
+    val (access, per) = (S.varAccess.value, S.perPathSegment.value)
+    val data = keyed(100)
+    def key(units: Int) = "k" * units
+    // 100 entries: 8 levels. A segment counts one more for each 32 units; a character outside the BMP is 2 units
+    val written = List(
+      (key(127), 4L, 0L),
+      (key(128), 5L, 1L),
+      (key(255), 8L, 1L),
+      (key(256), 9L, 2L),
+      ("\ud83d\ude00" * 63, 4L, 0L),
+      ("\ud83d\ude00" * 64, 5L, 1L)
+    ).foldMap {
+      case (k, count, blocks) =>
+        costs(jlvm, s"${k.length} units", s"""{"var": "$k"}""", data, Map.empty, access + count * per + (17L + blocks) * 8)
+    }
+    val computed = program("""{"var": [["m", {"var": "i"}]]}""")
+    def reads(entries: Int, i: Long): Long =
+      eval(jlvm, computed, obj("m" -> keyed(entries, i.toString -> True), "i" -> CInt(i))).gasUsed.value
+    IO(
+      written
+        .and(expect.same(17L * (11 - 2), reads(1000, 7L) - reads(1, 7L)))
+        .and(expect.same(17L * (11 - 2), reads(1000, Long.MinValue) - reads(1, Long.MinValue)))
+    )
+  }
+
+  test("an array's elements and a scalar pay for no search, however long the array") { jlvm =>
+    val (access, per) = (S.varAccess.value, S.perPathSegment.value)
+    val long = arr(Vector.fill(1000)(arr(Vector(CInt(1)))))
+    IO(
+      costs(jlvm, "two elements", """{"var": "999.0"}""", long, Map.empty, access + 2 * per)
+        .and(costs(jlvm, "absent", """{"var": "1000.0"}""", long, Map.empty, access + 2 * per))
+        .and(costs(jlvm, "a scalar", """{"var": "a.b"}""", CInt(1), Map.empty, access + 2 * per))
+        .and(costs(jlvm, "one map", """{"var": "xs.999.0"}""", obj("xs" -> long), Map.empty, access + 3 * per + 17L * 2))
     )
   }
 
@@ -886,13 +1195,17 @@ object MeteringSuite extends IOSuite {
     def data(segments: Int) = obj("path" -> arr(Vector.fill(segments)(t("a"))))
     // an empty path pays everything but the segments
     val before = eval(jlvm, p, data(0)).gasUsed.value
-    val whole = before + per * n
+    // the data has no key "a": the path reads null after the data's one search, paid once every segment is
+    val searched = PathSearch.of(S, 1)
+    val whole = before + per * n + searched
     IO(
-      // the data has no key "a": the path reads null
-      paidAt(jlvm, p, data(10), before + per * 10, CNull)
+      paidAt(jlvm, p, data(10), before + per * 10 + searched, CNull)
+        .and(
+          refusedAfter(jlvm, p, data(10), before + per * 10, before + per * 10 + searched, before + per * 11, "the search unpayable")
+        )
         .and(refusedAfter(jlvm, p, data(n), before + per * 10, before + per * 11, whole, "ten segments payable"))
         .and(refusedAfter(jlvm, p, data(n), before, before + per, whole, "no segment payable"))
-        .and(refusedAfter(jlvm, p, data(11), before + per * 10, before + per * 11, before + per * 11 + 1, "one segment short"))
+        .and(refusedAfter(jlvm, p, data(11), before + per * 10, before + per * 11, before + per * 11 + searched, "one segment short"))
     )
   }
 
@@ -947,7 +1260,11 @@ object MeteringSuite extends IOSuite {
     def sizedAt(count: Int) = S.sized(op, args(count)).value
     // no key pays everything but the keys' own charges: the arguments' size charge is O(1), and comes before any key's
     val before = eval(jlvm, p, data(0)).gasUsed.value - sizedAt(0)
-    def whole(count: Int) = before + sizedAt(count) + per * count
+    // every key's text is paid for first, then each key's segment and its search of the data as it is read
+    val segment = S.perPathSegment.value
+    val searched = segment + PathSearch.of(S, 1)
+    def texts(count: Int) = before + sizedAt(count) + per * count
+    def whole(count: Int) = texts(count) + searched * count
     expect(per > 0, s"each key pays for its text: $per")
       // the data has no key "k": every key is missing
       .and(paidAt(jlvm, p, data(1000), whole(1000), keys(1000)))
@@ -956,6 +1273,18 @@ object MeteringSuite extends IOSuite {
       )
       .and(refusedAfter(jlvm, p, data(n), before, before + sizedAt(n) + per, whole(n), "not even the size charge payable"))
       .and(refusedAfter(jlvm, p, data(1000), whole(1000) - 1, whole(1000), whole(1000) + 1, "one gas short"))
+      .and(refusedAfter(jlvm, p, data(1000), texts(1000), texts(1000) + segment, whole(1000), "no segment payable"))
+      .and(
+        refusedAfter(
+          jlvm,
+          p,
+          data(1000),
+          texts(1000) + searched * 11 - 1,
+          texts(1000) + searched * 11,
+          whole(1000),
+          "ten keys payable, and not the next one's segment and search"
+        )
+      )
   }
 
   test("a million keys of missing are priced only as far as the gas left pays for") { jlvm =>
@@ -987,6 +1316,8 @@ object MeteringSuite extends IOSuite {
     val before = eval(jlvm, p, data(0)).gasUsed.value - sizedAt(0)
     val n = 1000000
     val million = data(n)
+    // each key's text, then its segment and its search of the data
+    val whole = before + sizedAt(1000) + (per + S.perPathSegment.value + PathSearch.of(S, 1)) * 1000
     def priced(d: Config.Driver, limit: Long, over: CanonicalValue): IO[(Outcome, Long)] =
       IO(new AtomicLong).flatMap { splits =>
         IO {
@@ -998,7 +1329,7 @@ object MeteringSuite extends IOSuite {
       for {
         ten  <- priced(d, before + sizedAt(n) + per * 10, million)
         none <- priced(d, before, million)
-        all  <- priced(d, before + sizedAt(1000) + per * 1000, data(1000))
+        all  <- priced(d, whole, data(1000))
       } yield
         expect
           .same(11L, ten._2)
@@ -1006,7 +1337,7 @@ object MeteringSuite extends IOSuite {
           .and(expect.same(1L, none._2))
           .and(expect.same(Left(JlvmError.OutOfGas(before + sizedAt(n) + per, before)), none._1.result))
           .and(expect.same(1000L, all._2))
-          .and(expect.same(before + sizedAt(1000) + per * 1000, all._1.gasUsed.value))
+          .and(expect.same((whole, true), (all._1.gasUsed.value, all._1.result.isRight)))
     }
   }
 

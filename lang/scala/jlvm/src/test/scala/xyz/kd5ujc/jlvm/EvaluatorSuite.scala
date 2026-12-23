@@ -27,10 +27,10 @@ object EvaluatorSuite extends IOSuite with Checkers {
   private def value(json:   String): CanonicalValue = JsonSurface.parse(json).fixture
 
   /**
-   * Schedule v3's operation costs without its input and result charges: this suite pins what the operations charge,
+   * Schedule v4's operation costs without its input and result charges: this suite pins what the operations charge,
    * which the inputs' and the result's charges (IoChargesSuite, and the vectors) would only add to.
    */
-  private val OpsOnly = GasSchedule.V3.copy(io = None)
+  private val OpsOnly = GasSchedule.V4.copy(io = None)
 
   private def eval(
     json:   String,
@@ -565,7 +565,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
 
   // ---- gas
 
-  private val S = GasSchedule.V3
+  private val S = GasSchedule.V4
   private def add = S.cost(Op.Add)
 
   /** `+`'s size charge on these arguments: per unit of weight, and per operand. */
@@ -578,7 +578,13 @@ object EvaluatorSuite extends IOSuite with Checkers {
     val sum = add.base.value + 2 * S.literal.value + addSized(one, two)
     expect
       .same(Gas(sum), eval("""{"+": [1, 2]}""").gasUsed)
-      .and(expect.same(Gas(S.varAccess.value + S.perPathSegment.value * 2), eval("""{"var": "a.b"}""", """{"a": {"b": 1}}""").gasUsed))
+      // two segments, each looked up in a map of one entry
+      .and(
+        expect.same(
+          Gas(S.varAccess.value + S.perPathSegment.value * 2 + PathSearch.of(S, 1) * 2),
+          eval("""{"var": "a.b"}""", """{"a": {"b": 1}}""").gasUsed
+        )
+      )
   }
 
   check("failures report the gas they used; running out uses the whole limit") {
@@ -623,8 +629,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
 
   check("running out inside a callback: the per-element charge is taken before any body runs") {
     val data = s"""{"xs": ${List.fill(100)("1").mkString("[", ", ", "]")}}"""
-    // {"var": "xs"}: one segment, no enclosing frame
-    val read = S.varAccess.value + S.perPathSegment.value
+    // {"var": "xs"}: one segment, no enclosing frame, and the data's one entry searched
+    val read = S.varAccess.value + S.perPathSegment.value + PathSearch.of(S, 1)
     def starve(op: Op, program: String): Expectations = {
       val upfront = S.cost(op).base.value + read + S.cost(op).perUnit.value * 100
       val firstRun = upfront + S.callbackRun.value
@@ -679,7 +685,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
 
   check("bls_aggregate_verify pays one per-element charge per key and the message by weight, before verifying") {
     val bls = S.cost(Op.BlsAggregateVerify)
-    val read = S.varAccess.value + S.perPathSegment.value
+    // each read searches the data's three entries
+    val read = S.varAccess.value + S.perPathSegment.value + PathSearch.of(S, 3)
     val pk = "\"0x" + "00" * 48 + "\""
     val sig = "\"0x" + "00" * 96 + "\""
     def run(n: Int): Outcome =
@@ -712,7 +719,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
     val pairs = s"""[["$g1", "$g2"], ["$g1", "$g2"]]"""
     val program = """{"bn254_pairing": [{"var": "pairs"}]}"""
     val data = s"""{"pairs": $pairs}"""
-    val total = pairing.base.value + S.varAccess.value + S.perPathSegment.value + pairing.perUnit.value * value(pairs).weight
+    val read = S.varAccess.value + S.perPathSegment.value + PathSearch.of(S, 1)
+    val total = pairing.base.value + read + pairing.perUnit.value * value(pairs).weight
     val full = eval(program, data)
     val starved = eval(program, data, limit = total - 1)
     expect(
@@ -781,8 +789,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
       JlvmVectors.run(summon[Jlvm], JlvmVectors.Input("deep", bracketed(128), "null", scala.None, scala.None, Some(limit), scala.None))
     // jlvm.md section 7: the program's and the data's lengths are charged before either is read, so a limit short of
     // them is OutOfGas, the whole limit used; within them the text is read and refused, with no operation's charge
-    val programBytes = IoCharges.V3.program(bracketed(128).length.toLong)
-    val lengths = programBytes + IoCharges.V3.data("null".length.toLong)
+    val programBytes = IoCharges.V4.program(bracketed(128).length.toLong)
+    val lengths = programBytes + IoCharges.V4.data("null".length.toLong)
     expect(Program.from(mapBody(126)).isRight, "a callback body at the bound")
       .and(expect(isLimit(Program.from(mapBody(127))), "one deeper"))
       .and(expect(Program.from(letBinding(124)).isRight, "a let binding at the bound"))
@@ -793,7 +801,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
       .and(expect(isLimit(Parser.parse(bracketed(128))), "128: the canonical form does not fit"))
       .and(expect(isLimit(Parser.parse(bracketed(200))), "200: the text itself is too deep"))
       // a length is measured only as far as the gas left pays for: `required` names one byte past it, 208 at 1 gas
-      .and(expect.same(Outcome(Gas(1L), Left(JlvmError.OutOfGas(IoCharges.V3.programByte.value, 1L))), deep(1L)))
+      .and(expect.same(Outcome(Gas(1L), Left(JlvmError.OutOfGas(IoCharges.V4.programByte.value, 1L))), deep(1L)))
       .and(
         expect.same(Outcome(Gas(lengths.value - 1L), Left(JlvmError.OutOfGas(lengths.value, lengths.value - 1L))), deep(lengths.value - 1L))
       )

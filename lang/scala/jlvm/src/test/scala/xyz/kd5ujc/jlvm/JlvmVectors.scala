@@ -27,7 +27,7 @@ import weaver.IOSuite
  */
 object JlvmVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "jlvm_v5.json")
+  val path: Path = Paths.get("shared", "vectors", "jlvm_v6.json")
   val parseRefusalsPath: Path = Paths.get("shared", "vectors", "jlvm_parse_refusals_v3.tsv")
 
   def renderParseRefusals(in: Inputs): String =
@@ -165,7 +165,7 @@ object JlvmVectors {
   /** An error's view as JSON, through its generated codec. */
   def wire(e: JlvmError): Json = views.JlvmError.codec.encode(view(e)).flatMap(CanonicalCirce.toCirce).fixture
 
-  /** A committed error as `zk_jlvm_v5.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
+  /** A committed error as `zk_jlvm_v6.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
   def committedJson(c: zkModel.ZkJlvmError): Json =
     Json.fromFields(
       List("error" -> c.error.wire.asJson) ++ c.op.map(s => "op" -> s.wire.asJson) ++ c.cause.map(x => "cause" -> committedCause(x))
@@ -355,7 +355,7 @@ object JlvmVectors {
     Json
       .obj(
         "spec"     -> "docs/specs/jlvm.md".asJson,
-        "version"  -> 5.asJson,
+        "version"  -> 6.asJson,
         "language" -> Program.Version.asJson,
         "schedule" -> GasSchedule.Latest.version.asJson,
         "gasLimit" -> GasLimit.Default.amount.value.asJson,
@@ -428,7 +428,7 @@ object JlvmVectorsSuite extends IOSuite {
                 }
               )
             expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3577, in.cases.size))
+        }.and(expect.same(3615, in.cases.size))
       }
   }
 
@@ -714,7 +714,7 @@ object JlvmVectorsSuite extends IOSuite {
           "dilf4s gas boundary: var lookup of an unbound host name, refused after its charge: at its cost, refused",
           "dilf4s gas boundary: map callback, the fifth refused after its spread's element and size charges: at its cost, refused"
         )
-        val read = GasSchedule.V3.varAccess.value + GasSchedule.V3.perPathSegment.value
+        val read = GasSchedule.V4.varAccess.value + GasSchedule.V4.perPathSegment.value
         def named(name: String): Option[(JlvmVectors.Input, Outcome)] =
           in.cases.find(_.name == name).map(i => (i, JlvmVectors.run(jlvm, i)))
         // each metakit row's limit is metakit's offset by the row's input charges, so it runs out where metakit's did
@@ -743,17 +743,42 @@ object JlvmVectorsSuite extends IOSuite {
           // byte, 27 gas
           .and(
             expect.same(
-              Option(Outcome(Gas(4778), Left(JlvmError.OutOfGas(4779, 4778)))),
+              Option(Outcome(Gas(4786), Left(JlvmError.OutOfGas(4787, 4786)))),
               named("dilf4s gas boundary: nested +: one short").map(_._2)
             )
           )
       }
   }
 
+  /** The path search rows whose limit is one gas short of a charge, in file order. */
+  private val oneGasShort = List(
+    ", missing is OutOfGas at its last key's last search",
+    ", missing_some is OutOfGas at its last key's last search",
+    ", a key the element binds is OutOfGas at the data's search for it",
+    ", a computed path is OutOfGas at its last map",
+    " of the first map's search is OutOfGas at it",
+    " of the second map's search is OutOfGas at it",
+    " of the third map's search is OutOfGas at it",
+    " of missing's second key's segments is OutOfGas at them",
+    " of the search after missing's second key's segments is OutOfGas at it"
+  ).map("dilf4s path search: one gas short" + _)
+
+  test("a path search row one gas short is refused by its last charge, whose own sum is one more than the limit") {
+    case (jlvm, in) =>
+      IO {
+        val short = in.cases.filter(i => oneGasShort.contains(i.name))
+        short.foldLeft(expect.same(oneGasShort, short.map(_.name))) { (acc, i) =>
+          val limit = i.gasLimit.fold(0L)(identity)
+          val refused = Outcome(Gas(limit), Left(JlvmError.OutOfGas(limit + 1, limit)))
+          acc.and(expect.same((i.name, refused), (i.name, JlvmVectors.run(jlvm, i))))
+        }
+      }
+  }
+
   test("a run its own refusal ends pays no result charge: its last charge is the machine's, exactly at the limit") {
     case (jlvm, in) =>
       IO {
-        val s = GasSchedule.V3
+        val s = GasSchedule.V4
         val notANumber = JlvmError.Type(Op.Add, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
         val a = CanonicalValue.text("a").fixture
         // each pair's refusal; the charge that ends its run; and what that charge asks of a limit it leaves no gas

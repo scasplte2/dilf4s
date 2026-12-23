@@ -133,8 +133,19 @@ final case class GasSchedule(
 ) {
   def cost(op: Op): OpCost = ops.getOrElse(op, OpCost(Gas(1), Gas.Zero, SizeUnit.None))
 
-  /** `get`'s [[Search]] rates, which a plain path pays for each map frame it may search: looked up once per schedule. */
-  private[jlvm] val frameSearch: Option[Search] = cost(Op.Get).search
+  /** `get`'s [[Search]] rates, which a path pays for each map it searches: looked up once per schedule. */
+  private[jlvm] val pathSearch: Option[Search] = cost(Op.Get).search
+
+  /**
+   * What reading path segment `s` of `v` costs besides the segment's own charge: when `v` is a map, the search for its
+   * key, as `get` pays for one; 0 for anything else, which is read in constant time. O(1), so it is known before the
+   * search runs.
+   */
+  private[jlvm] def stepped[S](v: CanonicalValue, s: S)(using segment: PathSegment[S]): Gas =
+    v match {
+      case CanonicalValue.CMap(m) => pathSearch.fold(Gas.Zero)(GasSchedule.search(_, segment.searchBlocks(s), m.size.toLong))
+      case _                      => Gas.Zero
+    }
 
   /**
    * A path parsed at run time (a computed `var` path, a `missing` key) is split on `.`: charged at `split`'s rate per
@@ -243,11 +254,14 @@ object GasSchedule {
   /** The levels a search of a map of `entries` entries pays for: its [[depth]], plus one for the key itself. */
   def levels(entries: Long): Long = depth(entries) + 1L
 
+  /** [[Search]]'s charge for a key of `blocks` [[Values.SearchBlock]]s in a map of `entries` entries. */
+  def search(s: Search, blocks: Long, entries: Long): Gas = (s.perLevel + s.perBlock * blocks) * levels(entries)
+
   /** [[Search]]'s charge on an operation's arguments: 0 unless argument 0 is a map and argument 1 text. */
   def searched(s: Search, args: Vector[CanonicalValue]): Gas =
     args match {
       case CanonicalValue.CMap(m) +: CanonicalValue.CText(k) +: _ =>
-        (s.perLevel + s.perBlock * (k.length / Values.SearchBlock).toLong) * levels(m.size.toLong)
+        search(s, Values.searchBlocks(k), m.size.toLong)
       case _ => Gas.Zero
     }
 
@@ -270,7 +284,7 @@ object GasSchedule {
   import SizeUnit.{Arguments, Elements, Limbs2, Nodes, RationalLimbs2, RationalWeight, Weight}
 
   /**
-   * Version 3. Each rate follows its work: reading content pays by weight (ordering, arithmetic, text, bytes, hashing,
+   * Version 4. Each rate follows its work: reading content pays by weight (ordering, arithmetic, text, bytes, hashing,
    * signature messages), a callback over a collection pays per element (`map`, `filter`, `find`), a structural walk pays
    * per node besides its weight (equality, `in`, the keys of `unique` and `intersect`), and `pow` is priced at its worst
    * case.
@@ -280,8 +294,8 @@ object GasSchedule {
    * JVM's and Rust's), measured with `benchmarks` GasRatios (docs/specs/jlvm.md §7). A per-unit rate of 1 is the floor
    * for work that grows with its input, even where the measured rate is lower.
    */
-  val V3: GasSchedule = GasSchedule(
-    version = 3,
+  val V4: GasSchedule = GasSchedule(
+    version = 4,
     ops = scala.collection.immutable.Map(
       If      -> c(20),
       And     -> c(15),
@@ -291,10 +305,10 @@ object GasSchedule {
       Default -> c(15),
       Let     -> c(30),
       // a structural walk, priced at its slowest memory layout: a tree whose nodes lie scattered (jlvm.md §7, "Walks")
-      Eq       -> c(50, 11, Nodes).plus(1, Weight),
-      Ne       -> c(50, 11, Nodes).plus(1, Weight),
-      StrictEq -> c(50, 11, Nodes).plus(1, Weight),
-      StrictNe -> c(50, 11, Nodes).plus(1, Weight),
+      Eq       -> c(50, 14, Nodes).plus(1, Weight),
+      Ne       -> c(50, 14, Nodes).plus(1, Weight),
+      StrictEq -> c(50, 14, Nodes).plus(1, Weight),
+      StrictNe -> c(50, 14, Nodes).plus(1, Weight),
       Lt       -> c(65, 1, Weight).plus(14, RationalWeight),
       Le       -> c(65, 1, Weight).plus(14, RationalWeight),
       Gt       -> c(65, 1, Weight).plus(14, RationalWeight),
@@ -308,10 +322,10 @@ object GasSchedule {
       Min         -> c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
       Max         -> c(30, 1, Weight).plus(14, RationalWeight).plus(40, Elements),
       Abs         -> c(60).plus(2, RationalLimbs2),
-      Round       -> c(60, 8, Weight),
-      RoundHalfUp -> c(140, 8, Weight),
-      Floor       -> c(60, 8, Weight),
-      Ceil        -> c(60, 8, Weight),
+      Round       -> c(60, 19, Weight),
+      RoundHalfUp -> c(140, 19, Weight),
+      Floor       -> c(60, 19, Weight),
+      Ceil        -> c(60, 19, Weight),
       // priced at its worst case, a 4096-bit rational result: the result's size is not known from the arguments
       Pow    -> c(20000),
       MapOp  -> c(40, 18, Elements),
@@ -324,7 +338,7 @@ object GasSchedule {
       Count  -> c(45, 2, Elements),
       Merge  -> c(210, 8, Weight).mergingMaps(12, 2),
       // the needle walked against each element, at the slowest layout (jlvm.md §7, "Walks")
-      In -> c(70, 17, Nodes).plus(1, Weight).plus(1, Elements),
+      In -> c(70, 22, Nodes).plus(1, Weight).plus(1, Elements),
       // a typed equality key per element, built and indexed: per element, and per unit of weight (which bounds the
       // keys' bytes); both arrays for intersect. The cost per element grows with the array's size, so each array holds
       // at most 2^22 elements (Values.MaxDedupElements) and the rate covers that bound: the highest JVM process at 2^22
@@ -349,8 +363,9 @@ object GasSchedule {
       Keys       -> c(130, 5, Weight),
       Values     -> c(80, 7, Weight),
       Entries    -> c(160, 11, Weight),
-      Get        -> c(40).searching(3, 1),
-      Has        -> c(40).searching(3, 1),
+      // a search of a map of 2^20 entries misses the cache at every level (jlvm.md §7, "Map searches")
+      Get -> c(40).searching(17, 1),
+      Has -> c(40).searching(17, 1),
       // a search per level of the map's depth bound (Search); the JVM's set and unset search twice, and Rust's set
       // on a map of 2^20 entries misses the cache at every level
       SetOp       -> c(60).searching(18, 2),
@@ -412,15 +427,16 @@ object GasSchedule {
     literal = Gas(10),
     element = Gas(11),
     varAccess = Gas(70),
-    perPathSegment = Gas(4),
+    // a step to a value scattered in memory, net of the map search each such segment also pays (jlvm.md §7)
+    perPathSegment = Gas(69),
     callbackRun = Gas(18),
     // per unit of (6 + bits/64)^2 of a decimal expansion: about 1 gas a unit for the widest numbers (Rust's 1/5^1700
     // the most), and the 6 limbs pay for a small integer's ~100
     rendering = Gas(2),
-    io = Some(IoCharges.V3)
+    io = Some(IoCharges.V4)
   )
 
-  val Latest: GasSchedule = V3
+  val Latest: GasSchedule = V4
 }
 
 /**

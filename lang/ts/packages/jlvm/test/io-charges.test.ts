@@ -1,18 +1,18 @@
 /**
- * Schedule v3's input and result charges as `docs/specs/jlvm.md` section 7 states them: the reference generates the
+ * Schedule v4's input and result charges as `docs/specs/jlvm.md` section 7 states them: the reference generates the
  * line from its own constants (`IoChargesSuite.scala`), so these agree with it and with the spec (Rust's
  * `io_charges.rs`).
  */
 import { cbor, Value } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_GAS_LIMIT, GAS_CAP, SCHEDULE_V3, type GasSchedule } from "../src/gas.js";
-import { compile as compileInput, dataCharge, evaluate, exponentCharge, Input, IO_CHARGES_V3, parse, programCharge, rationalCharge, resultCharge, type IoCharges, type JlvmError, type Outcome } from "../src/index.js";
+import { DEFAULT_GAS_LIMIT, GAS_CAP, SCHEDULE_V4, type GasSchedule } from "../src/gas.js";
+import { compile as compileInput, dataCharge, evaluate, exponentCharge, Input, IO_CHARGES_V4, parse, programCharge, rationalCharge, resultCharge, type IoCharges, type JlvmError, type Outcome } from "../src/index.js";
 import { run, type Ran } from "../src/machine.js";
 import { compile } from "../src/node.js";
 import { expectOk, readRepoFile } from "./vectors.js";
 
-const BEGIN = "<!-- io-charges: generated from IoCharges.V3 by IoChargesGen; do not edit -->";
+const BEGIN = "<!-- io-charges: generated from IoCharges.V4 by IoChargesGen; do not edit -->";
 const END = "<!-- io-charges: end -->";
 
 function render(io: IoCharges): string {
@@ -28,30 +28,30 @@ function render(io: IoCharges): string {
   )
     .map(([k, g]) => `\`${k}\` ${g.toString()}`)
     .join(", ");
-  return [BEGIN, "", `Schedule v3, inputs and results: ${rates}.`, "", END].join("\n");
+  return [BEGIN, "", `Schedule v4, inputs and results: ${rates}.`, "", END].join("\n");
 }
 
-describe("schedule v3's input and result charges", () => {
+describe("schedule v4's input and result charges", () => {
   it("are the spec's", () => {
     const spec = readRepoFile("docs/specs/jlvm.md");
     const [b, e] = [spec.indexOf(BEGIN), spec.indexOf(END)];
     expect(b >= 0 && e > b, "jlvm.md has the io-charges markers").toBe(true);
-    expect(spec.slice(b, e + END.length)).toBe(render(IO_CHARGES_V3));
+    expect(spec.slice(b, e + END.length)).toBe(render(IO_CHARGES_V4));
   });
 
   it("are frozen", () => {
-    expect(Object.isFrozen(IO_CHARGES_V3)).toBe(true);
+    expect(Object.isFrozen(IO_CHARGES_V4)).toBe(true);
   });
 
   it("charge a program and the data per byte, each at its own rate", () => {
-    expect(programCharge(IO_CHARGES_V3, 0)).toBe(0);
-    expect(programCharge(IO_CHARGES_V3, -1)).toBe(0);
-    expect(programCharge(IO_CHARGES_V3, 4096)).toBe(208 * 4096);
-    expect(programCharge(IO_CHARGES_V3, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
-    expect(dataCharge(IO_CHARGES_V3, 0)).toBe(0);
-    expect(dataCharge(IO_CHARGES_V3, -1)).toBe(0);
-    expect(dataCharge(IO_CHARGES_V3, 4096)).toBe(49 * 4096);
-    expect(dataCharge(IO_CHARGES_V3, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
+    expect(programCharge(IO_CHARGES_V4, 0)).toBe(0);
+    expect(programCharge(IO_CHARGES_V4, -1)).toBe(0);
+    expect(programCharge(IO_CHARGES_V4, 4096)).toBe(208 * 4096);
+    expect(programCharge(IO_CHARGES_V4, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
+    expect(dataCharge(IO_CHARGES_V4, 0)).toBe(0);
+    expect(dataCharge(IO_CHARGES_V4, -1)).toBe(0);
+    expect(dataCharge(IO_CHARGES_V4, 4096)).toBe(53 * 4096);
+    expect(dataCharge(IO_CHARGES_V4, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
   });
 
   it("charge a rational per squared limb: none for a head's part, a bignum's rounded up to whole limbs", () => {
@@ -78,33 +78,33 @@ describe("schedule v3's input and result charges", () => {
       [-1, -8, 8],
     ];
     for (const [n, d, limbs] of edges) {
-      expect([n, d, rationalCharge(IO_CHARGES_V3, n, d)]).toEqual([n, d, 5 * limbs * limbs]);
+      expect([n, d, rationalCharge(IO_CHARGES_V4, n, d)]).toEqual([n, d, 5 * limbs * limbs]);
     }
-    expect(rationalCharge(IO_CHARGES_V3, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
+    expect(rationalCharge(IO_CHARGES_V4, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
   });
 
   it("charge literals per unit of exponent magnitude", () => {
-    expect(exponentCharge(IO_CHARGES_V3, 503 * 9999)).toBe(6 * 503 * 9999);
-    expect(exponentCharge(IO_CHARGES_V3, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
-    expect(exponentCharge(IO_CHARGES_V3, -1)).toBe(0);
+    expect(exponentCharge(IO_CHARGES_V4, 503 * 9999)).toBe(6 * 503 * 9999);
+    expect(exponentCharge(IO_CHARGES_V4, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
+    expect(exponentCharge(IO_CHARGES_V4, -1)).toBe(0);
   });
 
   it("charge a result per node and per byte of its encoding", () => {
-    expect(resultCharge(IO_CHARGES_V3, 1, 1)).toBe(25 + 2);
-    expect(resultCharge(IO_CHARGES_V3, 1, 0)).toBe(25);
-    expect(resultCharge(IO_CHARGES_V3, 0, 1)).toBe(2);
-    expect(resultCharge(IO_CHARGES_V3, 2 ** 24, 165_000_000)).toBe(25 * 2 ** 24 + 2 * 165_000_000);
-    expect(resultCharge(IO_CHARGES_V3, Number.MAX_SAFE_INTEGER, 0)).toBe(GAS_CAP);
-    expect(resultCharge(IO_CHARGES_V3, 0, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
-    expect(resultCharge(IO_CHARGES_V3, -1, -1)).toBe(0);
+    expect(resultCharge(IO_CHARGES_V4, 1, 1)).toBe(25 + 2);
+    expect(resultCharge(IO_CHARGES_V4, 1, 0)).toBe(25);
+    expect(resultCharge(IO_CHARGES_V4, 0, 1)).toBe(2);
+    expect(resultCharge(IO_CHARGES_V4, 2 ** 24, 165_000_000)).toBe(25 * 2 ** 24 + 2 * 165_000_000);
+    expect(resultCharge(IO_CHARGES_V4, Number.MAX_SAFE_INTEGER, 0)).toBe(GAS_CAP);
+    expect(resultCharge(IO_CHARGES_V4, 0, Number.MAX_SAFE_INTEGER)).toBe(GAS_CAP);
+    expect(resultCharge(IO_CHARGES_V4, -1, -1)).toBe(0);
   });
 });
 
 describe("a schedule with input and result charges", () => {
   // the machine takes the result's charge; an evaluation takes the inputs' before it runs (reading.ts), so the machine
-  // run here on schedule v3 differs from one on its operations alone by the result's charge only
-  const withIo: GasSchedule = SCHEDULE_V3;
-  const opsOnly: GasSchedule = { ...SCHEDULE_V3, io: undefined };
+  // run here on schedule v4 differs from one on its operations alone by the result's charge only
+  const withIo: GasSchedule = SCHEDULE_V4;
+  const opsOnly: GasSchedule = { ...SCHEDULE_V4, io: undefined };
   const limit = DEFAULT_GAS_LIMIT;
 
   /**
@@ -186,7 +186,7 @@ describe("a schedule with input and result charges", () => {
 describe("a lone surrogate in a program's or the data's text", () => {
   // each text's WTF-8 length, by hand: `["` 2, the surrogate 3, `"]` 2 is 7; `"` 1, 3, `x"` 2 is 6;
   // `{"cat":["a","` 13, 3, `"]}` 3 is 19; `null` and `true` 4
-  const charged = (programBytes: number, dataBytes: number): number => IO_CHARGES_V3.programByte * programBytes + IO_CHARGES_V3.dataByte * dataBytes;
+  const charged = (programBytes: number, dataBytes: number): number => IO_CHARGES_V4.programByte * programBytes + IO_CHARGES_V4.dataByte * dataBytes;
   const ran = (program: string, data: string, gasLimit: number): Outcome =>
     expectOk(evaluate(expectOk(Input.text(program), "program"), expectOk(Input.text(data), "data"), { gasLimit }), `${program} on ${data}`);
   const refused = (e: JlvmError, gasUsed: number): Outcome => ({ gasUsed, result: { ok: false, error: e }, warnings: [] });

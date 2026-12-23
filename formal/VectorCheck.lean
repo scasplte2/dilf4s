@@ -5,7 +5,7 @@ Runs the Lean model against the pinned vectors:
 - shared/vectors/canonical_encoding_v4.json: every `json` row (strict parsing, then canonical CBOR, or the kind of
   the refusal the row holds whole), every `cborRejections` row through the decoder (the refusal's kind), and each
   accepted encoding decoded back;
-- shared/vectors/jlvm_v5.json: every case in scope (below), comparing the outcome (the value's canonical CBOR, or the
+- shared/vectors/jlvm_v6.json: every case in scope (below), comparing the outcome (the value's canonical CBOR, or the
   error's kind and `op`), the gas used and the warning kinds and preview contents in order.
 
 A case is in scope when it has no `built` binding, gives its program and data as text (no `programCbor` or
@@ -98,11 +98,15 @@ def ErrorKind.wire : ErrorKind → String
   | .limit => "Limit"
   | .outOfGas => "OutOfGas"
 
-/-- An outcome as this check compares it: a value's canonical CBOR, or an error's kind and its site where it has one.
-The error's typed reason is not modelled here (`docs/guides/parity.md`). -/
+/-- An outcome as this check compares it: a value's canonical CBOR, or an error's kind and its site where it has one, or
+an `OutOfGas` with the gas it had available, as the schema has it.
+The error's typed reason is not modelled here (`docs/guides/parity.md`). The gas an `OutOfGas` would have needed is not
+compared: the schema has no field for it (`jlvm-errors.cddl`), so no row records it, and `Eval.lean`'s guards pin the
+model's instead. -/
 inductive RowOutcome where
   | value (cbor : List UInt8)
   | error (kind : ErrorKind) (site : Option Site)
+  | outOfGas (available : Nat)
   deriving DecidableEq, Repr
 
 /-- The outcome as text, for the report alone. -/
@@ -110,6 +114,7 @@ def RowOutcome.render : RowOutcome → String
   | .value bs => "cbor:" ++ toHex bs
   | .error k (some s) => s!"error:{k.wire}:{s.wire}"
   | .error k none => s!"error:{k.wire}"
+  | .outOfGas available => s!"error:{ErrorKind.outOfGas.wire}:{available}"
 
 /-- The model's error as compared: its kind, and the typed site the model gives it. -/
 def errOutcome : Err → RowOutcome
@@ -122,20 +127,22 @@ def errOutcome : Err → RowOutcome
 
 def outcomeOf : Except Fault Value → RowOutcome
   | .ok v => .value (Cbor.encode v)
-  | .error (.outOfGas _ _) => .error .outOfGas none
+  | .error (.outOfGas _ available) => .outOfGas available
   | .error (.err e) => errOutcome e
 
 /-- A row's outcome, read: a `cbor` of hex text, or an `error` of a kind the schema names whose `op`, where present,
-names a site. Anything else, both or neither among them, is `none`: a malformed row, never a sentinel to compare. -/
+names a site, or an `OutOfGas` with its `available`. Anything else, both or neither among them, is `none`: a malformed row, never a sentinel to compare. -/
 def expected (o : Json) : Option RowOutcome :=
   match field o "cbor", field o "error" with
   | some (.str h), none => (fromHex h).map RowOutcome.value
   | none, some e => do
     let k ← (str? (field e "kind")).bind ErrorKind.ofWire
-    match field e "op" with
-    | none => pure (.error k none)
-    | some (.str op) => (Site.ofWire op).map (.error k ∘ some)
-    | some _ => none
+    match k, field e "op" with
+    | .outOfGas, none => (nat? (field e "available")).map .outOfGas
+    | .outOfGas, some _ => none
+    | _, none => pure (.error k none)
+    | _, some (.str op) => (Site.ofWire op).map (.error k ∘ some)
+    | _, some _ => none
   | _, _ => none
 
 /-- A surface value (data, a binding): the strict parser, then `0x`-hex strings as bytes. -/
@@ -243,7 +250,8 @@ def checkJlvm (path : String) : IO Bool := do
       let row := (field c "outcome").bind expected
       let kind : Option ErrorKind := match row with
         | some (.error k _) => some k
-        | _ => none
+        | some (.outOfGas _) => some .outOfGas
+        | some (.value _) | none => none
       if kind.isSome then errors := errors + 1
       if kind == some .outOfGas then outOfGas := outOfGas + 1
       let want : Option (RowOutcome × Nat × List WarningView) := do
@@ -257,11 +265,11 @@ def checkJlvm (path : String) : IO Bool := do
         if got == expected then passed := passed + 1
         else failures := failures.push s!"{name}: got {showRun got}, want {showRun expected}"
       | _, _ => failures := failures.push s!"{name}: unreadable case, outcome, gas or warnings"
-  IO.println s!"jlvm_v5.json: {cases.length} cases, {cborNames.size} given as canonical CBOR, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
+  IO.println s!"jlvm_v6.json: {cases.length} cases, {cborNames.size} given as canonical CBOR, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
-  let counts := [("corpus", cases.length, 3577), ("given as canonical CBOR", cborNames.size, 22),
-    ("in scope", inScopeCount, 914), ("excluded by the operation/binding filter", cases.length - cborNames.size - inScopeCount, 2641),
-    ("values", inScopeCount - errors, 485), ("errors", errors, 429), ("OutOfGas", outOfGas, 18)]
+  let counts := [("corpus", cases.length, 3615), ("given as canonical CBOR", cborNames.size, 22),
+    ("in scope", inScopeCount, 940), ("excluded by the operation/binding filter", cases.length - cborNames.size - inScopeCount, 2653),
+    ("values", inScopeCount - errors, 506), ("errors", errors, 434), ("OutOfGas", outOfGas, 23)]
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"
   let cborExact := cborNames.toList == givenAsCborCases
@@ -409,6 +417,6 @@ def checkUnpaidChain : IO Bool := do
 def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
   let enc ← checkEncoding s!"{dir}/canonical_encoding_v4.json"
-  let jlvm ← checkJlvm s!"{dir}/jlvm_v5.json"
+  let jlvm ← checkJlvm s!"{dir}/jlvm_v6.json"
   let chain ← checkUnpaidChain
   pure (if enc && jlvm && chain then 0 else 1)

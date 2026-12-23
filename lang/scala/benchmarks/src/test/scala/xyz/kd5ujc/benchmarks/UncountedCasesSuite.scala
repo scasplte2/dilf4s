@@ -50,11 +50,18 @@ object UncountedCasesSuite extends SimpleIOSuite {
    * 1024 ones, the chains' ends, where the data's paths `[c, i, ...]` visit chain `i` exactly `times` times for each `i`
    * below `chains`, and no other.
    */
-  private def visits(chains: Int, times: Int): Value = data =>
+  private def visits(chains: Int, times: Int): Value = visiting(chains, times, CInt(1))
+
+  /** [[visits]], whose every read gives `each`: paths as arrays, or as text `c.i. ...`. */
+  private def visiting(chains: Int, times: Int, each: CanonicalValue): Value = data =>
     field(data, "p").collect {
-      case CArray(ps) => ps.collect { case CArray(_ +: CInt(i) +: _) => i.toInt }.groupMapReduce(identity)(_ => 1)(_ + _)
-    }.filter(_ == (0 until chains).map(_ -> times).toMap)
-      .flatMap(_ => fill(1024, CInt(1))(data))
+      case CArray(ps) =>
+        ps.collect {
+          case CArray(_ +: CInt(i) +: _) => i.toString
+          case CText(p)                  => p.split('.')(1)
+        }.groupMapReduce(identity)(_ => 1)(_ + _)
+    }.filter(_ == (0 until chains).map(_.toString -> times).toMap)
+      .flatMap(_ => fill(1024, each)(data))
 
   /**
    * The last key of `keys` (texts, or paths `[m, key]`) looked up in the data's map `m`, or whether it holds it, as a
@@ -97,12 +104,12 @@ object UncountedCasesSuite extends SimpleIOSuite {
    * ([[fives]]' order), and its value.
    */
   private val roundings: List[(String, List[Long], (BigInt, BigInt) => BigInt)] = List(
-    ("floor", List(716L, 844L, 1092L), floor),
-    ("ceil", List(716L, 844L, 1092L), (n, d) => -floor(-n, d)),
+    ("floor", List(1618L, 1922L, 2511L), floor),
+    ("ceil", List(1618L, 1922L, 2511L), (n, d) => -floor(-n, d)),
     // half to even
     (
       "round",
-      List(716L, 844L, 1092L),
+      List(1618L, 1922L, 2511L),
       (n, d) => {
         val q = floor(n, d)
         (2 * (n - q * d)).compare(d) match {
@@ -113,7 +120,7 @@ object UncountedCasesSuite extends SimpleIOSuite {
       }
     ),
     // half away from zero
-    ("round_half_up", List(796L, 924L, 1172L), (n, d) => floor(2 * n.abs + d, 2 * d) * n.signum)
+    ("round_half_up", List(1698L, 2002L, 2591L), (n, d) => floor(2 * n.abs + d, 2 * d) * n.signum)
   )
 
   /** `a0 × (1/a1)` for integers, or `a0 × a1` for an integer and a rational, from the data. */
@@ -135,84 +142,106 @@ object UncountedCasesSuite extends SimpleIOSuite {
    * `ok`), its program's value and its baseline's.
    */
   private val expected: List[(String, String, Long, Long, Value, Value)] = {
+    val nothing = array(Vector.empty)
+    // each `missing` read: 65 + 20, 6 a unit of the text's weight, and 69 for the frame at the whole text's count (16);
+    // each `var` read: 70, the same split, and 69 for the frame; then both pay 69 a segment and 17 a level searched. The
+    // 1024 cold texts' indices are 1 to 4 digits long, 2,986 in all, so their weights sum to 1024 × 483 + 2,986
+    val (hot, cold) = (1024L * 482, 1024L * 483 + 2986)
+    def missing(weight: Long, segments: Long, levels: Long): Long = 6 * weight + 1024 * (85 + 69 * 16 + 69 * segments + 17 * levels)
+    def written(weight: Long, segments: Long, levels: Long): Long = 6 * weight + 1024 * (70 + 69 + 69 * segments + 17 * levels)
+    // the data's own search: 3 entries are 3 levels, 2 are 3; and 2 for each of 240 one-key maps
+    val textPaths = List(
+      ("missing: a 241-segment text key down a chain of 240 nested arrays, 1024 times", missing(hot, 241, 3), false, nothing),
+      ("var: a 241-segment text path down a chain of 240 nested arrays, 1024 times", written(hot, 241, 3), false, CInt(1)),
+      ("missing: a 241-segment text key down a chain of 240 nested one-key maps, 1024 times", missing(hot, 241, 483), false, nothing),
+      ("var: a 241-segment text path down a chain of 240 nested one-key maps, 1024 times", written(hot, 241, 483), false, CInt(1)),
+      ("missing: 1024 242-segment text keys into 1024 chains of 240 nested arrays", missing(cold, 242, 3), true, nothing),
+      ("var: 1024 242-segment text paths into 1024 chains of 240 nested arrays", written(cold, 242, 3), true, CInt(1)),
+      ("missing: 1024 242-segment text keys into 1024 chains of 240 nested one-key maps", missing(cold, 242, 483), true, nothing),
+      ("var: 1024 242-segment text paths into 1024 chains of 240 nested one-key maps", written(cold, 242, 483), true, CInt(1))
+    ).map { (n, charge, each, v) =>
+      (n, "perPathSegment", 0L, charge, if (each) visiting(1024, 1, v) else fill(1024, v), if (each) read("p") else readEach(1024, "p"))
+    }
     val paths = List(
-      ("var: a static 241-segment path down a chain of 240 nested arrays, 1024 times", 983040L, fill(1024, CInt(1)), readEach(1024, "c")),
+      ("var: a static 241-segment path down a chain of 240 nested arrays, 1024 times", 16957440L, fill(1024, CInt(1)), readEach(1024, "c")),
       (
         "var: a static 241-segment path down a chain of 240 nested one-key maps, 1024 times",
-        983040L,
+        25313280L,
         fill(1024, CInt(1)),
         readEach(1024, "c")
       ),
       (
         "var: a computed 241-segment path of integer indexes down a chain of 240 nested arrays, 1024 times",
-        1062912L,
+        17222656L,
         fill(1024, CInt(1)),
         readEach(1024, "p")
       ),
       (
         "var: a computed 241-segment path of text indexes down a chain of 240 nested arrays, 1024 times",
-        1062912L,
+        17222656L,
         fill(1024, CInt(1)),
         readEach(1024, "p")
       ),
       (
         "var: a computed 241-segment path of text keys down a chain of 240 nested one-key maps, 1024 times",
-        1062912L,
+        25578496L,
         fill(1024, CInt(1)),
         readEach(1024, "p")
       ),
-      ("var: a computed 241-segment path whose first key is absent, 1024 times", 1062912L, fill(1024, CNull), readEach(1024, "p")),
-      ("var: a computed 10,000-segment path whose first key is absent, 64 times", 2564736L, fill(64, CNull), readEach(64, "p")),
-      ("var: 1024 computed 242-segment paths into 8 chains of 240 nested arrays", 1067008L, visits(8, 128), read("p")),
-      ("var: 1024 computed 242-segment paths into 1024 chains of 240 nested arrays", 1067008L, visits(1024, 1), read("p")),
-      ("var: 1024 computed 242-segment paths into 1024 chains of 240 nested one-key maps", 1067008L, visits(1024, 1), read("p")),
+      ("var: a computed 241-segment path whose first key is absent, 1024 times", 17222656L, fill(1024, CNull), readEach(1024, "p")),
+      ("var: a computed 10,000-segment path whose first key is absent, 64 times", 44172160L, fill(64, CNull), readEach(64, "p")),
+      ("var: 1024 computed 242-segment paths into 8 chains of 240 nested arrays", 17293312L, visits(8, 128), read("p")),
+      ("var: 1024 computed 242-segment paths into 1024 chains of 240 nested arrays", 17293312L, visits(1024, 1), read("p")),
+      ("var: 1024 computed 242-segment paths into 1024 chains of 240 nested one-key maps", 25649152L, visits(1024, 1), read("p")),
       (
         "var: a static 65-segment path down 64 nested maps of 1024 keys, by the last key of each, 1024 times",
-        262144L,
+        17891328L,
         one,
         read("c")
       ),
       (
         "var: a static 17-segment path down 16 nested maps of 16384 keys, by the last key of each, 1024 times",
-        65536L,
+        5586944L,
         one,
         read("c")
       )
-    ).map((n, charge, v, b) => (n, "perPathSegment", 0L, charge, v, b))
-    // each map's size, the charge of 65,536 `get`s or `has`s in it (a search pays by the map's levels), and how many
+    ).map((n, charge, v, b) => (n, "perPathSegment", 0L, charge, v, b)) ++ textPaths
+    // each map's size, the charge of 65,536 `get`s or `has`s in it (a search pays by the map's levels) and of as many
+    // computed paths into it (each its access, its segments and the searches of the data and of the map), and how many
     // different keys the 65,536 drawn are
-    val lookups = List((65536, 6160384L, 41432), (1 << 20, 6946816L, 63573)).flatMap { (n, searched, distinct) =>
-      List(
-        (
-          s"get: 65,536 lookups of varying keys in $n keys, 1-character prefix",
-          "get",
-          2097152L,
-          searched,
-          looked("ks", has = false, distinct),
-          lastWithMap("ks")
-        ),
-        (
-          s"has: 65,536 lookups of varying keys in $n keys, 1-character prefix",
-          "has",
-          2097152L,
-          searched,
-          looked("ks", has = true, distinct),
-          lastWithMap("ks")
-        ),
-        (
-          s"var: 65,536 computed paths [m, key] of varying keys in $n keys, 1-character prefix",
-          "var",
-          0L,
-          5373952L,
-          looked("ps", has = false, distinct),
-          last("ps")
+    val lookups = List((65536, 22675456L, 41549824L, 41432), (1 << 20, 27131904L, 46006272L, 63573)).flatMap {
+      (n, searched, read, distinct) =>
+        List(
+          (
+            s"get: 65,536 lookups of varying keys in $n keys, 1-character prefix",
+            "get",
+            2097152L,
+            searched,
+            looked("ks", has = false, distinct),
+            lastWithMap("ks")
+          ),
+          (
+            s"has: 65,536 lookups of varying keys in $n keys, 1-character prefix",
+            "has",
+            2097152L,
+            searched,
+            looked("ks", has = true, distinct),
+            lastWithMap("ks")
+          ),
+          (
+            s"var: 65,536 computed paths [m, key] of varying keys in $n keys, 1-character prefix",
+            "var",
+            0L,
+            read,
+            looked("ps", has = false, distinct),
+            last("ps")
+          )
         )
-      )
     } :+ (
       "get: 65,536 lookups of one key in 1048576 keys, 1-character prefix",
       "get",
       2097152L,
-      6946816L,
+      27131904L,
       // the last key's own value, 2^20 - 1
       (data: CanonicalValue) => looked("ks", has = false, 1)(data).filter(_ == CInt(1048575)),
       lastWithMap("ks")
@@ -263,7 +292,7 @@ object UncountedCasesSuite extends SimpleIOSuite {
       "var: 16 reads of the outermost binding of 1 nested let, against 1, in a map body, 1024 times",
       "var: 16 reads of the outermost binding of 125 nested lets, against 1, in a map body, 1024 times"
     ).map(n =>
-      (n, "varAccess", 0L, 15L * (70 + 4 + 11) * 1024, fill(1024, array(Vector.fill(16)(CInt(7)))), fill(1024, array(Vector(CInt(7)))))
+      (n, "varAccess", 0L, 15L * (70 + 69 + 11) * 1024, fill(1024, array(Vector.fill(16)(CInt(7)))), fill(1024, array(Vector(CInt(7)))))
     )
     paths ++ lookups ++ mapExpressions ++ rounding ++ products ++ trims ++ bindings
   }
@@ -304,8 +333,8 @@ object UncountedCasesSuite extends SimpleIOSuite {
         .map { rows =>
           val got = rows.sequence
           expect
-            .same(67, UncountedCases.all.size)
-            .and(expect.same(List.fill(67)(Work.Evaluate), UncountedCases.all.map(_.work)))
+            .same(75, UncountedCases.all.size)
+            .and(expect.same(List.fill(75)(Work.Evaluate), UncountedCases.all.map(_.work)))
             .and(
               expect.same(
                 Right(expected.map((n, g, a, charge, _, _) => (n, g, a, charge, Shown.Ok, Shown.Ok))),
