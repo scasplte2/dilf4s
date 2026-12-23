@@ -284,7 +284,7 @@ member is refused, here and in `cryptocheck`: none has one, and comparing record
 Not checked: the 12 rows of `limits` that bound a JSON rendering, since the model writes no JSON text. `cryptocheck`
 counts them.
 
-**`jlvm_v6.json`**, every case, run as every harness runs it: each binding's text first, the first refusal
+**`jlvm_v7.json`**, every case, run as every harness runs it: each binding's text first, the first refusal
 the outcome with no gas, then one evaluation of the program and the data as given (`evaluateInputs`):
 - the outcome: the result's canonical CBOR, or the error whole, the model's rendered as the schema writes it and equal
   to the row's record in every field: kind, `op`, typed reason, payload and cause, and an `OutOfGas`'s `available`;
@@ -306,14 +306,16 @@ typed reason is not in a statement, so these rows do not check them.
 Current shared-corpus checks:
 - encoding: all 138 JSON rows, 67 of them refusals, the 71 accepted encodings decoded back, all 87 CBOR refusals and the
   3 rendering refusals pass;
-- `jlvm_v6.json`: all 3615 cases pass, with none left out: 1223 expect a value and 2392 an error, every one compared
-  whole: 236 `Malformed`, 728 `Type`, 1210 `Arity`, 17 `Arithmetic`, 19 `Domain`, 117 `Crypto`, 27 `Limit` and 38
+- `jlvm_v7.json`: all 3599 cases pass, with none left out: 1224 expect a value and 2375 an error, every one compared
+  whole: 248 `Malformed`, 727 `Type`, 1176 `Arity`, 17 `Arithmetic`, 24 `Domain`, 117 `Crypto`, 27 `Limit` and 39
   `OutOfGas`. 765 of them are a cryptographic operation's; 22 programs are refused as JSON text; 22 cases give an input
   as canonical CBOR and 33 have `built` bindings. The number of cases that call each of the 25 cryptographic operations
-  is pinned too, and so are every case's name, by a digest of them all, and what six cases record, by name;
-- its 37 `decodings` (5 programs, 25 `Malformed` and 7 `Limit`) and 4 `aliases` pass, with 8 identities compared (both
-  programs of each alias), and all 3538 programs that read from text read back from their canonical form;
-- `zk_jlvm_v6.json`: all 10 calls pass.
+  is pinned too, and so are every case's name, by a digest of them all, and what six cases record, by name. The file's
+  version, language, schedule and gas limit are compared too;
+- its 38 `decodings` (5 programs, 26 `Malformed` and 7 `Limit`) and 6 `aliases` pass, with 12 identities compared (both
+  programs of each alias), and all 3522 programs that read from text read back from their canonical form;
+- `zk_jlvm_v6.json`: its 10 calls fail. Their statements commit schedule 4, and the model runs schedule 5. They are to
+  pass once the file is made again for schedule 5, with a new proof.
 
 The run takes 15 to 20 seconds and 300 MB.
 
@@ -321,7 +323,7 @@ The run takes 15 to 20 seconds and 300 MB.
 
 `cryptocheck` runs `Jlvm/Crypto` against published digests, against cases for rules no vector pins, and against the
 vectors that call it outside a program. It compares each value and each whole refusal, typed reason included.
-`vectorcheck` alone runs `jlvm_v6.json`.
+`vectorcheck` alone runs `jlvm_v7.json`.
 
 - `canonical_encoding_v4.json`: the 32-byte digests, tagged hashes and content hashes, the domain tags, and the
   encodings and content hashes within a limit. The 64-byte functions' rows and the JSON renderings within a limit are

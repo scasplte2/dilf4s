@@ -6,7 +6,7 @@ Runs the Lean model against the pinned vectors, comparing every error whole, as 
 - shared/vectors/canonical_encoding_v4.json: every `json` row (strict parsing, then canonical CBOR, or the refusal), every
   `cborRejections` row through the decoder, every `renderRejections` row (why JSON cannot write its value), and each
   accepted encoding decoded back;
-- shared/vectors/jlvm_v6.json: every case, comparing the outcome (the value's canonical CBOR, or the error) and the gas
+- shared/vectors/jlvm_v7.json: every case, comparing the outcome (the value's canonical CBOR, or the error) and the gas
   used; every `decodings` row (a canonical form read as a program) and every `aliases` row (its canonical form and its
   identity);
 - shared/vectors/zk_jlvm_v6.json: every call run as the guest runs it, and all its statement commits.
@@ -367,7 +367,7 @@ def rereads (program : String) : Option Bool :=
     | none => some false
 
 /-- SHA-256 of the canonical CBOR of every case's name, in file order: a case dropped, replaced or renamed changes it. -/
-def caseNames : String := "cc1640ebc69d8910af1499629e468567cc1ba839498284eec05c1e8931af9bdc"
+def caseNames : String := "2fefeef4f914052d0473ea3e9a0fcc609ff93f76d5a694e5587ea590498136b5"
 
 /-- What a case's row must record: that it runs out at a limit, its own or the file's, all of it available and used, or
 a refusal whole. -/
@@ -394,8 +394,8 @@ def Pinned.holds (p : Pinned) (fileLimit : Nat) (case : Json) : Bool :=
   | .refused op reason => recorded == some (.error (Crypto.CurveRefusal.wire op (.crypto reason)))
 
 /-- How many cases expect each kind of error. -/
-def errorKinds : List (ErrorKind × Nat) := [(.malformed, 236), (.type, 728), (.arity, 1210), (.arithmetic, 17),
-  (.domain, 19), (.crypto, 117), (.limit, 27), (.outOfGas, 38)]
+def errorKinds : List (ErrorKind × Nat) := [(.malformed, 248), (.type, 727), (.arity, 1176), (.arithmetic, 17),
+  (.domain, 24), (.crypto, 117), (.limit, 27), (.outOfGas, 39)]
 
 /-- Every case whose program the JSON parser refuses, in file order. -/
 def refusedTexts : List String := [
@@ -484,7 +484,7 @@ def checkJlvm (path : String) : Run Bool := do
   let errors := kinds.size
   let ofKind (k : ErrorKind) : Nat := kinds.count k
   let byKind := errorKinds.map fun (k, _) => s!"{ofKind k} {k.wire}"
-  IO.println s!"jlvm_v6.json: {cases.length} cases ({cases.length - errors} values, {errors} errors, {whole} as recorded, whole: {", ".intercalate byKind}, {refusals} of them a cryptographic operation's; {givenCbor} given as canonical CBOR, {givenBuilt} with built bindings), {passed} pass; {rereadCount} canonical forms read back; {(rows "decodings").length} decodings ({decoded} programs, {decodingsOf .malformed} Malformed and {decodingsOf .limit} Limit), {(rows "aliases").length} aliases with {identities.length} identities; {unparsed.size} programs refused as text; {failures.size} fail"
+  IO.println s!"jlvm_v7.json: {cases.length} cases ({cases.length - errors} values, {errors} errors, {whole} as recorded, whole: {", ".intercalate byKind}, {refusals} of them a cryptographic operation's; {givenCbor} given as canonical CBOR, {givenBuilt} with built bindings), {passed} pass; {rereadCount} canonical forms read back; {(rows "decodings").length} decodings ({decoded} programs, {decodingsOf .malformed} Malformed and {decodingsOf .limit} Limit), {(rows "aliases").length} aliases with {identities.length} identities; {unparsed.size} programs refused as text; {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
   let calls := Op.every.filterMap (fun o => o.crypto?.map (fun _ => (o, (calling.filter (·.contains o)).size)))
   IO.println s!"  cases calling each cryptographic operation: {", ".intercalate (calls.map (fun (o, n) => s!"{o.wire} {n}"))}"
@@ -502,20 +502,23 @@ def checkJlvm (path : String) : Run Bool := do
   let unpinned := pinnedCases.filter fun (name, p) =>
     !(cases.filter (fun c => str? (field c "name") == some name)).any (p.holds fileLimit)
   for (name, _) in unpinned do IO.println s!"  FAIL {name}: not what is pinned"
+  let versions := [("version", 7), ("language", language), ("schedule", schedule), ("gasLimit", 2 ^ 24)]
+  let otherVersions := versions.filter fun (k, want) => nat? (field file k) != some want
+  for (k, want) in otherVersions do IO.println s!"  FAIL {k}: got {repr (nat? (field file k))}, want {want}"
   let refusedNames := unparsed.toList == refusedTexts
   if !refusedNames then IO.println s!"  FAIL programs refused as text: {unparsed}"
-  let counts := [("cases", cases.length, 3615), ("given as canonical CBOR", givenCbor, 22),
-    ("with built bindings", givenBuilt, 33), ("values", cases.length - errors, 1223), ("errors", errors, 2392),
-    ("errors as recorded, whole", whole, 2392), ("cryptographic refusals", refusals, 765),
-    ("canonical forms read back", rereadCount, 3538), ("decodings", (rows "decodings").length, 37),
-    ("decodings read as programs", decoded, 5), ("decodings refused as Malformed", decodingsOf .malformed, 25),
-    ("decodings refused as Limit", decodingsOf .limit, 7), ("aliases", (rows "aliases").length, 4),
-    ("identities compared", identities.length, 8),
+  let counts := [("cases", cases.length, 3599), ("given as canonical CBOR", givenCbor, 22),
+    ("with built bindings", givenBuilt, 33), ("values", cases.length - errors, 1224), ("errors", errors, 2375),
+    ("errors as recorded, whole", whole, 2375), ("cryptographic refusals", refusals, 765),
+    ("canonical forms read back", rereadCount, 3522), ("decodings", (rows "decodings").length, 38),
+    ("decodings read as programs", decoded, 5), ("decodings refused as Malformed", decodingsOf .malformed, 26),
+    ("decodings refused as Limit", decodingsOf .limit, 7), ("aliases", (rows "aliases").length, 6),
+    ("identities compared", identities.length, 12),
     ("programs refused as text", unparsed.size, 22)] ++ errorKinds.map fun (k, want) => (k.wire, ofKind k, want)
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"
   pure (failures.isEmpty && passed == cases.length && calls == callsWanted && refusedNames && namesPinned &&
-    unpinned.isEmpty && counts.all (fun (_, got, want) => got == want))
+    unpinned.isEmpty && otherVersions.isEmpty && counts.all (fun (_, got, want) => got == want))
 
 /-- A call of zk_jlvm_v6.json run, and whether its statement and public values are the row's. -/
 def checkCall (c : Json) : Option (Bool × Bool) := do
@@ -646,7 +649,7 @@ def checkUnpaidChain : Run Bool := do
 
 def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
-  let results ← [checkEncoding s!"{dir}/canonical_encoding_v4.json", checkJlvm s!"{dir}/jlvm_v6.json",
+  let results ← [checkEncoding s!"{dir}/canonical_encoding_v4.json", checkJlvm s!"{dir}/jlvm_v7.json",
     checkCalls s!"{dir}/zk_jlvm_v6.json", checkUnpaidChain].mapM fun check => do
       match ← check.run with
       | .ok ok => pure ok
