@@ -15,10 +15,12 @@ verify() {
     echo "$package: not $# harnesses verified" >&2
     return 1
   }
-  # the harness each successful verdict follows, against the names expected
+  # every harness started, each with its one successful verdict, against the names expected
   diff -u --label "$package expected" --label "$package verified" <(printf '%s\n' "$@" | LC_ALL=C sort) <(
-    awk '/^Checking harness / { name = $3; sub(/\.\.\.$/, "", name) }
-         $0 == "VERIFICATION:- SUCCESSFUL" { print name; name = "(no harness)" }' "$log" | LC_ALL=C sort
+    awk 'function unverified() { if (name != "") print name " (no verdict)" }
+         /^Checking harness / { unverified(); name = $3; sub(/\.\.\.$/, "", name) }
+         $0 == "VERIFICATION:- SUCCESSFUL" { print (name == "" ? "(no harness)" : name); name = "" }
+         END { unverified() }' "$log" | LC_ALL=C sort
   ) >&2
 }
 

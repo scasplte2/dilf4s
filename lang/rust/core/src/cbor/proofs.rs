@@ -98,8 +98,8 @@ fn head_reads_back() {
     assert!(h.major == major && h.argument == argument && h.end == out.len);
 }
 
-/// A head is read only in the form it is written in, and otherwise refused for what is wrong with it, at its offset:
-/// every input of at most 10 bytes, at every offset.
+/// A head is read only if the profile has it and in the form it is written in, and otherwise refused for what is wrong
+/// with it, at its offset: every input of at most 10 bytes, at every offset.
 #[kani::proof]
 #[kani::unwind(11)]
 fn head_is_canonical() {
@@ -109,6 +109,7 @@ fn head_is_canonical() {
     let at = pos as u64;
     decoding(&buf[..len], &magnitude, |d| match d.read_head(pos) {
         Ok(h) => {
+            assert!(h.major != 7 || h.argument < 24);
             let mut out = Written::<HEAD>::new();
             let Ok(()) = head(&mut out, h.major, h.argument);
             assert!(h.end <= len && out.bytes() == &buf[pos..h.end]);
