@@ -3,7 +3,7 @@
  * costs; every example runs; and every arity outside an operation's range is refused as the engine refuses it, every
  * arity inside it is not.
  */
-import { ALL_OPS, FORM_OPS, SCHEDULE_V4, type JlvmOp } from "@kd5ujc/dilf4s-jlvm";
+import { ALL_OPS, FORM_OPS, SCHEDULE_V5, type JlvmOp } from "@kd5ujc/dilf4s-jlvm";
 import { describe, expect, it } from "vitest";
 
 import { CATALOGUE, evaluateCall, type Entry } from "../src/index.js";
@@ -42,7 +42,7 @@ describe("the operation catalogue", { timeout: 120_000 }, () => {
     expect(CATALOGUE.map((e) => e.op)).toEqual([...ALL_OPS]);
     expect(CATALOGUE).toHaveLength(94);
     for (const e of CATALOGUE) {
-      const c = SCHEDULE_V4.costs[e.op];
+      const c = SCHEDULE_V5.costs[e.op];
       expect([e.cost.base, e.cost.perUnit, e.cost.unit, e.cost.extra.length], e.op).toEqual([c.base, c.perUnit, c.unit, c.extra.length]);
     }
   });
@@ -78,7 +78,7 @@ describe("the operation catalogue", { timeout: 120_000 }, () => {
 
   it("aliases name their operations, and only the variadic ones are marked so", () => {
     const aliased = Object.fromEntries(CATALOGUE.filter((e) => e.aliases.length > 0).map((e) => [e.op, e.aliases]));
-    expect(aliased).toEqual({ get: ["getKey"], set: ["setKey"], unset: ["deleteKey"], length: ["size"] });
+    expect(aliased).toEqual({ get: ["getKey"], set: ["setKey"], unset: ["deleteKey"], length: ["size"], "==": ["==="], "!=": ["!=="] });
     expect(CATALOGUE.filter((e) => e.variadic).map((e) => e.op)).toEqual(["+", "*", "min", "max", "merge", "cat"] satisfies JlvmOp[]);
   });
 });

@@ -119,7 +119,7 @@ export function depth(entries: number): number {
 }
 
 /** The levels a search of a map of `entries` entries pays for: its {@link depth}, plus one for the key itself. */
-export const levels = (entries: number): number => depth(entries) + 1;
+const levels = (entries: number): number => depth(entries) + 1;
 
 /** A {@link Search}'s charge on a map and a key: 0 unless they are a map and text. */
 function searchCharge(s: Search, map: Value, key: Value): number {
@@ -190,10 +190,10 @@ const searching = (cost: OpCost, perLevel: number, perBlock: number): OpCost => 
 const mergingMaps = (cost: OpCost, perLevel: number, perBlock: number): OpCost => ({ ...cost, merging: { perLevel, perBlock } });
 
 /**
- * Schedule version 4, operation by operation (`Gas.scala` `GasSchedule.V4`, jlvm.md section 7's table). Keyed by
+ * Schedule version 5, operation by operation (`Gas.scala` `GasSchedule.V5`, jlvm.md section 7's table). Keyed by
  * every generated operation, so an operation without a cost does not compile.
  */
-const V4: Readonly<Record<JlvmOp, OpCost>> = {
+const V5: Readonly<Record<JlvmOp, OpCost>> = {
   if: c(20, 0, "None"),
   and: c(15, 0, "None"),
   or: c(15, 0, "None"),
@@ -354,28 +354,28 @@ export interface IoCharges {
   readonly resultByte: number;
 }
 
-/** Schedule v4's (`IoCharges.V4`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, `inputRationalLimbs2` in those of 2026-12-10, rounded up (the JVM is the higher backend for each); the result's 27 a byte of 2026-12-05 split into `resultNode` and `resultByte`, so a result of one byte per node pays as before (jlvm.md section 7, "Inputs and results"). */
-export const IO_CHARGES_V4: IoCharges = Object.freeze({ programByte: 208, dataByte: 53, inputRationalLimbs2: 5, literalExponent: 6, resultNode: 25, resultByte: 2 });
+/** Schedule v5's (`IoCharges.V5`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, `inputRationalLimbs2` in those of 2026-12-10, rounded up (the JVM is the higher backend for each); the result's 27 a byte of 2026-12-05 split into `resultNode` and `resultByte`, so a result of one byte per node pays as before (jlvm.md section 7, "Inputs and results"). */
+export const IO_CHARGES_V5: IoCharges = Object.freeze({ programByte: 208, dataByte: 53, inputRationalLimbs2: 5, literalExponent: 6, resultNode: 25, resultByte: 2 });
 
 /**
- * Version 4 (`GasSchedule.V4`): the operations' costs, and the charges for what an evaluation reads and returns.
+ * Version 5 (`GasSchedule.V5`): the operations' costs, and the charges for what an evaluation reads and returns.
  * Frozen throughout, its costs, rates, searches and merges included. `evaluate` takes only a published schedule, by
  * identity, so a schedule a caller builds, or copies, is refused.
  */
-export const SCHEDULE_V4: GasSchedule = frozen({
-  version: 4,
-  costs: V4,
+export const SCHEDULE_V5: GasSchedule = frozen({
+  version: 5,
+  costs: V5,
   literal: 10,
   element: 11,
   varAccess: 70,
   perPathSegment: 69,
   callbackRun: 18,
   rendering: 2,
-  io: IO_CHARGES_V4,
+  io: IO_CHARGES_V5,
 });
 
 /** The latest schedule. */
-export const LATEST_SCHEDULE: GasSchedule = SCHEDULE_V4;
+export const LATEST_SCHEDULE: GasSchedule = SCHEDULE_V5;
 
 /** The rate of argument `position`. */
 function rate(cost: OpCost, position: number): Rate {

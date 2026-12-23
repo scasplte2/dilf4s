@@ -1,6 +1,6 @@
 /**
  * `$name` bindings, read as evaluation reads them: by their name's number, the innermost first at any depth (`let`s,
- * callbacks, the host's last). Each case pins its value or typed refusal, its gas and its warnings exactly, as Rust's
+ * callbacks, the host's last). Each case pins its value or typed refusal and its gas exactly, as Rust's
  * `tests/scopes_and_paths.rs` pins them: what the walk over every enclosing scope gave. A value is compared by its
  * canonical encoding, a refusal as its typed error and its wire view's encoding.
  */
@@ -8,34 +8,33 @@ import { MapValue, Preview, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import type { GasSchedule } from "../src/gas.js";
-import { SCHEDULE_V4, parse, parseValue, type JlvmError, type Warning } from "../src/index.js";
+import { SCHEDULE_V5, parse, parseValue, type JlvmError } from "../src/index.js";
 import { run } from "../src/machine.js";
 import { ACCUMULATOR, compile, CURRENT, INDEX, nameNumber } from "../src/node.js";
 import { expectOk, refused as refusedView, valued as valuedView, type Compared } from "./vectors.js";
 
-/** Schedule v4's operation costs without its input and result charges, as Rust's test runs it. */
-const S: GasSchedule = { ...SCHEDULE_V4, io: undefined };
+/** Schedule v5's operation costs without its input and result charges, as Rust's test runs it. */
+const S: GasSchedule = { ...SCHEDULE_V5, io: undefined };
 
 const json = (text: string): V => expectOk(parseValue(text), text);
 const text = (s: string): V => expectOk(Value.text(s), s);
 
-/** An outcome as compared: the result's canonical encoding, the typed refusal if there is one, the gas and the warnings. */
+/** An outcome as compared: the result's canonical encoding, the typed refusal if there is one, and the gas. */
 interface Exact {
   readonly gasUsed: number;
   readonly result: Compared;
   readonly error: JlvmError | undefined;
-  readonly warnings: readonly Warning[];
 }
 
 function evaluated(program: string, env: readonly (readonly [string, V])[] = [], data = "null"): Exact {
   const checked = expectOk(compile(expectOk(parse(program), program.slice(0, 80))), program.slice(0, 80));
   const r = run(S, checked, json(data), expectOk(MapValue.of(env), "env"), 10_000_000, 0);
   const [result, error] = r.result.ok ? [valuedView(r.result.value), undefined] : [refusedView(r.result.error), r.result.error];
-  return { gasUsed: r.used, result, error, warnings: r.warnings };
+  return { gasUsed: r.used, result, error };
 }
 
-const valued = (result: string, gasUsed: number): Exact => ({ gasUsed, result: valuedView(json(result)), error: undefined, warnings: [] });
-const refused = (error: JlvmError, gasUsed: number): Exact => ({ gasUsed, result: refusedView(error), error, warnings: [] });
+const valued = (result: string, gasUsed: number): Exact => ({ gasUsed, result: valuedView(json(result)), error: undefined });
+const refused = (error: JlvmError, gasUsed: number): Exact => ({ gasUsed, result: refusedView(error), error });
 const unbound = (name: string): JlvmError => ({ kind: "Malformed", reason: { kind: "UnboundBinding", name: Preview.of(name) } });
 
 /** `k` nested `let`s around `body`, `x0` the outermost: `x{i}` is bound to `i`. */

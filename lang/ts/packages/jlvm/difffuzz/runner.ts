@@ -15,7 +15,7 @@
  * A record holds what the vectors pin, and what is as normative: `name`; `program`, the canonical CBOR of the program,
  * if it reads, whatever the outcome (its identity, jlvm.md section 1), absent when it is refused; `outcome`, the vectors' `jlvm-outcome` through
  * the generated codec: `{"cbor": hex}`, or `{"error": e}` with `e` the whole error's wire form (`jlvm-errors.cddl`);
- * `gasUsed`; and `warnings`, each path preview as `[head, length]`. A line that cannot be read, a recipe that does not
+ * and `gasUsed`. A line that cannot be read, a recipe that does not
  * build, an argument out of range, or an outcome the generated codec cannot hold is a {@link Fault}, typed: the runner
  * writes its presentation to standard error and exits non-zero.
  */
@@ -42,7 +42,7 @@ import {
   type RenderError,
   type Result,
   type TypeMismatch,
-  Value,
+  type Value,
 } from "@kd5ujc/dilf4s-core";
 import { Bindings, decode, DEFAULT_GAS_LIMIT, evaluate, Input, NOT_A_JLVM_ERROR, parse, parseValue, toWire, type BindingsError, type JlvmError, type Outcome } from "@kd5ujc/dilf4s-jlvm";
 
@@ -54,7 +54,6 @@ interface Line {
   readonly program?: string;
   readonly outcome: Outcomes;
   readonly gasUsed: bigint;
-  readonly warnings: readonly Value[];
 }
 
 /** A record line's codec: the outcome through the generated `jlvm-outcome`, so an error is its whole wire form. */
@@ -63,7 +62,6 @@ const LINE: codec.Codec<Line> = codec.record<Line>({
   program: codec.optional("program", codec.text),
   outcome: codec.required("outcome", models.jlvmVectors.JlvmOutcome),
   gasUsed: codec.required("gasUsed", codec.uint),
-  warnings: codec.required("warnings", codec.vector(codec.any, 0, null)),
 });
 
 interface Case {
@@ -112,7 +110,6 @@ type Fault =
   | { readonly kind: "Evaluate"; readonly name: string; readonly cause: TypeMismatch }
   | { readonly kind: "ResultEncoding"; readonly name: string; readonly cause: EncodeError | TypeMismatch }
   | { readonly kind: "NoWireView"; readonly name: string; readonly cause: JlvmError }
-  | { readonly kind: "WarningEncoding"; readonly name: string; readonly cause: CanonicalError }
   | { readonly kind: "RecordEncoding"; readonly name: string; readonly cause: CanonicalError | TooLarge }
   | { readonly kind: "RecordRender"; readonly name: string; readonly cause: RenderError };
 
@@ -261,7 +258,7 @@ function built(b: models.jlvmVectors.BuiltValue): Result<Value, BuildFault> {
   return ok(v);
 }
 
-const failed = (e: JlvmError): Outcome => ({ gasUsed: 0, result: { ok: false, error: e }, warnings: [] });
+const failed = (e: JlvmError): Outcome => ({ gasUsed: 0, result: { ok: false, error: e } });
 
 interface Ran {
   readonly form: string | undefined;
@@ -304,14 +301,6 @@ function run(c: Case): Result<Ran, Fault> {
   return o.ok ? ok({ form: hex, outcome: o.value }) : failure({ kind: "Evaluate", name: c.name, cause: o.error });
 }
 
-/** A warning's path preview as `[head, length]`. */
-function warning(head: string, length: number): Result<Value, CanonicalError> {
-  const [h, n] = [Value.text(head), Value.int(BigInt(length))];
-  if (!h.ok) return h;
-  if (!n.ok) return n;
-  return Value.array([h.value, n.value]);
-}
-
 function record(c: Case): Result<string, Fault> {
   const r = run(c);
   if (!r.ok) return r;
@@ -327,13 +316,7 @@ function record(c: Case): Result<string, Fault> {
     if (wire === NOT_A_JLVM_ERROR) return failure({ kind: "NoWireView", name: c.name, cause: o.result.error });
     outcome = { error: wire };
   }
-  const warnings: Value[] = [];
-  for (const w of o.warnings) {
-    const v = warning(w.path.head, w.path.length);
-    if (!v.ok) return failure({ kind: "WarningEncoding", name: c.name, cause: v.error });
-    warnings.push(v.value);
-  }
-  const line: Line = { name: c.name, ...(r.value.form === undefined ? {} : { program: r.value.form }), outcome, gasUsed: BigInt(o.gasUsed), warnings };
+  const line: Line = { name: c.name, ...(r.value.form === undefined ? {} : { program: r.value.form }), outcome, gasUsed: BigInt(o.gasUsed) };
   const encoded = LINE.encode(line);
   if (!encoded.ok) return failure({ kind: "RecordEncoding", name: c.name, cause: encoded.error });
   const rendered = json.renderWithin(encoded.value, json.MAX_RENDER_BYTES);
@@ -394,8 +377,6 @@ function faultText(f: Fault): string {
       return `${f.name}: a result with no encoding: ${refusalText(f.cause)}`;
     case "NoWireView":
       return `${f.name}: an error with no wire view (${f.cause.kind})`;
-    case "WarningEncoding":
-      return `${f.name}: a warning with no encoding: ${refusalText(f.cause)}`;
     case "RecordEncoding":
       return `${f.name}: an outcome the generated codec cannot hold: ${refusalText(f.cause)}`;
     case "RecordRender":

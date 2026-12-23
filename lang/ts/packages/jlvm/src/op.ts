@@ -74,6 +74,8 @@ const BY_NAME: ReadonlyMap<string, JlvmOp> = new Map<string, JlvmOp>([
   ["setKey", "set"],
   ["deleteKey", "unset"],
   ["size", "length"],
+  ["===", "=="],
+  ["!==", "!="],
 ]);
 
 const FORMS: ReadonlySet<string> = new Set<string>(FORM_OPS);
@@ -84,8 +86,8 @@ const VARIADIC: ReadonlySet<string> = new Set<string>(["+", "*", "min", "max", "
 const isString = (x: unknown): x is string => typeof x === "string";
 
 /**
- * The operation a surface name denotes: its own name, or one of the aliases `getKey`, `setKey`, `deleteKey` and `size`.
- * Anything that is not a string names none.
+ * The operation a surface name denotes: its own name, or one of the aliases `getKey`, `setKey`, `deleteKey`, `size`,
+ * `===` and `!==`. Anything that is not a string names none.
  */
 export function opNamed(name: string): JlvmOp | undefined {
   return isString(name) ? BY_NAME.get(name) : undefined;

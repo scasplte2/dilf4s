@@ -18,7 +18,7 @@ const uncompilable = program('{"let": [[["a.b", 1]], 1]}');
 const one = expectOk(Value.int(1n), "1");
 
 const notText = (name: string): JlvmError => ({ kind: "Malformed", reason: { kind: "BindingName", name: Preview.of(name) } });
-const refusal = (e: JlvmError): Outcome => ({ gasUsed: 0, result: { ok: false, error: e }, warnings: [] });
+const refusal = (e: JlvmError): Outcome => ({ gasUsed: 0, result: { ok: false, error: e } });
 const bindings = (names: readonly string[]): Bindings => expectOk(Bindings.of(names.map((n) => [n, n === "a" ? one : Value.null] as const)), "bindings");
 
 /** `p` evaluated directly, once compiled (when it compiles) and as its text, under `gasLimit`. */

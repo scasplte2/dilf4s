@@ -3,8 +3,7 @@
  * program, the data and the host bindings in code-point order of their names (the first failure is the outcome, with no
  * gas, and nothing after it is read), add the bindings built with shared parts, then evaluate with the case's gas
  * limit (the file's when absent) and the latest schedule. Every case must give the same value (canonical CBOR) or the
- * same whole error (its wire form, `jlvm-errors.cddl`, every field of which is normative), the same gas and the same
- * warnings in order. Every case runs, and every one is compared.
+ * same whole error (its wire form, `jlvm-errors.cddl`, every field of which is normative) and the same gas. Every case runs, and every one is compared.
  *
  * `JLVM_CASE=<substring>` runs only the matching cases and prints each outcome.
  */
@@ -17,7 +16,7 @@ import { built, compared, expected, expectOk, hex, jlvmError, loadVectors, readR
 const vectors = loadVectors("jlvm_v6.json", models.jlvmVectors.JlvmVectors);
 
 describe("jlvm_v6.json", { timeout: 600_000 }, () => {
-  it("every case gives the vector's outcome, whole, its gas and its warnings", () => {
+  it("every case gives the vector's outcome, whole, and its gas", () => {
     expect(vectors.cases).toHaveLength(3615);
     expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2392);
     const filter = process.env["JLVM_CASE"];
@@ -31,8 +30,6 @@ describe("jlvm_v6.json", { timeout: 600_000 }, () => {
       if (!same(want, got)) failures.push(`outcome ${c.name}: want ${shown(want)}, got ${shown(got)}`);
       else if (BigInt(o.gasUsed) !== c.gasUsed) failures.push(`gas ${c.name}: want ${c.gasUsed.toString()}, got ${o.gasUsed.toString()} (${shown(got)})`);
       else {
-        // each warning is the generated type the row decodes to, compared whole: its kind and its preview's head and length
-        expect(o.warnings, `${c.name}: warnings in order`).toEqual(c.warnings);
         passed++;
       }
     }

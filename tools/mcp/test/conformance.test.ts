@@ -1,7 +1,7 @@
 /**
  * Every textual conformance vector in `shared/vectors/jlvm_v6.json`, called through `jlvm_evaluate` by an MCP client,
  * each giving the vector's value (canonical CBOR, and its surface JSON exactly when the vector records one) or its
- * error's record (kind, `op`, cause's family and kind, as a statement commits to it), its gas and its warnings. A text
+ * error's record (kind, `op`, cause's family and kind, as a statement commits to it) and its gas. A text
  * that does not parse is a refusal, which the vectors record as that error with no gas. Each error, and each refusal
  * of a text, holds as its typed reason the row's committed error (`outcome.error`, `jlvm-errors.cddl`), compared whole
  * with the file's own JSON, never with what an implementation gives. The rows the server refuses before the JLVM reads
@@ -63,11 +63,10 @@ const CAUSE_KEY: Readonly<Record<models.jlvmErrors.JlvmCryptoCauseKind, string>>
 /** An error's record as a statement commits it (`zk-jlvm.cddl` `zk-jlvm-error`): its kind, its `op`, and a Crypto error's cause's family key and kind. */
 type Committed = Readonly<Record<string, unknown>>;
 
-/** A result as the test compares it: a value's renderings or an error's record, the gas used and the warnings in order. */
+/** A result as the test compares it: a value's renderings or an error's record, and the gas used. */
 interface Compared {
   readonly outcome: { readonly value: Readonly<Record<string, unknown>> } | { readonly error: Committed };
   readonly gas: bigint;
-  readonly warnings: readonly Readonly<Record<string, unknown>>[];
 }
 
 /** A row's error as a statement commits it, built from the file's JSON. */
@@ -79,13 +78,12 @@ function record(e: models.jlvmErrors.JlvmError): Committed {
   };
 }
 
-/** A case's outcome as its row records it: the value's CBOR and JSON (or that it has none), or the error's record; its gas; its warnings. */
+/** A case's outcome as its row records it: the value's CBOR and JSON (or that it has none), or the error's record; its gas. */
 function expected(c: Case): Compared {
   const o = c.outcome;
   return {
     outcome: "cbor" in o ? { value: { cbor: o.cbor, ...(o.json === undefined ? { omitted: { json: "NoSurfaceForm" } } : { json: o.json }) } } : { error: record(o.error) },
     gas: c.gasUsed,
-    warnings: c.warnings.map((w) => ({ kind: w.kind, path: { head: w.path.head, length: w.path.length } })),
   };
 }
 
@@ -102,16 +100,15 @@ function actual(r: Called): Compared {
   const s = r.structured;
   if (s["ok"] !== true) {
     const refusal = s["refusal"] as { readonly kind: string };
-    return { outcome: { error: { error: refusal.kind } }, gas: 0n, warnings: [] };
+    return { outcome: { error: { error: refusal.kind } }, gas: 0n };
   }
   const outcome = s["outcome"] as { readonly value?: Readonly<Record<string, unknown>>; readonly error?: Readonly<Record<string, unknown>> };
-  const warnings = s["warnings"] as readonly Readonly<Record<string, unknown>>[];
   const gas = BigInt(s["gasUsed"] as number);
   if (outcome.value !== undefined) {
     // a value's weight is the server's own measure, which no row records
-    return { outcome: { value: Object.fromEntries(Object.entries(outcome.value).filter(([k]) => k !== "weight")) }, gas, warnings };
+    return { outcome: { value: Object.fromEntries(Object.entries(outcome.value).filter(([k]) => k !== "weight")) }, gas };
   }
-  return { outcome: { error: Object.fromEntries(Object.entries(outcome.error ?? {}).filter(([k]) => COMMITTED_FIELDS.has(k))) }, gas, warnings };
+  return { outcome: { error: Object.fromEntries(Object.entries(outcome.error ?? {}).filter(([k]) => COMMITTED_FIELDS.has(k))) }, gas };
 }
 
 /** A compared result, for a failure's report only. */
@@ -198,7 +195,7 @@ describe("jlvm_v6.json through jlvm_evaluate", { timeout: 600_000 }, () => {
     expect(textual.filter((c) => !fits(c)).map((c) => c.name)).toEqual(["dilf4s JSON exponent budget: a program past it is refused", "dilf4s JSON exponent budget: a binding past it is refused"]);
   });
 
-  it("each textual case gives the vector's outcome, gas and warnings, its value's JSON included, and each error the row's whole error as its typed reason", async () => {
+  it("each textual case gives the vector's outcome and gas, its value's JSON included, and each error the row's whole error as its typed reason", async () => {
     // the highest cap, so the cases with a limit past the default run at their own
     const { call, close } = await connected({ gasCap: GAS_CAP_CEILING });
     const failures: string[] = [];

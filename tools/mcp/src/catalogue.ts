@@ -1,11 +1,11 @@
 /**
  * The operations of language version 1 as an agent writes them: for each, what it does, how many arguments it takes,
  * what each may hold, an example, and its gas cost. The list is the generated one (`ALL_OPS`), and the costs are the
- * schedule's own (`SCHEDULE_V4`); the arities and kinds are written here, from jlvm.md sections 4 to 6 and the
+ * schedule's own (`SCHEDULE_V5`); the arities and kinds are written here, from jlvm.md sections 4 to 6 and the
  * handlers. The tests check the arities and examples against the engine (every example runs, and every arity outside
  * the range is refused as the engine refuses it); the kinds are documented, not checked against the engine.
  */
-import { ALL_OPS, CRYPTO_OPS, FORM_OPS, isVariadic, SCHEDULE_V4, type JlvmOp, type OpCost } from "@kd5ujc/dilf4s-jlvm";
+import { ALL_OPS, CRYPTO_OPS, FORM_OPS, isVariadic, SCHEDULE_V5, type JlvmOp, type OpCost } from "@kd5ujc/dilf4s-jlvm";
 
 /**
  * What an argument may hold, by `typeof`'s names (jlvm.md section 2), with `integer` for a number that must be whole
@@ -86,8 +86,8 @@ const SIGNATURES: Readonly<Record<JlvmOp, Signature>> = {
     '{"let": [[["unit", {"var": "price"}], ["n", 3]], {"*": [{"var": "$unit"}, {"var": "$n"}]}]}',
     '{"price": 7}',
   ),
-  "==": comparison("Structural equality of canonical values; no coercion.", "=="),
-  "!=": comparison("Structural inequality.", "!="),
+  "==": comparison("Structural equality of canonical values; no coercion. Alias: ===.", "=="),
+  "!=": comparison("Structural inequality. Alias: !==.", "!="),
   "===": comparison("Structural equality (the same as ==).", "==="),
   "!==": comparison("Structural inequality (the same as !=).", "!=="),
   "<": ordering("Less than: numbers with numbers, strings with strings (by code point); three arguments test a < b < c.", "<", true),
@@ -107,7 +107,7 @@ const SIGNATURES: Readonly<Record<JlvmOp, Signature>> = {
   floor: unaryNumber("Floor.", "floor", "-1.5"),
   ceil: unaryNumber("Ceiling.", "ceil", "-1.5"),
   pow: sig("base^exponent, the exponent an integer in -999..999 (otherwise an Arithmetic error); the result's size is checked first.", [2, 2], [p("base", "number"), p("exponent", "number")], '{"pow": [2, 10]}'),
-  map: callback("Each element through the body, which reads $current, $index and the element's keys. Null is an empty collection.", "map", '{"*": [{"var": "$current"}, 2]}'),
+  map: callback("Each element through the body, which reads the element as $current and its position as $index; a plain path reads the data. Null is an empty collection.", "map", '{"*": [{"var": "$current"}, 2]}'),
   filter: callback("The elements whose body is truthy.", "filter", '{">": [{"var": "$current"}, 1]}'),
   reduce: sig(
     "[array, body, initial]: folds the elements, the body reading $accumulator and $current; without initial, the first element starts and an empty array gives null.",
@@ -170,7 +170,7 @@ const SIGNATURES: Readonly<Record<JlvmOp, Signature>> = {
   unset: sig("The object without the key. Alias: deleteKey.", [2, 2], [p("object", "object"), p("key", "string")], '{"unset": [{"var": ""}, "a"]}', '{"a": 5, "b": 6}'),
   exists: sig("Whether no argument is null.", [0, null], [rep("value", ...ANY)], '{"exists": [{"var": "a"}, {"var": "b"}]}', '{"a": 1}'),
   missing: sig(
-    "[key, ...] or [[key, ...]]: the data paths among the keys that are absent from the data (inside a callback, the element first).",
+    "[key, ...] or [[key, ...]]: the data paths among the keys that are absent from the data (inside a callback too).",
     [0, null],
     [rep("key", "string", "array")],
     '{"missing": ["a", "b.c"]}',
@@ -324,7 +324,7 @@ const SIGNATURES: Readonly<Record<JlvmOp, Signature>> = {
 };
 
 /** The surface aliases (jlvm.md section 1), each naming an operation by another name. */
-const ALIASES: Readonly<Partial<Record<JlvmOp, readonly string[]>>> = { get: ["getKey"], set: ["setKey"], unset: ["deleteKey"], length: ["size"] };
+const ALIASES: Readonly<Partial<Record<JlvmOp, readonly string[]>>> = { get: ["getKey"], set: ["setKey"], unset: ["deleteKey"], length: ["size"], "==": ["==="], "!=": ["!=="] };
 
 /** How an operation is evaluated: a form the compiler builds (lazy, binding or callback), a strict operation, or a cryptographic one. */
 export type OpClass = "form" | "strict" | "crypto";
@@ -372,5 +372,5 @@ export const CATALOGUE: readonly Entry[] = ALL_OPS.map((op) => ({
   class: FORMS.has(op) ? "form" : CRYPTO.has(op) ? "crypto" : "strict",
   variadic: isVariadic(op),
   ...SIGNATURES[op],
-  cost: costOf(SCHEDULE_V4.costs[op]),
+  cost: costOf(SCHEDULE_V5.costs[op]),
 }));

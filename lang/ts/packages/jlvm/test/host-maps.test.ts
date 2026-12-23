@@ -8,7 +8,7 @@ import { ArrayValue, MapValue, models, Value, type Value as V } from "@kd5ujc/di
 import { treeStats, unsharedNodes } from "@kd5ujc/dilf4s-core/internal";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, Compiled, compile, evaluate, fromCanonical, IO_CHARGES_V4, MAX_GAS_LIMIT, parse, Program } from "../src/index.js";
+import { Bindings, Compiled, compile, evaluate, fromCanonical, IO_CHARGES_V5, MAX_GAS_LIMIT, parse, Program } from "../src/index.js";
 import { expectErr, expectOk } from "./vectors.js";
 
 const int = (n: number): V => expectOk(Value.int(BigInt(n)), "an integer");
@@ -161,7 +161,7 @@ describe("updating a host map", { timeout: 120_000 }, () => {
     const length = expectOk(evaluate(lengthOf, Value.null, { env }), "evaluates");
     expect(length.result).toEqual({ ok: true, value: int(1) });
     // the run's gas, past the program's encoding, the one-byte data and the one-node, one-byte result
-    const io = IO_CHARGES_V4.programByte * expectOk(lengthOf.encode(), "encodes").length + IO_CHARGES_V4.dataByte + IO_CHARGES_V4.resultNode + IO_CHARGES_V4.resultByte;
+    const io = IO_CHARGES_V5.programByte * expectOk(lengthOf.encode(), "encodes").length + IO_CHARGES_V5.dataByte + IO_CHARGES_V5.resultNode + IO_CHARGES_V5.resultByte;
     expect(length.gasUsed - io).toBeLessThan(1000);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * The dilf4s JLVM: a strict, deterministic, gas-metered expression language for ledgers, written in JsonLogic syntax
- * (language version 1, gas schedule version 4). The normative specification is `docs/specs/jlvm.md`; the conformance
+ * (language version 1, gas schedule version 5). The normative specification is `docs/specs/jlvm.md`; the conformance
  * vectors `shared/vectors/jlvm_v6.json` are part of it, and the Scala implementation (`lang/scala/jlvm/`) is the reference.
  *
  * A result is a function of the program, the input data, the host bindings, the gas limit, the language version and
@@ -27,9 +27,9 @@ import { Bindings, firstNotText, isBindings } from "./bindings.js";
 import { committedError, limit as limitError, malformed, messageOf, siteOf, toWire } from "./error.js";
 import { ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed } from "./op.js";
 import type { JlvmError, LimitReason } from "./error.js";
-import { DEFAULT_GAS_LIMIT, LATEST_SCHEDULE, MAX_GAS_LIMIT, SCHEDULE_V4, type GasSchedule } from "./gas.js";
-import { dataCharge, exponentCharge, IO_CHARGES_V4, IO_FREE, programCharge, rationalCharge, rationalUnits, resultCharge } from "./io-charges.js";
-import { run, type Warning } from "./machine.js";
+import { DEFAULT_GAS_LIMIT, LATEST_SCHEDULE, MAX_GAS_LIMIT, SCHEDULE_V5, type GasSchedule } from "./gas.js";
+import { dataCharge, exponentCharge, IO_CHARGES_V5, IO_FREE, programCharge, rationalCharge, rationalUnits, resultCharge } from "./io-charges.js";
+import { run } from "./machine.js";
 import { compile as compileNode, type Checked } from "./node.js";
 import { checkStatement, decodeStatement, publicValues, statement } from "./proved.js";
 import { data as readData, dataBytes, given, Input, isInput, Meter, program as readProgram, programBytes, rationalUnitsOf, source, type ChargeBasis, type GivenData, type GivenProgram, type Refused } from "./reading.js";
@@ -65,9 +65,8 @@ export type {
   ValueKind,
 } from "./error.js";
 export { committedError, messageOf, NOT_A_JLVM_ERROR, siteOf, toWire } from "./error.js";
-export { DEFAULT_GAS_LIMIT, GCD_LIMBS, LATEST_SCHEDULE, MAX_GAS_LIMIT, RENDER_LIMBS, SCHEDULE_V4, type GasSchedule, type Merging, type OpCost, type Rate, type Search, type SizeUnit } from "./gas.js";
-export { dataCharge, exponentCharge, IO_CHARGES_V4, programCharge, rationalCharge, rationalUnits, resultCharge, type IoCharges } from "./io-charges.js";
-export { MAX_WARNINGS, type Warning } from "./machine.js";
+export { DEFAULT_GAS_LIMIT, GCD_LIMBS, LATEST_SCHEDULE, MAX_GAS_LIMIT, RENDER_LIMBS, SCHEDULE_V5, type GasSchedule, type Merging, type OpCost, type Rate, type Search, type SizeUnit } from "./gas.js";
+export { dataCharge, exponentCharge, IO_CHARGES_V5, programCharge, rationalCharge, rationalUnits, resultCharge, type IoCharges } from "./io-charges.js";
 export { Input, type ChargeBasis, type Refused } from "./reading.js";
 export { ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed, type CryptoOp, type FormOp, type JlvmOp, type StrictOp, type VariadicOp } from "./op.js";
 export { MAX_EXPONENT, MAX_INT_BYTES } from "./ops.js";
@@ -267,17 +266,15 @@ export interface EvaluateOptions {
   readonly schedule?: GasSchedule;
 }
 
-/** The result of an evaluation: the gas it used, whether it succeeded or failed; the value or the error; and the warnings. Out of gas, the whole limit is used. */
+/** The result of an evaluation: the gas it used, whether it succeeded or failed; and the value or the error. Out of gas, the whole limit is used. */
 export interface Outcome {
   /** The gas used. */
   readonly gasUsed: number;
   /** The value, or the error. */
   readonly result: Result<Value, JlvmError>;
-  /** Lint warnings, distinct, at most {@link MAX_WARNINGS}. */
-  readonly warnings: readonly Warning[];
 }
 
-const SCHEDULES: readonly GasSchedule[] = [SCHEDULE_V4];
+const SCHEDULES: readonly GasSchedule[] = [SCHEDULE_V5];
 
 const MAX_GAS_LIMIT_EXACT = BigInt(MAX_GAS_LIMIT);
 
@@ -296,7 +293,7 @@ function admit(limit: number | bigint): Result<number, LimitReason> {
 }
 
 /** An evaluation refused before its run, with the gas the charges before the refusal took. */
-const refusedOutcome = (r: Refused): Result<Outcome, TypeMismatch> => ({ ok: true, value: { gasUsed: r.gasUsed, result: { ok: false, error: r.error }, warnings: [] } });
+const refusedOutcome = (r: Refused): Result<Outcome, TypeMismatch> => ({ ok: true, value: { gasUsed: r.gasUsed, result: { ok: false, error: r.error } } });
 
 /**
  * Evaluates `program` against `data`, in jlvm.md section 7's order: the limit, then the bindings' names, with no gas used;
@@ -353,7 +350,7 @@ export function evaluate(program: Program | Compiled | Input, data: Value | Inpu
     }
   }
   const ran = run(schedule, checked, value.value, bindings, admitted.value, meter.used);
-  return { ok: true, value: { gasUsed: ran.used, result: ran.result, warnings: ran.warnings } };
+  return { ok: true, value: { gasUsed: ran.used, result: ran.result } };
 }
 
 // every export frozen, and everything it holds: its functions, their prototype objects, a class's methods, and the
@@ -361,7 +358,7 @@ export function evaluate(program: Program | Compiled | Input, data: Value | Inpu
 // evaluation reads, or hang state on the package. An explicit stack; the exports form a small tree of the package's
 // own objects, and a core value they hold is frozen already
 // every export that is an object or a function, listed here (a test checks that none is missed)
-const freezing: unknown[] = [parse, parseValue, render, fromCanonical, decode, compile, evaluate, Compiled, Input, Bindings, isBindings, Program, siteOf, messageOf, toWire, committedError, statement, checkStatement, decodeStatement, publicValues, SCHEDULE_V4, IO_CHARGES_V4, programCharge, dataCharge, rationalCharge, rationalUnits, exponentCharge, resultCharge, ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed];
+const freezing: unknown[] = [parse, parseValue, render, fromCanonical, decode, compile, evaluate, Compiled, Input, Bindings, isBindings, Program, siteOf, messageOf, toWire, committedError, statement, checkStatement, decodeStatement, publicValues, SCHEDULE_V5, IO_CHARGES_V5, programCharge, dataCharge, rationalCharge, rationalUnits, exponentCharge, resultCharge, ALL_OPS, CRYPTO_OPS, FORM_OPS, isCrypto, isForm, isStrict, isVariadic, opFromWire, opNamed];
 const frozenAlready = new WeakSet();
 for (let x = freezing.pop(); x !== undefined; x = freezing.pop()) {
   if (typeof x !== "object" && typeof x !== "function") continue;

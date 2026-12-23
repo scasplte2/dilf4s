@@ -5,7 +5,7 @@
  * kinds, gas gaps, and equal gas for colliding and ordinary inputs. Cases that would take hours if the guard failed
  * (a whole walk of `2^40` units, a copy of every entry per update) finish within the suite's timeout.
  */
-import { ArrayValue, MapValue, Preview, TextValue, Value, type Value as V } from "@kd5ujc/dilf4s-core";
+import { ArrayValue, MapValue, TextValue, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import { base, compared, GAS_CAP, MAX_GAS_LIMIT, Searches, sized, units, UNPAID, type GasSchedule } from "../src/gas.js";
@@ -17,7 +17,7 @@ import {
   messageOf,
   parse,
   parseValue,
-  SCHEDULE_V4,
+  SCHEDULE_V5,
   siteOf,
   toWire,
   type JlvmError,
@@ -26,11 +26,11 @@ import {
 import { expectOk } from "./vectors.js";
 
 /**
- * Schedule v4's operation costs without its input and result charges: these tests pin what the operations charge,
+ * Schedule v5's operation costs without its input and result charges: these tests pin what the operations charge,
  * which the inputs' and the result's charges (io-charges.test.ts, and the vectors) only add to. No published schedule
  * is this one, so the machine runs it directly, after the program is compiled.
  */
-const S: GasSchedule = { ...SCHEDULE_V4, io: undefined };
+const S: GasSchedule = { ...SCHEDULE_V5, io: undefined };
 
 const t = (s: string): V => expectOk(Value.text(s), "text");
 const int = (n: number | bigint): V => expectOk(Value.int(BigInt(n)), "an integer");
@@ -41,9 +41,9 @@ const repeat = <T>(x: T, n: number): T[] => Array.from({ length: n }, () => x);
 
 function evalLimit(program: string, data: V, gasLimit: number, env?: MapValue): Outcome {
   const root = compile(expectOk(parse(program), program.slice(0, 80)));
-  if (!root.ok) return { gasUsed: 0, result: root, warnings: [] };
+  if (!root.ok) return { gasUsed: 0, result: root };
   const r = run(S, root.value, data, env, gasLimit, 0);
-  return { gasUsed: r.used, result: r.result, warnings: r.warnings };
+  return { gasUsed: r.used, result: r.result };
 }
 
 const evaluated = (program: string, data: V = Value.null): Outcome => evalLimit(program, data, DEFAULT_GAS_LIMIT);
@@ -154,7 +154,7 @@ describe("metering", { timeout: 120_000 }, () => {
 
   it("unique and intersect cost the same for colliding strings", () => {
     // both within the default limit: intersect keys both arrays of 2^13 strings, each string one node and 27 units of
-    // weight, about 9.7 million gas at schedule v4's rates (past the limit at schedule v2's 24 per unit of weight)
+    // weight, about 9.7 million gas at schedule v5's rates (past the limit at schedule v2's 24 per unit of weight)
     const same = arr(colliding(13).map(t));
     const other = arr(control(13).map(t));
     const unique = '{"unique": {"var": "xs"}}';
@@ -232,24 +232,15 @@ describe("metering", { timeout: 120_000 }, () => {
     expect(kind(evalLimit('{"missing": {"var": "ks"}}', data, 1e9))).toBe("Limit");
   });
 
-  it("inside callbacks, missing pays for every frame", () => {
-    const data = obj([["ks", arr(Array.from({ length: 50 }, (_, i) => t(`k${i.toString()}`)))]]);
-    const gas = (p: string): number => evaluated(p, data).gasUsed;
-    const frames = gas('{"map": [[1], {"map": [[1], {"missing": {"var": [["ks"]]}}]}]}') - gas('{"map": [[1], {"missing": {"var": [["ks"]]}}]}');
-    const varFrame = gas('{"map": [[1], {"map": [[1], {"var": "k0"}]}]}') - gas('{"map": [[1], {"var": "k0"}]}');
-    expect(frames - varFrame).toBeGreaterThanOrEqual(50 * S.perPathSegment - S.perPathSegment);
-  });
-
-  it("each frame a read searches pays for its first key's length", () => {
-    // every frame's element holds a 96-character key the query shares all but its last character with
-    const data = obj([["xs", arr([obj([[`${"k".repeat(95)}b`, t("v")]])])]]);
-    const nested = (frames: number, key: string): string => Array.from({ length: frames }).reduce<string>((inner) => `{"map": [{"var": "xs"}, ${inner}]}`, `{"var": "${key}"}`);
-    // a 96-character key counts 4 segments where a 1-character key counts 1: 3 more, once itself and once per frame;
-    // and each frame's one-entry map is searched as `get` searches, over its 2 levels: `get`'s per-block rate for each
-    const searched = 3 * (S.costs.get.search?.perBlock ?? 0) * 2;
-    for (const frames of [1, 2, 3]) {
-      const delta = evaluated(nested(frames, `${"k".repeat(95)}a`), data).gasUsed - evaluated(nested(frames, "a"), data).gasUsed;
-      expect(delta, `${frames.toString()} frames`).toBe(3 * S.perPathSegment * (1 + frames) + searched * frames);
+  it("a plain path and a missing key cost the same however many callbacks enclose them", () => {
+    const wide = obj(Array.from({ length: 1000 }, (_, i) => [`k${i.toString()}`, int(i)] as const));
+    const nested = (callbacks: number, inner: string): string => Array.from({ length: callbacks }).reduce<string>((b) => `{"map": [{"var": "$wide"}, ${b}]}`, inner);
+    const env = expectOk(MapValue.of([["wide", arr([wide])]]), "env");
+    const gas = (p: string): number => evalLimit(p, wide, DEFAULT_GAS_LIMIT, env).gasUsed;
+    // a callback over one element: its base and element, the collection's `$wide`, and one run of the body
+    const callback = 40 + 18 + (70 + 69) + 18;
+    for (const inner of ['{"var": "k7"}', '{"var": ""}', '{"missing": ["k7", "", "absent.x"]}']) {
+      for (const callbacks of [1, 2, 3]) expect(gas(nested(callbacks, inner)) - gas(inner), `${inner} in ${callbacks.toString()}`).toBe(callbacks * callback);
     }
   });
 
@@ -290,6 +281,7 @@ describe("metering", { timeout: 120_000 }, () => {
       ['{"missing": ["a.b", 1]}', 0],
       ['{"missing_some": ["1", ["a.b"]]}', 0],
       ['{"map": [[{"object": {"a": 1}}], {"var": "a"}]}', 8],
+      ['{"map": [[{"object": {"a": 1}}], {"var": "$current.a"}]}', 0],
     ];
     for (const [p, levels] of gaps) expect(evaluated(p, large).gasUsed - evaluated(p, small).gasUsed, p).toBe(17 * levels);
   });
@@ -321,7 +313,7 @@ describe("metering", { timeout: 120_000 }, () => {
     const long = `z.${"u".repeat(64)}`;
     costs(lookup(long), data, upTo(long) + 4 * segment + 17 * 3);
     costs(lookup("a.b", ""), data, upTo("a.b", "") + 2 * segment + 17 * (3 + 2));
-    // in a callback, once an element, besides the frame's charge, which counts the whole text: 1 either way
+    // in a callback, once an element
     const xs = obj([["xs", arr([int(1), int(2)])]]);
     const inside = (key: string): number => evaluated(`{"map": [{"var": "xs"}, {"missing": ["${key}"]}]}`, xs).gasUsed;
     expect(inside("z.y.x") - inside("z")).toBe(2 * (2 * segment + S.costs.split.perUnit * Number(t("z.y.x").weight - t("z").weight)));
@@ -349,27 +341,6 @@ describe("metering", { timeout: 120_000 }, () => {
     ];
     for (const [left, spent, count] of short) expect(lookup(left), left.toString()).toStrictEqual({ gone: UNPAID, spent, read: ["a", "b.c", "d.e.f.g"].slice(0, count) });
     expect(lookup(7 * segment)).toStrictEqual({ gone: keys, spent: 7 * segment, read: ["a", "b.c", "d.e.f.g"] });
-  });
-
-  it("an ambiguous read's path is rendered for its warning only once the read is paid for", () => {
-    let joined = 0;
-    class Counted extends Array<string> {
-      override join(separator?: string): string {
-        joined += 1;
-        return super.join(separator);
-      }
-    }
-    const checked = expectOk(compile(expectOk(parse('{"map": [{"var": "xs"}, {"var": "a.b"}]}'), "parses")), "compiles");
-    const each = checked.root;
-    if (each.t !== "each" || each.body.t !== "read") return expect.unreachable("a map of a read");
-    const program = { ...checked, root: { ...each, body: { ...each.body, ref: { bound: false, path: Counted.from(["a", "b"]) } as const } } };
-    const ab = obj([["b", int(1)]]);
-    const data = obj([["a", ab], ["xs", arr([obj([["a", ab]])])]]);
-    const whole = run(S, program, data, undefined, DEFAULT_GAS_LIMIT, 0);
-    expect([whole.warnings, joined]).toStrictEqual([[{ kind: "AmbiguousPath", path: Preview.of("a.b") }], 1]);
-    // the read's searches are the run's last charge
-    const short = run(S, program, data, undefined, whole.used - 1, 0);
-    expect([short.result, short.warnings, joined]).toStrictEqual([{ ok: false, error: { kind: "OutOfGas", required: whole.used, available: whole.used - 1 } }, [], 1]);
   });
 
   it("missing_some checks its minimum before its keys", () => {
@@ -502,14 +473,6 @@ describe("metering", { timeout: 120_000 }, () => {
     expect(valueOf(evaluated('{"==": [{"var": "d"}, {"var": "d"}]}', json(`{"d": ${d}}`)))).toEqual(json("true"));
   });
 
-  it("ambiguous paths warn once and never change gas", () => {
-    const data = json('{"a": 1, "xs": [{"a": 2}]}');
-    const plain = evaluated('{"map": [{"var": "xs"}, {"var": "a"}]}', data);
-    expect(Value.equals(valueOf(plain), json("[2]"))).toBe(true);
-    expect(plain.warnings).toHaveLength(1);
-    expect(evaluated('{"map": [{"var": "xs"}, {"var": "$current.a"}]}', data).warnings).toEqual([]);
-  });
-
   it("host bindings are shadowed by let and callbacks", () => {
     const env = expectOk(MapValue.of([["ordinal", int(5)]]), "env");
     const o = evalLimit('{"let": [[["x", {"var": "$ordinal"}]], {"map": [[10], {"+": [{"var": "$x"}, {"var": "$current"}]}]}]}', Value.null, DEFAULT_GAS_LIMIT, env);
@@ -607,13 +570,6 @@ describe("metering", { timeout: 120_000 }, () => {
       expect(messageOf(e)).toContain("a rational of 3322/2 bits");
       expect(toWire(e)).toStrictEqual({ kind: "Arithmetic", op: siteOf(e), reason: { kind: "NonTerminatingDecimal", negative: false, numeratorBits: 3322, denominatorBits: 2 } });
     }
-  });
-
-  it("a long ambiguous path warns with a preview", () => {
-    const k = "x".repeat(4096);
-    const o = evaluated(`{"map": [{"var": "items"}, {"var": "${k}"}]}`, obj([[k, int(1)], ["items", arr([obj([[k, int(2)]])])]]));
-    expect(o.warnings).toHaveLength(1);
-    expect(o.warnings[0]?.path.toString()).toBe(Preview.of(k).toString());
   });
 
   it("a refusal previews a huge name or path, never echoes it", () => {
