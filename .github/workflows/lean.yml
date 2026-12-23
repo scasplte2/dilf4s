@@ -42,11 +42,24 @@ jobs:
       - run: |
           set -o pipefail
           lake build --wfail 2>&1 | tee "$RUNNER_TEMP/build.log"
-      # the theorems rest on Lean's standard axioms alone
+      # every theorem the build prints, with exactly the axioms it rests on: none beyond Lean's standard three
       - name: Check axioms
         run: |
-          test "$(grep -c "depends on axioms: \[propext, Classical.choice, Quot.sound\]" "$RUNNER_TEMP/build.log")" -eq 3
-          test "$(grep -c "'Jlvm.node_count' depends on axioms: \[propext, Quot.sound\]" "$RUNNER_TEMP/build.log")" -eq 1
-          test "$(grep -c "'Jlvm.mixed_le' depends on axioms: \[propext, Quot.sound\]" "$RUNNER_TEMP/build.log")" -eq 1
-          test "$(grep -c "'Jlvm.eq_size_le' depends on axioms: \[propext, Quot.sound\]" "$RUNNER_TEMP/build.log")" -eq 1
+          grep -oE "'[^']+' (depends on axioms: \[[^]]*\]|does not depend on any axioms)" "$RUNNER_TEMP/build.log" |
+            LC_ALL=C sort > "$RUNNER_TEMP/axioms.txt"
+          diff - "$RUNNER_TEMP/axioms.txt" <<'EOF'
+          'Jlvm.Crypto.Algorithm.length_hash' depends on axioms: [propext, Quot.sound]
+          'Jlvm.Crypto.HashOp.mem_every' depends on axioms: [propext]
+          'Jlvm.Crypto.HashOp.ofOp_op' does not depend on any axioms
+          'Jlvm.Crypto.HashOp.run_digest' depends on axioms: [propext, Classical.choice, Quot.sound]
+          'Jlvm.Crypto.commit_bytes_ne' depends on axioms: [propext, Quot.sound]
+          'Jlvm.Crypto.length_beBytes' depends on axioms: [propext]
+          'Jlvm.eq_size_le' depends on axioms: [propext, Quot.sound]
+          'Jlvm.gas_within_limit' depends on axioms: [propext, Classical.choice, Quot.sound]
+          'Jlvm.gas_within_limit_text' depends on axioms: [propext, Classical.choice, Quot.sound]
+          'Jlvm.mixed_le' depends on axioms: [propext, Quot.sound]
+          'Jlvm.node_count' depends on axioms: [propext, Quot.sound]
+          'Jlvm.steps_bounded_by_gas' depends on axioms: [propext, Classical.choice, Quot.sound]
+          EOF
       - run: lake exe vectorcheck ../shared/vectors
+      - run: lake exe cryptocheck ../shared/vectors

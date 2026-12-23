@@ -8,6 +8,7 @@ pinned in `lean-toolchain`.
 ```
 lake build                              # builds the model and checks every proof
 lake exe vectorcheck ../shared/vectors  # runs the vectors (exit code 1 on any mismatch)
+lake exe cryptocheck ../shared/vectors  # the same for the hashes and the proof verifiers
 ```
 
 ## What is modelled
@@ -21,6 +22,14 @@ lake exe vectorcheck ../shared/vectors  # runs the vectors (exit code 1 on any m
 | `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7) of the slice: literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), `if`, `and`, `or`, `default`, `!`, `!!`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` (exact rationals, with their gas), `cat` (text, numbers rendered as exact decimals, arrays, bytes), `merge`, `map` and `all`. Gas schedule v4 for these, the equality family charged per node and per unit of weight, and an evaluation of a program and data given as text (`evaluateText`) in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
 | `Jlvm/Theorems.lean` | The theorems. |
 | `VectorCheck.lean` | The vector run. |
+| `Jlvm/Crypto/*.lean` | SHA-256, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; and the JLVM operations over them (`Ops.lean`), with typed refusals in order. |
+| `CryptoCheck.lean` | Their vector run. |
+
+The evaluator does not call the operations of `Jlvm/Crypto` yet, so their gas is not modelled.
+
+`Jlvm/Crypto` gives results and refusals exactly, in the order the specs state, by the plainest definitions. The bounds
+the specs put on an implementation's work do not apply to it, since it never runs on a node: it lists a trie before it
+compares a claim, walks a trie by recursion, and writes an encoding before it measures it.
 
 Not modelled: every other operation, `let`, the depth of the rendered surface (`Parser.surfaceDepth`), program
 rendering and identity, decoding a program's canonical form, and so an input given as canonical CBOR and its
@@ -29,7 +38,8 @@ rational charges.
 ## Theorems
 
 No `sorry`, and no axiom beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`). `lake build`
-prints each theorem's axioms, and CI checks every one it prints.
+prints the axioms of each theorem below and of each theorem of `Jlvm/Crypto` (`Axioms.lean`), and CI compares the
+whole of what it prints with an exact list.
 
 - **Termination.** The evaluator is defined by well-founded recursion on the program, with no `partial` and no fuel.
   The measure is the size of the node, then the elements a callback has left: a callback runs its body, a subterm,
@@ -102,3 +112,20 @@ Current shared-corpus checks:
 - `jlvm_v6.json`: 3615 cases, 940 in scope; 22 given as canonical CBOR, exactly the set `givenAsCborCases` names, and
   2653 excluded by the operation/binding scope filter. Of those in scope, 506 expect a value and 434 an error, 23 of
   them `OutOfGas`. All 940 pass.
+
+### The hashes and the proof verifiers
+
+`cryptocheck` runs `Jlvm/Crypto` against published digests, against cases for rules no vector pins, and against every
+row whose arguments can be read without evaluating a program. It compares each value and each whole refusal, typed
+reason included.
+
+- `canonical_encoding_v4.json`: the 32-byte digests, tagged hashes and content hashes, the domain tags, and the
+  encodings and content hashes within a limit. The 64-byte functions' rows and the JSON renderings within a limit are
+  counted and left out.
+- `merkle_v3.json`, `trie_v4.json` and `poseidon_v1.json`. A Merkle proof's index and sizes are compared with its
+  tree's, and a trie proof answers every query it covers as its fixture's entries do.
+- `refusals_v3.json`: 80 proof checks. The 43 rows of the versioned trie are counted and left out.
+- `jlvm_v6.json`: 409 of the 426 cases that name one of the 11 operations. Left out by exact name are 15 inside
+  contracts and 2 that run out of gas, whose limit is all available and all used.
+
+All of them pass.
