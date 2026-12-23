@@ -12,6 +12,7 @@ publish = false
 # Pure Rust only: every crate here builds for no_std + alloc targets such as SP1's RISC-V guest. The cryptography is
 # pinned to the RustCrypto generation SP1 patches (digest 0.10, elliptic-curve 0.13): on the zkVM the patched crates
 # use its precompiles, elsewhere they are these same crates, so native code and the guest run one stack (issue #19).
+# BN254's curves are the exception: arkworks natively, substrate-bn in the guest (../proofs/Cargo.toml).
 [workspace.dependencies]
 blake2 = { version = "0.10", default-features = false }
 num-bigint = { version = "0.5", default-features = false }

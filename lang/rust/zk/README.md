@@ -37,6 +37,13 @@ Two checkouts at different paths, one with a fresh `CARGO_HOME`, built byte-iden
 The roots are kept separate on purpose. If the patches applied to the host, the native comparison would compile the
 patched crates too. Any change a patch makes off the zkVM would then appear on both sides and hide.
 
+BN254's curves run on different crates: arkworks natively, SP1's patch of substrate-bn in the guest, since SP1 patches
+no arkworks. `proofs/src/zk` is one source for both and keeps the encodings, the checks, their order and the refusals;
+only the arithmetic under it differs (`proofs/src/zk/curve.rs`). Two suites cover the difference, on different crates: the
+guest suite here compares arkworks with the patch, in the guest, on the shared vectors; the differential test,
+`proofs/tests/zk_backends.rs`, compares it natively with crates.io's substrate-bn, on constructed inputs ("substrate-bn"
+below).
+
 The host's native build does not have exactly `dilf4s-signing`'s k256 features. `sp1-sdk` depends on k256 too, and
 feature unification turns on `std`, `serde` and `precomputed-tables`. These features cannot change results. They do
 change speed, which is why the native issue #33 timings come from `cases/` on its own: its k256 has signing's
@@ -379,7 +386,7 @@ bls12_381: `dilf4s-signing` already depends on that patch's source directly. Com
 | bls12_381 0.8.0 | `bls12_381` `patch-0.8.0-sp1-6.10.0` | `d347c2b1` | the same patch |
 | sha2 0.10.9 | `RustCrypto-hashes` `patch-sha2-0.10.9-sp1-6.10.0` | `e48b656e` | crates.io |
 | sha3 0.10.8 | `RustCrypto-hashes` `patch-sha3-0.10.8-sp1-6.10.0` | `0a16ae7a` | crates.io |
-| substrate-bn 0.6.0 | `bn` `patch-0.6.0-sp1-6.10.0-substrate-bn` | `ab4d0085` | crates.io |
+| substrate-bn 0.6.0 | `bn` `patch-0.6.0-sp1-6.10.0-substrate-bn` | `ab4d0085` | arkworks (`ark-bn254` 0.6.0), another crate ("substrate-bn" below) |
 | crypto-bigint 0.5.5 | `RustCrypto-bigint` `patch-0.5.5-sp1-6.10.0` | `e67beeeb` | crates.io |
 
 The guest also builds two copies of `ecdsa`:
@@ -392,7 +399,8 @@ define.
 
 ### What changes behaviour rather than speed
 
-Each patch was read once against the crates.io release that native builds resolve. In the list below:
+Each patch was read once against the crates.io release that native builds resolve (substrate-bn's, against the release
+native builds resolved then; they now resolve it for a test alone). In the list below:
 
 - **(zkVM)** means the change applies only under `target_os = "zkvm"`.
 - **(everywhere)** means the patch changes the crate on every target. It differs from what native builds use, because
@@ -465,11 +473,23 @@ In p256, `From<&SecretKey> for Scalar` is `unimplemented!()`.
 
 #### substrate-bn (everywhere)
 
+- **Native builds use another crate**, arkworks' `ark-bn254` (`proofs/Cargo.toml`), so nothing below is a difference
+  from native code by itself. What must agree is each operation's result and refusal on the same bytes:
+  - the guest suite, `host/tests/guest_matches_native.rs`, runs every BN254 and Groth16 row of `zk_v3.json` in the guest, on the patch, and
+    compares it with arkworks natively;
+  - the differential test, `proofs/tests/zk_backends.rs`, compares arkworks with crates.io's substrate-bn 0.6.0, not the
+    patch, on constructed inputs, refusals whole: points outside the subgroup, of small order among them, coordinates at
+    and past `p`, identities, pairings that hold and do not, and Groth16 keys and proofs with one fault or two;
+  - the adapter's own tests, in `proofs/src/zk/curve.rs`, compare each of its functions with crates.io's substrate-bn on
+    the arguments `proofs/src/zk`'s checks keep from it too: a scalar at or past `r` is reduced, and `(0, 0)` is no finite
+    point. So a check lost from the shared source fails natively as it would in the guest.
+
+  arkworks and substrate-bn test G2's subgroup differently: by an endomorphism, and by multiplying by `r`.
 - **Short field inputs are accepted.** `Fq::from_slice` and `Fr::from_slice` accept 0 to 32 bytes and left-pad them;
   upstream requires exactly 32 (`arith.rs:202-220`). Every dilf4s call passes exactly 32 bytes:
-  - `proofs/src/zk/mod.rs:85`: exact words;
-  - `proofs/src/zk/groth16.rs:219`: `[u8; 32]` inputs;
-  - `proofs/src/zk/groth16.rs:238-239`: the halves of a 64-byte `A`.
+  - `proofs/src/zk/mod.rs:96`: exact words;
+  - `proofs/src/zk/groth16.rs:218`: `[u8; 32]` inputs;
+  - `proofs/src/zk/groth16.rs:237-238`: the halves of a 64-byte `A`.
 - **Unchanged:**
   - refusal of values `≥ p`;
   - the curve and G2-subgroup checks;
@@ -481,8 +501,8 @@ In p256, `From<&SecretKey> for Scalar` is `unimplemented!()`.
   - The new `From<G2> for AffineG2` is wrong for `z ≠ 1`, so do not use it.
 - **Precompiles.** The patch uses the BN254 field precompiles (`BN254_FP*`), not the point precompiles `BN254_ADD` and
   `BN254_DOUBLE`.
-- **Alternative source.** `substrate-bn-succinct-rs` 0.6.1 on crates.io has the same `src/` as this tag. dilf4s does
-  not use it natively: off the zkVM it multiplies by schoolbook and long division, which made the zk vectors 34×
+- **Alternative source.** `substrate-bn-succinct-rs` 0.6.1 on crates.io has the same `src/` as this tag. dilf4s's
+  tests do not use it natively: off the zkVM it multiplies by schoolbook and long division, which made the zk vectors 34×
   slower (issue #67).
 
 #### bls12_381 (zkVM)

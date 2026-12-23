@@ -1066,6 +1066,7 @@ name = "dilf4s-proofs"
 version = "0.1.0"
 dependencies = [
  "ark-bn254",
+ "ark-ec",
  "ark-ff",
  "dilf4s-core",
  "num-bigint 0.5.1",

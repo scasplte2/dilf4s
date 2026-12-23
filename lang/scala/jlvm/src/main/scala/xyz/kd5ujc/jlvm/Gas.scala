@@ -395,8 +395,8 @@ object GasSchedule {
       BlsVerify           -> c(290000, 1, Weight),
       // a key is an element; the message is hashed to G2, so it pays the hashing rate by weight, as bls_verify's does
       BlsAggregateVerify -> c(250000, 33000, Elements).at(1, 1, Weight),
-      // BN254 and Groth16: gnark (JNI) on the JVM, substrate-bn on Rust, which is the slower (a pairing about 2.3 times
-      // the JVM's), so they are priced from Rust, well above EIP-1108. Poseidon is convex in the width, so the linear
+      // BN254 and Groth16: gnark (JNI) on the JVM, and on Rust substrate-bn when they were priced, a pairing about 2.3 times
+      // the JVM's; Rust now runs arkworks, which is faster (jlvm.md §7). Well above EIP-1108. Poseidon is convex in the width, so the linear
       // fit bounds two and three inputs; pmt_verify's elements are its siblings plus three, and its depth (a scalar
       // compared twice before any hashing) is paid for by the base. ecvrf_verify's base pays for 64 hash-to-curve
       // counters: an alpha whose first k counters fail takes about 2^k tries to find (jlvm.md §7)

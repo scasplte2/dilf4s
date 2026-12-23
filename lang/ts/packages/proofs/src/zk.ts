@@ -1,7 +1,7 @@
 /**
  * BN254 (`alt_bn128`) group operations on exact-width bytes, byte-compatible with the EVM precompiles (EIP-196/197,
  * docs/specs/zk.md section 1), and Groth16 verification ({@link groth16}, section 2), on noble's curve arithmetic and
- * pairing, as the Rust SDK's `zk` module is on substrate-bn's:
+ * pairing, as the Rust SDK's `zk` module is on arkworks':
  *
  * - **Field elements** are 32 bytes big-endian and must be below `p`; a value `>= p` is malformed, never reduced.
  * - **G1** is `x || y`, 64 bytes; `(0, 0)` is the identity; any other point must be on `y^2 = x^3 + 3`.
