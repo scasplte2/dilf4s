@@ -1,6 +1,7 @@
 //! `$name` bindings and computed paths, read as evaluation reads them: a binding by its name's number, the innermost
 //! first at any depth (`let`s, callbacks, the host's last), and a computed array path as its own values, never rendered
-//! to be walked. Each case pins its value or typed refusal and its gas exactly.
+//! to be walked; and `get` of an array, which reads it as a path does. Each case pins its value or typed refusal and its
+//! gas exactly.
 
 #![allow(clippy::panic, reason = "tests fail by panicking")]
 
@@ -11,8 +12,8 @@ use std::sync::OnceLock;
 
 use dilf4s_core::{BigInt, Preview};
 use dilf4s_jlvm::{
-    Config, DomainReason, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, MalformedReason, Native, Op, Outcome,
-    PathRefusal, Role, Site, TypeReason, Value, ValueKind, parse, parse_value,
+    ArgumentCount, Config, DomainReason, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, MalformedReason, Native, Op,
+    Outcome, PathRefusal, Role, Site, TypeReason, Value, ValueKind, parse, parse_value,
 };
 
 /// Schedule v5's operation costs without its input and result charges.
@@ -544,4 +545,126 @@ fn a_plain_path_headed_by_a_callbacks_name_is_refused_in_its_body_only() {
     // a let in the body that binds the name ends, and the callback's name is still in scope
     let rebound = r#"{"map": [[1], [{"let": [[["current", 2]], 0]}, {"var": "current.x"}]]}"#;
     refused(rebound, data, &[], &shadow("current.x", "current"), 0);
+}
+
+// ---- get of an array
+
+fn get_type(expected: &'static [ValueKind], actual: ValueKind) -> JlvmError {
+    JlvmError::Type {
+        op: Site::JlvmOp(Op::Get),
+        reason: TypeReason::Expected { expected, actual, role: Role::Argument },
+    }
+}
+
+const XS: &str = r#"{"xs": [10, null, 30]}"#;
+
+/// The read of `xs` is 139 and its search 34, the index 10, `get`'s base 40 and its step 69: 292; a default, 10 more.
+#[test]
+fn get_reads_the_element_an_integer_index_names() {
+    check(r#"{"get": [{"var": "xs"}, 0]}"#, XS, &[], "10", 292);
+    check(r#"{"get": [{"var": "xs"}, 2]}"#, XS, &[], "30", 292);
+    check(r#"{"getKey": [{"var": "xs"}, 2]}"#, XS, &[], "30", 292);
+    // a number is an integer by its value, not its spelling
+    check(r#"{"get": [{"var": "xs"}, 2.0]}"#, XS, &[], "30", 292);
+    check(r#"{"get": [{"var": "xs"}, 0, "d"]}"#, XS, &[], "10", 302);
+}
+
+#[test]
+fn get_of_an_index_outside_the_array_is_null_or_the_default_at_the_same_charge() {
+    let outside = [
+        "3",
+        "-1",
+        "-3",
+        "2147483648",
+        "4294967296",
+        "9223372036854775807",
+        "9223372036854775808",
+        "-9223372036854775808",
+        "-9223372036854775809",
+        "18446744073709551615",
+        "18446744073709551616",
+        "-18446744073709551616",
+        "340282366920938463463374607431768211456",
+        "1000000000",
+        "1e9000",
+        "-1e9000",
+    ];
+    for i in outside {
+        check(&format!(r#"{{"get": [{{"var": "xs"}}, {i}]}}"#), XS, &[], "null", 292);
+        check(&format!(r#"{{"get": [{{"var": "xs"}}, {i}, "d"]}}"#), XS, &[], r#""d""#, 302);
+    }
+    for i in ["0", "-1", "18446744073709551616"] {
+        check(&format!(r#"{{"get": [{{"var": "xs"}}, {i}]}}"#), r#"{"xs": []}"#, &[], "null", 292);
+        check(&format!(r#"{{"get": [{{"var": "xs"}}, {i}, "d"]}}"#), r#"{"xs": []}"#, &[], r#""d""#, 302);
+    }
+}
+
+#[test]
+fn a_default_replaces_a_null_element_as_an_absent_one() {
+    check(r#"{"get": [{"var": "xs"}, 1]}"#, XS, &[], "null", 292);
+    check(r#"{"get": [{"var": "xs"}, 1, "d"]}"#, XS, &[], r#""d""#, 302);
+    // only null is replaced
+    check(r#"{"get": [{"var": "xs"}, 0, "d"]}"#, r#"{"xs": [false]}"#, &[], "false", 302);
+}
+
+/// Each is refused at the charge without the step: 223.
+#[test]
+fn an_index_that_is_no_integer_is_refused_without_the_step() {
+    let int: &[ValueKind] = &[ValueKind::Int];
+    for (k, actual) in [
+        ("0.5", ValueKind::Rational),
+        (r#""0""#, ValueKind::Text),
+        ("null", ValueKind::Null),
+        ("true", ValueKind::Bool),
+    ] {
+        refused(&format!(r#"{{"get": [{{"var": "xs"}}, {k}]}}"#), XS, &[], &get_type(int, actual), 223);
+    }
+    // a map takes text alone, an array's index or not
+    let text: &[ValueKind] = &[ValueKind::Text];
+    refused(r#"{"get": [{"var": "m"}, 0]}"#, r#"{"m": {"0": 1}}"#, &[], &get_type(text, ValueKind::Int), 223);
+}
+
+#[test]
+fn get_checks_what_it_reads_before_the_index() {
+    let either: &[ValueKind] = &[ValueKind::Map, ValueKind::Array];
+    for (from, actual) in [(r#""ab""#, ValueKind::Text), ("null", ValueKind::Null), ("7", ValueKind::Int)] {
+        // an index an array takes, a key a map takes, and what neither does
+        for k in ["0", r#""a""#, "true"] {
+            refused(&format!(r#"{{"get": [{from}, {k}]}}"#), "null", &[], &get_type(either, actual), 60);
+        }
+    }
+}
+
+#[test]
+fn a_get_one_gas_short_of_its_step_is_out_of_gas() {
+    let p = parse(r#"{"get": [{"var": "xs"}, 3]}"#).unwrap_or_else(|e| panic!("{e}"));
+    let run = |limit| {
+        let config = Config { limit: GasLimit(Gas::new(limit)), schedule: S };
+        jlvm().evaluate(&p, &value(XS), &BTreeMap::new(), &config)
+    };
+    assert_outcome(&run(292), &Ok(Value::Null), 292);
+    assert_outcome(&run(291), &Err(JlvmError::OutOfGas { required: 292, available: 291 }), 291);
+}
+
+/// The step is charged on the first two arguments, as a map's search is, before the count is refused.
+#[test]
+fn get_of_too_many_or_too_few_arguments_is_arity() {
+    let arity = |actual| JlvmError::Arity { op: Site::JlvmOp(Op::Get), expected: ArgumentCount::Between(2, 3), actual };
+    refused(r#"{"get": [{"var": "xs"}]}"#, XS, &[], &arity(1), 213);
+    refused(r#"{"get": [{"var": "xs"}, 0, 1, 2]}"#, XS, &[], &arity(4), 312);
+}
+
+#[test]
+fn has_set_and_unset_take_no_array() {
+    for (op, rest, gas) in [(Op::Has, "", 223), (Op::Set, ", 1", 253), (Op::Unset, "", 243)] {
+        let error = JlvmError::Type {
+            op: Site::JlvmOp(op),
+            reason: TypeReason::Expected {
+                expected: &[ValueKind::Map],
+                actual: ValueKind::Array,
+                role: Role::Argument,
+            },
+        };
+        refused(&format!(r#"{{"{}": [{{"var": "xs"}}, 0{rest}]}}"#, op.wire()), XS, &[], &error, gas);
+    }
 }

@@ -313,6 +313,15 @@ impl GasSchedule {
         })
     }
 
+    /// What `get` of an array pays besides its base with an integer index, inside the array or not: one segment, as a path
+    /// pays for the step into an array. 0 for any other operation, collection or index.
+    fn step(&self, op: Op, from: &Value, index: &Value) -> Gas {
+        match (op, from, index) {
+            (Op::Get, Value::Array(_), Value::Int(_)) => self.per_path_segment,
+            _ => Gas::ZERO,
+        }
+    }
+
     /// The size charge of `op` on its evaluated arguments: each argument at its position's rate, plus any extra rate.
     /// The whole sum: it is capped at the saturation point, which no sum exceeds.
     pub fn sized<'v>(&self, op: Op, args: impl IntoIterator<Item = &'v Value>) -> Gas {
@@ -323,7 +332,8 @@ impl GasSchedule {
     /// than can be paid, is then the charge. Every argument's size is O(1), and an argument list a caller supplies (a
     /// spread's array) is walked only as far as the gas left can pay for.
     ///
-    /// A [`Search`] is charged with the second argument, on the first two; [`Merging`] after the last.
+    /// A [`Search`] and `get`'s step into an array (`GasSchedule::step`) are charged with the second argument, on the
+    /// first two; [`Merging`] after the last.
     pub fn sized_within<'v>(&self, op: Op, args: impl IntoIterator<Item = &'v Value>, cap: Gas) -> Gas {
         let c = self.cost(op);
         args.into_iter()
@@ -334,7 +344,7 @@ impl GasSchedule {
                 let each =
                     c.extra.iter().flatten().fold(first, |g, r| g.plus(Gas::new(r.per_unit).times(r.unit.units(v))));
                 let sum = match (c.search, s.first) {
-                    (Some(search), Some(m)) if i == 1 => each.plus(search.charge(m, v)),
+                    (Some(search), Some(m)) if i == 1 => each.plus(search.charge(m, v)).plus(self.step(op, m, v)),
                     _ => each,
                 };
                 let next = s.with(sum, v);

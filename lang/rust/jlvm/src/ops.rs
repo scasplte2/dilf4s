@@ -245,6 +245,14 @@ fn spread_all(vs: Vec<Value>) -> Vec<Value> {
     out
 }
 
+/// The element an integer index names, counted from 0: none if it is negative or not below the length, however large.
+fn element<'v>(op: Op, items: &'v [Value], k: &Value) -> Result<Option<&'v Value>> {
+    match k {
+        Value::Int(i) => Ok(i.to_usize().and_then(|i| items.get(i))),
+        other => mismatch(op, &[ValueKind::Int], other),
+    }
+}
+
 /// JavaScript `slice` bounds: a negative index counts from the end; the result is clamped to `[0, n]`.
 fn bound(i: i64, n: usize) -> usize {
     let len = i64::try_from(n).unwrap_or(i64::MAX);
@@ -652,12 +660,17 @@ fn listing(op: Op, args: Vec<Value>) -> Result<Value> {
     })
 }
 
+/// The value at a map's key or an array's index, else the default, which replaces a null element too. The first argument
+/// is checked first, then the second against it.
 fn get(op: Op, args: &[Value]) -> Result<Value> {
     match args {
-        [m, k, rest @ ..] if rest.len() <= 1 => {
-            let o = obj(op, m)?;
-            let key = str_ref(op, k)?;
-            Ok(o.get(key).or_else(|| rest.first()).cloned().unwrap_or(Value::Null))
+        [from, k, rest @ ..] if rest.len() <= 1 => {
+            let found = match from {
+                Value::Map(m) => m.get(str_ref(op, k)?),
+                Value::Array(a) => element(op, a.items(), k)?,
+                other => return mismatch(op, &[ValueKind::Map, ValueKind::Array], other),
+            };
+            Ok(found.filter(|v| **v != Value::Null).or_else(|| rest.first()).cloned().unwrap_or(Value::Null))
         }
         _ => Err(JlvmError::arity(op, ArgumentCount::Between(2, 3), args.len())),
     }

@@ -720,3 +720,42 @@ def test_jlvm_text_with_a_surrogate_is_refused_where_it_stands() -> None:
     assert parse('{"cat": ["a"], "x": \ud800}') == malformed(canonical.JsonSyntax(offset=20, reason="expectedValue")), (
         "a program, outside a string"
     )
+
+
+def test_get_reads_an_array_by_an_integer_index() -> None:
+    """jlvm.md section 5.4: an index outside the array, however large, names nothing; a default replaces null; the first
+    argument is checked before the second. Section 7: an integer index pays one segment, 69, besides `get`'s 40."""
+    data = ok(parse_value('{"xs": [10, null, 30]}'), "data")
+    result_node = 25
+
+    def got(rest: str) -> tuple[Program, Outcome]:
+        p = ok(parse(f'{{"get": [{rest}]}}'), rest)
+        return p, ok(evaluate(p, data), rest)
+
+    def read(p: Program) -> int:
+        return PROGRAM_BYTE * len(ok(p.encode(), "program")) + DATA_BYTE * len(ok(cbor_encode(data), "data"))
+
+    for rest, want, gas in (
+        ('{"var": "xs"}, 0', "10", 292),
+        ('{"var": "xs"}, 2', "30", 292),
+        ('{"var": "xs"}, 1', "null", 292),
+        ('{"var": "xs"}, 1, 7', "7", 302),
+        ('{"var": "xs"}, 3, 7', "7", 302),
+        ('{"var": "xs"}, -1, 7', "7", 302),
+        ('{"var": "xs"}, 18446744073709551616, 7', "7", 302),
+    ):
+        p, o = got(rest)
+        value = ok(parse_value(want), want)
+        paid = read(p) + gas + result_node + RESULT_BYTE * len(ok(cbor_encode(value), want))
+        assert o == Outcome(paid, Ok(value)), f"get [{rest}]"
+
+    refusals: tuple[tuple[str, jlvm_type_reason.Expected, int], ...] = (
+        ('{"var": "xs"}, "0"', jlvm_type_reason.Expected(("int",), "text", jlvm_role.Argument()), 223),
+        # a rational literal pays 5 * 8^2 more as it is read
+        ('{"var": "xs"}, 0.5', jlvm_type_reason.Expected(("int",), "rational", jlvm_role.Argument()), 223 + 320),
+        ('{"var": ""}, 0', jlvm_type_reason.Expected(("text",), "int", jlvm_role.Argument()), 120),
+        ('"ab", true', jlvm_type_reason.Expected(("map", "array"), "text", jlvm_role.Argument()), 60),
+    )
+    for rest, reason, gas in refusals:
+        p, o = got(rest)
+        assert o == Outcome(read(p) + gas, Err(jlvm_errors.Type(op="get", reason=reason))), f"get [{rest}]"
