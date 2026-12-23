@@ -205,6 +205,69 @@ def checkPublished : IO Bool := do
   let constants ← report "Poseidon constants usable" 4 usable
   pure (hashes && constants)
 
+/-! ### Rules the vectors do not pin -/
+
+/-- An outcome against the one a rule states. -/
+def states {ε α : Type} [BEq ε] [BEq α] (name : String) (got want : Except ε α) : Check :=
+  let same := match got, want with
+    | .ok a, .ok b => a == b
+    | .error a, .error b => a == b
+    | .ok _, .error _ | .error _, .ok _ => false
+  compare name (some (.bool same, .bool true))
+
+/-- Rules of the specs that no row of the shared vectors tells from a likely mistake, each stated with its outcome. -/
+def checkRules : IO Bool := do
+  let zeros : Digest := ⟨List.replicate 32 0, by decide⟩
+  let ones : Digest := ⟨List.replicate 32 1, by decide⟩
+  let hashing := Merkle.Profile.tagged
+  let two := hashing.node zeros ones
+  let consistency (o n : Digest) (oldSize newSize : Nat) (path : List Digest) :=
+    Merkle.verifyConsistency hashing o n { oldSize, newSize, path }
+  let bad := Weighed.of .null
+  let bytes (d : Digest) := Weighed.of (.bytes d.val)
+  let int (n : Int) := Weighed.of (.int n)
+  let words (n : Nat) := Weighed.of (.arr (List.replicate n (.bytes zeros.val)))
+  let head := Weighed.of (Value.mapOf [("root", .bytes zeros.val), ("size", .int 1)])
+  let fixed (n : Int) := Weighed.of (Value.mapOf [("fixed", .int n)])
+  let heavy := Weighed.of (.bytes (List.replicate maxProofWeight 0))
+  let poseidonMerkle (role : Role) (e : PoseidonMerkleError) := Refusal.crypto (.refused role (.poseidonMerkle e))
+  report "rules the vectors do not pin" 14 [
+    -- merkle.md section 3
+    states "size 0 with its empty root" (consistency hashing.empty ones 0 2 []) (.ok ()),
+    states "size 0 with another old root" (consistency zeros ones 0 2 []) (.error (.invalidProof .emptyOldTree)),
+    states "equal sizes with a path" (consistency zeros zeros 2 2 [ones]) (.error (.invalidProof .equalSizes)),
+    states "a consistency path past the root" (consistency ones ones 1 2 [ones, zeros])
+      (.error (.invalidProof (.pathTooLong .consistency))),
+    states "an old and a new root, both wrong: the old one first"
+      (consistency zeros zeros 3 4 [zeros, ones, two])
+      (.error (.rootMismatch zeros (hashing.node two zeros))),
+    -- jlvm.md section 6 and conformance.md section 5: a claim's weight before the proof is decoded
+    states "a claim over the weight and a proof that is no record" (Merkle.inclusionHolds zeros 1 (.value heavy) bad)
+      (.error (.tooLarge maxProofWeight)),
+    -- trie.md section 4: fixed mode has no branch values, and a branch ends above the key's last bit
+    states "a branch with a value at the end of a fixed key"
+      ((Trie.Node.one (List.replicate 8 false) zeros false (.stub ones)).checkMode (.fixed 1) 0)
+      (.error (.branchValue 8 (.fixed 1))),
+    -- zk.md section 4
+    states "a Poseidon Merkle depth of 0" (PoseidonMerkle.verify 0 0 ⟨0, []⟩ 0) (.error (.depth (.of 0))),
+    states "a Poseidon Merkle depth of 257" (PoseidonMerkle.verify 0 0 ⟨0, []⟩ 257) (.error (.depth (.of 257))),
+    -- jlvm.md section 6: pmt_verify's number of siblings, then its index
+    states "pmt_verify: too few siblings and an index past the depth"
+      (HashOp.pmtVerify.run [bytes zeros, bytes zeros, int 4, words 1, int 2])
+      (.error (poseidonMerkle .siblings (.depthMismatch 2 1))),
+    -- jlvm.md section 6: three or four arguments
+    states "merkle_verify: five arguments" (HashOp.merkleVerify.run [head, bad, bad, bad, bad])
+      (.error (.arity (.between 3 4) 5)),
+    -- conformance.md section 5: the caller's arguments in order; the profile decides what a leaf may be
+    states "merkle_verify: an unknown profile and a leaf that is not bytes" (HashOp.merkleVerify.run [head, bad, bad, bad])
+      (.error (.domain .merkleProfile)),
+    states "trie_prefix_verify: a prefix that is not bytes and entries that are no array"
+      (HashOp.triePrefixVerify.run [fixed 1, bytes zeros, bad, bad, bad])
+      (.error (.type (.expected [.bytes] .null .prefix))),
+    -- jlvm-errors.cddl: a width outside the trie's range, however wide the integer
+    states "trie_verify: a fixed width of 2^31" (HashOp.trieVerify.run [fixed (2 ^ 31), bad, bad, bad, bad])
+      (.error (.domain (.trieMode (.fixedWidth 1024))))]
+
 /-! ### canonical_encoding_v4.json: digests, tagged hashes and content hashes -/
 
 def checkHashing (dir : String) : IO Bool := do
@@ -618,7 +681,7 @@ def checkJlvm (dir : String) : IO Bool := do
 def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
   let start ← IO.monoMsNow
-  let results ← [checkPublished, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir, checkRefusals dir,
+  let results ← [checkPublished, checkRules, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir, checkRefusals dir,
     checkJlvm dir].mapM fun check => do
       let ok ← check
       IO.println s!"  ({(← IO.monoMsNow) - start} ms)"
