@@ -11,6 +11,7 @@ namespace Jlvm.Crypto
 open Wire
 
 def Scheme.wire : Scheme → Value
+  | .ed25519 => .text "Ed25519"
   | .secp256k1 => .text "secp256k1-ECDSA"
   | .bip340 => .text "BIP-340"
   | .taggedSchnorr => .text "secp256k1-tagged-Schnorr"
@@ -84,8 +85,24 @@ def Sigma.SigmaError.wire : Sigma.SigmaError → Value
   | .proofLength expected actual => kind "ProofLength" [("expected", nat expected), ("actual", nat actual)]
   | .responseOutOfRange => kind "ResponseOutOfRange"
 
+def Ecvrf.VrfError.wire : Ecvrf.VrfError → Value
+  | .malformed subject expected actual =>
+    let subject := match subject with
+      | .publicKey => "publicKey"
+      | .proof => "proof"
+    kind "Malformed" [("subject", .text subject), ("expected", nat expected), ("actual", nat actual)]
+  | .invalidPublicKey => kind "InvalidPublicKey"
+  | .smallOrderPublicKey => kind "SmallOrderPublicKey"
+  | .invalidGamma => kind "InvalidGamma"
+  | .nonCanonicalScalar => kind "NonCanonicalScalar"
+  | .hashToCurveFailed => kind "HashToCurveFailed" [("reason", .text "countersExhausted")]
+  | .challengeMismatch => kind "ChallengeMismatch"
+
 def CurveRole.wire : CurveRole → Value
   | .argument => kind "Argument"
+  | .publicKey => kind "PublicKey"
+  | .alpha => kind "Alpha"
+  | .proof => kind "Proof"
 
 def CurveCause.wire : CurveCause → Value
   | .signing e => kind "Signing" [("error", e.wire)]
@@ -101,6 +118,9 @@ def CurveRefusal.wire (op : CurveOp) (r : CurveRefusal) : Value :=
   | .arity expected actual => error "Arity" [("expected", expected.wire), ("actual", nat actual)]
   | .crypto reason => match reason with
     | .refused role cause => error "Crypto" [("reason", kind "Refused" [("role", role.wire)]), ("cause", cause.wire)]
+    | .byteWidth role expected actual =>
+      error "Crypto"
+        [("reason", kind "ByteWidth" [("role", role.wire), ("expected", nat expected), ("actual", nat actual)])]
     | .noRecoveredKey => error "Crypto" [("reason", kind "NoRecoveredKey")]
 
 end Jlvm.Crypto

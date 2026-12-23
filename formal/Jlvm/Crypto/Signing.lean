@@ -9,6 +9,7 @@ namespace Jlvm.Crypto
 
 /-- `signing-scheme`, the schemes verified here. -/
 inductive Scheme where
+  | ed25519
   | secp256k1
   | bip340
   | taggedSchnorr

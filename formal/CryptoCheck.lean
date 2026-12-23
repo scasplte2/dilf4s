@@ -852,6 +852,87 @@ def checkBip340 : Run Bool :=
       | .error _ => false
     pure (.bool holds, .bool r.holds)
 
+/-! ### SHA-512, Ed25519 and ECVRF: their standards' own values -/
+
+/-- The digests of `exampleMessages` (NIST's) and of `everyLength`'s construction (computed with Python's `hashlib`). -/
+def publishedSha512 : List String := [
+  "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce" ++
+    "47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
+  "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a" ++
+    "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+  "204a8fc6dda82f0a0ced7beb8e08a41657c16ef468b228a8279be331a703c335" ++
+    "96fd15c13b1b07f9aa1d3bea57789ca031ad85c7a71dd70354ec631238ca3445",
+  "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018" ++
+    "501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909",
+  "e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973eb" ++
+    "de0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b",
+  "da20b3b598f77f25e2e2d1941e345bfe16543f32378fbc8447fbb64f038964ce" ++
+    "a0808c9d450e5e83ac095f5656c102b2ff15a8e0501c7553a7afe1e0256b5e09"]
+
+structure Ed25519Row where
+  (key message signature : String)
+
+/-- RFC 8032 section 7.1: TEST 1, 2, 3 and SHA(abc). -/
+def rfc8032Rows : List Ed25519Row := [
+  ⟨"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+   "",
+   ("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595b" ++
+    "be24655141438e7a100b")⟩,
+  ⟨"3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+   "72",
+   ("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb430" ++
+    "2aeeb00d291612bb0c00")⟩,
+  ⟨"fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+   "af82",
+   ("6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716e" ++
+    "d28dc027beceea1ec40a")⟩,
+  ⟨"ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf",
+   ("ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643c" ++
+    "e80e2a9ac94fa54ca49f"),
+   ("dc2a4459e7369633a52b1bf277839a00201009a3efbf3ecb69bea2186c26b58909351fc9ac90b3ecfdfbc7c66431e0303dca179c138a" ++
+    "c17ad9bef1177331a704")⟩]
+
+structure VrfRow where
+  (key alpha proof beta : String)
+
+/-- RFC 9381 appendix B.3, examples 16 to 18. -/
+def rfc9381Rows : List VrfRow := [
+  ⟨"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+   "",
+   ("8657106690b5526245a92b003bb079ccd1a92130477671f6fc01ad16f26f723f26f8a57ccaed74ee1b190bed1f479d9727d2d0f9b005" ++
+    "a6e456a35d4fb0daab1268a1b0db10836d9826a528ca76567805"),
+   ("90cf1df3b703cce59e2a35b925d411164068269d7b2d29f3301c03dd757876ff66b71dda49d2de59d03450451af026798e8f81cd2e33" ++
+    "3de5cdf4f3e140fdd8ae")⟩,
+  ⟨"3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+   "72",
+   ("f3141cd382dc42909d19ec5110469e4feae18300e94f304590abdced48aed5933bf0864a62558b3ed7f2fea45c92a465301b3bbf5e3e" ++
+    "54ddf2d935be3b67926da3ef39226bbc355bdc9850112c8f4b02"),
+   ("eb4440665d3891d668e7e0fcaf587f1b4bd7fbfe99d0eb2211ccec90496310eb5e33821bc613efb94db5e5b54c70a848a0bef4553a41" ++
+    "befc57663b56373a5031")⟩,
+  ⟨"fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+   "af82",
+   ("9bc0f79119cc5604bf02d23b4caede71393cedfbb191434dd016d30177ccbf8096bb474e53895c362d8628ee9f9ea3c0e52c7a5c691b" ++
+    "6c18c9979866568add7a2d41b00b05081ed0f58ee5e31b3a970e"),
+   ("645427e5d00c62a23fb703732fa5d892940935942101e456ecca7bb217c61c452118fec1219202a0edcf038bb6373241578be7217ba8" ++
+    "5a2687f7a0310b2df19f")⟩]
+
+def checkEdwards : Run Bool := do
+  let message := (List.range 300).map fun i => UInt8.ofNat (i % 251)
+  let every := Sha512.hash ((List.range 301).flatMap fun n => (Sha512.hash (message.take n)).val)
+  let got := exampleMessages.map Sha512.hash ++ [every]
+  let a ← exactly "published SHA-512 digests" publishedSha512.length got.length
+  let b ← report "published SHA-512 digests" 6 <| (got.zip publishedSha512).zipIdx.map fun ((got, want), i) =>
+    compare s!"SHA-512 {i}" do pure (.bytes got.val, .bytes (← fromHex want))
+  let rules : List Edwards25519.Rule := [.zip215, .strict, .libsodium]
+  let c ← report "RFC 8032 section 7.1, under each rule" 12 <| rfc8032Rows.flatMap fun r => rules.map fun rule =>
+    compare s!"{repr rule} {r.key}" do
+      let verified := Edwards25519.verify rule (← fromHex r.key) (← fromHex r.message) (← fromHex r.signature)
+      pure (outcome SigningError.wire .bool verified, wanted "value" (.bool true))
+  let d ← report "RFC 9381 appendix B.3" 3 <| rfc9381Rows.map fun r => compare r.key do
+    let beta := Ecvrf.verify (← fromHex r.key) (← fromHex r.alpha) (← fromHex r.proof)
+    pure (outcome Ecvrf.VrfError.wire (.bytes ·.val) beta, wanted "value" (.bytes (← fromHex r.beta)))
+  pure (a && b && c && d)
+
 /-! ### Curve rules the vectors do not pin -/
 
 /-- `k` as 32 big-endian bytes. -/
@@ -906,18 +987,70 @@ def sigmaRules : List Check :=
     states "a leaf one heavier" (decodes (leaf (List.replicate 7900402 0))) (refused (.weight 7900416)),
     states "4097 leaves, the last no point" (decodes (node "and" ors)) (refused (.leaves 4096)),
     states "64 deep" (decodes (nested 63 (node "and") (leaf g))) (.ok ()),
-    states "65 deep" (decodes (nested 64 (node "and") (leaf g))) (refused (.depth 64))]
+    states "65 deep" (decodes (nested 64 (node "and") (leaf g))) (refused (.depth 64)),
+    states "65 deep in the first of two children"
+      (decodes (node "and" [nested 63 (node "and") (leaf g), leaf g])) (refused (.depth 64)),
+    states "k = 0 at 65 deep: k first" (decodes (threshold 0 [nested 63 (node "and") (leaf g)]))
+      (refused (.threshold 0 1)),
+    states "k = -1" (decodes (threshold (-1) [leaf g])) (refused (.threshold (-1) 1)),
+    states "k = 2^31" (decodes (threshold (2 ^ 31) [leaf g])) (refused .thresholdInteger),
+    states "k and children both text: k first" (decodes (Weighed.of (Value.mapOf
+      [("type", .text "threshold"), ("k", .text ""), ("children", .text "")]))) (refused .thresholdInteger),
+    states "a dhtuple whose g is the identity and v no point: v first" (decodes (Weighed.of (Value.mapOf
+      [("type", .text "dhtuple"), ("g", .bytes (List.replicate 33 0)), ("h", .bytes g), ("u", .bytes g), ("v", .bytes [])])))
+      (.error (.invalidPoint .v (.width 33 0)))]
 
 /-- Rules that no row of the shared vectors tells from a likely mistake, each stated with its outcome. -/
+def edwardsRules : List Check :=
+  let multiple (n : Nat) := Edwards25519.mul n Edwards25519.base.point
+  let abc := "abc".toUTF8.toList
+  let secret := 7
+  let key := Edwards25519.encode (multiple secret)
+  -- `S = nonce + k secret`, for an `R` given as bytes
+  let signed (secret : Nat) (key r : List UInt8) (nonce : Nat) :=
+    let k := Edwards25519.reduce (Sha512.hash (r ++ (key ++ abc))).val
+    r ++ toLe 32 ((nonce + k.val * secret) % Edwards25519.order)
+  let identity := toLe 32 1
+  let underIdentity := signed 0 identity (Edwards25519.encode (multiple 5)) 5
+  let identityAsR := signed secret key identity 0
+  -- `[5]B` and a point of order 8
+  let mixed := (Edwards25519.decode (word 0x26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05)).map fun t =>
+    signed secret key (Edwards25519.encode (Edwards25519.add (multiple 5) t.point)) 5
+  let bytes (b : List UInt8) := Weighed.of (.bytes b)
+  -- the identity with the sign of `x = 0`, not a strict encoding
+  let signedZero := toLe 32 (2 ^ 255 + 1)
+  let unsound (gamma : List UInt8) (s : Nat) := Ecvrf.verify key abc (gamma ++ (List.replicate 16 0 ++ toLe 32 s))
+  [ -- signing.md section 1.1
+    states "ZIP-215: the identity as the key" (Edwards25519.verify .zip215 identity abc underIdentity) (.ok true),
+    states "libsodium: the identity as the key" (Edwards25519.verify .libsodium identity abc underIdentity) (.ok false),
+    states "ZIP-215: the identity as R" (Edwards25519.verify .zip215 key abc identityAsR) (.ok true),
+    states "libsodium: the identity as R" (Edwards25519.verify .libsodium key abc identityAsR) (.ok false),
+    states "ZIP-215: R as p + 1, hashed as given"
+      (Edwards25519.verify .zip215 key abc (signed secret key (toLe 32 (Edwards25519.p + 1)) 0)) (.ok true),
+    states "ed25519_verify_strict: R with a part of order 8"
+      (CurveOp.ed25519VerifyStrict.run [bytes key, bytes abc, bytes (mixed.getD [])]) (.ok (.bool true)),
+    -- vrf.md section 1: strict decoding; section 3: the order
+    states "VRF: a key with the sign of x = 0" (Ecvrf.verify signedZero abc (List.replicate 80 0))
+      (.error .invalidPublicKey),
+    states "VRF: a Gamma with the sign of x = 0" (unsound signedZero 0) (.error .invalidGamma),
+    states "VRF: a Gamma that is no point and s = L: Gamma first" (unsound (toLe 32 2) Edwards25519.order)
+      (.error .invalidGamma),
+    states "VRF: a Gamma of small order is a point" (unsound identity 0) (.error .challengeMismatch),
+    -- conformance.md section 5: the arguments in order, each its kind and then its width
+    states "ecvrf_verify: an integer for alpha and a short proof"
+      (CurveOp.ecvrfVerify.run [bytes key, Weighed.of (.int 1), bytes []]) (.error (.type [.bytes] .int .alpha))]
+
 def checkCurveRules : Run Bool := do
   let a ← report "secp256k1 rules the vectors do not pin" 7 secp256k1Rules
-  let b ← report "sigma rules the vectors do not pin" 6 sigmaRules
-  pure (a && b)
+  let b ← report "sigma rules the vectors do not pin" 12 sigmaRules
+  let c ← report "Ed25519 and ECVRF rules the vectors do not pin" 11 edwardsRules
+  pure (a && b && c)
 
 /-! ### signing_v3.json -/
 
 /-- A verification rule of `signing_v3.json`: one defined here, or another scheme's. -/
 inductive RowRule where
+  | ed25519 (rule : Edwards25519.Rule)
   | secp256k1
   | bip340
   | taggedSchnorr
@@ -925,15 +1058,19 @@ inductive RowRule where
   deriving DecidableEq, Repr
 
 def RowRule.named : String → Option RowRule
+  | "Ed25519" => some (.ed25519 .zip215)
+  | "Ed25519-strict" => some (.ed25519 .strict)
+  | "Ed25519-libsodium" => some (.ed25519 .libsodium)
   | "secp256k1-ECDSA" => some .secp256k1
   | "BIP-340" => some .bip340
   | "secp256k1-tagged-Schnorr" => some .taggedSchnorr
-  | "Ed25519" | "Ed25519-libsodium" | "Ed25519-strict" | "Ed25519-BIP32" | "P-256-ECDSA" | "ristretto255-Schnorr"
+  | "P-256-ECDSA" | "ristretto255-Schnorr"
   | "BLS12-381-PoP" => some .other
   | _ => none
 
 /-- Verification over raw encodings under a rule, or `none` for a rule not defined here. -/
 def RowRule.verify : RowRule → Option (List UInt8 → List UInt8 → List UInt8 → Except SigningError Bool)
+  | .ed25519 rule => some (Edwards25519.verify rule)
   | .secp256k1 => some Secp256k1.verifyEcdsa
   | .bip340 => some Secp256k1.verifyBip340
   | .taggedSchnorr => some Secp256k1.verifyTagged
@@ -941,6 +1078,9 @@ def RowRule.verify : RowRule → Option (List UInt8 → List UInt8 → List UInt
 
 /-- A verifying key's decoding alone: its width, then its rules. -/
 def RowRule.decodeKey : RowRule → Option (List UInt8 → Except SigningError Unit)
+  | .ed25519 _ => some fun key => do
+    checkWidth (.verifyingKey .ed25519) 32 key
+    discard <| Edwards25519.decodeKey key
   | .secp256k1 => some fun key => do
     checkWidth (.verifyingKey .secp256k1) 33 key
     discard <| (Secp256k1.decodeKey key).mapError .invalidKey
@@ -979,24 +1119,25 @@ def checkSigning (dir : String) : Run Bool := do
   let ruled (key : String) := ((rows file key).getD []).map fun r => (r, (text r "scheme").bind RowRule.named)
   let label (r : Json) := s!"{(text r "scheme").getD "?"} {(text r "name").getD "(unnamed)"}"
   let verification := ruled "verification"
-  let a ← report "signing_v3.json verification" 35 <| verification.filterMap fun (r, rule) =>
+  let a ← report "signing_v3.json verification" 668 <| verification.filterMap fun (r, rule) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.verify.map fun verify => compare (label r) do
       pure (verdictWire (verify (← bytes r "verifyingKey") (← bytes r "message") (← bytes r "signature")),
         Json.toCanonical (← field r "result"))
   let b ← ruleCounts "verification" (verification.filterMap (·.2))
-    [(.secp256k1, 14), (.bip340, 13), (.taggedSchnorr, 8), (.other, 673)]
+    [(.ed25519 .zip215, 211), (.ed25519 .strict, 211), (.ed25519 .libsodium, 211), (.secp256k1, 14), (.bip340, 13),
+     (.taggedSchnorr, 8), (.other, 40)]
   let signatures := (ruled "signing").flatMap fun (r, rule) =>
     ((rows r "keys").getD []).flatMap fun k => ((rows k "signatures").getD []).map fun s => (r, rule, k, s)
-  let c ← report "signing_v3.json signatures" 27 <| signatures.filterMap fun (r, rule, k, s) =>
+  let c ← report "signing_v3.json signatures" 36 <| signatures.filterMap fun (r, rule, k, s) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.verify.map fun verify => compare (label r) do
       pure (verdictWire (verify (← bytes k "verifyingKey") (← bytes s "message") (← bytes s "signature")), .text "valid")
-  let d ← exactly "signatures of the other schemes" (signatures.filter (·.2.1 = some .other)).length 36
+  let d ← exactly "signatures of the other schemes" (signatures.filter (·.2.1 = some .other)).length 27
   let keys := (ruled "keyDecoding").filter fun (r, _) => text r "part" = some "verifyingKey"
-  let e ← report "signing_v3.json verifying keys" 24 <| keys.filterMap fun (r, rule) =>
+  let e ← report "signing_v3.json verifying keys" 28 <| keys.filterMap fun (r, rule) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.decodeKey.map fun decode => compare (label r) do
@@ -1004,7 +1145,7 @@ def checkSigning (dir : String) : Run Bool := do
         | .ok () => Value.text "accepted"
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
-  let f ← exactly "verifying keys of the other schemes" (keys.filter (·.2 = some .other)).length 33
+  let f ← exactly "verifying keys of the other schemes" (keys.filter (·.2 = some .other)).length 29
   let recoveries := ((field file "ecrecover").bind (rows · "recoveries")).getD []
   let g ← report "signing_v3.json ecrecover" 38 <| recoveries.map fun r =>
     compare ((text r "name").getD "(unnamed)") do
@@ -1014,6 +1155,40 @@ def checkSigning (dir : String) : Run Bool := do
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
   pure (a && b && c && d && e && f && g)
+
+/-! ### vrf_v3.json -/
+
+/-- A suite: try-and-increment's, defined here, or another. -/
+inductive VrfSuite where
+  | tai | other
+  deriving DecidableEq
+
+def VrfSuite.named : String → Option VrfSuite
+  | "ECVRF-EDWARDS25519-SHA512-TAI" => some .tai
+  | "ECVRF-EDWARDS25519-SHA512-ELL2" | "ECVRF-ED25519-SHA512-Elligator2 (draft-03)" => some .other
+  | _ => none
+
+def checkVrf (dir : String) : Run Bool := do
+  let file ← readFile s!"{dir}/vrf_v3.json"
+  let suited (key : String) := ((rows file key).getD []).map fun r => (r, (text r "suite").bind VrfSuite.named)
+  let proofs := (suited "suites").flatMap fun (r, suite) =>
+    ((rows r "keys").getD []).flatMap fun k => ((rows k "proofs").getD []).map fun p => (k, p, suite)
+  let a ← report "vrf_v3.json proofs" 9 <| (proofs.filter (·.2.2 ≠ some .other)).map fun (k, p, suite) =>
+    compare "proof" do
+      let .some .tai := suite | throw .unreadableRow
+      let beta := Ecvrf.verify (← bytes k "verifyingKey") (← bytes p "alpha") (← bytes p "pi")
+      pure (outcome Ecvrf.VrfError.wire (.bytes ·.val) beta, wanted "value" (.bytes (← bytes p "beta")))
+  let b ← exactly "proofs of the other suites" (proofs.filter (·.2.2 = some .other)).length 18
+  let rejections := suited "rejections"
+  let c ← report "vrf_v3.json rejections" 12 <| (rejections.filter (·.2 ≠ some .other)).map fun (r, suite) =>
+    compare ((text r "name").getD "(unnamed)") do
+      let .some .tai := suite | throw .unreadableRow
+      let got := match Ecvrf.verify (← bytes r "verifyingKey") (← bytes r "alpha") (← bytes r "pi") with
+        | .ok _ => Value.text "valid"
+        | .error e => Value.mapOf [("error", e.wire)]
+      pure (got, Json.toCanonical (← field r "result"))
+  let d ← exactly "rejections of the other suites" (rejections.filter (·.2 = some .other)).length 24
+  pure (a && b && c && d)
 
 /-! ### Sigma protocols: sigma_v1.json, sigma_dilf4s_v2.json and sigma_refusals_v3.json -/
 
@@ -1218,7 +1393,7 @@ def operationCounts : List (Operation × Nat) := [
   (.hash .merkleConsistencyVerify, 29), (.hash .trieVerify, 69), (.hash .triePrefixVerify, 32),
   (.hash .trieRangeVerify, 36),
   (.curve .secp256k1Verify, 29), (.curve .bip340Verify, 30), (.curve .ecrecover, 27), (.curve .schnorrVerify, 36),
-  (.curve .sigmaVerify, 76)]
+  (.curve .sigmaVerify, 76), (.curve .ed25519Verify, 34), (.curve .ed25519VerifyStrict, 34), (.curve .ecvrfVerify, 33)]
 
 def checkJlvm (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/jlvm_v6.json"
@@ -1244,17 +1419,17 @@ def checkJlvm (dir : String) : Run Bool := do
     | .value b => pure (result op args, wanted "value" (.bytes b))
     | .refused e => pure (result op args, wanted "error" e)
     | .outOfGas _ _ _ => throw .otherOutcome
-  let a ← report "jlvm_v6.json operations" 607 (checks ++ unread)
+  let a ← report "jlvm_v6.json operations" 708 (checks ++ unread)
   let values := (run.filter fun (_, _, _, o) => match o with
     | .value _ => true
     | .refused _ | .outOfGas _ _ _ => false).length
   IO.println s!"  {values} values, {run.length - values} refusals; by operation:"
-  let mut ok ← exactly "values" values 99
+  let mut ok ← exactly "values" values 118
   for (op, want) in operationCounts do
     let got := (run.filter fun (_, o, _, _) => o = op).length
     IO.println s!"    {op.op.wire} {got}"
     ok := (← exactly op.op.wire got want) && ok
-  let b ← exactly "cases that name one of these operations" named.length 635
+  let b ← exactly "cases that name one of these operations" named.length 736
   let c ← exactNames "inside contracts, not run" inside insideContracts
   let d ← exactNames "out of gas, not run" exhausted outOfGas
   pure (a && ok && b && c && d)
@@ -1263,7 +1438,7 @@ def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
   let start ← IO.monoMsNow
   let results ← [checkPublished, checkRules, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir,
-    checkRefusals dir, checkBip340, checkCurveRules, checkSigning dir, checkSigma dir, checkJlvm dir].mapM fun check => do
+    checkRefusals dir, checkBip340, checkEdwards, checkCurveRules, checkSigning dir, checkVrf dir, checkSigma dir, checkJlvm dir].mapM fun check => do
       let ok ← match ← check.run with
         | .ok ok => pure ok
         | .error e => IO.println s!"  FAIL {e.render}"; pure false
