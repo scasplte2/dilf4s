@@ -88,8 +88,6 @@ const SIGNATURES: Readonly<Record<JlvmOp, Signature>> = {
   ),
   "==": comparison("Structural equality of canonical values; no coercion. Alias: ===.", "=="),
   "!=": comparison("Structural inequality. Alias: !==.", "!="),
-  "===": comparison("Structural equality (the same as ==).", "==="),
-  "!==": comparison("Structural inequality (the same as !=).", "!=="),
   "<": ordering("Less than: numbers with numbers, strings with strings (by code point); three arguments test a < b < c.", "<", true),
   "<=": ordering("Less than or equal; three arguments test a <= b <= c.", "<=", true),
   ">": ordering("Greater than.", ">", false),

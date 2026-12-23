@@ -118,7 +118,7 @@ describe("metering", { timeout: 120_000 }, () => {
       [record, 5, 58],
     ];
     for (const [v, n, w] of sizes) expect([units("Nodes", v), units("Weight", v)], `${n.toString()} nodes`).toEqual([n, w]);
-    for (const op of ["==", "!=", "===", "!=="] as const) {
+    for (const op of ["==", "!="] as const) {
       expect(sized(S, op, [long, long]), op).toBe(2 * (14 * 1 + 64_001));
       expect(sized(S, op, [record, record]), op).toBe(2 * (14 * 5 + 58));
     }

@@ -152,7 +152,7 @@ describe("the tools", { timeout: 60_000 }, () => {
 
   it("jlvm_ops lists every operation, or the one an alias names", async () => {
     const all = await call("jlvm_ops", {});
-    expect((all.structured["ops"] as readonly unknown[]).length).toBe(94);
+    expect((all.structured["ops"] as readonly unknown[]).length).toBe(92);
     expect(all.structured["gas"]).toMatchObject({ defaultLimit: DEFAULT_GAS_LIMIT, cap: DEFAULT_GAS_CAP, literal: 10 });
     const io = IO_CHARGES_V5;
     expect(all.structured["schedule"]).toBe(5);

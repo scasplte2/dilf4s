@@ -205,8 +205,6 @@ const V5: Readonly<Record<JlvmOp, OpCost>> = {
   // for the payload it compares (jlvm.md §7, "Walks")
   "==": and(c(50, 14, "Nodes"), 1, "Weight"),
   "!=": and(c(50, 14, "Nodes"), 1, "Weight"),
-  "===": and(c(50, 14, "Nodes"), 1, "Weight"),
-  "!==": and(c(50, 14, "Nodes"), 1, "Weight"),
   "<": and(c(65, 1, "Weight"), 14, "RationalWeight"),
   "<=": and(c(65, 1, "Weight"), 14, "RationalWeight"),
   ">": and(c(65, 1, "Weight"), 14, "RationalWeight"),
