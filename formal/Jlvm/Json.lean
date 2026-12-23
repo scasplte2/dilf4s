@@ -1,4 +1,4 @@
-import Jlvm.Value
+import Jlvm.Refusal
 
 /-
 The strict JSON parser (docs/specs/canonical-encoding.md section 3, `CanonicalJson.parse`), and the JLVM's JSON
@@ -25,19 +25,8 @@ inductive Json where
   | obj (fs : List (String × Json))
   deriving Inhabited, Repr
 
-/-- `CanonicalError`'s kinds that JSON reading can give. -/
-inductive Error where
-  | syntax | depthExceeded | invalidNumber | integerTooWide | rationalTooWide | unpairedSurrogate | duplicateKey
-  deriving DecidableEq, Repr
-
-def Error.name : Error → String
-  | .syntax => "JsonSyntax"
-  | .depthExceeded => "DepthExceeded"
-  | .invalidNumber => "InvalidNumber"
-  | .integerTooWide => "IntegerTooWide"
-  | .rationalTooWide => "RationalTooWide"
-  | .unpairedSurrogate => "UnpairedSurrogate"
-  | .duplicateKey => "DuplicateKey"
+/-- The parser's refusals. Until `parseSpent` gives one, its offset is the number of UTF-16 units left at it. -/
+abbrev Error := CanonicalError
 
 /-- 10000: the most significant digits, exponent digits and scale a number may have (`MaxDigits`, `MaxScale`). -/
 def maxDigits : Nat := 10000
@@ -63,6 +52,12 @@ def units (c : Char) : List Nat :=
     let u := v - 0x10000
     [0xD800 + u / 0x400, 0xDC00 + u % 0x400]
 
+/-- The UTF-16 units of a text. -/
+def width (cs : List Char) : Nat := cs.foldl (fun n c => n + (units c).length) 0
+
+/-- A refusal at `cs`, what is left of the text. -/
+def syntaxAt (cs : List Char) (reason : JsonSyntax) : Error := .jsonSyntax (width cs) reason
+
 /-- Well-formed UTF-16 as text; `none` when a surrogate is unpaired. -/
 def fromUnits : List Nat → Option (List Char)
   | [] => some []
@@ -77,9 +72,22 @@ def fromUnits : List Nat → Option (List Char)
     else if 0xDC00 ≤ u ∧ u < 0xE000 then none
     else (fromUnits rest).map (Char.ofNat u :: ·)
 
+/-- UTF-16 as text, each unpaired surrogate as U+FFFD. -/
+def replaceUnits : List Nat → List Char
+  | [] => []
+  | u :: rest =>
+    if 0xD800 ≤ u ∧ u < 0xDC00 then
+      match rest with
+      | l :: rest' =>
+        if 0xDC00 ≤ l ∧ l < 0xE000 then Char.ofNat (0x10000 + (u - 0xD800) * 0x400 + (l - 0xDC00)) :: replaceUnits rest'
+        else '\uFFFD' :: replaceUnits (l :: rest')
+      | [] => ['\uFFFD']
+    else if 0xDC00 ≤ u ∧ u < 0xE000 then '\uFFFD' :: replaceUnits rest
+    else Char.ofNat u :: replaceUnits rest
+
 /-- A string's units, from just past its opening quote to just past its closing quote. -/
 def stringUnits : List Char → List Nat → Except Error (List Nat × List Char)
-  | [], _ => .error .syntax
+  | [], _ => .error (syntaxAt [] .unterminatedString)
   | '"' :: rest, acc => .ok (acc.reverse, rest)
   | '\\' :: e :: rest, acc =>
     match e with
@@ -96,11 +104,13 @@ def stringUnits : List Char → List Nat → Except Error (List Nat × List Char
       | a :: b :: c :: d :: rest' =>
         match hexVal a, hexVal b, hexVal c, hexVal d with
         | some a, some b, some c, some d => stringUnits rest' ((((a * 16 + b) * 16 + c) * 16 + d) :: acc)
-        | _, _, _, _ => .error .syntax
-      | _ => .error .syntax
-    | _ => .error .syntax
-  | '\\' :: [], _ => .error .syntax
-  | c :: rest, acc => if c.toNat < 0x20 then .error .syntax else stringUnits rest ((units c).reverse ++ acc)
+        | _, _, _, _ => .error (syntaxAt ('\\' :: e :: rest) .invalidEscape)
+      | _ => .error (syntaxAt ('\\' :: e :: rest) .invalidEscape)
+    | _ => .error (syntaxAt ('\\' :: e :: rest) .invalidEscape)
+  | '\\' :: [], _ => .error (syntaxAt ['\\'] .invalidEscape)
+  | c :: rest, acc =>
+    if c.toNat < 0x20 then .error (syntaxAt (c :: rest) .controlCharacter)
+    else stringUnits rest ((units c).reverse ++ acc)
 
 def digitsOf (cs : List Char) : List Char × List Char := (cs.takeWhile isDigit, cs.dropWhile isDigit)
 
@@ -141,9 +151,11 @@ def number (spent : Nat) (cs : List Char) : Except Stop (Rat × List Char × Nat
   let significand :=
     if intDigits = ['0'] then (fracDigits.dropWhile (· = '0')).length else intDigits.length + fracDigits.length
   let exponentDigits := (expDigits.dropWhile (· = '0')).length
-  if malformed then .error (.invalidNumber, spent)
-  else if significand > maxDigits then .error (.invalidNumber, spent)
-  else if exponentDigits > maxDigits then .error (.invalidNumber, spent)
+  let refused (bound : Option NumberBound) : Except Stop (Rat × List Char × Nat) :=
+    .error (.invalidNumber (width cs - width cs4) (width cs) bound, spent)
+  if malformed then refused none
+  else if significand > maxDigits then refused (some (.digits significand maxDigits))
+  else if exponentDigits > maxDigits then refused (some (.digits exponentDigits maxDigits))
   else
     -- an exponent of more than 18 digits saturates (Long.MaxValue), past every scale this text can reach
     let magnitude : Int := if exponentDigits > 18 then (2 ^ 63 - 1 : Nat) else digitValue expDigits
@@ -151,14 +163,14 @@ def number (spent : Nat) (cs : List Char) : Except Stop (Rat × List Char × Nat
     let scale : Int := fracDigits.length - exponent
     -- its exponent's magnitude, at most one past the largest scale
     let total := spent + min magnitude.toNat (maxDigits + 1)
-    if scale.natAbs > maxDigits then .error (.invalidNumber, spent)
-    else if total > maxJsonExponents then .error (.invalidNumber, spent)
+    if scale.natAbs > maxDigits then refused (some (.scale (max (-(2 ^ 31)) (min scale (2 ^ 31 - 1))) maxDigits))
+    else if total > maxJsonExponents then refused (some (.exponents total maxJsonExponents))
     else
       let unscaled : Int := (if negative then -1 else 1) * (digitValue (intDigits ++ fracDigits) : Int)
       let q : Rat := if scale ≥ 0 then mkRat unscaled (10 ^ scale.toNat) else (unscaled * 10 ^ (-scale).toNat : Int)
       if q.den = 1 then
-        if bitLength q.num > maxIntegerBits then .error (.integerTooWide, total) else .ok (q, cs4, total)
-      else if bitLength q.num > maxIntegerBits ∨ natBits q.den > maxIntegerBits then .error (.rationalTooWide, total)
+        if bitLength q.num > maxIntegerBits then .error (.integerTooWide maxIntegerBits, total) else .ok (q, cs4, total)
+      else if bitLength q.num > maxIntegerBits ∨ natBits q.den > maxIntegerBits then .error (.rationalTooWide maxIntegerBits, total)
       else .ok (q, cs4, total)
 
 /-- The maximum number of containers open at once (`MaxDepth`). -/
@@ -173,16 +185,16 @@ mutual
 `members`), and each of those reads a character before calling again. -/
 def value (fuel depth spent : Nat) (cs : List Char) : Except Stop (Json × List Char × Nat) :=
   match fuel with
-  | 0 => .error (.syntax, spent)
+  | 0 => .error (syntaxAt cs .expectedValue, spent)
   | fuel + 1 =>
     match skipWs cs with
     | '{' :: rest =>
-      if depth ≥ maxDepth then .error (.depthExceeded, spent)
+      if depth ≥ maxDepth then .error (.depthExceeded maxDepth, spent)
       else match skipWs rest with
         | '}' :: rest' => .ok (.obj [], rest', spent)
         | _ => members fuel (depth + 1) spent rest [] []
     | '[' :: rest =>
-      if depth ≥ maxDepth then .error (.depthExceeded, spent)
+      if depth ≥ maxDepth then .error (.depthExceeded maxDepth, spent)
       else match skipWs rest with
         | ']' :: rest' => .ok (.arr [], rest', spent)
         | _ => elements fuel (depth + 1) spent rest []
@@ -198,29 +210,29 @@ def value (fuel depth spent : Nat) (cs : List Char) : Except Stop (Json × List 
       if c = '-' ∨ isDigit c then do
         let (q, rest', now) ← number spent (c :: rest)
         pure (.num q, rest', now)
-      else .error (.syntax, spent)
-    | [] => .error (.syntax, spent)
+      else .error (syntaxAt (c :: rest) .expectedValue, spent)
+    | [] => .error (syntaxAt [] .expectedValue, spent)
 /-- The elements of an array, after its `[` or a `,`. -/
 def elements (fuel depth spent : Nat) (cs : List Char) (acc : List Json) : Except Stop (Json × List Char × Nat) :=
   match fuel with
-  | 0 => .error (.syntax, spent)
+  | 0 => .error (syntaxAt cs .expectedValue, spent)
   | fuel + 1 => do
     let (v, rest, now) ← value fuel depth spent cs
     match skipWs rest with
     | ',' :: rest' => elements fuel depth now rest' (v :: acc)
     | ']' :: rest' => pure (.arr (v :: acc).reverse, rest', now)
-    | _ => throw (.syntax, now)
+    | other => throw (syntaxAt other .expectedCommaOrBracket, now)
 /-- The members of an object, after its `{` or a `,`: a repeated name is refused as soon as it is read, and a name's
 unpaired surrogate only when the object closes. -/
 def members (fuel depth spent : Nat) (cs : List Char) (seen : List (List Nat)) (acc : List (List Nat × Json)) :
     Except Stop (Json × List Char × Nat) :=
   match fuel with
-  | 0 => .error (.syntax, spent)
+  | 0 => .error (syntaxAt cs .expectedValue, spent)
   | fuel + 1 =>
     match skipWs cs with
     | '"' :: rest => do
       let (key, afterKey) ← (stringUnits rest []).mapError (·, spent)
-      if seenKey seen key then throw (.duplicateKey, spent)
+      if seenKey seen key then throw (.duplicateKey (.of (String.ofList (replaceUnits key))), spent)
       match skipWs afterKey with
       | ':' :: afterColon => do
         let (v, afterValue, now) ← value fuel depth spent afterColon
@@ -231,17 +243,18 @@ def members (fuel depth spent : Nat) (cs : List Char) (seen : List (List Nat)) (
           match fields.mapM (fun (k, x) => (fromUnits k).map (fun s => (String.ofList s, x))) with
           | some fs => pure (.obj fs, rest', now)
           | none => throw (.unpairedSurrogate, now)
-        | _ => throw (.syntax, now)
-      | _ => throw (.syntax, spent)
-    | _ => .error (.syntax, spent)
+        | other => throw (syntaxAt other .expectedCommaOrBrace, now)
+      | other => throw (syntaxAt other .expectedColon, spent)
+    | other => .error (syntaxAt other .expectedMemberName, spent)
 end
 
 /-- JSON text: one value and nothing after it, with the exponent units its literals spent; a refusal keeps the units
 spent before it (`Stop`). -/
-def parseSpent (text : String) : Except Stop (Json × Nat) := do
+def parseSpent (text : String) : Except Stop (Json × Nat) :=
   let cs := text.toList
-  let (v, rest, spent) ← value (2 * cs.length + 2) 0 0 cs
-  if (skipWs rest).isEmpty then pure (v, spent) else throw (.syntax, spent)
+  Except.mapError (fun (e, spent) => (e.fromStart (width cs), spent)) do
+    let (v, rest, spent) ← value (2 * cs.length + 2) 0 0 cs
+    if (skipWs rest).isEmpty then pure (v, spent) else throw (syntaxAt (skipWs rest) .trailingContent, spent)
 
 /-- JSON text: one value and nothing after it. -/
 def parse (text : String) : Except Error Json :=

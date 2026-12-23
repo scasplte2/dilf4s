@@ -1,4 +1,4 @@
-import Jlvm.Value
+import Jlvm.Refusal
 
 /-
 Canonical CBOR (docs/specs/canonical-encoding.md section 2): the encoder, and the strict decoder with the normative
@@ -113,21 +113,8 @@ def encodedLengthLoop (v : Value) : Nat := (measureLength v).val
 /-- The longest canonical encoding anything writes: 2^31 - 9 bytes, the encoding ceiling (conformance.md section 4). -/
 def maxEncodedBytes : Nat := 2 ^ 31 - 9
 
-/-- The decoder's refusals, `CanonicalError`'s kinds (conformance.md section 1). -/
-inductive Error where
-  | unexpectedEnd | nonCanonical | unsupported | invalidUtf8 | depthExceeded | integerTooWide | rationalTooWide
-  | trailingBytes
-  deriving DecidableEq, Repr
-
-def Error.name : Error → String
-  | .unexpectedEnd => "UnexpectedEnd"
-  | .nonCanonical => "NonCanonical"
-  | .unsupported => "Unsupported"
-  | .invalidUtf8 => "InvalidUtf8"
-  | .depthExceeded => "DepthExceeded"
-  | .integerTooWide => "IntegerTooWide"
-  | .rationalTooWide => "RationalTooWide"
-  | .trailingBytes => "TrailingBytes"
+/-- The decoder's refusals. Until `decodePaying` gives one, its offset is the number of bytes left at it. -/
+abbrev Error := CanonicalError
 
 /-- The default and only decoding depth bound: 256 containers. -/
 def maxDepth : Nat := 256
@@ -142,43 +129,45 @@ def rationalUnits (n d : Nat) : Nat := (8 + n + d) * (8 + n + d)
 /-- Big-endian bytes as a natural number. -/
 def beValue (bs : List UInt8) : Nat := bs.foldl (fun n b => n * 256 + b.toNat) 0
 
-/-- `n` bytes, or `UnexpectedEnd`. -/
+/-- `n` bytes, or `UnexpectedEnd` where they start. -/
 def span (n : Nat) (bs : List UInt8) : Except Error (List UInt8 × List UInt8) :=
-  if n ≤ bs.length then .ok (bs.take n, bs.drop n) else .error .unexpectedEnd
+  if n ≤ bs.length then .ok (bs.take n, bs.drop n) else .error (.unexpectedEnd bs.length)
 
 /-- An item's head: its major type, its argument (in shortest form) and the bytes after it. Major type 7 with
 additional information 24 and up (a float, or a simple value with a one-byte argument) is unsupported, as are the
 reserved values and indefinite lengths. -/
 def readHead (bs : List UInt8) : Except Error (Nat × Nat × List UInt8) :=
   match bs with
-  | [] => .error .unexpectedEnd
+  | [] => .error (.unexpectedEnd 0)
   | b :: rest =>
     let major := b.toNat / 32
     let info := b.toNat % 32
     let sized (len minimum : Nat) : Except Error (Nat × Nat × List UInt8) := do
       let (arg, after) ← span len rest
       let n := beValue arg
-      if n ≥ minimum then pure (major, n, after) else throw .nonCanonical
+      if n ≥ minimum then pure (major, n, after)
+      else throw (.nonCanonical bs.length .nonShortestArgument)
     if info < 24 then .ok (major, info, rest)
-    else if major = 7 then .error .unsupported
+    else if major = 7 then .error (.unsupported bs.length (.floatOrSimple info))
     else if info = 24 then sized 1 24
     else if info = 25 then sized 2 0x100
     else if info = 26 then sized 4 0x10000
     else if info = 27 then sized 8 (2 ^ 32)
-    else .error .unsupported
+    else .error (.unsupported bs.length (if info = 31 then .indefiniteLength else .reservedInfo info))
 
 /-- A bignum's magnitude, in order: a byte string (`NonCanonical`), present in full (`UnexpectedEnd`), non-empty with
 no leading zero and longer than 8 bytes (`NonCanonical`), at most `limit` bits wide (`tooWide`), all before it is
-built. Either tag's width is its magnitude's. With it, the whole limbs of 8 bytes that hold its bytes. -/
-def readBignum (tooWide : Error) (bs : List UInt8) : Except Error (Nat × Nat × List UInt8) := do
+built. Either tag's width is its magnitude's. With it, the whole limbs of 8 bytes that hold its bytes. A bignum that is
+not canonical is refused where its tag starts, `start`. -/
+def readBignum (tooWide : Error) (start bs : List UInt8) : Except Error (Nat × Nat × List UInt8) := do
   let (major, len, body) ← readHead bs
-  if major ≠ 2 then throw .nonCanonical
+  if major ≠ 2 then throw (.nonCanonical start.length .bignumNotBytes)
   let (b, after) ← span len body
   match b with
-  | [] => throw .nonCanonical
+  | [] => throw (.nonCanonical start.length .bignumLeadingZero)
   | first :: _ =>
-    if first = 0 then throw .nonCanonical
-    if b.length ≤ 8 then throw .nonCanonical
+    if first = 0 then throw (.nonCanonical start.length .bignumLeadingZero)
+    if b.length ≤ 8 then throw (.nonCanonical start.length .bignumInRange)
     if 8 * (b.length - 1) + natBits first.toNat > maxIntegerBits then throw tooWide
     pure (beValue b, (b.length + 7) / 8, after)
 
@@ -189,34 +178,42 @@ def readPart (bs : List UInt8) : Except Error (Int × Nat × List UInt8) := do
   if major = 0 then pure (n, 0, after)
   else if major = 1 then pure (-1 - (n : Int), 0, after)
   else if major = 6 ∧ (n = 2 ∨ n = 3) then
-    let (m, limbs, after') ← readBignum .rationalTooWide after
+    let (m, limbs, after') ← readBignum (.rationalTooWide maxIntegerBits) bs after
     pure (if n = 2 then (m : Int) else -1 - (m : Int), limbs, after')
-  else throw .nonCanonical
+  else throw (.nonCanonical bs.length .rationalNotInteger)
 
 /-- A tagged item: a bignum (tags 2 and 3) or a rational (tag 30), in the orders of canonical-encoding.md section 2.
-A rational pays for its units once its shape is checked, before its lowest terms are. -/
-def readTagged {m : Type → Type} [Monad m] (pay : Nat → m Unit) (tag : Nat) (bs : List UInt8) : Decoder m (Value × List UInt8) :=
+A rational pays for its units once its shape is checked, before its lowest terms are. The tag starts at `start`. -/
+def readTagged {m : Type → Type} [Monad m] (pay : Nat → m Unit) (tag : Nat) (start bs : List UInt8) :
+    Decoder m (Value × List UInt8) :=
   if tag = 2 ∨ tag = 3 then do
-    let (m, _, after) ← readBignum .integerTooWide bs
+    let (m, _, after) ← readBignum (.integerTooWide maxIntegerBits) start bs
     pure (.num (if tag = 2 then (m : Int) else -1 - (m : Int)), after)
   else if tag = 30 then do
     let (major, n, afterPair) ← readHead bs
-    if ¬ (major = 4 ∧ n = 2) then throw .nonCanonical
+    if ¬ (major = 4 ∧ n = 2) then throw (.nonCanonical start.length .rationalNotPair)
     let (nu, nuLimbs, afterNum) ← readPart afterPair
     let (den, denLimbs, afterDen) ← readPart afterNum
-    if den < 2 then throw .nonCanonical
+    if den < 2 then throw (.nonCanonical start.length .rationalDenominator)
     pay (rationalUnits nuLimbs denLimbs)
     if h : nu.natAbs.Coprime den.toNat ∧ den.toNat ≠ 0 then
       pure (.num ⟨nu, den.toNat, h.2, h.1⟩, afterDen)
-    else throw .nonCanonical
-  else throw .unsupported
+    else throw (.nonCanonical start.length .rationalNotReduced)
+  else throw (.unsupported start.length (.tag tag))
 
-/-- Text: present in full (`UnexpectedEnd`), then well-formed UTF-8 (`InvalidUtf8`). -/
+/-- Text: present in full (`UnexpectedEnd`), then well-formed UTF-8 (`InvalidUtf8`), each where its bytes start. -/
 def readText (len : Nat) (bs : List UInt8) : Except Error (String × List UInt8) := do
   let (b, after) ← span len bs
   match String.fromUTF8? ⟨b.toArray⟩ with
   | some s => pure (s, after)
-  | none => throw .invalidUtf8
+  | none => throw (.invalidUtf8 bs.length)
+
+/-- Where a map key that is not text is refused: at its start, or for one that is a container with something in it,
+where that container closes. -/
+def nonTextKeyAt (key : Value) (start after : List UInt8) : Nat :=
+  match key with
+  | .arr (_ :: _) | .map (_ :: _) => after.length
+  | _ => start.length
 
 section
 variable {m : Type → Type} [Monad m] (pay : Nat → m Unit)
@@ -234,18 +231,18 @@ def item (depth : Nat) (bs : List UInt8) : Decoder m (Value × List UInt8) := do
     let (s, after) ← readText arg rest
     pure (.text s, after)
   else if major = 4 then
-    if arg > rest.length then throw .unexpectedEnd
-    else if h : depth ≥ maxDepth then throw .depthExceeded
+    if arg > rest.length then throw (.unexpectedEnd rest.length)
+    else if h : depth ≥ maxDepth then throw (.depthExceeded maxDepth)
     else items (depth + 1) arg rest []
   else if major = 5 then
-    if 2 * arg > rest.length then throw .unexpectedEnd
-    else if h : depth ≥ maxDepth then throw .depthExceeded
+    if 2 * arg > rest.length then throw (.unexpectedEnd rest.length)
+    else if h : depth ≥ maxDepth then throw (.depthExceeded maxDepth)
     else entries (depth + 1) arg rest none []
-  else if major = 6 then readTagged pay arg rest
+  else if major = 6 then readTagged pay arg bs rest
   else if arg = 20 then pure (.bool false, rest)
   else if arg = 21 then pure (.bool true, rest)
   else if arg = 22 then pure (.null, rest)
-  else throw .unsupported
+  else throw (.unsupported bs.length (.simpleValue arg))
 termination_by (maxDepth + 1 - depth, 0, 0)
 /-- The `n` elements still to read of an array whose elements are at `depth`. -/
 def items (depth n : Nat) (bs : List UInt8) (acc : List Value) : Decoder m (Value × List UInt8) :=
@@ -266,19 +263,20 @@ def entries (depth n : Nat) (bs : List UInt8) (last : Option String) (acc : List
     let (k, afterKey) ← item depth bs
     match k with
     | .text key =>
-      if last.any (fun l => !lexLt (keyBytes l) (keyBytes key)) then throw .nonCanonical
+      if last.any (fun l => !lexLt (keyBytes l) (keyBytes key)) then throw (.nonCanonical bs.length .keyOrder)
       let (v, afterValue) ← item depth afterKey
-      if v = .null then throw .nonCanonical
+      if v = .null then throw (.nonCanonical afterKey.length .nullMapValue)
       entries depth n afterValue (some key) ((key, v) :: acc)
-    | _ => throw .unsupported
+    | _ => throw (.unsupported (nonTextKeyAt k bs afterKey) .nonTextKey)
 termination_by (maxDepth + 1 - depth, 1, n)
 end
 
 /-- The whole input as one value: anything left after it is `TrailingBytes`. Its rationals are paid for as they are
 reached. -/
-def decodePaying (bs : List UInt8) : Decoder m Value := do
-  let (v, rest) ← item pay 0 bs
-  if rest.isEmpty then pure v else throw .trailingBytes
+def decodePaying (bs : List UInt8) : Decoder m Value :=
+  ExceptT.adapt (·.fromStart bs.length) do
+    let (v, rest) ← item pay 0 bs
+    if rest.isEmpty then pure v else throw (.trailingBytes rest.length)
 end
 
 /-- The whole input as one value, with nothing paid. -/

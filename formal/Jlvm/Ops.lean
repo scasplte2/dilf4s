@@ -14,25 +14,39 @@ namespace Jlvm
 def maxNumberBits : Nat := 4096
 def maxWeight : Nat := 2 ^ 24
 
+/-- An argument of another kind than those an operation reads there. -/
+def wrongKind {α : Type} (op : Op) (kinds : List ValueKind) (v : Value) (role : Role := .argument) : Except Err α :=
+  .error (.type (.op op) (.expected kinds (.of v) role))
+
+/-- A number an operation reads or makes, past the number bound. -/
+def tooWide (op : Op) : Err := .limit (.numberBits op maxNumberBits)
+
+/-- A value past the weight bound, and what built it. -/
+def tooHeavy (built : Construct) : Err := .limit (.valueWeight built maxWeight)
+
 /-- A number operand within the number bound: not a number is `Type`, too wide `Limit`. -/
 def numeric (op : Op) : Value → Except Err Rat
-  | .num q => if bitLength q.num ≤ maxNumberBits ∧ natBits q.den ≤ maxNumberBits then .ok q else .error .limit
-  | _ => .error (.type (.op op))
+  | .num q => if bitLength q.num ≤ maxNumberBits ∧ natBits q.den ≤ maxNumberBits then .ok q else .error (tooWide op)
+  | v => wrongKind op [.int, .rational] v
 
 /-- An integer operand within the number bound: anything else is `Type`, too wide `Limit`. -/
 def integral (op : Op) : Value → Except Err Int
   | .num q =>
-    if q.den ≠ 1 then .error (.type (.op op))
-    else if bitLength q.num ≤ maxNumberBits then .ok q.num else .error .limit
-  | _ => .error (.type (.op op))
+    if q.den ≠ 1 then wrongKind op [.int] (.num q)
+    else if bitLength q.num ≤ maxNumberBits then .ok q.num else .error (tooWide op)
+  | v => wrongKind op [.int] v
 
 /-- A number result within the number bound. -/
-def numResult (q : Rat) : Except Err Value :=
-  if bitLength q.num ≤ maxNumberBits ∧ natBits q.den ≤ maxNumberBits then .ok (.num q) else .error .limit
+def numResult (op : Op) (q : Rat) : Except Err Value :=
+  if bitLength q.num ≤ maxNumberBits ∧ natBits q.den ≤ maxNumberBits then .ok (.num q) else .error (tooWide op)
 
 /-- A built value within the depth and weight bounds (`CanonicalValue.array` and `Values.bounded`). -/
-def bounded (v : Value) : Except Err Value :=
-  if v.depth > 256 then .error .limit else if v.weight > maxWeight then .error .limit else .ok v
+def bounded (built : Construct) (v : Value) : Except Err Value :=
+  if v.depth > Cbor.maxDepth then .error (.limit (.canonical built (.depthExceeded Cbor.maxDepth)))
+  else if v.weight > maxWeight then .error (tooHeavy built) else .ok v
+
+/-- An operation's result, `bounded`. -/
+def result (op : Op) (v : Value) : Except Err Value := bounded (.operation op) v
 
 /-! ### Strict operations -/
 
@@ -54,7 +68,7 @@ def compareValues (op : Op) (a b : Value) : Except Err Ordering :=
     let x ← numeric op a
     let y ← numeric op b
     pure (if x < y then .lt else if x = y then .eq else .gt)
-  | _, _ => .error (.type (.op op))
+  | _, _ => .error (.type (.op op) (.ordering (.of a) (.of b)))
 
 /-- What `compareValues` checks before it compares: both text, or both numbers within the bound, first then second. -/
 def comparable (op : Op) (a b : Value) : Except Err Unit :=
@@ -64,7 +78,7 @@ def comparable (op : Op) (a b : Value) : Except Err Unit :=
     let _ ← numeric op a
     let _ ← numeric op b
     pure ()
-  | _, _ => .error (.type (.op op))
+  | _, _ => .error (.type (.op op) (.ordering (.of a) (.of b)))
 
 def ordering (op : Op) (vs : List Value) (holds : Ordering → Bool) (between : Bool) : Except Err Value :=
   match vs with
@@ -101,7 +115,7 @@ def renderable (op : Op) : Value → Except Err Unit
   | .num q => do
     let _ ← numeric op (.num q)
     pure ()
-  | _ => .error (.type (.op op))
+  | v => .error (.type (.op op) (.textRendering (.of v)))
 
 /-- A piece of `cat`: text, a number (exact decimal) or a boolean; null is empty. Every piece is `renderable` first. -/
 def piece (op : Op) : Value → Except Err String
@@ -110,13 +124,13 @@ def piece (op : Op) : Value → Except Err String
   | .bool b => .ok (if b then "true" else "false")
   | .num q =>
     if q.den = 1 then
-      if bitLength q.num ≤ maxNumberBits then .ok (toString q.num) else .error .limit
+      if bitLength q.num ≤ maxNumberBits then .ok (toString q.num) else .error (tooWide op)
     else do
       let r ← numeric op (.num q)
       match decimal r with
       | some s => pure s
-      | none => throw (.arithmetic (.op op))
-  | _ => .error (.type (.op op))
+      | none => throw (.arithmetic (.op op) (.nonTerminatingDecimal (.of r.num) (natBits r.den)))
+  | v => .error (.type (.op op) (.textRendering (.of v)))
 
 def isArr : Value → Bool
   | .arr _ => true
@@ -142,15 +156,16 @@ def catRendered (vs : List Value) : List Value :=
 /-- `cat`: text, numbers and booleans, null as empty; arrays when every argument is one, bytes likewise. A
 text's or a byte string's size is checked before it is built (jlvm.md section 5.5). -/
 def cat (vs : List Value) : Except Err Value :=
-  if !vs.isEmpty ∧ vs.all isArr then bounded (.arr (vs.flatMap spreadOne))
+  if !vs.isEmpty ∧ vs.all isArr then result .cat (.arr (vs.flatMap spreadOne))
   else if !vs.isEmpty ∧ vs.all isBytes then
     let length := (vs.map (fun | .bytes b => b.length | _ => 0)).sum
-    if maxWeight < 1 + length then .error .limit else bounded (.bytes (vs.flatMap (fun | .bytes b => b | _ => [])))
+    if maxWeight < 1 + length then .error (tooHeavy (.operation .cat))
+    else result .cat (.bytes (vs.flatMap (fun | .bytes b => b | _ => [])))
   else do
     vs.forM (renderable .cat)
     let ps ← vs.mapM (piece .cat)
-    if maxWeight < 1 + (ps.map String.utf8ByteSize).sum then throw .limit
-    bounded (.text (String.join ps))
+    if maxWeight < 1 + (ps.map String.utf8ByteSize).sum then throw (tooHeavy (.operation .cat))
+    result .cat (.text (String.join ps))
 
 /-- The refusal an evaluation ends with, for the examples below. -/
 private def refusalOf : Except Err Value → Option Err
@@ -159,17 +174,21 @@ private def refusalOf : Except Err Value → Option Err
 
 /- Every piece's kind and width before any is rendered: 1/3 beside a map is `Type`, and beside a number past the bound
 `Limit`, not `Arithmetic` (1/3 has no terminating decimal); 1/3 alone is `Arithmetic`. -/
-example : refusalOf (cat [.num (1 / 3), .map []]) = some (.type (.op .cat)) := by decide +kernel
-example : refusalOf (cat [.num (1 / 3), .num (2 ^ 4096)]) = some .limit := by decide +kernel
-example : refusalOf (cat [.num (1 / 3)]) = some (.arithmetic (.op .cat)) := by decide +kernel
+example : refusalOf (cat [.num (1 / 3), .map []]) =
+    some (.type (.op .cat) (.textRendering .map)) := by decide +kernel
+example : refusalOf (cat [.num (1 / 3), .num (2 ^ 4096)]) = some (tooWide .cat) := by decide +kernel
+example : refusalOf (cat [.num (1 / 3)]) =
+    some (.arithmetic (.op .cat) (.nonTerminatingDecimal ⟨false, 1⟩ 2)) := by decide +kernel
 
 /- The bound is on the text's weight, 1 and its bytes: 2^24 - 1 bytes are built, and one more is `Limit`, as it is of byte
 strings, here one string sixteen times over. The refusal is the same whether it comes before the result is built or
 after, so these do not show which. -/
 #guard
   let half := "".pushn 'a' (2 ^ 23)
-  (cat [.text half, .text ("".pushn 'a' (2 ^ 23 - 1))]).isOk && refusalOf (cat [.text half, .text half]) == some .limit
-#guard refusalOf (cat (List.replicate 16 (.bytes (List.replicate (2 ^ 20) 0)))) == some .limit
+  (cat [.text half, .text ("".pushn 'a' (2 ^ 23 - 1))]).isOk &&
+    refusalOf (cat [.text half, .text half]) == some (tooHeavy (.operation .cat))
+#guard refusalOf (cat (List.replicate 16 (.bytes (List.replicate (2 ^ 20) 0)))) ==
+  some (tooHeavy (.operation .cat))
 
 /-- `merge`: maps left to right, the last key winning; otherwise arrays concatenated and other values appended. -/
 def merge (vs : List Value) : Except Err Value :=
@@ -177,32 +196,32 @@ def merge (vs : List Value) : Except Err Value :=
     let es := vs.foldl (fun acc v => match v with
       | .map es => es.foldl (fun acc (k, x) => Value.insertEntry k x acc) acc
       | _ => acc) []
-    bounded (.map es)
-  else bounded (.arr (vs.flatMap spreadOne))
+    result .merge (.map es)
+  else result .merge (.arr (vs.flatMap spreadOne))
 
 def subtract (vs : List Value) : Except Err Value := do
   let qs ← vs.mapM (numeric .sub)
   match qs with
-  | [a] => numResult (-a)
-  | [a, b] => numResult (a - b)
+  | [a] => numResult .sub (-a)
+  | [a, b] => numResult .sub (a - b)
   | _ => throw (.arity (.op .sub) (.between 1 2) vs.length)
 
 def numUnary (op : Op) (vs : List Value) (f : Rat → Rat) : Except Err Value :=
-  unary op vs (fun v => do numResult (f (← numeric op v)))
+  unary op vs (fun v => do numResult op (f (← numeric op v)))
 
 /-- Both operands are read, first then second, before the operation runs. -/
 def numBinary (op : Op) (vs : List Value) (f : Rat → Rat → Except Err Rat) : Except Err Value :=
   binary op vs (fun a b => do
     let x ← numeric op a
     let y ← numeric op b
-    numResult (← f x y))
+    numResult op (← f x y))
 
 def divide (a b : Rat) : Except Err Rat :=
-  if b = 0 then .error (.arithmetic (.op .div)) else .ok (a / b)
+  if b = 0 then .error (.arithmetic (.op .div) .divisionByZero) else .ok (a / b)
 
 /-- `a - b·trunc(a/b)`, with the sign of `a`. -/
 def remainder (a b : Rat) : Except Err Rat :=
-  if b = 0 then .error (.arithmetic (.op .mod)) else
+  if b = 0 then .error (.arithmetic (.op .mod) .divisionByZero) else
     let q := a / b
     .ok (a - b * (q.num.tdiv q.den : Int))
 
@@ -229,38 +248,40 @@ def maxExponent : Nat := 999
 part's bit length times the exponent's magnitude, against the number bound. That product is an upper
 bound of the result's bits, so a power that would fit can be refused too (`16^999`). Then 0 to a negative power divides by zero. -/
 def power (base exponent : Rat) : Except Err Rat :=
-  if exponent.den ≠ 1 ∨ exponent.num.natAbs > maxExponent then .error (.arithmetic (.op .pow))
+  if exponent.den ≠ 1 ∨ exponent.num.natAbs > maxExponent then
+    .error (.arithmetic (.op .pow) (.exponentRange maxExponent))
   else
     let e := exponent.num.natAbs
-    if max (bitLength base.num) (natBits base.den) * e > maxNumberBits then .error .limit
+    if max (bitLength base.num) (natBits base.den) * e > maxNumberBits then .error (tooWide .pow)
     else if exponent.num ≥ 0 then .ok (mkRat (base.num ^ e) (base.den ^ e))
-    else if base = 0 then .error (.arithmetic (.op .pow))
+    else if base = 0 then .error (.arithmetic (.op .pow) .divisionByZero)
     else .ok (mkRat ((base.num.sign * base.den) ^ e) (base.num.natAbs ^ e))
 
 /-- `count` of an array alone: its length. -/
 def countOf : Value → Except Err Value
   | .arr xs => .ok (.num (xs.length : Int))
-  | _ => .error (.type (.op .count))
+  | v => wrongKind .count [.array] v
 
 /-- An integer position, any width: it is clamped to a length, never computed with (jlvm.md section 8 #17). -/
 def position (op : Op) : Value → Except Err Int
-  | .num q => if q.den = 1 then .ok q.num else .error (.type (.op op))
-  | _ => .error (.type (.op op))
+  | .num q => if q.den = 1 then .ok q.num else wrongKind op [.int] (.num q)
+  | v => wrongKind op [.int] v
 
 /-- A position in a sequence of `n`, by JavaScript's bounds: a negative one counts from the end, and either is clamped. -/
 def clamp (i : Int) (n : Nat) : Nat := if i < 0 then ((n : Int) + i).toNat else min i.toNat n
 
 def arrayOf (op : Op) : Value → Except Err (List Value)
   | .arr xs => .ok xs
-  | _ => .error (.type (.op op))
+  | v => wrongKind op [.array] v
 
 def entriesOf (op : Op) : Value → Except Err (List (String × Value))
   | .map es => .ok es
-  | _ => .error (.type (.op op))
+  | v => wrongKind op [.map] v
 
-def textOf (op : Op) : Value → Except Err String
+def textOf (op : Op) (v : Value) (role : Role := .argument) : Except Err String :=
+  match v with
   | .text s => .ok s
-  | _ => .error (.type (.op op))
+  | v => wrongKind op [.text] v role
 
 /-- `slice`: the array, then the start, then the end are read before any is used. -/
 def slice (vs : List Value) : Except Err Value :=
@@ -269,7 +290,7 @@ def slice (vs : List Value) : Except Err Value :=
     let i ← position .slice start
     let j ← stop.mapM (position .slice)
     let to := (j.map (clamp · xs.length)).getD xs.length
-    bounded (.arr ((xs.take to).drop (clamp i xs.length)))
+    result .slice (.arr ((xs.take to).drop (clamp i xs.length)))
   match vs with
   | [a, start] => cut a start none
   | [a, start, stop] => cut a start (some stop)
@@ -280,7 +301,7 @@ def lengthOf : Value → Except Err Value
   | .arr xs => .ok (.num (xs.length : Int))
   | .bytes b => .ok (.num (b.length : Int))
   | .map es => .ok (.num (es.length : Int))
-  | .null | .bool _ | .num _ => .error (.type (.op .length))
+  | v => .error (.type (.op .length) (.length (.of v)))
 
 /-- Whether `needle` occurs in the sequence as a run. -/
 def occurs {α : Type} [BEq α] (needle : List α) : List α → Bool
@@ -294,34 +315,37 @@ def member (needle haystack : Value) : Except Err Value :=
   | .text n, .text h => .ok (.bool (occurs n.toList h.toList))
   | .bytes n, .bytes h => .ok (.bool (occurs n h))
   | n, .arr xs => .ok (.bool (xs.contains n))
-  | _, _ => .error (.type (.op .«in»))
+  | n, h => .error (.type (.op .«in») (.membership (.of n) (.of h)))
 
 /-- The most elements `unique` reads, and `intersect` in each of its arrays (jlvm.md section 2). -/
 def maxDedupElements : Nat := 2 ^ 22
 
 /-- An array short enough to deduplicate, from its length alone. -/
-def dedupBounded (xs : List Value) : Except Err Unit :=
-  if xs.length ≤ maxDedupElements then .ok () else .error .limit
+def dedupBounded (op : Op) (xs : List Value) : Except Err Unit :=
+  if xs.length ≤ maxDedupElements then .ok ()
+  else .error (.limit (.dedupElements op maxDedupElements))
 
 /-- A value `unique` or `intersect` compares: a collection is compared by its encoding, which the encoding ceiling
 bounds (jlvm.md section 7, "Deduplicating"). -/
-def keyable (v : Value) : Except Err Unit :=
+def keyable (op : Op) (v : Value) : Except Err Unit :=
   match v with
-  | .arr _ | .map _ => if Cbor.encodedLength v ≤ Cbor.maxEncodedBytes then .ok () else .error .limit
+  | .arr _ | .map _ =>
+    if Cbor.encodedLength v ≤ Cbor.maxEncodedBytes then .ok ()
+    else .error (.limit (.valueEncoding op Cbor.maxEncodedBytes))
   | .null | .bool _ | .num _ | .text _ | .bytes _ => .ok ()
 
 /-- `unique`: every element is keyed before any is compared, and each value's first occurrence is kept. -/
 def unique (v : Value) : Except Err Value := do
   let xs ← arrayOf .unique v
-  dedupBounded xs
-  xs.forM keyable
-  bounded (.arr xs.eraseDups)
+  dedupBounded .unique xs
+  xs.forM (keyable .unique)
+  result .unique (.arr xs.eraseDups)
 
 /-- Whether every value is in `ys`: each is keyed as it is reached, up to the first that is missing. -/
 def allIn (ys : List Value) : List Value → Except Err Bool
   | [] => .ok true
   | x :: xs => do
-    keyable x
+    keyable .intersect x
     if ys.contains x then allIn ys xs else pure false
 
 /-- `intersect`: null is the empty set. Otherwise both kinds, then both lengths, then every element of the second array
@@ -333,16 +357,31 @@ def intersect (a b : Value) : Except Err Value :=
   | _, _ => do
     let xs ← arrayOf .intersect a
     let ys ← arrayOf .intersect b
-    dedupBounded xs
-    dedupBounded ys
-    ys.forM keyable
+    dedupBounded .intersect xs
+    dedupBounded .intersect ys
+    ys.forM (keyable .intersect)
     pure (.bool (← allIn ys xs))
 
-/-- `keys`, `values` and `entries`: `item` of each entry; of null, null. -/
-def listing (op : Op) (item : String × Value → Value) : Value → Except Err Value
+/-- `keys`, `values` and `entries`: `item` of each entry, each built within the bounds before the next and before the
+array of them; of null, null. -/
+def listing (op : Op) (item : String × Value → Except Err Value) : Value → Except Err Value
   | .null => .ok .null
-  | .map es => bounded (.arr ((codePointOrder es).map item))
-  | _ => .error (.type (.op op))
+  | .map es => do result op (.arr (← (codePointOrder es).mapM item))
+  | v => wrongKind op [.map] v
+
+def keysOf (v : Value) : Except Err Value := listing .keys (fun (k, _) => result .keys (.text k)) v
+
+def valuesOf (v : Value) : Except Err Value := listing .values (fun (_, x) => .ok x) v
+
+def pairsOf (v : Value) : Except Err Value :=
+  listing .entries (fun (k, x) => do result .entries (.arr [← result .entries (.text k), x])) v
+
+/- Of a pair too heavy and a later one that nests the array of pairs too deep, the first refuses. -/
+#guard
+  let heavy := Value.sharedPair 24
+  let deep := Nat.repeat (fun v => Value.arr [v]) 255 .null
+  refusalOf (pairsOf (.map [("a", heavy), ("b", deep)])) == some (tooHeavy (.operation .entries)) &&
+    refusalOf (pairsOf (.map [("a", deep)])) == some (.limit (.canonical (.operation .entries) (.depthExceeded 256)))
 
 /-- `get`: the map's and the key's kinds, first then second; what it holds is returned as it is. -/
 def get (vs : List Value) : Except Err Value :=
@@ -364,7 +403,7 @@ def has (m k : Value) : Except Err Value := do
 def update (op : Op) (m k v : Value) : Except Err Value := do
   let es ← entriesOf op m
   let key ← textOf op k
-  bounded (.map (Value.insertEntry key v es))
+  result op (.map (Value.insertEntry key v es))
 
 def set (vs : List Value) : Except Err Value :=
   match vs with
@@ -384,7 +423,7 @@ def substr (vs : List Value) : Except Err Value :=
     let to := match l with
       | none => cs.length
       | some l => if l < 0 then clamp l cs.length else lo + min l.toNat (cs.length - lo)
-    bounded (.text (String.ofList ((cs.take to).drop lo)))
+    result .substr (.text (String.ofList ((cs.take to).drop lo)))
   match vs with
   | [s, start] => cut s start none
   | [s, start, length] => cut s start (some length)
@@ -404,7 +443,7 @@ def lowerAscii (c : Char) : Char := if 'A' ≤ c ∧ c ≤ 'Z' then Char.ofNat (
 def upperAscii (c : Char) : Char := if 'a' ≤ c ∧ c ≤ 'z' then Char.ofNat (c.toNat - 32) else c
 
 def mapText (op : Op) (f : List Char → List Char) (v : Value) : Except Err Value := do
-  bounded (.text (String.ofList (f (← textOf op v).toList)))
+  result op (.text (String.ofList (f (← textOf op v).toList)))
 
 /-- `startsWith` and `endsWith`: null text, or a null affix of a text, is not there. -/
 def affix (op : Op) (holds : List Char → List Char → Bool) (s part : Value) : Except Err Value :=
@@ -427,8 +466,8 @@ def cuts (sep : List Char) (skip : Nat) (piece : List Char) : List Char → List
 def split (s sep : Value) : Except Err Value := do
   let cs := (← textOf .split s).toList
   let separator := (← textOf .split sep).toList
-  if separator.isEmpty then throw (.domain (.op .split))
-  bounded (.arr ((cuts separator 0 [] cs).map (fun p => .text (String.ofList p))))
+  if separator.isEmpty then throw (.domain (.op .split) .emptySeparator)
+  result .split (.arr ((cuts separator 0 [] cs).map (fun p => .text (String.ofList p))))
 
 /-- A `join` whose pieces are rendered and whose result fits: what is left is to pay for the separators and build it. -/
 structure Joining where
@@ -446,7 +485,8 @@ def joining (vs : List Value) : Except Err Joining :=
     let separator ← textOf .join sep
     xs.forM (renderable .join)
     let j : Joining := ⟨← xs.mapM (piece .join), separator⟩
-    if maxWeight < 1 + (j.pieces.map String.utf8ByteSize).sum + j.separatorBytes then throw .limit
+    if maxWeight < 1 + (j.pieces.map String.utf8ByteSize).sum + j.separatorBytes then
+      throw (tooHeavy (.operation .join))
     pure j
   | _ => .error (.arity (.op .join) (.exactly 2) vs.length)
 
@@ -462,7 +502,7 @@ def joinRendered : List Value → List Value
 
 def rawBytes (op : Op) : Value → Except Err (List UInt8)
   | .bytes b => .ok b
-  | _ => .error (.type (.op op))
+  | v => wrongKind op [.bytes] v
 
 /-- Bytes, or the lowercase `0x` text of them. -/
 def hexOrBytes (op : Op) : Value → Except Err (List UInt8)
@@ -470,22 +510,22 @@ def hexOrBytes (op : Op) : Value → Except Err (List UInt8)
   | .text s =>
     match Json.hexBytes s with
     | some b => .ok b
-    | none => .error (.domain (.op op))
-  | _ => .error (.type (.op op))
+    | none => .error (.domain (.op op) .invalidHex)
+  | v => wrongKind op [.bytes, .text] v
 
 def hexDigits (b : UInt8) : List Char := [Nat.digitChar (b.toNat / 16), Nat.digitChar (b.toNat % 16)]
 
 /-- `hex`: the text's weight, 3 and 2 a byte, is checked before it is written. -/
 def hex (v : Value) : Except Err Value := do
   let b ← rawBytes .hex v
-  if maxWeight < 3 + 2 * b.length then throw .limit
-  bounded (.text (String.ofList ('0' :: 'x' :: b.flatMap hexDigits)))
+  if maxWeight < 3 + 2 * b.length then throw (tooHeavy (.operation .hex))
+  result .hex (.text (String.ofList ('0' :: 'x' :: b.flatMap hexDigits)))
 
 /-- The unsigned big-endian integer of some bytes, refused from their count when it is past the number bound. -/
-def unsigned (b : List UInt8) : Except Err Value :=
+def unsigned (op : Op) (b : List UInt8) : Except Err Value :=
   let significant := b.dropWhile (· == 0)
-  if maxNumberBits < 8 * significant.length then .error .limit
-  else numResult ((significant.foldl (fun n x => n * 256 + x.toNat) 0 : Nat) : Int)
+  if maxNumberBits < 8 * significant.length then .error (tooWide op)
+  else numResult op ((significant.foldl (fun n x => n * 256 + x.toNat) 0 : Nat) : Int)
 
 /-- The widest `int_to_bytes` pads to (`jlvm-max-int-bytes`). -/
 def maxIntBytes : Nat := 1024
@@ -494,17 +534,17 @@ def maxIntBytes : Nat := 1024
 def intToBytes (vs : List Value) : Except Err Value :=
   let natural (v : Value) : Except Err Nat := do
     let i ← integral .intToBytes v
-    if i < 0 then throw (.domain (.op .intToBytes))
+    if i < 0 then throw (.domain (.op .intToBytes) .negativeInteger)
     pure i.toNat
   match vs with
-  | [i] => do bounded (.bytes (Cbor.magnitude (← natural i)))
+  | [i] => do result .intToBytes (.bytes (Cbor.magnitude (← natural i)))
   | [i, width] => do
     let n ← natural i
     let w ← integral .intToBytes width
-    if w < 0 ∨ (maxIntBytes : Int) < w then throw (.domain (.op .intToBytes))
-    if w.toNat < (natBits n + 7) / 8 then throw (.domain (.op .intToBytes))
+    if w < 0 ∨ (maxIntBytes : Int) < w then throw (.domain (.op .intToBytes) (.integerWidth maxIntBytes))
+    if w.toNat < (natBits n + 7) / 8 then throw (.domain (.op .intToBytes) (.integerDoesNotFit w.toNat))
     let b := Cbor.magnitude n
-    bounded (.bytes (List.replicate (w.toNat - b.length) 0 ++ b))
+    result .intToBytes (.bytes (List.replicate (w.toNat - b.length) 0 ++ b))
   | _ => .error (.arity (.op .intToBytes) (.between 1 2) vs.length)
 
 /-! ### Lookups (jlvm.md section 4.4) -/
@@ -526,15 +566,15 @@ def LookupOp.paths : LookupOp → List Value → List Value
 `missing_some` that is not an array is `Arity`, as every implementation has it; jlvm.md does not say. -/
 def LookupOp.requested (op : LookupOp) (vs : List Value) : Except Err Lookup :=
   match op, vs with
-  | .missing, vs => do pure ⟨none, ← (LookupOp.missing.paths vs).mapM (textOf .missing)⟩
+  | .missing, vs => do pure ⟨none, ← (LookupOp.missing.paths vs).mapM (textOf .missing · .key)⟩
   | .missingSome, [least, .arr ks] => do
     let n ← integral .missingSome least
-    pure ⟨some n, ← ks.mapM (textOf .missingSome)⟩
+    pure ⟨some n, ← ks.mapM (textOf .missingSome · .key)⟩
   | .missingSome, vs => .error (.arity (.op .missingSome) (.exactly 2) vs.length)
 
 /-- What a lookup returns once the keys absent are known: those, or none when enough are present. -/
-def Lookup.result (l : Lookup) (gone : List String) : Except Err Value :=
+def Lookup.result (op : LookupOp) (l : Lookup) (gone : List String) : Except Err Value :=
   let enough := l.least.any (fun n => n ≤ (l.keys.length : Int) - gone.length)
-  bounded (.arr (if enough then [] else gone.map .text))
+  Jlvm.result op.op (.arr (if enough then [] else gone.map .text))
 
 end Jlvm

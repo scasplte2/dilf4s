@@ -384,8 +384,8 @@ def chargeStep (g : Nat) (hg : 10 ≤ g) : Ev Unit :=
       exact ⟨⟨ht, hstep⟩, rfl, (by rw [hnosat]; omega : m.used ≤ gasAdd m.used g), fun r a m' h => by cases h⟩
     · exact ⟨⟨Nat.le_refl _, Nat.le_trans hs hu⟩, rfl, hu, fun r a m' h => by cases h; rfl⟩⟩
 
-/-- A preview of caller text (conformance.md section 8): its first 32 code points and its UTF-8 length. -/
-def preview (s : String) : String × Nat := (String.ofList (s.toList.take 32), s.utf8ByteSize)
+/-- A warning's preview of caller text (conformance.md section 8). -/
+def preview (s : String) : String × Nat := let p := Preview.of s; (p.head, p.length)
 
 /-- Records a distinct warning, at most 64; costs nothing. -/
 def warn (w : String × Nat) : Ev Unit :=
@@ -520,7 +520,7 @@ def lookupRef (ref : VarRef) (dflt : Option Value) (sc : Scope) : Ev Value :=
       Ev.pure (orDefault w)
     | none => match dflt with
       | some d => Ev.pure d
-      | none => fail .malformed
+      | none => fail (.malformed (.unboundBinding (.of n)))
 
 def pathCount (p : List String) : Nat := p.foldl (fun n s => n + segmentCount s) 0
 
@@ -545,9 +545,10 @@ def segment : Value → Except Err String
   | .text t => .ok t
   | .num q =>
     if q.den = 1 then
-      if -(2 ^ 63 : Int) ≤ q.num ∧ q.num < 2 ^ 63 then .ok (toString q.num) else .error (.domain .var)
-    else .error (.type .var)
-  | _ => .error (.type .var)
+      if -(2 ^ 63 : Int) ≤ q.num ∧ q.num < 2 ^ 63 then .ok (toString q.num)
+      else .error (.domain .var .pathSegmentWidth)
+    else .error (.type .var (.expected [.text, .int] .rational .segment))
+  | v => .error (.type .var (.expected [.text, .int] (.of v) .segment))
 
 def segCountOf : Value → Nat
   | .text t => segmentCount t
@@ -601,20 +602,20 @@ def lookUp (op : LookupOp) (vs : List Value) (sc : Scope) : Ev Value := do
   charge (within left (keyCharge sc) (op.paths vs) sizes)
   let asked ← liftE (op.requested vs)
   let gone ← absent sc asked.keys
-  liftE (asked.result gone)
+  liftE (asked.result op gone)
 
 /-! ### Strict operations, metered -/
 
 /-- `+` or `*` (`op`, whose step is `step`), left to right: every intermediate within the number bound, and each step
 after the first paying the size charge of its accumulator. -/
 def accumulate (op : StrictOp) (step : Rat → Rat → Rat) : List Rat → Nat → Rat → Ev Value
-  | [], _, acc => liftE (numResult acc)
+  | [], _, acc => liftE (numResult op.op acc)
   | x :: xs, i, acc => do
     if i ≠ 0 then
-      let a ← liftE (numResult acc)
+      let a ← liftE (numResult op.op acc)
       charge (sized op [a])
     let r := step acc x
-    let _ ← liftE (numResult r)
+    let _ ← liftE (numResult op.op r)
     accumulate op step xs (i + 1) r
 
 /-- `+` or `*` over its arguments: `unit` for none. -/
@@ -674,12 +675,12 @@ def operate (op : StrictOp) (vs : List Value) : Ev Value :=
   | .intersect => liftE (binary op.op vs intersect)
   | .unique => liftE (unary op.op vs unique)
   | .slice => liftE (slice vs)
-  | .reverse => liftE (unary op.op vs (fun v => do bounded (.arr (← arrayOf op.op v).reverse)))
-  | .flatten => liftE (unary op.op vs (fun v => do bounded (.arr ((← arrayOf op.op v).flatMap spreadOne))))
+  | .reverse => liftE (unary op.op vs (fun v => do result op.op (.arr (← arrayOf op.op v).reverse)))
+  | .flatten => liftE (unary op.op vs (fun v => do result op.op (.arr ((← arrayOf op.op v).flatMap spreadOne))))
   | .length => liftE (unary op.op vs lengthOf)
-  | .keys => liftE (unary op.op vs (listing op.op (fun e => .text e.1)))
-  | .values => liftE (unary op.op vs (listing op.op (·.2)))
-  | .entries => liftE (unary op.op vs (listing op.op (fun e => .arr [.text e.1, e.2])))
+  | .keys => liftE (unary op.op vs keysOf)
+  | .values => liftE (unary op.op vs valuesOf)
+  | .entries => liftE (unary op.op vs pairsOf)
   | .get => liftE (get vs)
   | .has => liftE (binary op.op vs has)
   | .set => liftE (set vs)
@@ -696,12 +697,12 @@ def operate (op : StrictOp) (vs : List Value) : Ev Value :=
     charge (renderCharge (joinRendered vs))
     let j ← liftE (joining vs)
     charge j.separatorBytes
-    liftE (bounded (.text j.text))
+    liftE (result op.op (.text j.text))
   | .split => liftE (binary op.op vs split)
   | .hex => liftE (unary op.op vs hex)
-  | .unhex => liftE (unary op.op vs (fun v => do bounded (.bytes (← hexOrBytes op.op v))))
-  | .hexToInt => liftE (unary op.op vs (fun v => do unsigned (← hexOrBytes op.op v)))
-  | .bytesToInt => liftE (unary op.op vs (fun v => do unsigned (← rawBytes op.op v)))
+  | .unhex => liftE (unary op.op vs (fun v => do result op.op (.bytes (← hexOrBytes op.op v))))
+  | .hexToInt => liftE (unary op.op vs (fun v => do unsigned op.op (← hexOrBytes op.op v)))
+  | .bytesToInt => liftE (unary op.op vs (fun v => do unsigned op.op (← rawBytes op.op v)))
   | .intToBytes => liftE (intToBytes vs)
   | .crypto op => liftE ((op.run (vs.map .of)).mapError .crypto)
 
@@ -719,7 +720,7 @@ def collected (op : Op) (rate : Nat) : Value → Ev (List Value)
     charge (gasMul rate vs.length)
     Ev.pure vs
   | .null => Ev.pure []
-  | _ => fail (.type (.op op))
+  | v => liftE (wrongKind op [.array] v)
 
 mutual
 /-- Evaluates a node: every node charges first (a computed path once its path is evaluated), then its parts left to
@@ -736,8 +737,8 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
     | .text t => do
       charge (gasMul splitPerUnit (Value.text t).weight)
       match VarRef.parse t with
-      | some r => read r d sc
-      | none => fail (.domain .var)
+      | .ok r => read r d sc
+      | .error e => fail (.domain .var (.computedPath e))
     | .arr ss => do
       let first := (ss.head?.map segCountOf).getD 0
       let left ← gasLeft
@@ -745,15 +746,15 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
         (within_ge _ _ _ _ (readCost_ge _ _))
       let p ← liftE (ss.mapM segment)
       lookupRef (.data p) d sc
-    | _ => fail (.type .var)
+    | v => fail (.type .var (.expected [.text, .array] (.of v) .path))
   | .arrayOf items => do
     chargeStep (gasAdd literalGas (gasMul elementGas items.length)) (le_gasAdd _ _ (by decide))
     let vs ← evalAll items sc
-    liftE (bounded (.arr vs))
+    liftE (bounded .arrayLiteral (.arr vs))
   | .objectOf fields => do
     chargeStep (gasAdd literalGas (gasMul elementGas fields.length)) (le_gasAdd _ _ (by decide))
     let vs ← evalFields fields sc
-    liftE (bounded (Value.mapOf vs))
+    liftE (bounded .objectLiteral (Value.mapOf vs))
   | .strict op args => do
     chargeStep op.base op.base_ge
     let vs ← evalAll args sc
@@ -771,7 +772,7 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
       let left ← gasLeft
       charge (sizedWithin op vs left)
       operate op vs
-    | _ => fail (.type (.op op.op))
+    | v => liftE (wrongKind op.op [.array] v .spread)
   | .cond branches otherwise => do
     chargeStep ifBase (by decide)
     cond branches otherwise sc
@@ -863,7 +864,7 @@ def iterate (op : EachOp) (body : Node) (sc : Scope) (vs : List Value) (i : Nat)
   match vs with
   | [] =>
     match op with
-    | .map | .filter => liftE (bounded (.arr kept.reverse))
+    | .map | .filter => liftE (result op.op (.arr kept.reverse))
     | .all => Ev.pure (.bool nonEmpty)
     | .«none» => Ev.pure (.bool true)
     | .find => Ev.pure .null
@@ -875,7 +876,8 @@ def iterate (op : EachOp) (body : Node) (sc : Scope) (vs : List Value) (i : Nat)
     | .map =>
       -- refused at the first value that takes the result past the bound
       let grown := weight + r.weight
-      if maxWeight < grown then fail .limit else iterate op body sc rest (i + 1) nonEmpty grown (r :: kept)
+      if maxWeight < grown then fail (tooHeavy (.operation op.op))
+      else iterate op body sc rest (i + 1) nonEmpty grown (r :: kept)
     | .filter | .count => iterate op body sc rest (i + 1) nonEmpty weight (if r.truthy then x :: kept else kept)
     | .all => if r.truthy then iterate op body sc rest (i + 1) nonEmpty weight kept else Ev.pure (.bool false)
     | .«none» => if r.truthy then Ev.pure (.bool false) else iterate op body sc rest (i + 1) nonEmpty weight kept
@@ -914,6 +916,9 @@ def initial (limit : Nat) : Meter := ⟨0, limit, [], 0⟩
 /-- The largest gas limit, `2^53 - 1` (`jlvm-max-gas-limit`): every language holds it exactly. -/
 def maxGasLimit : Nat := 2 ^ 53 - 1
 
+/-- A gas limit past the largest, by its bits. -/
+def gasRange (limit : Nat) : Err := .limit (.gasRange (natBits limit) maxGasLimit)
+
 /-- Evaluates a compiled program against the data and the host bindings, with a gas limit. A limit over
 `maxGasLimit` is `Limit`, with no gas used (jlvm.md section 7). -/
 def evaluate (root : Node) (data : Value) (env : List (String × Value)) (limit : Nat) : Outcome :=
@@ -921,7 +926,7 @@ def evaluate (root : Node) (data : Value) (env : List (String × Value)) (limit 
     match (eval root ⟨data, env, []⟩).run (initial limit) with
     | .ok v m => ⟨m.used, .ok v, m.warnings, m.steps⟩
     | .fail f m => ⟨m.used, .error f, m.warnings, m.steps⟩
-  else ⟨0, .error (.err .limit), [], 0⟩
+  else ⟨0, .error (.err (gasRange limit)), [], 0⟩
 
 /-! ### Inputs and results (jlvm.md section 7) -/
 
@@ -956,15 +961,13 @@ def readCharged {α : Type} (r : Except (Err × Nat) (α × Nat)) : Ev α :=
 def decodeCharged (bytes : List UInt8) : Ev (Except Cbor.Error Value) :=
   (Cbor.decodePaying (fun units => charge (gasMul inputRationalLimbs2 units)) bytes).run
 
-/-- A program read as it is given. A canonical form nested too deep is `Limit`, as text is; anything else its decoding
-refuses is `Malformed`. -/
+/-- A program read as it is given, a refusal of its bytes as `programRefusal` has it. -/
 def Input.program : Input → Ev Expr
   | .text s => readCharged (readProgramSpent s)
   | .cbor b => do
     match ← decodeCharged b with
     | .ok v => liftE (ofCanonical v)
-    | .error .depthExceeded => fail .limit
-    | .error _ => fail .malformed
+    | .error e => fail (programRefusal e)
 
 /-- Data read as they are given: any refusal is `Malformed`, its depth included. -/
 def Input.data : Input → Ev Value
@@ -972,7 +975,7 @@ def Input.data : Input → Ev Value
   | .cbor b => do
     match ← decodeCharged b with
     | .ok v => Ev.pure v
-    | .error _ => fail .malformed
+    | .error e => fail (.malformed (.data e))
 
 /-- An evaluation of a program and data as they are given, the bindings read, after the limit's range: in jlvm.md section
 7's order ("The order of an evaluation"), `programByte` per byte of the program, then `dataByte` per byte of the
@@ -999,7 +1002,7 @@ def evaluateInputs (program data : Input) (env : List (String × Value)) (limit 
     match (inputEv program data env).run (initial limit) with
     | .ok v m => ⟨m.used, .ok v, m.warnings, m.steps⟩
     | .fail f m => ⟨m.used, .error f, m.warnings, m.steps⟩
-  else ⟨0, .error (.err .limit), [], 0⟩
+  else ⟨0, .error (.err (gasRange limit)), [], 0⟩
 
 /-- `evaluateInputs` of a program and data both given as text. -/
 def evaluateText (program data : String) (env : List (String × Value)) (limit : Nat) : Outcome :=
@@ -1025,7 +1028,8 @@ one byte short requires the whole encoding; the whole encoding paid is the value
 #guard
   let unreduced : Input := .cbor [0xd8, 0x1e, 0x82, 0x02, 0x04]
   (evaluateInputs (.text "true") unreduced [] 1416).outOfGas? == some (1417, 1416, 1416) &&
-    (evaluateInputs (.text "true") unreduced [] 1417).result matches .error (.err .malformed)
+    (evaluateInputs (.text "true") unreduced [] 1417).result matches
+      .error (.err (.malformed (.data (.nonCanonical 0 .rationalNotReduced))))
 /- Two rationals: each is paid as it is reached, the first's 64 units and then the second's. -/
 #guard 4 * programByte + 11 * dataByte + 64 * inputRationalLimbs2 == 1735
 #guard
