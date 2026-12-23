@@ -26,16 +26,16 @@ const hasSite: Sited = {
 
 /**
  * The coverage gate (conformance.md section 6) for the JLVM's errors. This SDK has no JLVM evaluator, so it checks the
- * schema's side: every kind has a row of jlvm_v5.json, each row's error whole, and its `op` is present exactly for the
+ * schema's side: every kind has a row of jlvm_v6.json, each row's error whole, and its `op` is present exactly for the
  * kinds that carry one, with rows for the `var` site.
  */
 describe("every JLVM error kind has a vector row", { timeout: 60_000 }, () => {
-  const vectors = loadVectors("jlvm_v5.json", models.jlvmVectors.JlvmVectors);
+  const vectors = loadVectors("jlvm_v6.json", models.jlvmVectors.JlvmVectors);
   const errors = vectors.cases.flatMap((c) => ("error" in c.outcome ? [{ name: c.name, error: c.outcome.error }] : []));
 
   it("every kind the schema names has a row", () => {
-    expect(vectors.cases).toHaveLength(3577);
-    expect(errors).toHaveLength(2381);
+    expect(vectors.cases).toHaveLength(3615);
+    expect(errors).toHaveLength(2392);
     const pinned = new Set<string>(errors.map((e) => e.error.kind));
     expect(Object.keys(hasSite).filter((k) => !pinned.has(k))).toEqual([]);
   });

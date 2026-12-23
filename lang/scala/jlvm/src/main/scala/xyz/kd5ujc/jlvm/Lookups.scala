@@ -2,6 +2,8 @@ package xyz.kd5ujc.jlvm
 
 import cats.syntax.all._
 
+import scala.annotation.tailrec
+
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
 import xyz.kd5ujc.jlvm.JlvmError._
@@ -12,12 +14,27 @@ import xyz.kd5ujc.jlvm.JlvmError._
  */
 object Lookups {
 
-  def apply(op: Op, args: Vector[CanonicalValue], data: Vector[String] => CanonicalValue): Either[JlvmError, CanonicalValue] =
-    op match {
-      case Op.Missing     => keys(op, args).flatMap(ks => absent(op, ks, data))
-      case Op.MissingSome => some(op, args, data)
-      case other          => JlvmError.Malformed(MalformedReason.UnsupportedOperation(other, OperationForm.Lookup)).asLeft
+  /** Reads a path with the gas left: the value and what the maps it searched cost ([[Walk]]), or [[Unpaid]]. */
+  type Data = (Vector[String], Gas) => Walk | Unpaid
+
+  /** A lookup whose arguments are checked: the keys it looks up, and what it returns given those that are absent. */
+  enum Request {
+    case Missing(keys: Vector[CText])
+
+    /** Empty when at least `minimum` keys are present, else the missing keys. */
+    case MissingSome(minimum: BigInt, keys: Vector[CText])
+
+    def keys: Vector[CText]
+
+    def result(gone: Vector[CText]): Either[JlvmError, CanonicalValue] = this match {
+      case Missing(_) => Values.array(Op.Missing, gone)
+      case MissingSome(minimum, all) =>
+        Values.array(Op.MissingSome, if (BigInt(all.size - gone.size) >= minimum) Vector.empty else gone)
     }
+  }
+
+  /** What reading every key cost, and those absent, in order. */
+  final case class Absent(cost: Gas, keys: Vector[CText])
 
   /** The values a lookup reads as paths, unchecked: what its charge is computed from, before any is parsed. */
   def paths(op: Op, args: Vector[CanonicalValue]): Vector[CanonicalValue] =
@@ -28,31 +45,54 @@ object Lookups {
       case _                                       => Vector.empty
     }
 
-  /** The keys: the arguments themselves, or one array argument holding them (a defined form, as `count([array])`). */
-  private def keys(op: Op, args: Vector[CanonicalValue]): Either[JlvmError, Vector[CText]] =
-    (args match {
-      case Vector(CArray(ks)) => ks
-      case ks                 => ks
-    }).traverse {
-      case t: CText => t.asRight
-      case other    => JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Text), ValueKind.of(other), Role.Key)).asLeft
+  /**
+   * The lookup `op` asks for: its arguments checked before any path is read, `missing_some`'s minimum before its keys,
+   * and those in order up to the first that `key` refuses.
+   */
+  def requested(
+    op:   Op,
+    args: Vector[CanonicalValue],
+    key:  (Op, CanonicalValue) => Either[JlvmError, CText] = textKey
+  ): Either[JlvmError, Request] = {
+    // the arguments themselves, or one array argument holding them (a defined form, as `count([array])`)
+    def keys(vs: Vector[CanonicalValue]): Either[JlvmError, Vector[CText]] =
+      (vs match {
+        case Vector(CArray(ks)) => ks
+        case ks                 => ks
+      }).traverse(key(op, _))
+    (op, args) match {
+      case (Op.Missing, ks) => keys(ks).map(Request.Missing(_))
+      case (Op.MissingSome, Vector(min, ks @ CArray(_))) =>
+        Values.integer(op, min).flatMap(n => keys(Vector(ks)).map(Request.MissingSome(n, _)))
+      case (Op.MissingSome, _) => JlvmError.Arity(op, ArgumentCount.Exactly(2), args.size).asLeft
+      case (other, _)          => JlvmError.Malformed(MalformedReason.UnsupportedOperation(other, OperationForm.Lookup)).asLeft
     }
+  }
 
-  private def missing(ks: Vector[CText], data: Vector[String] => CanonicalValue): Vector[CText] =
-    ks.filter(k => data(if (k.value.isEmpty) Vector.empty else VarRef.segments(k.value)) == CNull)
+  private def textKey(op: Op, v: CanonicalValue): Either[JlvmError, CText] = v match {
+    case t: CText => t.asRight
+    case other    => JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Text), ValueKind.of(other), Role.Key)).asLeft
+  }
 
-  private def absent(op: Op, ks: Vector[CText], data: Vector[String] => CanonicalValue): Either[JlvmError, CanonicalValue] =
-    Values.array(op, missing(ks, data))
-
-  /** `[minimum, [keys]]`: empty when at least `minimum` keys are present, else the missing keys. */
-  private def some(op: Op, args: Vector[CanonicalValue], data: Vector[String] => CanonicalValue): Either[JlvmError, CanonicalValue] =
-    args match {
-      case Vector(min, ks @ CArray(_)) =>
-        (Values.integer(op, min), keys(op, Vector(ks))).tupled.flatMap {
-          case (n, all) =>
-            val gone = missing(all, data)
-            if (BigInt(all.size - gone.size) >= n) Values.array(op, Vector.empty) else Values.array(op, gone)
-        }
-      case _ => JlvmError.Arity(op, ArgumentCount.Exactly(2), args.size).asLeft
-    }
+  /**
+   * Which of `keys` the data does not hold, with `left` to spend: each key in order pays for its segments at
+   * `perSegment`, counted as a written path's ([[Values.pathCount]]), then for the maps it is looked up in. The first
+   * charge `left` cannot pay ends the lookup, [[Unpaid]]: no later key is read.
+   */
+  def absent(keys: Vector[CText], left: Gas, perSegment: Gas, data: Data): Absent | Unpaid = {
+    @tailrec
+    def go(i: Int, spent: Gas, gone: Vector[CText]): Absent | Unpaid =
+      if (i >= keys.size) Absent(spent, gone)
+      else {
+        val path = if (keys(i).value.isEmpty) Vector.empty else VarRef.segments(keys(i).value)
+        val paid = spent + perSegment * Values.pathCount(path)
+        if (paid <= left)
+          data(path, left - paid) match {
+            case Walk(cost, value) => go(i + 1, paid + cost, if (value == CNull) gone :+ keys(i) else gone)
+            case Unpaid(needed)    => Unpaid(paid + needed)
+          }
+        else Unpaid(paid)
+      }
+    go(0, Gas.Zero, Vector.empty)
+  }
 }

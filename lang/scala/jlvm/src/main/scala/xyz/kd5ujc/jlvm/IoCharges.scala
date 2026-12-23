@@ -3,7 +3,7 @@ package xyz.kd5ujc.jlvm
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
 
 /**
- * Schedule v3's charges for what an evaluation reads and what it returns (docs/specs/jlvm.md §7, "Inputs and
+ * Schedule v4's charges for what an evaluation reads and what it returns (docs/specs/jlvm.md §7, "Inputs and
  * results"). Each is taken before the work it pays for, and each is computed from sizes known before that work: the
  * bytes of an input as given, a rational's part lengths as its encoding states them, a literal's exponent as written,
  * the result's node count and encoded length. Priced from the hosted-runner calibration campaign of 2026-12-02,
@@ -110,13 +110,13 @@ object IoCharges {
     if (bytes <= 8L) 0L else (bytes - 1L) / 8L + 1L
 
   /**
-   * Schedule v3's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02,
+   * Schedule v4's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02,
    * `resultByte` in those of 2026-12-05 and `inputRationalLimbs2` in those of 2026-12-10 (GasRatios against the
    * anchor, jlvm.md §7 "Calibration"), rounded up: the JVM is the higher backend for each, Rust about 1.7 to 1.8 times
    * lower for exponents, 1.8 to 3.8 for rationals of bignum parts (more for wider ones) and 1.8 to 10 for parts in
    * their heads, and about 3 to 9 times lower per byte.
    *   - `programByte`: 100,000 integer literals parsed and compiled, 207.5 a byte (EPYC 9V74; job median 189);
-   *   - `dataByte`: a map of 46,656 short keys parsed as data, 48.8 a byte (decoded data at most 46.3);
+   *   - `dataByte`: a map of 46,656 short keys parsed as data, 52.94 a byte (EPYC 9V45, run 51232901623);
    *   - `inputRationalLimbs2`: rationals of consecutive Jacobsthal numbers at the widest parts of their charge
    *     decoded, 4.26 a unit at 72-byte parts (Xeon 6975P-C, run 48648228233), 4.23 without that job, each CPU model's
    *     highest 4.05 to 4.26; on their 64 units, parts in their heads at most 4.12, `-(2^64 - 3)/(2^63 + 3)` (63
@@ -130,9 +130,9 @@ object IoCharges {
    *     Run 49695133733 confirms the split for results with payload; `resultNode` stays 25 by the exception the
    *     spec's "Changing a rate", rule 1, names (`docs/specs/jlvm.md`).
    */
-  val V3: IoCharges = IoCharges(
+  val V4: IoCharges = IoCharges(
     programByte = Gas(208),
-    dataByte = Gas(49),
+    dataByte = Gas(53),
     inputRationalLimbs2 = Gas(5),
     literalExponent = Gas(6),
     resultNode = Gas(25),

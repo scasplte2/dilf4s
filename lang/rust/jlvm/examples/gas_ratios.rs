@@ -15,8 +15,8 @@
 //! inputs (a program's text or canonical form read and compiled as an evaluation given it reads it, a program held as a
 //! value evaluated as an evaluation given it is, the data's encoding or text read as an evaluation given it reads it)
 //! or on its result (its encoded length measured as the result charge measures it, then encoded). Only an evaluation is
-//! charged by its gas, under schedule v3's operation charges alone ([`OPS`]); any other case is charged its adjustment,
-//! schedule v3's charge for the work, an input's read too, whose evaluation runs as its baseline's does.
+//! charged by its gas, under schedule v4's operation charges alone ([`OPS`]); any other case is charged its adjustment,
+//! schedule v4's charge for the work, an input's read too, whose evaluation runs as its baseline's does.
 //!
 //! The system allocator defers work: glibc keeps freed small blocks in fastbins and consolidates them only when a later
 //! request needs it, so a case that frees millions of small keys hands tens of milliseconds to whichever batch next
@@ -60,11 +60,11 @@ const PROBE_STEPS: u32 = 1 << 17;
 /// The settle's request: past glibc's thread cache (1032 bytes) and its small bins (1024), below its mmap threshold
 /// (128 KiB), so the allocator serves it from the large bins, which first consolidates every fastbin.
 const SETTLE_BYTES: usize = 4096;
-/// Schedule v3's operation charges alone: an evaluation case times a compiled program on a value, never the reading of
+/// Schedule v4's operation charges alone: an evaluation case times a compiled program on a value, never the reading of
 /// an input or the encoding of a result, so its charge holds none of the input and result charges. The `io` cases time
 /// that work, each charged its adjustment.
 const OPS: GasSchedule = {
-    let mut s = GasSchedule::V3;
+    let mut s = GasSchedule::V4;
     s.io = None;
     s
 };
@@ -1055,8 +1055,8 @@ mod tests {
         assert_eq!(b.perform(&c, &c.program), Ok(51 + digest_of("1")));
         let held_form = program(&held("[1,2]")).encode().unwrap_or_else(|e| panic!("held [1,2]: {e:?}"));
         assert_eq!(held_form.len(), 55);
-        // priced at schedule v3's input charges: a held program below its canonical form's charge (55 bytes at 208) is
-        // refused at that charge, the whole limit used; data past the 300 the reader leaves, by its bytes' charge at 49
+        // priced at schedule v4's input charges: a held program below its canonical form's charge (55 bytes at 208) is
+        // refused at that charge, the whole limit used; data past the 300 the reader leaves, by its bytes' charge at 53
         let refused = |required: u64, limit: u64| {
             Err(Refusal::Read(Refused {
                 error: JlvmError::OutOfGas { required, available: limit },
@@ -1064,18 +1064,18 @@ mod tests {
             }))
         };
         let at = |limit: u64| Bench {
-            config: Config { limit: GasLimit(Gas::new(limit)), schedule: GasSchedule::V3 },
+            config: Config { limit: GasLimit(Gas::new(limit)), schedule: GasSchedule::V4 },
             ..bench()
         };
         let (held_limit, data_limit) = (at(5000), at(reader_bytes + 300));
         assert_eq!(held_limit.perform(&c, &c.program), refused(55 * 208, 5000));
-        let result = IoCharges::V3.result(1, 1).value();
+        let result = IoCharges::V4.result(1, 1).value();
         let c = prepared(&data_limit, &io("dataByte", "parse-data", "[1,2,3]", "[]", "null"));
-        assert_eq!(data_limit.perform(&c, &c.program), refused(reader_bytes + 7 * 49, reader_bytes + 300));
-        assert_eq!(data_limit.perform(&c, &c.baseline), Ok(reader_bytes + 2 * 49 + 70 + result + digest_of("[]")));
+        assert_eq!(data_limit.perform(&c, &c.program), refused(reader_bytes + 7 * 53, reader_bytes + 300));
+        assert_eq!(data_limit.perform(&c, &c.baseline), Ok(reader_bytes + 2 * 53 + 70 + result + digest_of("[]")));
         let c = prepared(&data_limit, &io("dataByte", "decode-data", "8801020304050607", "80", "null"));
-        assert_eq!(data_limit.perform(&c, &c.program), refused(reader_bytes + 8 * 49, reader_bytes + 300));
-        assert_eq!(data_limit.perform(&c, &c.baseline), Ok(reader_bytes + 49 + 70 + result + digest_of("[]")));
+        assert_eq!(data_limit.perform(&c, &c.program), refused(reader_bytes + 8 * 53, reader_bytes + 300));
+        assert_eq!(data_limit.perform(&c, &c.baseline), Ok(reader_bytes + 53 + 70 + result + digest_of("[]")));
     }
 
     #[test]
@@ -1110,11 +1110,11 @@ mod tests {
             let c = prepared(&b, &line);
             assert_eq!((b.perform(&c, &c.program), b.perform(&c, &c.baseline)), (Ok(1), Ok(1)), "{line}");
         }
-        // at schedule v3's input charges and a limit of 1000, which pays for 4 bytes at 208, each run is refused by its
+        // at schedule v4's input charges and a limit of 1000, which pays for 4 bytes at 208, each run is refused by its
         // read at its bytes' charge, the whole limit used (a text's length is known here, unlike the JVM's): `1`'s one
         // byte of text fits, its 18-byte form does not
-        let priced = Bench { config: Config { limit: GasLimit(Gas::new(1000)), schedule: GasSchedule::V3 }, ..bench() };
-        assert_eq!(GasSchedule::V3.io.map(|io| io.program_byte), Some(Gas::new(208)));
+        let priced = Bench { config: Config { limit: GasLimit(Gas::new(1000)), schedule: GasSchedule::V4 }, ..bench() };
+        assert_eq!(GasSchedule::V4.io.map(|io| io.program_byte), Some(Gas::new(208)));
         let out_of_gas = |bytes: u64| {
             Err(Refusal::Read(Refused {
                 error: JlvmError::OutOfGas { required: bytes * 208, available: 1000 },

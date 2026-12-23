@@ -32,10 +32,10 @@ public class JlvmGasLimitTest {
   }
 
   /**
-   * The program's cost: 148 for its operations; 208 per byte of its 36-byte canonical encoding and 49 for the null
+   * The program's cost: 148 for its operations; 208 per byte of its 36-byte canonical encoding and 53 for the null
    * data's one byte, before it runs; 25 for the result's one node and 2 for its one byte (jlvm.md section 7).
    */
-  private static final long COST = 148L + 208L * 36L + 49L + 25L + 2L;
+  private static final long COST = 148L + 208L * 36L + 53L + 25L + 2L;
 
   @Test
   void theMaximumIsMeteredLikeAnyLimit() {
@@ -60,7 +60,7 @@ public class JlvmGasLimitTest {
     assertEquals(SUM, compiled.program(), "the program read");
     // each evaluation charges the text's 11 bytes again, at the program's rate, in place of its encoding's
     final Jlvm.Outcome o = ok(Jlvm.evaluate(backends(), compiled, DATA, Map.of(), Jlvm.DEFAULT_GAS_LIMIT), "evaluate");
-    assertEquals(148L + 208L * text.length() + 49L + 25L + 2L, o.gasUsed(), "the text's charges again");
+    assertEquals(148L + 208L * text.length() + DATA_BYTE + 25L + 2L, o.gasUsed(), "the text's charges again");
     // the encoding reads as the same program, charged as its bytes
     final Jlvm.Compiled encoded = ok(Jlvm.compile(ok(Jlvm.Input.cbor(ok(Jlvm.encode(SUM), "encode")), "cbor"), Jlvm.DEFAULT_GAS_LIMIT), "read the encoding");
     assertEquals(COST, ok(Jlvm.evaluate(backends(), encoded, DATA, Map.of(), Jlvm.DEFAULT_GAS_LIMIT), "evaluate").gasUsed(), "the encoding's charges again");
@@ -81,7 +81,7 @@ public class JlvmGasLimitTest {
 
   /** jlvm.md section 7's rates: per byte of a program's text, and of the data's. */
   private static final long PROGRAM_BYTE = 208L;
-  private static final long DATA_BYTE = 49L;
+  private static final long DATA_BYTE = 53L;
 
   private static Jlvm.Outcome ran(String program, String data, long limit) {
     return ok(Jlvm.evaluate(backends(), ok(Jlvm.Input.text(program), "program"), ok(Jlvm.Input.text(data), "data"), Map.of(), limit), "evaluate");

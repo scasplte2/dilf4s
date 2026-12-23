@@ -18,7 +18,7 @@ lake exe vectorcheck ../shared/vectors  # runs the vectors (exit code 1 on any m
 | `Jlvm/Cbor.lean` | The canonical CBOR encoder (section 2), and the strict decoder with the normative refusal order. The decoder recurses on the depth it still allows, so it needs no fuel. |
 | `Jlvm/Json.lean` | The strict JSON parser (section 3), refusal order included: digit, exponent and scale bounds counted on the text, a repeated member name refused as it is read, unpaired surrogates refused (a member name's when its object closes), depth 256. A parse reports the exponent units its literals spent, a refusal's included (each literal's charge comes after its budget check and before its width check).  Then the JLVM's surface values (`0x`-hex strings are bytes). `Lean.Json` is not used: it keeps the last of repeated names, bounds neither depth nor digits, and loses member order. |
 | `Jlvm/Program.lean` | The operations as a closed type (`Op`, the rules of `jlvm-op` in `shared/schemas/jlvm.cddl`, in its order), read from text only at the surface: a name or an alias becomes an `Op` there, and `Op.ofWire_wire` proves each wire name reads back as its own operation. The slice is defined once, by an exhaustive match (`Op.form`), with its own closed types for the strict, logic and callback operations; an error names its site as the schema does (`Site`: an operation, or `var`). The program surface (jlvm.md section 1) for every operation name, keyword, alias and removed name; the size, nesting and canonical-depth bounds; compilation, with the shapes of `if` and the callbacks. |
-| `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7) of the slice: literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), `if`, `and`, `or`, `default`, `!`, `!!`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` (exact rationals, with their gas), `cat` (text, numbers rendered as exact decimals, arrays, bytes), `merge`, `map` and `all`. Gas schedule v3 for these, the equality family charged per node and per unit of weight, and an evaluation of a program and data given as text (`evaluateText`) in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
+| `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7) of the slice: literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), `if`, `and`, `or`, `default`, `!`, `!!`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` (exact rationals, with their gas), `cat` (text, numbers rendered as exact decimals, arrays, bytes), `merge`, `map` and `all`. Gas schedule v4 for these, the equality family charged per node and per unit of weight, and an evaluation of a program and data given as text (`evaluateText`) in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
 | `Jlvm/Theorems.lean` | The theorems. |
 | `VectorCheck.lean` | The vector run. |
 
@@ -46,6 +46,7 @@ prints each theorem's axioms, and CI checks every one it prints.
   have entered the computed-path nodes around the failure without paying for them. There is one chain of them, at
   most the program's nesting (256), which is bounded before anything runs. That second bound is **not** proved here:
   50 nested computed paths around `true` enter 51 nodes for 10 gas, and `vectorcheck` checks this as a regression.
+  The theorem counts node evaluations. Nothing here bounds the time the model itself takes, which never runs on a node.
 
 Both theorems are properties of the evaluation monad `Ev`. A computation in it carries a proof that it keeps the meter
 sound (`Sound`). Only `pure`, `bind`, `charge`, `chargeStep`, `fail` and `warn` build one, and each is proved sound
@@ -64,12 +65,12 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   64-bit limbs of each number part beyond its first. Both saturate at `2^63 - 1`, as the weight does. Every value is
   at least one node and at most its weight. Its weight is its node count plus its payload units, added as weights add
   (saturating), so exactly that sum below `2^63 - 1`. An array's or map's count is the saturating sum, from 1, of its
-  parts' counts, as its weight is (`Value.weight_arr`, `Value.weight_map`). Schedule 3 charges the equality family
+  parts' counts, as its weight is (`Value.weight_arr`, `Value.weight_map`). Schedule 4 charges the equality family
   and the result per node (`rates`, `textEv`).
 - **Theorem 4, a split charge is a lowering** (`mixed_le`). Charging `rn` per node and `rw` per unit of weight never
   exceeds `rn + rw` per unit of weight, and never falls below `rw` per unit of weight, since a value weighs at least
-  its node count. `eq_size_le` applies it to schedule 3's equality family, 11 per node and 1 per unit of weight, with
-  saturation: no argument pays more than schedule 2's 12 per unit of weight.
+  its node count. `eq_size_le` applies it to schedule 4's equality family, 14 per node and 1 per unit of weight, with
+  saturation: no argument pays more than 15 per unit of weight, the sum of the two rates.
 
 ## How it is checked against the vectors
 
@@ -80,11 +81,16 @@ accepted limit lies below the saturation point. So both theorems hold for every 
 - every accepted row's encoding, decoded back to the value;
 - every `cborRejections` row, refused with its error's kind.
 
-**`jlvm_v5.json`**, every case in scope, run as every harness runs it: each binding's text first, the first refusal
+**`jlvm_v6.json`**, every case in scope, run as every harness runs it: each binding's text first, the first refusal
 the outcome with no gas, then one evaluation of the program and the data as text (`evaluateText`):
 - the outcome: the result's canonical CBOR, or the error's kind and `op` (its typed reason is not modelled), the
-  row's kind and `op` read into the model's closed types, so an unknown kind or site is a failure;
+  row's kind and `op` read into the model's closed types, so an unknown kind or site is a failure; an `OutOfGas`'s
+  `available`;
 - the gas used and every warning’s kind, preview text and full UTF-8 length, in order.
+
+The gas an `OutOfGas` would have needed is not compared: it is informative (jlvm.md section 3), so the schema has no
+field for it and no row records it. Guards in `Jlvm/Eval.lean` pin the model's where a charge stops at its first
+unpayable part: the result's bytes, a computed array path's segments and a spread's elements.
 
 A case is in scope when it has no `built` binding, gives its program and data as text (no `programCbor` or
 `dataCbor`), and its program text names only the slice's operations. Every key
@@ -93,6 +99,6 @@ never its expected outcome. A program whose text is not JSON is in scope, since 
 
 Current shared-corpus checks:
 - encoding: 296 of 296 checks pass;
-- `jlvm_v5.json`: 3577 cases, 914 in scope; 22 given as canonical CBOR, exactly the set `givenAsCborCases` names, and
-  2641 excluded by the operation/binding scope filter. Of those in scope, 485 expect a value and 429 an error, 18 of
-  them `OutOfGas`. All 914 pass.
+- `jlvm_v6.json`: 3615 cases, 940 in scope; 22 given as canonical CBOR, exactly the set `givenAsCborCases` names, and
+  2653 excluded by the operation/binding scope filter. Of those in scope, 506 expect a value and 434 an error, 23 of
+  them `OutOfGas`. All 940 pass.

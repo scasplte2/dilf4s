@@ -655,7 +655,7 @@ object OpCoverageCases extends IOApp {
   }
 
   /**
-   * The charges of schedule v3 that grow with more than one argument, or with a number's limbs, pinned across languages
+   * The charges of schedule v4 that grow with more than one argument, or with a number's limbs, pinned across languages
    * (docs/specs/jlvm.md §7): map searches over maps of 0 to 1000 entries with keys sharing a 300-unit prefix, merging maps,
    * rational arithmetic and comparison (the gcd's fixed cost), a substring search at KMP's worst, and a verified
    * `ecvrf_verify`. `set` and `unset` of the 1000-entry map return it, and its data and result charges are past the
@@ -803,8 +803,8 @@ object OpCoverageCases extends IOApp {
    * Error rows the sweep does not reach (jlvm.md §3): each refusal a computed `var` path gives, whose site is `var`
    * rather than an operation; a nested refusal, whose `op` is the inner operation's; and a spread that runs out of gas
    * while its elements are sized, where `OutOfGas` is pinned by its kind and the gas used (the whole limit) alone: its
-   * limit is 210 gas past its input charges ([[InputChargesOf]]), so it runs out where it did before inputs were
-   * charged.
+   * limit is its input charges ([[InputChargesOf]]), its operand's read and 136 gas, which pays `+`'s base, the 8
+   * elements and the first few sizes.
    */
   val errorSites: List[Case] = {
     def computed(name: String, path: Json): Case =
@@ -816,11 +816,13 @@ object OpCoverageCases extends IOApp {
       computed("a computed segment that is neither text nor an integer is Type", Json.arr(true.asJson)),
       Case("dilf4s op: the innermost operation that refuses is the op", """{"+": [1, {"abs": "x"}]}""", CNull), {
         val (program, data) = ("""{"+": {"var": "xs"}}""", m("xs" -> a((1 to 8).map(i => int(i))*)))
+        val s = GasSchedule.V4
+        val into = s.varAccess.value + s.perPathSegment.value + PathSearch.of(s, 1) + 136L
         Case(
-          "dilf4s spread: out of gas while its elements are sized, 210 gas into its run",
+          s"dilf4s spread: out of gas while its elements are sized, $into gas into its run",
           program,
           data,
-          gasLimit = Some(210L + InputChargesOf.text(program, JsonSurface.render(data).fixture).value)
+          gasLimit = Some(into + InputChargesOf.text(program, JsonSurface.render(data).fixture).value)
         )
       }
     )
@@ -898,7 +900,7 @@ object OpCoverageCases extends IOApp {
    * (#298): those rows pass a proof as a map, so they are now refused for its kind. Each proposition here is a metakit
    * row's (named in each), with that row's proof as the bytes of its fields and its message, so the proposition is what
    * is refused: a 64-byte (BN254 G1) key or `g` is `InvalidPoint` of its width, `xor` and a third field are
-   * `InvalidProposition`. The first is a proved call (`zk_jlvm_v5.json`): its `Crypto` error commits a cause.
+   * `InvalidProposition`. The first is a proved call (`zk_jlvm_v6.json`): its `Crypto` error commits a cause.
    */
   val sigmaReasons: List[Case] = {
     val message = "0x617574686f72697a65207369676d61"
@@ -1009,7 +1011,7 @@ object OpCoverageCases extends IOApp {
    */
   val lookupBounds: List[Case] = {
     val keys = BuiltValues.of(text("k" * 4096)).copies(4100)
-    val limit = Option(1L << 27)
+    val limit = Option(1L << 28)
     List(
       ("missing_some: absent keys past the result bound, the minimum met, is []", """{"missing_some": [0, {"var": "$ks"}]}"""),
       ("missing_some: absent keys past the result bound, the minimum not met, is Limit", """{"missing_some": [4100, {"var": "$ks"}]}"""),
@@ -1151,6 +1153,115 @@ object OpCoverageCases extends IOApp {
     )
   }
 
+  /**
+   * The maps a path is looked up in (jlvm.md §7, "Map searches"): each pays `get`'s search before it is searched, by its
+   * levels and its key's blocks of 128 UTF-16 units. A limit here is the row's input charges and the charges named, one
+   * gas short of the last of them, so the refusal's `required` is that search's own sum and never the whole path's.
+   */
+  val pathSearches: List[Case] = {
+    val s = GasSchedule.V4
+    def filled(n: Int, more: (String, CanonicalValue)*): CanonicalValue =
+      m((0 until n - more.size).map(i => f"filler$i%04d" -> int(i)) ++ more*)
+    def row(name: String, program: String, data: CanonicalValue): Case = Case(s"dilf4s path search: $name", program, data)
+    def bound(name: String, program: String, data: CanonicalValue, x: CanonicalValue): Case =
+      row(name, program, data).copy(env = Map("x" -> JsonSurface.render(x).fixture))
+    def short(name: String, program: String, data: CanonicalValue, charges: Long): Case =
+      row(name, program, data)
+        .copy(gasLimit = Some(InputChargesOf.text(program, JsonSurface.render(data).fixture).value + charges - 1))
+    def access(segments: Long): Long = s.varAccess.value + s.perPathSegment.value * segments
+    def search(entries:  Int): Long = PathSearch.of(s, entries)
+    // 3, 1000 and 1 entries: 3, 11 and 2 levels
+    val chain = filled(3, "a" -> filled(1000, "b" -> m("c" -> int(7))))
+    val read = """{"var": "a.b.c"}"""
+    val written = List(
+      row("each map of a path pays by its levels: 3, 1000 and 1 entries", read, chain),
+      row("a first key the data lacks ends the walk: one search", """{"var": "x.b.c"}""", chain),
+      row("a later key that is absent ends the walk: two searches", """{"var": "a.x.c"}""", chain),
+      short("one gas short of the first map's search is OutOfGas at it", read, chain, access(3) + search(3)),
+      short("one gas short of the second map's search is OutOfGas at it", read, chain, access(3) + search(3) + search(1000)),
+      short("one gas short of the third map's search is OutOfGas at it", read, chain, access(3) + search(3) + search(1000) + search(1)),
+      row("an array's elements pay no search, however many", """{"var": "999.0"}""", a((0 until 1000).map(i => a(int(i)))*)),
+      row("a map in an array pays its search, the array none", """{"var": "xs.1.k"}""", m("xs" -> a(int(0), filled(100, "k" -> int(1))))),
+      row("a scalar pays no search", """{"var": "a.b"}""", int(1)),
+      row("the empty path pays no search", """{"var": ""}""", filled(100))
+    )
+    val computed = List(
+      row("a computed path pays each map it is looked up in", """{"var": [["a", "b", "c"]]}""", chain),
+      row("an integer segment into a map of 1000 entries pays its levels", """{"var": [["m", 7]]}""", m("m" -> filled(1000, "7" -> True))),
+      row(
+        "the least 64-bit integer segment, 20 characters, pays no block",
+        s"""{"var": [["m", ${Long.MinValue}]]}""",
+        m("m" -> filled(3, Long.MinValue.toString -> True))
+      )
+    )
+    val bindings = List(
+      bound(
+        "a binding's path pays the bound value's maps, not the data's",
+        """{"var": "$x.a.b"}""",
+        filled(1000),
+        filled(100, "a" -> m("b" -> int(1)))
+      ),
+      bound("a binding's name alone pays no search", """{"var": "$x"}""", filled(1000), filled(3))
+    )
+    val blocks = List(
+      "a key of 127 units pays no block"                                     -> "k" * 127,
+      "a key of 128 units pays one block at each level"                      -> "k" * 128,
+      "a key of 256 units pays two blocks at each level"                     -> "k" * 256,
+      "63 characters outside the BMP are 126 units: no block"                -> "\ud83d\ude00" * 63,
+      "64 characters outside the BMP are 128 units: one block at each level" -> "\ud83d\ude00" * 64,
+      "127 characters of 3 UTF-8 bytes are 127 units: no block"              -> "\u20ac" * 127
+    ).map { case (name, key) => row(name, s"""{"var": "$key"}""", filled(100, key -> int(1))) }
+    val element = m("k" -> m("v" -> int(1)))
+    val inside = """{"map": [{"var": "xs"}, {"var": "k.v"}]}"""
+    val callbacks = List(
+      row("a key the element binds pays the data's search too", inside, filled(100, "xs" -> a(element))),
+      row("a key only the data binds pays the data's search once", inside, filled(100, "xs" -> a(int(0)), "k" -> filled(3, "v" -> int(1)))),
+      row(
+        "a computed path in a callback pays as the written one does",
+        """{"map": [{"var": "xs"}, {"var": [["k", "v"]]}]}""",
+        filled(100, "xs" -> a(element))
+      )
+    )
+    val both = filled(1000, "a" -> filled(100, "b" -> int(1)))
+    val missing = """{"missing": ["a.b", "z.b", ""]}"""
+    val lookups = List(
+      row("missing pays each key's searches as var does", missing, both),
+      row("missing_some pays each key's searches as var does", """{"missing_some": [1, ["a.b", "z.b"]]}""", both),
+      row("missing of a key that is not text is Type, before any search", """{"missing": ["a.b", 1]}""", both),
+      row("missing_some of a minimum that is not an integer is Type, before any search", """{"missing_some": ["1", ["a.b"]]}""", both)
+    )
+    // a lookup of literal keys up to its first key's segments: its base, its arguments and the keys' split
+    def upTo(op: Op, arguments: Long, keys: String*): Long =
+      s.cost(op).base.value + arguments + keys.map(k => s.cost(Op.Split).perUnit.value * text(k).weight).sum
+    val segment = s.perPathSegment.value
+    val pair = m("a" -> m("b" -> int(1)), "k" -> int(0), "x" -> int(0))
+    val beforeKeys = upTo(Op.Missing, 2 * (s.literal.value + s.cost(Op.Missing).perUnit.value), "k", "a.b")
+    // the first key's segment and search, then the second key's two segments
+    val secondKey = beforeKeys + segment + search(3) + 2 * segment
+    val segments = List(
+      row(
+        "a missing key down arrays pays its segments and no search",
+        """{"missing": ["999.0", "1000.0"]}""",
+        a((0 until 1000).map(i => a(int(i)))*)
+      ),
+      row("a missing key's segment of 64 units counts 3", s"""{"missing": ["z.${"u" * 64}"]}""", pair),
+      row("an empty missing key pays no segment", """{"missing": ["a.b", ""]}""", pair),
+      row(
+        "a missing key in a callback pays its segments besides the frame's charge",
+        """{"map": [{"var": "xs"}, {"missing": ["k.v", "z.y"]}]}""",
+        m("xs" -> a(element))
+      ),
+      short("one gas short of missing's second key's segments is OutOfGas at them", """{"missing": ["k", "a.b"]}""", pair, secondKey),
+      short(
+        "one gas short of the search after missing's second key's segments is OutOfGas at it",
+        """{"missing": ["k", "a.b"]}""",
+        pair,
+        secondKey + search(3)
+      )
+    )
+    written ++ computed ++ bindings ++ blocks ++ callbacks ++ lookups ++ segments
+  }
+
   /** The file's exact bytes, as this generator writes them. */
   def rendered: IO[String] =
     (Secp256k1.load[IO], vector("merkle_v3.json"), vector("trie_v4.json"), vector("sigma_v1.json"))
@@ -1159,7 +1270,7 @@ object OpCoverageCases extends IOApp {
           tr
         ) ++ sigmaBounds ++
         frameLookups ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++ unboundedWork ++
-        verdicts(sg) ++ rootVerifiers(sg) ++ dedupBound ++ refusalOrder ++ sigmaReasons ++ resultCeiling ++ bn254Scalars
+        verdicts(sg) ++ rootVerifiers(sg) ++ dedupBound ++ refusalOrder ++ sigmaReasons ++ resultCeiling ++ bn254Scalars ++ pathSearches
       )
       .map(render)
 

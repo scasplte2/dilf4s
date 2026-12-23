@@ -16,9 +16,9 @@ use dilf4s_jlvm::{
     TypeReason, Value, ValueKind, Warning, parse, parse_value,
 };
 
-/// Schedule v3's operation costs without its input and result charges.
+/// Schedule v4's operation costs without its input and result charges.
 const S: GasSchedule = {
-    let mut s = GasSchedule::V3;
+    let mut s = GasSchedule::V4;
     s.io = None;
     s
 };
@@ -86,7 +86,7 @@ fn the_outermost_of_125_nested_lets_is_read_in_a_map_body() {
     let reads = vec![r#"{"var": "$x0"}"#; 16].join(", ");
     let program = nested_lets(125, &format!(r#"{{"map": [[1, 2, 3], [{reads}]]}}"#));
     let row = format!("[{}]", vec!["0"; 16].join(", "));
-    check(&program, "null", &[], &format!("[{row}, {row}, {row}]"), 10_706, &[]);
+    check(&program, "null", &[], &format!("[{row}, {row}, {row}]"), 13_826, &[]);
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn every_one_of_125_nested_lets_reads_its_own_value() {
     let reads: Vec<String> = (0..125).map(|i| format!(r#"{{"var": "$x{i}"}}"#)).collect();
     let program = nested_lets(125, &format!("[{}]", reads.join(", ")));
     let expected: Vec<String> = (0..125).map(|i| i.to_string()).collect();
-    check(&program, "null", &[], &format!("[{}]", expected.join(", ")), 17_010, &[]);
+    check(&program, "null", &[], &format!("[{}]", expected.join(", ")), 25_135, &[]);
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn lets_and_callbacks_nested_in_turn_each_read_their_own_bindings() {
     );
     let inner = "[0, 39, 39, 0, 20]";
     let nested = (0..40).fold(String::from(inner), |b, _| format!("[{b}]"));
-    check(&program, "null", &[], &nested, 6_912, &[]);
+    check(&program, "null", &[], &nested, 7_237, &[]);
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn a_let_shadows_a_callbacks_current_and_index_until_it_ends() {
         "null",
         &[],
         "[[[1, 2], 10, 0], [[1, 2], 20, 1]]",
-        1_050,
+        1_570,
         &[],
     );
 }
@@ -130,7 +130,7 @@ fn a_callback_shadows_a_lets_current_until_its_run_ends() {
         "null",
         &[],
         r#"[[1, 2], "outer"]"#,
-        469,
+        664,
         &[],
     );
 }
@@ -138,16 +138,16 @@ fn a_callback_shadows_a_lets_current_until_its_run_ends() {
 #[test]
 fn a_binding_sees_the_bindings_before_it_and_not_itself_or_those_after() {
     let program = r#"{"let": [[["a", {"var": "$b"}], ["b", {"cat": [{"var": "$a"}, "!"]}], ["c", {"var": ["$c", "no c"]}]], [{"var": "$a"}, {"var": "$b"}, {"var": "$c"}]]}"#;
-    check(program, "null", &[("b", text("host b"))], r#"["host b", "host b!", "no c"]"#, 670, &[]);
+    check(program, "null", &[("b", text("host b"))], r#"["host b", "host b!", "no c"]"#, 1_060, &[]);
     check(
         program,
         "null",
         &[("b", text("host b")), ("c", text("host c"))],
         r#"["host b", "host b!", "host c"]"#,
-        670,
+        1_060,
         &[],
     );
-    refused(program, "null", &[], &unbound("b"), 137);
+    refused(program, "null", &[], &unbound("b"), 202);
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn an_inner_let_that_rebinds_a_name_ends_and_the_outer_binding_is_back() {
         "null",
         &[],
         "[2, 1, 3, 1]",
-        503,
+        763,
         &[],
     );
 }
@@ -165,15 +165,15 @@ fn an_inner_let_that_rebinds_a_name_ends_and_the_outer_binding_is_back() {
 #[test]
 fn sibling_lets_binding_one_name_never_see_each_other() {
     let program = r#"[{"let": [[["x", 1]], {"var": "$x"}]}, {"var": ["$x", "unbound"]}, {"let": [[["x", 2]], {"var": "$x"}]}, {"var": ["$x", "unbound"]}]"#;
-    check(program, "null", &[], r#"[1, "unbound", 2, "unbound"]"#, 452, &[]);
-    check(program, "null", &[("x", text("host"))], r#"[1, "host", 2, "host"]"#, 452, &[]);
+    check(program, "null", &[], r#"[1, "unbound", 2, "unbound"]"#, 712, &[]);
+    check(program, "null", &[("x", text("host"))], r#"[1, "host", 2, "host"]"#, 712, &[]);
 }
 
 #[test]
 fn a_read_before_any_let_binds_its_name_is_the_hosts() {
     let program = r#"[{"var": ["$y", "first"]}, {"let": [[["y", 1]], {"var": "$y"}]}, {"var": ["$y", "last"]}]"#;
-    check(program, "null", &[], r#"["first", 1, "last"]"#, 316, &[]);
-    check(program, "null", &[("y", text("h"))], r#"["h", 1, "h"]"#, 316, &[]);
+    check(program, "null", &[], r#"["first", 1, "last"]"#, 511, &[]);
+    check(program, "null", &[("y", text("h"))], r#"["h", 1, "h"]"#, 511, &[]);
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn a_let_in_a_callback_body_is_bound_again_at_every_run() {
         "null",
         &[],
         "[[2, 0], [4, 1], [6, 2]]",
-        1_556,
+        2_141,
         &[],
     );
 }
@@ -195,7 +195,7 @@ fn reduce_binds_its_accumulator_through_the_callbacks_inside_it() {
         "null",
         &[],
         r#"[[[["a", 7, 0]], 7, 0]]"#,
-        898,
+        1_288,
         &[],
     );
     // a let rebinding the accumulator inside the body, and the reduce's accumulator again after it
@@ -204,25 +204,25 @@ fn reduce_binds_its_accumulator_through_the_callbacks_inside_it() {
         "null",
         &[],
         "[5, [5, 0]]",
-        616,
+        876,
         &[],
     );
 }
 
 #[test]
 fn callback_names_outside_their_callbacks_are_the_hosts() {
-    check(r#"{"map": [[1], {"var": ["$accumulator", "none"]}]}"#, "null", &[], r#"["none"]"#, 181, &[]);
-    check(r#"{"map": [[1], {"var": "$accumulator"}]}"#, "null", &[("accumulator", Value::int(5))], "[5]", 181, &[]);
+    check(r#"{"map": [[1], {"var": ["$accumulator", "none"]}]}"#, "null", &[], r#"["none"]"#, 246, &[]);
+    check(r#"{"map": [[1], {"var": "$accumulator"}]}"#, "null", &[("accumulator", Value::int(5))], "[5]", 246, &[]);
     check(
         r#"[{"var": ["$current", "none"]}, {"var": ["$index", "none"]}]"#,
         "null",
         &[],
         r#"["none", "none"]"#,
-        180,
+        310,
         &[],
     );
-    refused(r#"{"var": "$current"}"#, "null", &[], &unbound("current"), 74);
-    check(r#"{"var": "$current"}"#, "null", &[("current", Value::Null)], "null", 74, &[]);
+    refused(r#"{"var": "$current"}"#, "null", &[], &unbound("current"), 139);
+    check(r#"{"var": "$current"}"#, "null", &[("current", Value::Null)], "null", 139, &[]);
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn a_bindings_path_is_walked_from_its_value() {
         r#"{"d": {"a": [5, 6]}}"#,
         &[],
         "[6, 0]",
-        307,
+        799,
         &[],
     );
 }
@@ -240,13 +240,13 @@ fn a_bindings_path_is_walked_from_its_value() {
 #[test]
 fn a_computed_name_reads_the_innermost_binding_of_that_name() {
     let computed = r#"{"var": {"cat": ["$", "x"]}}"#;
-    check(&format!(r#"{{"let": [[["x", 1]], {{"let": [[["x", 2]], {computed}]}}]}}"#), "null", &[], "2", 319, &[]);
+    check(&format!(r#"{{"let": [[["x", 1]], {{"let": [[["x", 2]], {computed}]}}]}}"#), "null", &[], "2", 384, &[]);
     check(
         &format!(r#"{{"let": [[["x", 1]], [{{"let": [[["x", 2]], 0]}}, {computed}]]}}"#),
         "null",
         &[],
         "[0, 1]",
-        361,
+        426,
         &[],
     );
     check(
@@ -254,7 +254,7 @@ fn a_computed_name_reads_the_innermost_binding_of_that_name() {
         "null",
         &[],
         "[[5, 0], [6, 1]]",
-        1_236,
+        1_496,
         &[],
     );
     check(
@@ -262,7 +262,7 @@ fn a_computed_name_reads_the_innermost_binding_of_that_name() {
         r#"{"d": {"a": [5, 6]}}"#,
         &[],
         "6",
-        368,
+        696,
         &[],
     );
 }
@@ -270,33 +270,33 @@ fn a_computed_name_reads_the_innermost_binding_of_that_name() {
 #[test]
 fn a_computed_name_no_binding_in_scope_holds_is_the_hosts() {
     let program = r#"[{"let": [[["z", 1]], 0]}, {"var": [{"cat": ["$", "z"]}, "unbound"]}]"#;
-    check(program, "null", &[], r#"[0, "unbound"]"#, 310, &[]);
-    check(program, "null", &[("z", text("h"))], r#"[0, "h"]"#, 310, &[]);
-    refused(r#"{"var": {"cat": ["$", "nope"]}}"#, "null", &[], &unbound("nope"), 238);
+    check(program, "null", &[], r#"[0, "unbound"]"#, 375, &[]);
+    check(program, "null", &[("z", text("h"))], r#"[0, "h"]"#, 375, &[]);
+    refused(r#"{"var": {"cat": ["$", "nope"]}}"#, "null", &[], &unbound("nope"), 303);
 }
 
 #[test]
 fn a_let_that_never_runs_binds_nothing() {
     let untaken = r#"{"if": [true, [{"var": ["$x", "unbound"]}, {"var": [{"cat": ["$", "x"]}, "unbound"]}], {"let": [[["x", 1]], 0]}]}"#;
-    check(untaken, "null", &[], r#"["unbound", "unbound"]"#, 364, &[]);
-    check(untaken, "null", &[("x", text("h"))], r#"["h", "h"]"#, 364, &[]);
+    check(untaken, "null", &[], r#"["unbound", "unbound"]"#, 494, &[]);
+    check(untaken, "null", &[("x", text("h"))], r#"["h", "h"]"#, 494, &[]);
     // inside a callback, where bindings are in scope, a computed name the program numbers but never bound
     let unbound_here =
         r#"{"map": [[1], [{"var": [{"cat": ["$", "x"]}, "u"]}, {"if": [false, {"let": [[["x", 1]], 0]}, 0]}]]}"#;
-    check(unbound_here, "null", &[], r#"[["u", 0]]"#, 407, &[]);
-    check(unbound_here, "null", &[("x", text("h"))], r#"[["h", 0]]"#, 407, &[]);
+    check(unbound_here, "null", &[], r#"[["u", 0]]"#, 472, &[]);
+    check(unbound_here, "null", &[("x", text("h"))], r#"[["h", 0]]"#, 472, &[]);
 }
 
 #[test]
 fn a_computed_name_in_a_callback_reads_the_lets_around_it_and_then_the_hosts() {
     let around = r#"{"let": [[["x", 1]], {"map": [[0], {"var": {"cat": ["$", "x"]}}]}]}"#;
-    check(around, "null", &[("x", text("h"))], "[1]", 375, &[]);
+    check(around, "null", &[("x", text("h"))], "[1]", 440, &[]);
     let shadowing = r#"{"map": [[5], [{"let": [[["current", 9]], {"var": {"cat": ["$", "current"]}}]}, {"var": {"cat": ["$", "current"]}}]]}"#;
-    check(shadowing, "null", &[], "[[9, 5]]", 708, &[]);
+    check(shadowing, "null", &[], "[[9, 5]]", 838, &[]);
     let after =
         r#"{"map": [[5], [{"let": [[["y", 1]], {"var": {"cat": ["$", "y"]}}]}, {"var": [{"cat": ["$", "y"]}, "u"]}]]}"#;
-    check(after, "null", &[], r#"[[1, "u"]]"#, 624, &[]);
-    check(after, "null", &[("y", text("h"))], r#"[[1, "h"]]"#, 624, &[]);
+    check(after, "null", &[], r#"[[1, "u"]]"#, 754, &[]);
+    check(after, "null", &[("y", text("h"))], r#"[[1, "h"]]"#, 754, &[]);
 }
 
 // ---- computed array paths
@@ -316,22 +316,22 @@ fn computed_paths_walk_240_nested_arrays_and_maps() {
     let read = r#"{"var": [{"var": "p"}]}"#;
     let arrays = chain(240, false);
     let maps = chain(240, true);
-    check(read, &format!(r#"{{"c": {arrays}, "p": {}}}"#, path_down(240, "0")), &[], "1", 1_108, &[]);
-    check(read, &format!(r#"{{"c": {arrays}, "p": {}}}"#, path_down(240, r#""0""#)), &[], "1", 1_108, &[]);
-    check(read, &format!(r#"{{"c": {maps}, "p": {}}}"#, path_down(240, r#""k""#)), &[], "1", 1_108, &[]);
+    check(read, &format!(r#"{{"c": {arrays}, "p": {}}}"#, path_down(240, "0")), &[], "1", 16_940, &[]);
+    check(read, &format!(r#"{{"c": {arrays}, "p": {}}}"#, path_down(240, r#""0""#)), &[], "1", 16_940, &[]);
+    check(read, &format!(r#"{{"c": {maps}, "p": {}}}"#, path_down(240, r#""k""#)), &[], "1", 25_100, &[]);
     // one segment past the end of the chain, and one short of it
-    check(read, &format!(r#"{{"c": {arrays}, "p": {}}}"#, path_down(241, "0")), &[], "null", 1_112, &[]);
-    check(read, &format!(r#"{{"c": {maps}, "p": {}}}"#, path_down(239, r#""k""#)), &[], r#"{"k": 1}"#, 1_104, &[]);
+    check(read, &format!(r#"{{"c": {arrays}, "p": {}}}"#, path_down(241, "0")), &[], "null", 17_009, &[]);
+    check(read, &format!(r#"{{"c": {maps}, "p": {}}}"#, path_down(239, r#""k""#)), &[], r#"{"k": 1}"#, 24_997, &[]);
 }
 
 #[test]
 fn an_integer_segment_indexes_an_array_from_0_to_999999999() {
     let read = |i: &str| format!(r#"{{"var": [["a", {i}]]}}"#);
     let data = r#"{"a": [10, 11]}"#;
-    check(&read("0"), data, &[], "10", 130, &[]);
-    check(&read("1"), data, &[], "11", 130, &[]);
+    check(&read("0"), data, &[], "10", 294, &[]);
+    check(&read("1"), data, &[], "11", 294, &[]);
     for absent in ["2", "-1", "999999999", "1000000000", "9223372036854775807", "-9223372036854775808"] {
-        check(&read(absent), data, &[], "null", 130, &[]);
+        check(&read(absent), data, &[], "null", 294, &[]);
     }
 }
 
@@ -339,9 +339,9 @@ fn an_integer_segment_indexes_an_array_from_0_to_999999999() {
 fn a_text_segment_indexes_an_array_only_as_a_decimal_without_leading_zeros() {
     let read = |i: &str| format!(r#"{{"var": [["a", "{i}"]]}}"#);
     let data = r#"{"a": [10, 11]}"#;
-    check(&read("1"), data, &[], "11", 130, &[]);
+    check(&read("1"), data, &[], "11", 294, &[]);
     for absent in ["01", "00", "-0", "+1", " 1", "1.0", "", "999999999", "1000000000"] {
-        check(&read(absent), data, &[], "null", 130, &[]);
+        check(&read(absent), data, &[], "null", 294, &[]);
     }
 }
 
@@ -350,11 +350,11 @@ fn an_integer_segment_is_its_decimal_key_in_a_map_up_to_twenty_characters() {
     let data =
         r#"{"m": {"-1": "a", "0": "b", "9223372036854775807": "max", "-9223372036854775808": "min", "01": "lead"}}"#;
     let read = |i: &str| format!(r#"{{"var": [["m", {i}]]}}"#);
-    check(&read("-1"), data, &[], r#""a""#, 130, &[]);
-    check(&read("0"), data, &[], r#""b""#, 130, &[]);
-    check(&read("9223372036854775807"), data, &[], r#""max""#, 130, &[]);
-    check(&read("-9223372036854775808"), data, &[], r#""min""#, 130, &[]);
-    check(&read("1"), data, &[], "null", 130, &[]);
+    check(&read("-1"), data, &[], r#""a""#, 362, &[]);
+    check(&read("0"), data, &[], r#""b""#, 362, &[]);
+    check(&read("9223372036854775807"), data, &[], r#""max""#, 362, &[]);
+    check(&read("-9223372036854775808"), data, &[], r#""min""#, 362, &[]);
+    check(&read("1"), data, &[], "null", 362, &[]);
 }
 
 #[test]
@@ -367,29 +367,29 @@ fn an_integer_segment_wider_than_64_bits_is_refused() {
     let read = r#"{"var": [["a", {"var": "i"}]]}"#;
     let past = BigInt::from(i64::MAX) + 1;
     let below = BigInt::from(i64::MIN) - 1;
-    assert_outcome(&eval_with(read, &data(&past), &[]), &Err(SEGMENT_WIDTH), 194, &[]);
-    assert_outcome(&eval_with(read, &data(&below), &[]), &Err(SEGMENT_WIDTH), 194, &[]);
+    assert_outcome(&eval_with(read, &data(&past), &[]), &Err(SEGMENT_WIDTH), 423, &[]);
+    assert_outcome(&eval_with(read, &data(&below), &[]), &Err(SEGMENT_WIDTH), 423, &[]);
 }
 
 #[test]
 fn the_first_value_that_is_no_segment_is_refused_whatever_the_walk_met() {
     let wide = "18446744073709551616";
     // the first key is absent, so the walk has stopped before either refusal
-    refused(&format!(r#"{{"var": [["x", true, {wide}]]}}"#), "{}", &[], &segment_type(ValueKind::Bool), 155);
-    refused(&format!(r#"{{"var": [["x", {wide}, true]]}}"#), "{}", &[], &SEGMENT_WIDTH, 155);
+    refused(&format!(r#"{{"var": [["x", true, {wide}]]}}"#), "{}", &[], &segment_type(ValueKind::Bool), 350);
+    refused(&format!(r#"{{"var": [["x", {wide}, true]]}}"#), "{}", &[], &SEGMENT_WIDTH, 350);
     // the walk has reached a number
-    refused(r#"{"var": [["a", null]]}"#, r#"{"a": 5}"#, &[], &segment_type(ValueKind::Null), 130);
-    refused(r#"{"var": [[1.5]]}"#, "{}", &[], &segment_type(ValueKind::Rational), 105);
-    refused(r#"{"var": [[{"var": "m"}]]}"#, r#"{"m": {}}"#, &[], &segment_type(ValueKind::Map), 169);
-    refused(r#"{"var": [[{"var": "m"}]]}"#, r#"{"m": []}"#, &[], &segment_type(ValueKind::Array), 169);
+    refused(r#"{"var": [["a", null]]}"#, r#"{"a": 5}"#, &[], &segment_type(ValueKind::Null), 260);
+    refused(r#"{"var": [[1.5]]}"#, "{}", &[], &segment_type(ValueKind::Rational), 170);
+    refused(r#"{"var": [[{"var": "m"}]]}"#, r#"{"m": {}}"#, &[], &segment_type(ValueKind::Map), 333);
+    refused(r#"{"var": [[{"var": "m"}]]}"#, r#"{"m": []}"#, &[], &segment_type(ValueKind::Array), 333);
 }
 
 #[test]
 fn a_10000_segment_path_whose_first_key_is_absent_checks_every_segment() {
     let zeros = vec!["0"; 9999].join(", ");
     let read = r#"{"var": [{"var": "p"}]}"#;
-    check(read, &format!(r#"{{"p": ["x", {zeros}]}}"#), &[], "null", 40_144, &[]);
-    refused(read, &format!(r#"{{"p": ["x", {zeros}, false]}}"#), &[], &segment_type(ValueKind::Bool), 40_148);
+    check(read, &format!(r#"{{"p": ["x", {zeros}]}}"#), &[], "null", 690_277, &[]);
+    refused(read, &format!(r#"{{"p": ["x", {zeros}, false]}}"#), &[], &segment_type(ValueKind::Bool), 690_312);
 }
 
 #[test]
@@ -402,21 +402,21 @@ fn the_empty_computed_path_reads_the_data_or_the_innermost_element() {
 #[test]
 fn a_computed_paths_first_key_is_found_in_the_frames_as_its_decimal_form() {
     let program = r#"{"map": [{"var": "xs"}, {"var": [[5, 0]]}]}"#;
-    check(program, r#"{"xs": [{"5": [9]}]}"#, &[], "[9]", 292, &[]);
+    check(program, r#"{"xs": [{"5": [9]}]}"#, &[], "[9]", 648, &[]);
     // the data binds "5" too: the element's is read, and the path is noted
-    check(program, r#"{"xs": [{"5": [9]}], "5": [1]}"#, &[], "[9]", 292, &["5.0"]);
+    check(program, r#"{"xs": [{"5": [9]}], "5": [1]}"#, &[], "[9]", 682, &["5.0"]);
     // the data's element 0 is null: not a binding, so nothing is noted; any other value is
     let zero = r#"{"map": [{"var": "1"}, {"var": [[0, 0]]}]}"#;
-    check(zero, r#"[null, [{"0": [9]}]]"#, &[], "[9]", 292, &[]);
-    check(zero, r#"[[1], [{"0": [9]}]]"#, &[], "[9]", 292, &["0.0"]);
+    check(zero, r#"[null, [{"0": [9]}]]"#, &[], "[9]", 580, &[]);
+    check(zero, r#"[[1], [{"0": [9]}]]"#, &[], "[9]", 580, &["0.0"]);
     // an element that is not a map binds no key, even one with an element 5: the data is read
-    check(program, r#"{"xs": [[0, 0, 0, 0, 0, [7]]], "5": [1]}"#, &[], "[1]", 284, &[]);
+    check(program, r#"{"xs": [[0, 0, 0, 0, 0, [7]]], "5": [1]}"#, &[], "[1]", 646, &[]);
 }
 
 #[test]
 fn a_computed_path_bound_by_two_frames_reads_the_inner_and_is_noted_once() {
     let program = r#"{"map": [{"var": "xs"}, {"map": [{"var": "$current.ys"}, {"var": [["a", 0]]}]}]}"#;
-    check(program, r#"{"xs": [{"a": [1], "ys": [{"a": [2]}, {"b": 3}]}]}"#, &[], "[[2, 1]]", 656, &["a.0"]);
+    check(program, r#"{"xs": [{"a": [1], "ys": [{"a": [2]}, {"b": 3}]}]}"#, &[], "[[2, 1]]", 1_664, &["a.0"]);
 }
 
 #[test]
@@ -426,11 +426,11 @@ fn reduce_frames_bind_current_and_accumulator_to_computed_paths() {
         "{}",
         &[],
         "[2, [1, 0]]",
-        654,
+        1_242,
         &[],
     );
     // an integer is never `current` or `accumulator`: the data is read
-    check(r#"{"reduce": [[1], {"var": [[0]]}, null]}"#, r#"["d0"]"#, &[], r#""d0""#, 216, &[]);
+    check(r#"{"reduce": [[1], {"var": [[0]]}, null]}"#, r#"["d0"]"#, &[], r#""d0""#, 346, &[]);
 }
 
 #[test]
@@ -440,7 +440,7 @@ fn missing_reads_its_keys_as_written_paths() {
         r#"{"a": {"b": 1, "": {"b": 2}}, "c": [5]}"#,
         &[],
         r#"["c.1", "x"]"#,
-        407,
+        849 + 11 * 69, // the keys' 1 + 2 + 3 + 0 + 2 + 2 + 1 segments
         &[],
     );
     // inside a callback the element's keys are found too, and "" is never missing
@@ -449,7 +449,7 @@ fn missing_reads_its_keys_as_written_paths() {
         r#"{"xs": [{"k": 1}, {}], "z": 1}"#,
         &[],
         r#"[["y"], ["k", "y"]]"#,
-        708,
+        1_776 + 2 * 3 * 69, // two elements, each reading three keys of one segment
         &[],
     );
 }

@@ -14,7 +14,9 @@ import xyz.kd5ujc.jlvm.JlvmError._
  */
 enum Node {
   case Const(value: CanonicalValue)
-  case Read(ref: VarRef, default: Option[CanonicalValue])
+
+  /** A path the program writes, its segments counted once, at compilation: an evaluation counts none of them. */
+  case Read(path: CountedPath, default: Option[CanonicalValue])
 
   /** `var` with a computed path: text is parsed as a `var` path; an array gives the exact segments of a data path. */
   case ReadAt(path: Node, default: Option[CanonicalValue])
@@ -104,7 +106,7 @@ object Node {
         malformed(
           MalformedReason.BindingShadow(Preview.of(ref.render), n)
         )
-      case Expr.Var(ref, d) => Read(ref, d).asRight
+      case Expr.Var(ref, d) => Read(CountedPath(ref), d).asRight
       case Expr.VarAt(p, d) => node(p, lets).map(ReadAt(_, d))
       case Expr.Spread(op, a) =>
         def notArray(kind: ValueKind) = malformed[Node](MalformedReason.SpreadKind(op, kind))

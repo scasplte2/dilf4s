@@ -93,7 +93,7 @@ export const ZkJlvmStatementHex: c.Codec<ZkJlvmStatementHex> = c.record<ZkJlvmSt
 /** `zk-jlvm-vectors` (`shared/schemas/zk-jlvm-vectors.cddl`). */
 export interface ZkJlvmVectors {
   readonly spec: "docs/specs/zk-jlvm.md";
-  readonly version: 5n;
+  readonly version: 6n;
   readonly sp1: string;
   readonly circuit: string;
   readonly programVKey: ZkJlvmProgramVkey;
@@ -103,7 +103,7 @@ export interface ZkJlvmVectors {
 
 export const ZkJlvmVectors: c.Codec<ZkJlvmVectors> = c.record<ZkJlvmVectors>({
   spec: c.required("spec", c.literalText("docs/specs/zk-jlvm.md")),
-  version: c.required("version", c.literalInt(5n)),
+  version: c.required("version", c.literalInt(6n)),
   sp1: c.required("sp1", c.text),
   circuit: c.required("circuit", c.text),
   programVKey: c.required("programVKey", c.defer(() => ZkJlvmProgramVkey)),

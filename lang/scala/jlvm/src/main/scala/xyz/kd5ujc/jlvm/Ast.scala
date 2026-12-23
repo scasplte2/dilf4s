@@ -67,6 +67,22 @@ enum VarRef {
   }
 }
 
+/**
+ * A path and what its segments count ([[Values.segmentCount]]), counted once from the path itself: `all` of them, a
+ * binding's name as one, and the `first` of a plain path, which the frames compare (0 when it searches none: a binding,
+ * or the empty path).
+ */
+final case class CountedPath(ref: VarRef) {
+  val all: Long = ref match {
+    case VarRef.Data(p)     => Values.pathCount(p)
+    case VarRef.Bound(n, p) => Values.segmentCount(n) + Values.pathCount(p)
+  }
+  val first: Long = ref match {
+    case VarRef.Data(p)     => p.headOption.fold(0L)(Values.segmentCount)
+    case VarRef.Bound(_, _) => 0L
+  }
+}
+
 object VarRef {
 
   /** The `.`-separated segments of `s`, empty ones included: one pass, without a regular expression. */

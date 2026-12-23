@@ -132,6 +132,26 @@ object GasVectorCases extends IOApp {
       Row(s"${GasCase.Boundary.prefix}a 100-character text, its result charged last", "\"" + "a" * 100 + "\"", "null")
     ).flatMap(pair(jlvm, _, "at its cost", "one short")) ++ refusedAtTheMachine(jlvm)
 
+  /**
+   * Runs whose last charge before the result's is a path's last map search (jlvm.md §7, "Map searches"), each at one gas
+   * short of it: `missing`'s last key, the data's search for a key the element binds, and the map a computed path ends
+   * in. The result's charge is taken off the row's cost by its rates: [[IoCharges.result]] of its nodes and bytes.
+   */
+  private def lastSearches(jlvm: Jlvm): List[Row] = {
+    val data = """{"a":{"b":1},"k":0,"xs":[{"k":1}]}"""
+    List(
+      // [] and [1]: 1 node and 1 byte, 2 nodes and 2 bytes
+      ("missing is OutOfGas at its last key's last search", """{"missing":["k","a.b"]}""", 1L, 1L),
+      ("missing_some is OutOfGas at its last key's last search", """{"missing_some":[1,["k","a.b"]]}""", 1L, 1L),
+      ("a key the element binds is OutOfGas at the data's search for it", """{"map":[{"var":"xs"},{"var":"k"}]}""", 2L, 2L),
+      ("a computed path is OutOfGas at its last map", """{"var":[["a","b"]]}""", 1L, 1L)
+    ).map {
+      case (name, program, nodes, bytes) =>
+        val row = Row(s"dilf4s path search: one gas short, $name", program, data)
+        row.copy(gasLimit = Some(cost(jlvm, row) - IoCharges.V4.result(nodes, bytes).value - 1L))
+    }
+  }
+
   private val prefix = "dilf4s input charges: "
 
   private def encoded(surface: String): ByteVector = Cbor.encode(JsonSurface.parse(surface).fixtureAt(surface)).fixtureAt(surface)
@@ -297,7 +317,7 @@ object GasVectorCases extends IOApp {
       .spaces2 + "\n"
 
   /** The file's exact bytes, as this generator writes them. */
-  def rendered(jlvm: Jlvm): String = render(checked(jlvm, metakitRows ++ boundaries(jlvm) ++ inputCharges(jlvm)))
+  def rendered(jlvm: Jlvm): String = render(checked(jlvm, metakitRows ++ boundaries(jlvm) ++ inputCharges(jlvm) ++ lastSearches(jlvm)))
 
   def run(args: List[String]): IO[ExitCode] =
     Jlvm

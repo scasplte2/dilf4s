@@ -24,7 +24,7 @@ import scodec.bits.ByteVector
 import weaver.{Expectations, IOSuite}
 
 /**
- * shared/vectors/zk_jlvm_v5.json (docs/specs/zk-jlvm.md) against the reference: each call's statement, computed from
+ * shared/vectors/zk_jlvm_v6.json (docs/specs/zk-jlvm.md) against the reference: each call's statement, computed from
  * its texts by [[ProvedCall.statement]], is the file's, and its public values are that statement's canonical CBOR
  * (through the generated codec); [[ProvedCall.checkStatement]] accepts each call's public values and refuses each field
  * changed, naming it, in its order. Each pinned SP1 Groth16 proof verifies through the JLVM's own `groth16_verify` under
@@ -89,7 +89,7 @@ object ZkJlvmVectorsSuite extends IOSuite {
 
   type Res = (Jlvm, File)
 
-  private val path = Paths.get("shared", "vectors", "zk_jlvm_v5.json")
+  private val path = Paths.get("shared", "vectors", "zk_jlvm_v6.json")
 
   def sharedResource: Resource[IO, Res] =
     Resource.eval(
@@ -146,7 +146,7 @@ object ZkJlvmVectorsSuite extends IOSuite {
   /** The refused calls, by name, and each one's whole refusal; every other call has a result. */
   private val refusals: Map[String, JlvmError] = Map(
     "contract multisig_wallet: an unrecoverable signature is an error" -> JlvmError.Crypto(Op.Ecrecover, CryptoReason.NoRecoveredKey),
-    "contract erc721: mint with too little gas"                        -> JlvmError.OutOfGas(455607L, 455573L),
+    "contract erc721: mint with too little gas"                        -> JlvmError.OutOfGas(456065L, 455961L),
     "metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)" ->
     JlvmError.Type(Op.HexToInt, TypeReason.Expected(Vector(ValueKind.Bytes, ValueKind.Text), ValueKind.Int)),
     "metakit JsonLogicSpec: division by zero should throw error for integer division" ->

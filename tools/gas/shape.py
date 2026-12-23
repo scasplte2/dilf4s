@@ -484,7 +484,12 @@ SUITES = {
             *(f'var: {PATH_READS} computed {PATH_DEPTH + 2}-segment paths into {chains} chains of {PATH_DEPTH} nested {what}'
               for chains, what in ((8, 'arrays'), (PATH_READS, 'arrays'), (PATH_READS, 'one-key maps'))),
             *(f'var: a static {levels + 1}-segment path down {levels} nested maps of {keys} keys, by the last key of each, '
-              f'{PATH_READS} times' for levels, keys in SEARCHED_PATHS))))),
+              f'{PATH_READS} times' for levels, keys in SEARCHED_PATHS),
+            # `missing` keys, whose segments share `var`'s rate, each beside `var` of the same text
+            *(f'{op}: a {PATH_DEPTH + 1}-segment text {what} down a chain of {PATH_DEPTH} nested {chain}, {PATH_READS} times'
+              for chain in ('arrays', 'one-key maps') for op, what in (('missing', 'key'), ('var', 'path'))),
+            *(f'{op}: {PATH_READS} {PATH_DEPTH + 2}-segment text {what} into {PATH_READS} chains of {PATH_DEPTH} nested {chain}'
+              for chain in ('arrays', 'one-key maps') for op, what in (('missing', 'keys'), ('var', 'paths'))))))),
     # 65,536 lookups of varying keys by `get`, `has` and `var` of the computed path [m, key], and of one key repeated
     Suite.LOOKUPS: ok(Case(f'{op}: 65,536 {what} in {n} keys, 1-character prefix', op, Work.EVALUATE)
                       for n in LOOKUP_MAPS for op, what in (
@@ -526,8 +531,9 @@ class Unmeasurable(enum.Enum):
     decide each round (`ratios.py`). Each excluded case is excluded on both backends, so both harnesses time the same
     cases, even where only one cannot price it (the one-key `get`, on Rust)."""
     # its baseline's work is many times its own (a baseline that divides two 2000-bit parts around a rounding of a few
-    # microseconds: 8 to 78 times the net), so a round's baselines never agree within 5% of the net, and no round is
-    # accepted; one accepted by chance prices noise
+    # microseconds: 8 to 78 times the net; one that builds, measures and compiles a program of 32,768 integers around
+    # the walk of as many literals 0.5: 10 times the net or more), so a round's baselines almost never agree within 5%
+    # of the net; a round accepted by chance prices noise
     DOMINANT_BASELINE = 'dominant-baseline'
     # its baseline costs at least what its program does, so its net is at or below zero: no round is accepted, and one
     # whose baselines happened to tie would refuse the whole process (`NonpositiveCost`)
@@ -535,10 +541,13 @@ class Unmeasurable(enum.Enum):
 
 
 # the cases of a suite no job times, on either backend, by suite, each with why: the four balanced 2000-bit roundings
-# (whose baseline divides the same rational), the single `let` (whose baseline reads more than its program) and the
-# 65,536 lookups of one key (whose baseline, building `[m, key]`, costs Rust more than the hot lookup; it answers no
-# question the varying keys do not). Exactly these (`selftest`)
+# (whose baseline divides the same rational), the program of literals 0.5 held as a value (whose baseline is as long a
+# program of integers: no round of 16 JVM processes was accepted, and `65,536 rationals 1/3` prices the same rate), the
+# single `let` (whose baseline reads more than its program) and the 65,536 lookups of one key (whose baseline, building
+# `[m, key]`, costs Rust more than the hot lookup; it answers no question the varying keys do not). Exactly these
+# (`selftest`)
 EXCLUDED = {
+    Suite.IO_VALUE: {'value program: 32,768 literals 0.5': Unmeasurable.DOMINANT_BASELINE},
     Suite.ROUNDING: {f'{o}: a 2000-bit rational': Unmeasurable.DOMINANT_BASELINE for o in ROUNDINGS},
     Suite.BINDINGS: {'let: one binding': Unmeasurable.NONPOSITIVE_NET},
     Suite.LOOKUPS: {f'get: 65,536 lookups of one key in {LOOKUP_MAPS[-1]} keys, 1-character prefix':
@@ -1018,7 +1027,7 @@ def selftest():
     assert groups[-1] == (Rest.REST, export[:2] + unnamed) == (Rest.REST, lines(export, Remainder()))
     assert groups[:-1] == [(s, lines(export, Named(s))) for s in Suite]
     excluded = {line(e.case) for s in Suite for e, _ in Named(s).excluded()}
-    assert len(excluded) == 6 and {x for _, ls in groups for x in ls[2:]} == set(export[2:]) - excluded
+    assert len(excluded) == 7 and {x for _, ls in groups for x in ls[2:]} == set(export[2:]) - excluded
     assert all(ls[:2] == export[:2] for _, ls in groups)
     assert dict(groups)[Suite.ROUNDING] == export[:2] + [line(e.case) for e in SUITES[Suite.ROUNDING][4:]]
     # a filter keeps the cases whose names contain one of its parts, metacharacters literal, in each group holding one
@@ -1070,13 +1079,14 @@ def selftest():
     assert [e.case.name for e in REST if '1048576 keys' in e.case.name and e.case.group in ('var', 'missing',
                                                                                             'missing_some')] == [
         'var: a static key, 1048576 keys, 1-character prefix', 'missing: one key, 1048576 keys, 1-character prefix']
-    # the exclusions: exactly these six, by suite, each a case of its suite, none of REST's
+    # the exclusions: exactly these seven, by suite, each a case of its suite, none of REST's
     one_key = 'get: 65,536 lookups of one key in 1048576 keys, 1-character prefix'
     assert {s.value: {n: r.value for n, r in out.items()} for s, out in EXCLUDED.items()} == {
+        'io-value': {'value program: 32,768 literals 0.5': 'dominant-baseline'},
         'rounding': {f'{o}: a 2000-bit rational': 'dominant-baseline' for o in ('floor', 'ceil', 'round', 'round_half_up')},
         'bindings': {'let: one binding': 'nonpositive-net'},
         'lookups': {one_key: 'nonpositive-net'}}
-    assert sum(len(out) for out in EXCLUDED.values()) == 6
+    assert sum(len(out) for out in EXCLUDED.values()) == 7
     assert all(n in {e.case.name for e in SUITES[s]} for s, out in EXCLUDED.items() for n in out)
     assert [u.value for u in Unmeasurable] == ['dominant-baseline', 'nonpositive-net']
     # a job times its suite but the exclusions, in the suite's order, and accounts for each of them
@@ -1088,6 +1098,9 @@ def selftest():
         (f'{o}: a 2000-bit rational', Unmeasurable.DOMINANT_BASELINE) for o in ('floor', 'ceil', 'round', 'round_half_up')]
     assert outcomes(Named(Suite.ROUNDING)) == [Outcome.OK] * 26
     assert lines(export, Named(Suite.ROUNDING)) == export[:2] + [line(e.case) for e in SUITES[Suite.ROUNDING][4:]]
+    assert Named(Suite.IO_VALUE).cases() == [f'value program: {p}' for p in PROGRAMS]
+    assert [(e.case.name, why) for e, why in Named(Suite.IO_VALUE).excluded()] == [
+        ('value program: 32,768 literals 0.5', Unmeasurable.DOMINANT_BASELINE)]
     assert Named(Suite.BINDINGS).cases() == [
         'node: 1000 var reads in an array, against 10', nested_lets(1), nested_lets(DEEPEST_LETS)]
     assert [(e.case.name, why) for e, why in Named(Suite.BINDINGS).excluded()] == [
@@ -1100,12 +1113,12 @@ def selftest():
     assert lines(export, Named(Suite.LOOKUPS)) == export[:2] + [line(e.case) for e in SUITES[Suite.LOOKUPS][:-1]]
     assert Named(Suite.PATHS).cases() == [e.case.name for e in SUITES[Suite.PATHS]] and Named(Suite.PATHS).excluded() == []
     assert Remainder().excluded() == [] and parse('dedup:int:5:permuted:unique').excluded() == []
-    # every suite's cases: its timed ones and its excluded ones, exactly once each, and only these three suites exclude
+    # every suite's cases: its timed ones and its excluded ones, exactly once each, and only these four suites exclude
     for s in Suite:
         shape = Named(s)
         assert sorted(shape.cases() + [e.case.name for e, _ in shape.excluded()]) == \
             sorted(e.case.name for e in SUITES[s]), s
-    assert [s for s in Suite if Named(s).excluded()] == [Suite.LOOKUPS, Suite.ROUNDING, Suite.BINDINGS]
+    assert [s for s in Suite if Named(s).excluded()] == [Suite.IO_VALUE, Suite.LOOKUPS, Suite.ROUNDING, Suite.BINDINGS]
     assert [s for s in Suite for e in SUITES[s] if e.case.name == 'in: array membership, 8000'] == [Suite.MEMBERSHIP]
     assert [s for s in Suite for e in SUITES[s] if e.case.name == '==: data binary trees of depth 17, unshared'] == [
         Suite.EQUALITY, Suite.WALK_ORDER]
@@ -1237,7 +1250,15 @@ def selftest():
                 'var: 1024 computed 242-segment paths into 1024 chains of 240 nested arrays',
                 'var: 1024 computed 242-segment paths into 1024 chains of 240 nested one-key maps',
                 'var: a static 65-segment path down 64 nested maps of 1024 keys, by the last key of each, 1024 times',
-                'var: a static 17-segment path down 16 nested maps of 16384 keys, by the last key of each, 1024 times'))],
+                'var: a static 17-segment path down 16 nested maps of 16384 keys, by the last key of each, 1024 times',
+                'missing: a 241-segment text key down a chain of 240 nested arrays, 1024 times',
+                'var: a 241-segment text path down a chain of 240 nested arrays, 1024 times',
+                'missing: a 241-segment text key down a chain of 240 nested one-key maps, 1024 times',
+                'var: a 241-segment text path down a chain of 240 nested one-key maps, 1024 times',
+                'missing: 1024 242-segment text keys into 1024 chains of 240 nested arrays',
+                'var: 1024 242-segment text paths into 1024 chains of 240 nested arrays',
+                'missing: 1024 242-segment text keys into 1024 chains of 240 nested one-key maps',
+                'var: 1024 242-segment text paths into 1024 chains of 240 nested one-key maps'))],
         Suite.LOOKUPS: [
             ('get: 65,536 lookups of varying keys in 65536 keys, 1-character prefix', 'get'),
             ('has: 65,536 lookups of varying keys in 65536 keys, 1-character prefix', 'has'),
@@ -1351,7 +1372,7 @@ def selftest():
     else:
         raise AssertionError('expected MismatchedCase')
     assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 10, 27, 30, 24,
-                                               8, 14, 7, 12, 28, 9, 6, 4], [
+                                               8, 22, 7, 12, 28, 9, 6, 4], [
         len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)
     # the cases whose answer is false by design, each an evaluation (other work prints ok once it completes)

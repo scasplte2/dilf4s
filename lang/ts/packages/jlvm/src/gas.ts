@@ -124,7 +124,63 @@ export const levels = (entries: number): number => depth(entries) + 1;
 /** A {@link Search}'s charge on a map and a key: 0 unless they are a map and text. */
 function searchCharge(s: Search, map: Value, key: Value): number {
   if (map.kind !== "map" || key.kind !== "text") return 0;
-  return times(plus(times(s.perBlock, Math.floor(key.value.length / SEARCH_BLOCK)), s.perLevel), levels(map.size));
+  return search(s, key.value, map.size);
+}
+
+/** A {@link Search}'s charge for `key` in a map of `entries` entries. */
+const search = (s: Search, key: string, entries: number): number =>
+  times(plus(times(s.perBlock, Math.floor(key.length / SEARCH_BLOCK)), s.perLevel), levels(entries));
+
+/**
+ * The outcome of work metered as it goes that the gas left could not pay for: it stopped before what it could not pay
+ * for, and has no value. What it needed so far is {@link Searches.spent}, more than the gas left.
+ */
+export const UNPAID: unique symbol = Symbol("unpaid");
+export type Unpaid = typeof UNPAID;
+
+/**
+ * What a path's reads pay for the maps they search, as `get` pays for one, out of the gas left: each before it is
+ * searched. A `var` path's segments and access are paid for apart (`GasSchedule.stepped`); a `missing` key's segments are
+ * paid for here, key by key ({@link Searches.paySegments}).
+ */
+export class Searches {
+  readonly #rates: Search | undefined;
+  readonly #left: number;
+  #spent = 0;
+
+  constructor(s: GasSchedule, left: number) {
+    this.#rates = s.costs.get.search;
+    this.#left = left;
+  }
+
+  /** What the searches cost, up to and with the first that could not be paid for: above the gas left, if one could not. */
+  get spent(): number {
+    return this.#spent;
+  }
+
+  /** Whether a search could not be paid for. */
+  get exhausted(): boolean {
+    return this.#spent > this.#left;
+  }
+
+  /**
+   * Pays for a `missing` key's segments, `count` of them at `perSegment`, before the key is looked up. False once the gas
+   * left cannot pay, and then the key must not be; the spending stops there.
+   */
+  paySegments(perSegment: number, count: number): boolean {
+    if (!this.exhausted) this.#spent = plus(this.#spent, times(perSegment, count));
+    return !this.exhausted;
+  }
+
+  /**
+   * Pays for looking `key` up in `v`: a map's search, and nothing for anything else, read in constant time. False once
+   * the gas left cannot pay, and then `v` must not be searched; the spending stops there.
+   */
+  pay(v: Value, key: string): boolean {
+    if (this.exhausted) return false;
+    if (this.#rates !== undefined && v.kind === "map") this.#spent = plus(this.#spent, search(this.#rates, key, v.size));
+    return !this.exhausted;
+  }
 }
 
 const c = (base: number, perUnit: number, unit: SizeUnit): OpCost => ({ base, perUnit, unit, extra: [] });
@@ -134,10 +190,10 @@ const searching = (cost: OpCost, perLevel: number, perBlock: number): OpCost => 
 const mergingMaps = (cost: OpCost, perLevel: number, perBlock: number): OpCost => ({ ...cost, merging: { perLevel, perBlock } });
 
 /**
- * Schedule version 3, operation by operation (`Gas.scala` `GasSchedule.V3`, jlvm.md section 7's table). Keyed by
+ * Schedule version 4, operation by operation (`Gas.scala` `GasSchedule.V4`, jlvm.md section 7's table). Keyed by
  * every generated operation, so an operation without a cost does not compile.
  */
-const V3: Readonly<Record<JlvmOp, OpCost>> = {
+const V4: Readonly<Record<JlvmOp, OpCost>> = {
   if: c(20, 0, "None"),
   and: c(15, 0, "None"),
   or: c(15, 0, "None"),
@@ -147,10 +203,10 @@ const V3: Readonly<Record<JlvmOp, OpCost>> = {
   let: c(30, 0, "None"),
   // a structural walk: per node at its slowest memory layout, a tree whose nodes lie scattered, and per unit of weight
   // for the payload it compares (jlvm.md §7, "Walks")
-  "==": and(c(50, 11, "Nodes"), 1, "Weight"),
-  "!=": and(c(50, 11, "Nodes"), 1, "Weight"),
-  "===": and(c(50, 11, "Nodes"), 1, "Weight"),
-  "!==": and(c(50, 11, "Nodes"), 1, "Weight"),
+  "==": and(c(50, 14, "Nodes"), 1, "Weight"),
+  "!=": and(c(50, 14, "Nodes"), 1, "Weight"),
+  "===": and(c(50, 14, "Nodes"), 1, "Weight"),
+  "!==": and(c(50, 14, "Nodes"), 1, "Weight"),
   "<": and(c(65, 1, "Weight"), 14, "RationalWeight"),
   "<=": and(c(65, 1, "Weight"), 14, "RationalWeight"),
   ">": and(c(65, 1, "Weight"), 14, "RationalWeight"),
@@ -164,10 +220,10 @@ const V3: Readonly<Record<JlvmOp, OpCost>> = {
   min: and(and(c(30, 1, "Weight"), 14, "RationalWeight"), 40, "Elements"),
   max: and(and(c(30, 1, "Weight"), 14, "RationalWeight"), 40, "Elements"),
   abs: and(c(60, 0, "None"), 2, "RationalLimbs2"),
-  round: c(60, 8, "Weight"),
-  round_half_up: c(140, 8, "Weight"),
-  floor: c(60, 8, "Weight"),
-  ceil: c(60, 8, "Weight"),
+  round: c(60, 19, "Weight"),
+  round_half_up: c(140, 19, "Weight"),
+  floor: c(60, 19, "Weight"),
+  ceil: c(60, 19, "Weight"),
   // priced at its worst case, a 4096-bit rational result
   pow: c(20000, 0, "None"),
   map: c(40, 18, "Elements"),
@@ -180,7 +236,7 @@ const V3: Readonly<Record<JlvmOp, OpCost>> = {
   count: c(45, 2, "Elements"),
   merge: mergingMaps(c(210, 8, "Weight"), 12, 2),
   // the needle walked against each element: per node at the slowest layout, and per unit of weight (jlvm.md §7, "Walks")
-  in: and(and(c(70, 17, "Nodes"), 1, "Weight"), 1, "Elements"),
+  in: and(and(c(70, 22, "Nodes"), 1, "Weight"), 1, "Elements"),
   // a typed equality key per element, built and indexed: per element, per node at the slowest layout, and per unit of
   // weight (which bounds the keys' bytes); both arrays for intersect. The rate covers MAX_DEDUP_ELEMENTS, the most an
   // array may hold (jlvm.md §7, "Walks")
@@ -202,8 +258,8 @@ const V3: Readonly<Record<JlvmOp, OpCost>> = {
   keys: c(130, 5, "Weight"),
   values: c(80, 7, "Weight"),
   entries: c(160, 11, "Weight"),
-  get: searching(c(40, 0, "None"), 3, 1),
-  has: searching(c(40, 0, "None"), 3, 1),
+  get: searching(c(40, 0, "None"), 17, 1),
+  has: searching(c(40, 0, "None"), 17, 1),
   set: searching(c(60, 0, "None"), 18, 2),
   unset: searching(c(60, 0, "None"), 18, 2),
   exists: c(60, 1, "Elements"),
@@ -298,28 +354,28 @@ export interface IoCharges {
   readonly resultByte: number;
 }
 
-/** Schedule v3's (`IoCharges.V3`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, `inputRationalLimbs2` in those of 2026-12-10, rounded up (the JVM is the higher backend for each); the result's 27 a byte of 2026-12-05 split into `resultNode` and `resultByte`, so a result of one byte per node pays as before (jlvm.md section 7, "Inputs and results"). */
-export const IO_CHARGES_V3: IoCharges = Object.freeze({ programByte: 208, dataByte: 49, inputRationalLimbs2: 5, literalExponent: 6, resultNode: 25, resultByte: 2 });
+/** Schedule v4's (`IoCharges.V4`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, `inputRationalLimbs2` in those of 2026-12-10, rounded up (the JVM is the higher backend for each); the result's 27 a byte of 2026-12-05 split into `resultNode` and `resultByte`, so a result of one byte per node pays as before (jlvm.md section 7, "Inputs and results"). */
+export const IO_CHARGES_V4: IoCharges = Object.freeze({ programByte: 208, dataByte: 53, inputRationalLimbs2: 5, literalExponent: 6, resultNode: 25, resultByte: 2 });
 
 /**
- * Version 3 (`GasSchedule.V3`): the operations' costs, and the charges for what an evaluation reads and returns.
+ * Version 4 (`GasSchedule.V4`): the operations' costs, and the charges for what an evaluation reads and returns.
  * Frozen throughout, its costs, rates, searches and merges included. `evaluate` takes only a published schedule, by
  * identity, so a schedule a caller builds, or copies, is refused.
  */
-export const SCHEDULE_V3: GasSchedule = frozen({
-  version: 3,
-  costs: V3,
+export const SCHEDULE_V4: GasSchedule = frozen({
+  version: 4,
+  costs: V4,
   literal: 10,
   element: 11,
   varAccess: 70,
-  perPathSegment: 4,
+  perPathSegment: 69,
   callbackRun: 18,
   rendering: 2,
-  io: IO_CHARGES_V3,
+  io: IO_CHARGES_V4,
 });
 
 /** The latest schedule. */
-export const LATEST_SCHEDULE: GasSchedule = SCHEDULE_V3;
+export const LATEST_SCHEDULE: GasSchedule = SCHEDULE_V4;
 
 /** The rate of argument `position`. */
 function rate(cost: OpCost, position: number): Rate {

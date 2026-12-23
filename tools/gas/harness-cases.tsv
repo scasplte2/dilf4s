@@ -21,8 +21,8 @@ ok	17	io	programByte	17	{"if":[false,[1,2],1]}	{"if":[false,1,1]}	null	value-pro
 ok	17	io	resultByte	17	[{"var":"a0"},{"var":"a0"}]	null	{"a0":3}	encode-result
 error:Arithmetic	354	e	/	0	{"/":[1,0]}	1	null	evaluate
 # equal nested values compared by !=, and a needle against near-copies differing in their last leaf: false
-false	170	n	!=	32	{"!=":[{"var":"a0"},{"var":"a1"}]}	[{"var":"a0"},{"var":"a1"}]	{"a0":[[1],[1]],"a1":[[1],[1]]}	evaluate
-false	308	n	in	32	{"in":[{"var":"a0"},{"var":"a1"}]}	[{"var":"a0"},{"var":"a1"}]	{"a0":[1,[1]],"a1":[[1,[2]],[1,[3]]]}	evaluate
+false	200	n	!=	32	{"!=":[{"var":"a0"},{"var":"a1"}]}	[{"var":"a0"},{"var":"a1"}]	{"a0":[[1],[1]],"a1":[[1],[1]]}	evaluate
+false	373	n	in	32	{"in":[{"var":"a0"},{"var":"a1"}]}	[{"var":"a0"},{"var":"a1"}]	{"a0":[1,[1]],"a1":[[1,[2]],[1,[3]]]}	evaluate
 ok	3759	u	unique	0	{"unique":[{"var":"a0"}]}	{"var":"a0"}	dedup:int:5:ascending	evaluate
 refused:read:0:{"kind":"Malformed","reason":{"cause":{"kind":"TrailingBytes","offset":1},"kind":"Data"}}	17	io	dataByte	17	80	0000	null	decode-data
 refused:read:0:{"kind":"Malformed","reason":{"cause":{"kind":"JsonSyntax","offset":1,"reason":"expectedMemberName"},"kind":"Canonical"}}	17	io	programByte	17	{	1	null	parse-program

@@ -19,10 +19,10 @@ use dilf4s_jlvm::{
     parse_value,
 };
 
-/// Schedule v3's operation costs without its input and result charges: these tests pin what the operations charge,
+/// Schedule v4's operation costs without its input and result charges: these tests pin what the operations charge,
 /// which the inputs' and the result's charges (`io_charges.rs` and the vectors) only add to.
 const S: GasSchedule = {
-    let mut s = GasSchedule::V3;
+    let mut s = GasSchedule::V4;
     s.io = None;
     s
 };
@@ -97,8 +97,7 @@ fn join_charges_its_output_before_building_it() {
 #[test]
 fn cat_of_byte_strings_checks_their_summed_length_before_copying() {
     // n bytes weigh n + 1: arguments of MAX_WEIGHT - 1 bytes in all make the heaviest result, and one byte more is
-    // refused at the weight bound. The gas is the size charge, paid before `cat` runs: these are the amounts from
-    // before the summed length was checked first. Far past the bound, one shared 8 MiB string 2^20 times would copy
+    // refused at the weight bound. The gas is the read and the size charge, paid before `cat` runs. Far past the bound, one shared 8 MiB string 2^20 times would copy
     // 8 TiB had the copy come before the check, which no allocation can hold; the refusal is the same
     let half = usize::try_from(MAX_WEIGHT / 2).unwrap();
     let p = r#"{"cat": {"var": "xs"}}"#;
@@ -109,13 +108,13 @@ fn cat_of_byte_strings_checks_their_summed_length_before_copying() {
     let mut joined = vec![1u8; half];
     joined.resize(2 * half - 1, 2);
     assert_eq!(fits.result, Ok(Value::bytes(joined)), "MAX_WEIGHT - 1 bytes fit");
-    assert_eq!(gas(&fits), 16_777_414, "gas at the bound");
+    assert_eq!(gas(&fits), 16_777_513, "gas at the bound");
     let past = run(vec![ones.clone(), Value::bytes(vec![2u8; half])]);
     assert_eq!(past.result, over, "MAX_WEIGHT bytes weigh one past the bound");
-    assert_eq!(gas(&past), 16_777_415, "gas one byte past the bound");
+    assert_eq!(gas(&past), 16_777_514, "gas one byte past the bound");
     let far = run(vec![ones; 1 << 20]);
     assert_eq!(far.result, over, "2^20 shared strings of MAX_WEIGHT / 2 bytes");
-    assert_eq!(gas(&far), 8_796_124_479_627, "gas far past the bound");
+    assert_eq!(gas(&far), 8_796_124_479_726, "gas far past the bound");
 }
 
 #[test]
@@ -181,9 +180,8 @@ fn min_and_max_pay_one_per_unit_of_the_accumulators_weight_for_each_comparison_a
     assert_eq!(run("max", 1) - run("max", 0), S.literal.value() + S.sized(Op::Max, [&int(1)]).value());
 }
 
-/// Schedule v3's walks (jlvm.md section 7, "Walks"): each argument pays per node at the slowest layout and per unit of
-/// weight for its payload, so a value without payload pays the sum of the two per node, schedule v2's rate per unit of
-/// weight, and a text's bytes pay the weight rate alone. `merkle_verify` charges its claim (argument 1) so, and its head
+/// Schedule v4's walks (jlvm.md section 7, "Walks"): each argument pays per node at the slowest layout and per unit of
+/// weight for its payload, so a value without payload pays the sum of the two per node, and a text's bytes pay the weight rate alone. `merkle_verify` charges its claim (argument 1) so, and its head
 /// and proof at the sum per unit of weight.
 #[test]
 fn walks_pay_per_node_and_per_unit_of_weight() {
@@ -199,12 +197,12 @@ fn walks_pay_per_node_and_per_unit_of_weight() {
     assert_eq!(record.nodes(), 5);
     let walk = |v: &Value, per_node: u64, per_weight: u64| per_node * v.nodes() + per_weight * v.weight();
     for op in [Op::Eq, Op::Ne, Op::StrictEq, Op::StrictNe] {
-        assert_eq!(S.sized(op, [&long, &long]).value(), 2 * (11 + 64_001), "{op:?}: a text's bytes pay 1 each");
-        assert_eq!(S.sized(op, [&tree, &tree]).value(), 2 * 12 * 5, "{op:?}: without payload, 12 a node");
-        assert_eq!(S.sized(op, [&record, &tree]).value(), walk(&record, 11, 1) + walk(&tree, 11, 1), "{op:?}");
+        assert_eq!(S.sized(op, [&long, &long]).value(), 2 * (14 + 64_001), "{op:?}: a text's bytes pay 1 each");
+        assert_eq!(S.sized(op, [&tree, &tree]).value(), 2 * 15 * 5, "{op:?}: without payload, 15 a node");
+        assert_eq!(S.sized(op, [&record, &tree]).value(), walk(&record, 14, 1) + walk(&tree, 14, 1), "{op:?}");
     }
-    assert_eq!(S.sized(Op::In, [&short, &texts]).value(), (17 + 2 + 1) + (17 * 17 + 33 + 16), "in");
-    assert_eq!(S.sized(Op::In, [&long, &long]).value(), 2 * (17 + 64_001 + 1), "in, text in text");
+    assert_eq!(S.sized(Op::In, [&short, &texts]).value(), (22 + 2 + 1) + (22 * 17 + 33 + 16), "in");
+    assert_eq!(S.sized(Op::In, [&long, &long]).value(), 2 * (22 + 64_001 + 1), "in, text in text");
     assert_eq!(S.sized(Op::Unique, [&texts]).value(), 711 * 16 + 20 * 17 + 4 * 33, "unique");
     assert_eq!(
         S.sized(Op::Intersect, [&texts, &tree]).value(),
@@ -575,10 +573,13 @@ fn charges_are_computed_in_constant_time_per_argument_and_only_as_far_as_payable
     let start = std::time::Instant::now();
     let path = eval_limit(r#"{"var": {"var": "p"}}"#, &data, 20);
     assert!(matches!(path.result, Err(JlvmError::OutOfGas { .. })), "{:?}", path.result);
-    // 100 of them at the default limit: each segment is a 1 MiB key, priced by its blocks
+    // 100 of them at a limit of 2^28: each segment is a 1 MiB key, priced by its blocks
     let few = obj(vec![("p", arr(vec![t(&"k".repeat(1 << 20)); 100]))]);
-    let paid = eval(r#"{"var": {"var": "p"}}"#, &few);
+    let paid = eval_limit(r#"{"var": {"var": "p"}}"#, &few, 1 << 28);
     assert_eq!(paid.result, Ok(Value::Null));
+    // the segments, 2^15 + 1 each, and the two reads' searches of the data, the second for a key of 2^13 blocks
+    let reads = 2 * 70 + 69 + 17 * 2 + (17 + (1 << 13)) * 2;
+    assert_eq!(gas(&paid), reads + 100 * 69 * ((1 << 15) + 1), "the long segments' gas");
     // get, has, set and unset price a long key from its cached length too
     for p in [
         r#"{"get": [{"var": "m"}, {"var": "k"}]}"#,
@@ -914,4 +915,160 @@ fn the_backend_checks_the_index_before_any_element() {
         cause(native.pmt_verify(&zero, &zero, &BigInt::from(3), &[&not_below_r, &zero], 2)),
         Some(CryptoCause::Poseidon { error: PoseidonError::NonCanonical { negative: false, bits: 254 } })
     );
+}
+
+// ---- the maps a path is looked up in
+
+/// `json` over `data` costs exactly `cost`, and one gas less is refused by its last charge, the whole limit used.
+#[track_caller]
+fn costs(json: &str, data: &Value, cost: u64) {
+    let less = cost.saturating_sub(1);
+    let paid = eval_limit(json, data, cost);
+    assert!(paid.result.is_ok(), "{json}: {:?}", paid.result);
+    assert_eq!(gas(&paid), cost, "{json}: its cost");
+    let short = eval_limit(json, data, less);
+    assert_eq!(short.result, Err(JlvmError::OutOfGas { required: cost, available: less }), "{json}: one gas short");
+    assert_eq!(gas(&short), less, "{json}: the whole limit used");
+}
+
+/// A map of `n` entries, `more` among them.
+fn filled(n: usize, more: Vec<(&str, Value)>) -> Value {
+    let names: Vec<String> = (more.len()..n).map(|i| format!("filler{i}")).collect();
+    obj(names.iter().map(|k| (k.as_str(), int(0))).chain(more).collect())
+}
+
+/// Each map a path is looked up in pays `get`'s search before it is searched (jlvm.md section 7, "Map searches"): 17 a
+/// level, and 1 more for each 128 UTF-16 units of the key, over `ceil(log2(entries + 1)) + 1` levels. As Scala's
+/// `MeteringSuite` pins it.
+#[test]
+fn a_path_pays_for_each_map_it_is_looked_up_in() {
+    const READ: u64 = 70;
+    const SEGMENT: u64 = 69;
+    // 3, 1000 and 1 entries: 3, 11 and 2 levels
+    let chain = filled(3, vec![("a", filled(1000, vec![("b", obj(vec![("c", int(7))]))]))]);
+    let access = READ + 3 * SEGMENT;
+    costs(r#"{"var": "a.b.c"}"#, &chain, access + 17 * (3 + 11 + 2));
+    costs(r#"{"var": "x.b.c"}"#, &chain, access + 17 * 3);
+    // one gas short of the second search is refused at it, not at the whole path's sum
+    let second = access + 17 * (3 + 11);
+    assert_eq!(
+        eval_limit(r#"{"var": "a.b.c"}"#, &chain, second - 1).result,
+        Err(JlvmError::OutOfGas { required: second, available: second - 1 }),
+        "the second map's search"
+    );
+    // an array's elements pay no search, however many
+    let long = arr(vec![arr(vec![int(1)]); 1000]);
+    costs(r#"{"var": "999.0"}"#, &long, READ + 2 * SEGMENT);
+    // 100 entries are 8 levels; a key's blocks are UTF-16 units, 2 for a character outside the BMP
+    for (key, count, blocks) in [
+        ("k".repeat(127), 4, 0),
+        ("k".repeat(128), 5, 1),
+        ("k".repeat(256), 9, 2),
+        ("\u{1f600}".repeat(63), 4, 0),
+        ("\u{1f600}".repeat(64), 5, 1),
+        ("\u{20ac}".repeat(127), 4, 0),
+    ] {
+        costs(&format!(r#"{{"var": "{key}"}}"#), &filled(100, vec![]), READ + SEGMENT * count + (17 + blocks) * 8);
+    }
+}
+
+/// A `missing` key pays for its segments as a written path does, before each of its searches. As Scala's `MeteringSuite`
+/// pins it.
+#[test]
+fn a_missing_key_pays_for_its_segments_before_its_searches() {
+    const SEGMENT: u64 = 69;
+    // the base, then per key a literal, its element, and a unit of split for each of its text's weight
+    let s = GasSchedule::V4;
+    let split = s.cost(Op::Split).per_unit;
+    let up_to = |keys: &[&str]| keys.iter().fold(65, |n, k| n + 10 + 20 + split * t(k).weight());
+    let lookup = |keys: &[&str]| {
+        let quoted: Vec<String> = keys.iter().map(|k| format!("\"{k}\"")).collect();
+        format!(r#"{{"missing": [{}]}}"#, quoted.join(", "))
+    };
+    // 3 and 1 entries: 3 and 2 levels
+    let data = filled(3, vec![("a", obj(vec![("b", int(1))])), ("k", int(0))]);
+    let two = lookup(&["k", "a.b"]);
+    let second = up_to(&["k", "a.b"]) + (SEGMENT + 17 * 3) + 2 * SEGMENT;
+    costs(&two, &data, second + 17 * 3 + 17 * 2);
+    // one gas short of the second key's segments, and none left for the search after them
+    for (limit, required) in [(second - 1, second), (second, second + 17 * 3)] {
+        let out = eval_limit(&two, &data, limit);
+        assert_eq!(out.result, Err(JlvmError::OutOfGas { required, available: limit }), "{limit} gas");
+        assert_eq!(gas(&out), limit, "the whole limit used");
+    }
+    let nested = arr(vec![arr(vec![int(1)]); 1000]);
+    costs(&lookup(&["999.0", "1000.0"]), &nested, up_to(&["999.0", "1000.0"]) + 4 * SEGMENT);
+    // 1 for `z`, 3 for 64 units
+    let long = format!("z.{}", "u".repeat(64));
+    costs(&lookup(&[&long]), &data, up_to(&[&long]) + 4 * SEGMENT + 17 * 3);
+    costs(&lookup(&["a.b", ""]), &data, up_to(&["a.b", ""]) + 2 * SEGMENT + 17 * (3 + 2));
+    // in a callback, once an element, besides the frame's charge, which counts the whole text: 1 either way
+    let xs = obj(vec![("xs", arr(vec![int(1), int(2)]))]);
+    let inside = |key: &str| gas(&eval(&format!(r#"{{"map": [{{"var": "xs"}}, {{"missing": ["{key}"]}}]}}"#), &xs));
+    let text = split * (t("z.y.x").weight() - t("z").weight());
+    assert_eq!(inside("z.y.x") - inside("z"), 2 * (2 * SEGMENT + text), "two elements");
+}
+
+/// A computed array path's segments are summed only until the gas left cannot pay: one gas short of the first requires
+/// it alone. The model's guard (`formal/Jlvm/Eval.lean`) is this path with its inputs' charges.
+#[test]
+fn a_computed_array_path_needs_only_up_to_its_first_unpaid_segment() {
+    let p = r#"{"var": [["a", "b", "c"]]}"#;
+    // the array expression and its literals, then the access and each segment
+    let first = (10 + 3 * 11) + 3 * 10 + 70 + 69;
+    for (limit, required) in [(first - 1, first), (first, first + 69), (first + 69, first + 2 * 69)] {
+        let refused = Err(JlvmError::OutOfGas { required, available: limit });
+        assert_eq!(eval_limit(p, &Value::Null, limit).result, refused, "{limit} gas");
+    }
+    assert_eq!(eval_limit(p, &Value::Null, first + 2 * 69).result, Ok(Value::Null));
+}
+
+/// The gas a lookup needed is its exact sum past 2^53, where TypeScript's amounts saturate, up to 2^63 - 1, where these do.
+/// As Scala's `MeteringSuite` pins it.
+#[test]
+fn the_gas_a_lookup_needed_is_exact_past_2_53_and_saturates_at_2_63_less_one() {
+    const SEGMENT: u64 = 69;
+    let max = GasLimit::MAX.0.value();
+    let costs = S.cost(Op::Missing);
+    let besides = costs.base + costs.per_unit + S.cost(Op::Split).per_unit * t("a").weight();
+    // the lookup's `required` at `limit`, its key's segment charged with `left` of the limit left
+    let required = |limit: u64, left: u64, per_segment: u64| {
+        let mut schedule = S;
+        schedule.literal = Gas::new(limit - left - besides);
+        schedule.per_path_segment = Gas::new(per_segment);
+        let p = parse(r#"{"missing": ["a"]}"#).unwrap_or_else(|e| panic!("{e}"));
+        let config = Config { limit: GasLimit(Gas::new(limit)), schedule };
+        match jlvm().evaluate(&p, &Value::Null, &BTreeMap::new(), &config).result {
+            Err(JlvmError::OutOfGas { required, available }) => Some((required, available)),
+            _ => None,
+        }
+    };
+    let saturated = (1u64 << 63) - 1;
+    assert_eq!(max, (1 << 53) - 1);
+    assert_eq!(required(max - 1, SEGMENT - 1, SEGMENT), Some((max, max - 1)));
+    assert_eq!(required(max, SEGMENT - 1, SEGMENT), Some((1 << 53, max)));
+    assert_eq!(required(max, SEGMENT - 2, SEGMENT), Some(((1 << 53) + 1, max)));
+    assert_eq!(required(max, 0, SEGMENT), Some((max + SEGMENT, max)));
+    assert_eq!(required(max, 0, saturated - max), Some((saturated, max)));
+    assert_eq!(required(max, 0, saturated), Some((saturated, max)));
+}
+
+/// `missing` and `missing_some` pay for the maps each key is looked up in as `var` does: 1000 entries against 3 are 8
+/// levels more, and 100 against 1 are 6 more.
+#[test]
+fn a_lookup_pays_for_the_maps_each_key_is_looked_up_in() {
+    let small = filled(3, vec![("a", obj(vec![("b", int(1))]))]);
+    let large = filled(1000, vec![("a", filled(100, vec![("b", int(1))]))]);
+    for (p, levels) in [
+        (r#"{"var": "a.b"}"#, 8 + 6),
+        (r#"{"missing": ["a.b", "z.b", ""]}"#, 8 + 6 + 8),
+        (r#"{"missing_some": [1, ["a.b", "z.b"]]}"#, 8 + 6 + 8),
+        // every key is checked before any is read
+        (r#"{"missing": ["a.b", 1]}"#, 0),
+        (r#"{"missing_some": ["1", ["a.b"]]}"#, 0),
+        // the data's search, and not the element's, grows
+        (r#"{"map": [[{"object": {"a": 1}}], {"var": "a"}]}"#, 8),
+    ] {
+        assert_eq!(gas(&eval(p, &large)) - gas(&eval(p, &small)), 17 * levels, "{p}");
+    }
 }

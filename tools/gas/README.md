@@ -90,9 +90,10 @@ the numbers' arrays also element by element), then `merkle_verify` and `trie_ver
 work grows along a dimension their charge does not count (issues #291 to #295), each after the export's rows it is
 charged beside. `paths` reads one static or computed 241-segment path down a chain of 240 nested arrays or one-key maps
 1024 times (computed by integer indexes, text indexes or text keys), a computed path whose first key is absent (241 and
-10,000 segments: the conversion alone), 1024 computed paths into 8 or 1024 chains (cold), and static paths whose every
-segment searches a map of 1024 or 16,384 keys. `lookups` makes 65,536 `get`, `has` and computed `var` lookups of keys
-drawn at random from maps of 2^16 and 2^20 keys (and declares 65,536 `get`s of one key in the larger, which no job
+10,000 segments: the conversion alone), 1024 computed paths into 8 or 1024 chains (cold), static paths whose every segment
+searches a map of 1024 or 16,384 keys, and `missing` keys given as text down the same chains, one key 1024 times (hot)
+and 1024 keys into 1024 chains (cold), each beside `var` of the same text. `lookups` makes 65,536 `get`, `has` and
+computed `var` lookups of keys drawn at random from maps of 2^16 and 2^20 keys (and declares 65,536 `get`s of one key in the larger, which no job
 times). `rounding` rounds `±n/5^k` for a 4096-bit `n` four ways, over `5^441`, `5^882` and `5^1763` (1024-, 2048- and
 4094-bit denominators: quotients of about 3072, 2048 and 2 bits against one numerator, so a formula in the quotient's
 width can be told from one in the denominator's); `products` multiplies 1024- to 4095-bit Jacobsthal and Fibonacci
@@ -114,7 +115,10 @@ design, as a needle's against its near-copies; `job.sh` and `campaign.py --confi
 Some suite cases cannot be priced by the protocol at all, and `shape.py`'s `EXCLUDED` declares each, by suite, with a
 typed reason (`Unmeasurable`). Each is excluded on both backends, so both harnesses time the same cases. They are the
 four `rounding` rows of `a 2000-bit rational` (`dominant-baseline`: the baseline divides the same rational, so its work
-is 8 to 78 times the case's net and no round is accepted), `let: one binding` of `bindings` and, on Rust, the 65,536
+is 8 to 78 times the case's net and no round is accepted), `value program: 32,768 literals 0.5` of `io-value`
+(`dominant-baseline` too: its baseline, as long a program of integers, is built, measured and compiled at 10 times the
+case's net or more, and no round of the 16 JVM processes of run 51232901623 was accepted; `decode rationals: 65,536
+rationals 1/3` prices the same rate), `let: one binding` of `bindings` and, on Rust, the 65,536
 `get`s of one key in 2^20 keys of `lookups` (both `nonpositive-net`: the case costs no more than its baseline, so no
 round is accepted, and a tie would be a nonpositive cost). The JVM can price that `get`, but it answers no question the
 varying keys do not, so it is excluded there too. A job never times an excluded case: its cases file holds the suite's

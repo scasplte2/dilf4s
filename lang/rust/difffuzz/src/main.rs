@@ -2,7 +2,7 @@
 //! lines, from a file named as its one argument or from standard input, and writes one record line per case to
 //! standard output, flushed per record, so a driver can stream to it.
 //!
-//! A case is a `jlvm_v5.json` input case, every text as the hex of its UTF-8 (so no transport parser reads it before
+//! A case is a `jlvm_v6.json` input case, every text as the hex of its UTF-8 (so no transport parser reads it before
 //! the JLVM's own parser does): `name`; `program` (surface text) or `form` (a canonical form's CBOR, read by
 //! [`decode`]); `data`; `dataCbor`, the data's canonical encoding given in place of its text; `env`, `[name, text]`
 //! pairs; `built`, `[name, built-value]` pairs; `gasLimit`. It is run as the reference's `JlvmVectors.run` runs a
@@ -378,16 +378,16 @@ mod tests {
     const SUM: &str = r#"{"+": [1, {"var": "x"}]}"#;
     const SUM_FORM: &str = "a26465787072a2626f70612b646172677382a1636c697401a1637661726178646a6c766d01";
     /// The form cut by its last byte: the canonical decoder's refusal, whole, after its 36 bytes' charge and the
-    /// data's 8 (208 × 36 + 49 × 8).
+    /// data's 8 (208 × 36 + 53 × 8).
     const CUT_FORM_RECORD: &str = concat!(
-        r#"{"gasUsed":7880,"name":"d","outcome":{"error":{"kind":"Malformed","reason":"#,
+        r#"{"gasUsed":7912,"name":"d","outcome":{"error":{"kind":"Malformed","reason":"#,
         r#"{"cause":{"kind":"UnexpectedEnd","offset":36},"kind":"Canonical"}}},"warnings":[]}"#
     );
-    /// A one-byte key: the signing family's refusal, whole, as `jlvm_v5.json` holds it for the row
+    /// A one-byte key: the signing family's refusal, whole, as `jlvm_v6.json` holds it for the row
     /// `dilf4s ed25519_verify: 3 × bytes`. The gas is this text's: the run's 20,036, the program's 44 bytes and the
-    /// data's 4 (208 × 44 + 49 × 4).
+    /// data's 4 (208 × 44 + 53 × 4).
     const ED25519_RECORD: &str = concat!(
-        r#"{"gasUsed":29384,"name":"f","outcome":{"error":{"cause":{"error":{"kind":"InvalidEncoding","reason":"#,
+        r#"{"gasUsed":29400,"name":"f","outcome":{"error":{"cause":{"error":{"kind":"InvalidEncoding","reason":"#,
         r#"{"actual":1,"expected":32,"kind":"Width"},"subject":{"kind":"VerifyingKey","scheme":"Ed25519"}},"#,
         r#""kind":"Signing"},"kind":"Crypto","op":"ed25519_verify","reason":{"kind":"Refused","role":"#,
         r#"{"kind":"Argument"}}}},"#,
@@ -399,9 +399,9 @@ mod tests {
     fn a_case_gives_its_record_and_out_of_gas_its_whole_error() {
         let jlvm = Jlvm::new(Native::new().unwrap());
         let done = line(&jlvm, &case("a", SUM, r#"{"x": 2}"#, "")).unwrap();
-        // The run's 212, the program's 24 bytes, the data's 8 and the result's 1: 208 × 24 + 49 × 8 + 27.
+        // The run's 311, the program's 24 bytes, the data's 8 and the result's 1: 208 × 24 + 53 × 8 + 27.
         let want =
-            format!(r#"{{"gasUsed":5623,"name":"a","outcome":{{"cbor":"03"}},"program":"{SUM_FORM}","warnings":[]}}"#);
+            format!(r#"{{"gasUsed":5754,"name":"a","outcome":{{"cbor":"03"}},"program":"{SUM_FORM}","warnings":[]}}"#);
         assert_eq!(done, want);
         let starved = line(&jlvm, &case("b", SUM, r#"{"x": 2}"#, r#","gasLimit":5"#)).unwrap();
         let want = format!(
@@ -415,9 +415,9 @@ mod tests {
         let jlvm = Jlvm::new(Native::new().unwrap());
         let data = hex::encode(br#"{"x": 2}"#);
         let decoded = line(&jlvm, &format!(r#"{{"name":"c","form":"{SUM_FORM}","data":"{data}"}}"#)).unwrap();
-        // The run's 212, the form's 37 bytes, the data's 8 and the result's 1: 208 × 37 + 49 × 8 + 27.
+        // The run's 311, the form's 37 bytes, the data's 8 and the result's 1: 208 × 37 + 53 × 8 + 27.
         let want =
-            format!(r#"{{"gasUsed":8327,"name":"c","outcome":{{"cbor":"03"}},"program":"{SUM_FORM}","warnings":[]}}"#);
+            format!(r#"{{"gasUsed":8458,"name":"c","outcome":{{"cbor":"03"}},"program":"{SUM_FORM}","warnings":[]}}"#);
         assert_eq!(decoded, want);
         let cut = SUM_FORM.get(..SUM_FORM.len() - 2).unwrap();
         let refused = line(&jlvm, &format!(r#"{{"name":"d","form":"{cut}","data":"{data}"}}"#)).unwrap();

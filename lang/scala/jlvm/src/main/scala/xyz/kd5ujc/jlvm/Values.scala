@@ -122,6 +122,24 @@ object Values {
         case next  => at(next, path, from + 1)
       }
 
+  /**
+   * [[at]], paying for each map before it is searched ([[GasSchedule.stepped]]): `spent` so far, of the `left` that can
+   * be spent. The walk stops before a search that is more than `left` can pay, [[Unpaid]] with what the read needed so
+   * far.
+   */
+  @tailrec
+  def walk[S: PathSegment](v: CanonicalValue, path: Vector[S], from: Int, spent: Gas, left: Gas, schedule: GasSchedule): Walk | Unpaid =
+    if (from >= path.length) Walk(spent, v)
+    else {
+      val cost = spent + schedule.stepped(v, path(from))
+      if (cost <= left)
+        step(v, path(from)) match {
+          case CNull => Walk(cost, CNull)
+          case next  => walk(next, path, from + 1, cost, left, schedule)
+        }
+      else Unpaid(cost)
+    }
+
   /** The value `s` names in `v`: in an object its key, in an array its element; null if there is none. */
   def step[S](v: CanonicalValue, s: S)(using segment: PathSegment[S]): CanonicalValue =
     v match {
@@ -364,11 +382,21 @@ object Values {
   /** A path segment's count: 1, plus one per [[KeyBlock]] of its length. */
   def segmentCount(s: String): Long = 1L + s.length / KeyBlock
 
+  /** A written path's segments, each counted as [[segmentCount]]: summed by position, boxing nothing. */
+  def pathCount(p: Vector[String]): Long = {
+    @tailrec
+    def go(i: Int, n: Long): Long = if (i >= p.length) n else go(i + 1, n + segmentCount(p(i)))
+    go(0, 0L)
+  }
+
   /**
    * A map search ([[Search]]) pays once more per this many UTF-16 units of its key, at each level: a comparison reads
    * the keys' common prefix.
    */
   val SearchBlock: Int = 128
+
+  /** The [[SearchBlock]]s of a key searched for. */
+  def searchBlocks(key: String): Long = (key.length / SearchBlock).toLong
 
   /** Top-level size, for operations that only touch the outermost collection. */
   def elements(v: CanonicalValue): Long = v match {
@@ -424,6 +452,15 @@ object Values {
   }
 }
 
+/** A paid walk ([[Values.walk]]): what its map searches cost, and the value it read, null if absent. */
+final case class Walk(cost: Gas, value: CanonicalValue)
+
+/**
+ * Work metered as it goes that the gas left could not pay for: it stopped before what it could not pay for, and has no
+ * value. `needed`, more than the gas left, is what it had paid with the charge that stopped it.
+ */
+final case class Unpaid(needed: Gas)
+
 /**
  * A data path's segment as a walk reads it ([[Values.at]]): the key it names in an object and the element it names in
  * an array. A written path's segments are text, an index being a decimal without leading zeros. A computed path's are
@@ -432,21 +469,29 @@ object Values {
  * name, a warning.
  */
 trait PathSegment[S] {
-  def key(s:      S): String
-  def element(vs: Vector[CanonicalValue], s: S): CanonicalValue
+  def key(s: S): String
+
+  /** The [[Values.SearchBlock]]s of its [[key]], in O(1): an integer's decimal form, at most 20 characters, has none. */
+  def searchBlocks(s: S): Long
+  def element(vs:     Vector[CanonicalValue], s: S): CanonicalValue
 }
 
 object PathSegment {
 
   given PathSegment[String] = new PathSegment[String] {
-    def key(s:      String): String = s
-    def element(vs: Vector[CanonicalValue], s: String): CanonicalValue = Values.element(vs, s)
+    def key(s:          String): String = s
+    def searchBlocks(s: String): Long = Values.searchBlocks(s)
+    def element(vs:     Vector[CanonicalValue], s: String): CanonicalValue = Values.element(vs, s)
   }
 
   given PathSegment[CText | CInt] = new PathSegment[CText | CInt] {
     def key(s: CText | CInt): String = s match {
       case CText(t) => t
       case CInt(i)  => i.toString
+    }
+    def searchBlocks(s: CText | CInt): Long = s match {
+      case CText(t) => Values.searchBlocks(t)
+      case CInt(_)  => 0L
     }
     def element(vs: Vector[CanonicalValue], s: CText | CInt): CanonicalValue = s match {
       case CText(t)                                            => Values.element(vs, t)

@@ -1,4 +1,4 @@
-"""`shared/vectors/jlvm_v5.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
+"""`shared/vectors/jlvm_v6.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
 
 Each case: parse the host bindings (the first failure is the outcome, with no gas), add the bindings built with shared
 parts, then evaluate the program and the data as the case gives them (text, or `programCbor` and `dataCbor`), which the
@@ -51,16 +51,16 @@ from tests.support import VECTORS as VECTOR_DIR
 from tests.support import Json, Mismatch, argument, built, err, failures, load, ok, untyped, wire
 from tests.support import mismatch as type_mismatch
 
-VECTORS: Final = load("jlvm_v5.json")
+VECTORS: Final = load("jlvm_v6.json")
 
 PROGRAM_BYTE: Final = 208
-"""Schedule v3's charge per byte of a program (jlvm.md section 7)."""
-DATA_BYTE: Final = 49
-"""Schedule v3's charge per byte of data."""
+"""Schedule v4's charge per byte of a program (jlvm.md section 7)."""
+DATA_BYTE: Final = 53
+"""Schedule v4's charge per byte of data."""
 RESULT_NODE: Final = 25
-"""Schedule v3's charge per node of a result."""
+"""Schedule v4's charge per node of a result."""
 RESULT_BYTE: Final = 2
-"""Schedule v3's charge per byte of a result's encoding."""
+"""Schedule v4's charge per byte of a result's encoding."""
 
 
 def failed(error: JlvmError | TypeMismatch) -> Outcome:
@@ -140,11 +140,11 @@ def mismatch(case: Json) -> Mismatch | None:
 
 def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
     n = failures(VECTORS["cases"], mismatch)
-    assert n == len(VECTORS["cases"]) == 3577
+    assert n == len(VECTORS["cases"]) == 3615
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
-    assert VECTORS["version"] == 5, "vector version"
+    assert VECTORS["version"] == 6, "vector version"
     assert VECTORS["language"] == jlvm.VERSION, "language version"
     assert VECTORS["schedule"] == jlvm.GAS_SCHEDULE, "gas schedule"
 
@@ -154,7 +154,7 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     error row (each case's and each decoding's) reads whole into the family's dataclasses."""
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
-    assert len(cases) == 2381, f"{len(cases)} case error rows"
+    assert len(cases) == 2392, f"{len(cases)} case error rows"
     assert len(decodings) == 32, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
@@ -234,7 +234,7 @@ def vector_programs() -> tuple[Program, ...]:
     refused ones exactly `jlvm_parse_refusals_v3.tsv`'s (each its row's whole error), then each alias row's two texts."""
     expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v3.tsv").read_text().splitlines())
     assert len(expected) == 77, "expected program parse refusals"
-    assert len(VECTORS["cases"]) == 3577
+    assert len(VECTORS["cases"]) == 3615
     assert len(VECTORS["aliases"]) == 4
     parsed_cases = [(c, parse(c["program"])) for c in VECTORS["cases"]]
     refused = {c["name"]: r.error.kind for c, r in parsed_cases if isinstance(r, Err)}
@@ -244,7 +244,7 @@ def vector_programs() -> tuple[Program, ...]:
             assert Err(r.error) == recorded(c["outcome"]), f"{c['name']}: the parse refusal is its row's whole error"
     accepted = [r.value for _, r in parsed_cases if isinstance(r, Ok)]
     accepted += [ok(parse(t), a["alias"]) for a in VECTORS["aliases"] for t in (a["program"], a["own"])]
-    assert len(accepted) == 3508, "programs including aliases"
+    assert len(accepted) == 3546, "programs including aliases"
     return tuple(accepted)
 
 
@@ -259,7 +259,7 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(back.id(), text) == ok(p.id(), text), f"{text}: identity"
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
-    assert programs == 3508, f"{programs} programs round-trip"
+    assert programs == 3546, f"{programs} programs round-trip"
 
 
 def test_every_vector_program_reads_back_from_its_rendering() -> None:
@@ -274,7 +274,7 @@ def test_every_vector_program_reads_back_from_its_rendering() -> None:
         assert ok(back.encode(), surface[:80]) == ok(p.encode(), repr(p)), f"{surface[:80]}: the same encoding"
         assert render(back) == Ok(surface), f"{surface[:80]}: rendering is a fixed point"
         rendered += 1
-    assert rendered == 3508, "programs rendered, aliases included"
+    assert rendered == 3546, "programs rendered, aliases included"
 
 
 RENDERINGS: Final = (
@@ -410,7 +410,7 @@ def test_every_form_of_an_input_is_charged_as_given() -> None:
                         pass
                 compared += 1
     assert skipped == {"cbor": 22, "program": 77, "data": 9, "binding": 3, "limit": 4}, "the cases not compared"
-    assert compared == 3462, "cases compared in every form"
+    assert compared == 3500, "cases compared in every form"
 
 
 def test_compile_reads_text_and_encodings_within_its_limit() -> None:
@@ -507,7 +507,7 @@ def test_a_gas_limit_outside_its_range_is_limit_through_both_entry_points() -> N
     # the operations' 148, the program's encoding, the one-byte data and the one-node, one-byte result at their rates:
     # a compiled program is charged its basis again, the same as the program it was compiled from
     charged = 148 + PROGRAM_BYTE * len(ok(p.encode(), "encode")) + DATA_BYTE * 1 + RESULT_NODE * 1 + RESULT_BYTE * 1
-    assert charged == 7712, "the program's encoding is 36 bytes"
+    assert charged == 7716, "the program's encoding is 36 bytes"
     for target in (p, c):
         at_max = ok(evaluate(target, data, None, jlvm.MAX_GAS_LIMIT), "at the maximum")
         assert at_max.result == Ok(ok(Value.int(3), "3")), "metered at the maximum"

@@ -5,19 +5,19 @@
       "gasLimit": 16777216,
       "name": "contract multisig_wallet: 2 of 3 owners sign",
       "program": "{\"let\":[[[\"s\",{\"var\":\"state\"}],[\"c\",{\"var\":\"call\"}]],{\"if\":[{\"!=\":[{\"var\":\"$c.method\"},\"execute\"]},{\"object\":{\"reject\":\"unknown method\"}},{\"!=\":[{\"typeof\":{\"var\":\"$s.wallet\"}},\"bytes\"]},{\"object\":{\"reject\":\"the wallet id is not bytes\"}},{\"or\":[{\"!=\":[{\"typeof\":{\"var\":\"$c.to\"}},\"bytes\"]},{\"!=\":[{\"length\":{\"var\":\"$c.to\"}},20]}]},{\"object\":{\"reject\":\"the destination is not a 20-byte address\"}},{\"!=\":[{\"typeof\":{\"var\":\"$c.data\"}},\"bytes\"]},{\"object\":{\"reject\":\"the call data is not bytes\"}},{\"let\":[[[\"payload\",{\"keccak256\":{\"cat\":[{\"keccak256\":\"dilf4s/example/multisig_wallet/execute/v1\"},{\"keccak256\":{\"var\":\"$s.wallet\"}},{\"int_to_bytes\":[{\"var\":\"$s.nonce\"},32]},{\"var\":\"$c.to\"},{\"int_to_bytes\":[{\"var\":\"$c.value\"},32]},{\"keccak256\":{\"var\":\"$c.data\"}}]}}],[\"digest\",{\"keccak256\":{\"cat\":[\"0x19457468657265756d205369676e6564204d6573736167653a0a3332\",{\"var\":\"$payload\"}]}}],[\"signers\",{\"unique\":{\"filter\":[{\"map\":[{\"var\":\"$c.signatures\"},{\"ecrecover\":[{\"var\":\"$digest\"},{\"var\":\"$current\"}]}]},{\"in\":[{\"var\":\"$current\"},{\"var\":\"$s.owners\"}]}]}}]],{\"if\":[{\">=\":[{\"count\":{\"var\":\"$signers\"}},{\"var\":\"$s.threshold\"}]},{\"state\":{\"set\":[{\"var\":\"$s\"},\"nonce\",{\"+\":[{\"var\":\"$s.nonce\"},1]}]},\"effects\":[{\"kind\":\"call\",\"to\":{\"var\":\"$c.to\"},\"value\":{\"var\":\"$c.value\"},\"data\":{\"var\":\"$c.data\"}}]},{\"object\":{\"reject\":\"too few distinct owners signed this transaction at this nonce\"}}]}]}]}]}",
-      "proofBytes": "4388a21c0000000000000000000000000000000000000000000000000000000000000000002f850ee998974d6cc00e50cd0814b098c05bfade466d28573240d057f253520000000000000000000000000000000000000000000000000000000000000000094417f35855e28dd8bf3fbfac57c373dc65528e42e93ff25d70c4a379f960e82421202444ea9d9d839f39505a9bbc63817f6db225f969fd57e12b3db3041f4f070602e485ee3daadbef163b5d9a24abc60455bcbdd501320921650d2c21bb4b2611815d92b7f14cae33e11dc110c7f7eca93dbed154de4a244e44d47bbd2e3a1b78b2f76ce137ebda3c6b180cc063f9a2feb32b7e0e2a4f0927498917f66c2f1a40265626ef54f36f2ce365b43b0d93d39541052eadb251a5c834dec78321911a559a3eaf1045ec26ace23d6ce0a92ee7d41b32a7c7fcf7d590437b07705e590e09fd29acf4e8837be0975b7788df14123373de8be09d6e96bf9017b7c3d11a",
-      "publicValues": "a965696e7075745820bee109701d176165a4d8ddee2bfe239098d6ccf6f54c14cc6788313d09c78fd567676173557365641a0005f3da676f7574636f6d65a166726573756c745820bd3fa270960aaeb44a7c661e8866595dacbd7ef3b497f5af4687cead48404b086770726f6772616d5820d693070b54ec7f86af66cf066875c46f67dd1ddecfaf81ca7df99286c38c70156776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6503",
+      "proofBytes": "4388a21c0000000000000000000000000000000000000000000000000000000000000000002f850ee998974d6cc00e50cd0814b098c05bfade466d28573240d057f25352000000000000000000000000000000000000000000000000000000000000000006b888e5aa321205f0aa1319f35496c1dd7a06e44b3276bdbfa51367a11fd42f0a3ecf1b9d8405e1cebf3f9c424101d28e9a744ea385083633151e6d31c646c32bad40fd68cf05dc4b8f9c76aae3b7b2d561df78d35c85781c6e0ea4acd4b8962e961d5a3919f22570a08f8eed0da7029c22239e205d336c05d318ed93203ae01214bdf675ab0fa3cc0d603c1a44208963cb56601412bda4b55a1fab61303e6e26e0bc7f40036f44ab5708ca5988ab35c2b4bbc3bb3e75330ffd021eebe1f2ff2341adeac10b90f47ddb6eee33532f5124960550ef6014a3892251bb31ac48d5296c120d796a829d5f6728b07cf8c373588e67afb9f664f16595eb165d8a1c74",
+      "publicValues": "a965696e7075745820bee109701d176165a4d8ddee2bfe239098d6ccf6f54c14cc6788313d09c78fd567676173557365641a00060a6b676f7574636f6d65a166726573756c745820bd3fa270960aaeb44a7c661e8866595dacbd7ef3b497f5af4687cead48404b086770726f6772616d5820d693070b54ec7f86af66cf066875c46f67dd1ddecfaf81ca7df99286c38c70156776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6504",
       "statement": {
         "bindings": "e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575",
         "gasLimit": 16777216,
-        "gasUsed": 390106,
+        "gasUsed": 395883,
         "input": "bee109701d176165a4d8ddee2bfe239098d6ccf6f54c14cc6788313d09c78fd5",
         "language": 1,
         "outcome": {
           "result": "bd3fa270960aaeb44a7c661e8866595dacbd7ef3b497f5af4687cead48404b08"
         },
         "program": "d693070b54ec7f86af66cf066875c46f67dd1ddecfaf81ca7df99286c38c7015",
-        "schedule": 3
+        "schedule": 4
       }
     },
     {
@@ -25,11 +25,11 @@
       "gasLimit": 16777216,
       "name": "contract multisig_wallet: an unrecoverable signature is an error",
       "program": "{\"let\":[[[\"s\",{\"var\":\"state\"}],[\"c\",{\"var\":\"call\"}]],{\"if\":[{\"!=\":[{\"var\":\"$c.method\"},\"execute\"]},{\"object\":{\"reject\":\"unknown method\"}},{\"!=\":[{\"typeof\":{\"var\":\"$s.wallet\"}},\"bytes\"]},{\"object\":{\"reject\":\"the wallet id is not bytes\"}},{\"or\":[{\"!=\":[{\"typeof\":{\"var\":\"$c.to\"}},\"bytes\"]},{\"!=\":[{\"length\":{\"var\":\"$c.to\"}},20]}]},{\"object\":{\"reject\":\"the destination is not a 20-byte address\"}},{\"!=\":[{\"typeof\":{\"var\":\"$c.data\"}},\"bytes\"]},{\"object\":{\"reject\":\"the call data is not bytes\"}},{\"let\":[[[\"payload\",{\"keccak256\":{\"cat\":[{\"keccak256\":\"dilf4s/example/multisig_wallet/execute/v1\"},{\"keccak256\":{\"var\":\"$s.wallet\"}},{\"int_to_bytes\":[{\"var\":\"$s.nonce\"},32]},{\"var\":\"$c.to\"},{\"int_to_bytes\":[{\"var\":\"$c.value\"},32]},{\"keccak256\":{\"var\":\"$c.data\"}}]}}],[\"digest\",{\"keccak256\":{\"cat\":[\"0x19457468657265756d205369676e6564204d6573736167653a0a3332\",{\"var\":\"$payload\"}]}}],[\"signers\",{\"unique\":{\"filter\":[{\"map\":[{\"var\":\"$c.signatures\"},{\"ecrecover\":[{\"var\":\"$digest\"},{\"var\":\"$current\"}]}]},{\"in\":[{\"var\":\"$current\"},{\"var\":\"$s.owners\"}]}]}}]],{\"if\":[{\">=\":[{\"count\":{\"var\":\"$signers\"}},{\"var\":\"$s.threshold\"}]},{\"state\":{\"set\":[{\"var\":\"$s\"},\"nonce\",{\"+\":[{\"var\":\"$s.nonce\"},1]}]},\"effects\":[{\"kind\":\"call\",\"to\":{\"var\":\"$c.to\"},\"value\":{\"var\":\"$c.value\"},\"data\":{\"var\":\"$c.data\"}}]},{\"object\":{\"reject\":\"too few distinct owners signed this transaction at this nonce\"}}]}]}]}]}",
-      "publicValues": "a965696e7075745820a6495f3b1c86a04cd6647e6f680695fee7ce1bc7193557ad15795aaeb0cfe39867676173557365641a00055574676f7574636f6d65a2626f706965637265636f766572656572726f726643727970746f6770726f6772616d5820d693070b54ec7f86af66cf066875c46f67dd1ddecfaf81ca7df99286c38c70156776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6503",
+      "publicValues": "a965696e7075745820a6495f3b1c86a04cd6647e6f680695fee7ce1bc7193557ad15795aaeb0cfe39867676173557365641a000563d7676f7574636f6d65a2626f706965637265636f766572656572726f726643727970746f6770726f6772616d5820d693070b54ec7f86af66cf066875c46f67dd1ddecfaf81ca7df99286c38c70156776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6504",
       "statement": {
         "bindings": "e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575",
         "gasLimit": 16777216,
-        "gasUsed": 349556,
+        "gasUsed": 353239,
         "input": "a6495f3b1c86a04cd6647e6f680695fee7ce1bc7193557ad15795aaeb0cfe398",
         "language": 1,
         "outcome": {
@@ -37,7 +37,7 @@
           "op": "ecrecover"
         },
         "program": "d693070b54ec7f86af66cf066875c46f67dd1ddecfaf81ca7df99286c38c7015",
-        "schedule": 3
+        "schedule": 4
       }
     },
     {
@@ -45,21 +45,21 @@
       "env": {
         "sender": "\"mint\""
       },
-      "gasLimit": 455573,
+      "gasLimit": 455961,
       "name": "contract erc721: mint with too little gas",
       "program": "{\"let\":[[[\"s\",{\"var\":\"state\"}],[\"c\",{\"var\":\"call\"}],[\"me\",{\"var\":\"$sender\"}],[\"owner\",{\"if\":[{\"var\":\"call.tokenId\"},{\"get\":[{\"var\":\"$s.owners\"},{\"var\":\"call.tokenId\"}]},null]}],[\"mayOperate\",{\"and\":[{\"var\":\"$owner\"},{\"or\":[{\"==\":[{\"var\":\"$me\"},{\"var\":\"$owner\"}]},{\"get\":[{\"get\":[{\"var\":\"$s.operators\"},{\"var\":\"$owner\"},{\"literal\":{}}]},{\"var\":\"$me\"},false]}]}]}]],{\"if\":[{\"==\":[{\"var\":\"$c.method\"},\"mint\"]},{\"if\":[{\"and\":[{\"==\":[{\"var\":\"$me\"},{\"var\":\"$s.minter\"}]},{\"!\":{\"var\":\"$owner\"}},{\"!!\":{\"var\":\"$c.to\"}}]},{\"state\":{\"merge\":[{\"var\":\"$s\"},{\"owners\":{\"set\":[{\"var\":\"$s.owners\"},{\"var\":\"$c.tokenId\"},{\"var\":\"$c.to\"}]},\"balances\":{\"set\":[{\"var\":\"$s.balances\"},{\"var\":\"$c.to\"},{\"+\":[{\"get\":[{\"var\":\"$s.balances\"},{\"var\":\"$c.to\"},0]},1]}]}}]},\"effects\":[]},{\"object\":{\"reject\":\"only the minter mints, a token once, to someone\"}}]},{\"==\":[{\"var\":\"$c.method\"},\"approve\"]},{\"if\":[{\"and\":[{\"var\":\"$owner\"},{\"var\":\"$mayOperate\"}]},{\"state\":{\"set\":[{\"var\":\"$s\"},\"approvals\",{\"set\":[{\"var\":\"$s.approvals\"},{\"var\":\"$c.tokenId\"},{\"var\":\"$c.to\"}]}]},\"effects\":[]},{\"object\":{\"reject\":\"only the owner or an operator approves\"}}]},{\"==\":[{\"var\":\"$c.method\"},\"setApprovalForAll\"]},{\"state\":{\"set\":[{\"var\":\"$s\"},\"operators\",{\"set\":[{\"var\":\"$s.operators\"},{\"var\":\"$me\"},{\"set\":[{\"get\":[{\"var\":\"$s.operators\"},{\"var\":\"$me\"},{\"literal\":{}}]},{\"var\":\"$c.operator\"},{\"if\":[{\"var\":\"$c.approved\"},true,null]}]}]}]},\"effects\":[]},{\"==\":[{\"var\":\"$c.method\"},\"transferFrom\"]},{\"if\":[{\"and\":[{\"var\":\"$owner\"},{\"==\":[{\"var\":\"$owner\"},{\"var\":\"$c.from\"}]},{\"!!\":{\"var\":\"$c.to\"}},{\"or\":[{\"var\":\"$mayOperate\"},{\"==\":[{\"get\":[{\"var\":\"$s.approvals\"},{\"var\":\"$c.tokenId\"}]},{\"var\":\"$me\"}]}]}]},{\"state\":{\"merge\":[{\"var\":\"$s\"},{\"owners\":{\"set\":[{\"var\":\"$s.owners\"},{\"var\":\"$c.tokenId\"},{\"var\":\"$c.to\"}]},\"approvals\":{\"unset\":[{\"var\":\"$s.approvals\"},{\"var\":\"$c.tokenId\"}]},\"balances\":{\"let\":[[[\"less\",{\"set\":[{\"var\":\"$s.balances\"},{\"var\":\"$c.from\"},{\"-\":[{\"get\":[{\"var\":\"$s.balances\"},{\"var\":\"$c.from\"}]},1]}]}]],{\"set\":[{\"var\":\"$less\"},{\"var\":\"$c.to\"},{\"+\":[{\"get\":[{\"var\":\"$less\"},{\"var\":\"$c.to\"},0]},1]}]}]}}]},\"effects\":[]},{\"object\":{\"reject\":\"not the owner, an operator or the approved address\"}}]},{\"object\":{\"reject\":\"unknown method\"}}]}]}",
-      "publicValues": "a965696e70757458209d94ba7c8849368d29860cb8039339df7c383f07bc658dd355c262b48fb562a167676173557365641a0006f395676f7574636f6d65a1656572726f72684f75744f664761736770726f6772616d582016825a0ab40c3fd8d8b7df4357a4a1475775996a09fc03faa6d0636d96d1a06c6776657273696f6e016862696e64696e67735820a0d6142184fb2c53ede821af62d64d12145eabfa98b60a1b68519347cbf9d3bb686761734c696d69741a0006f395686c616e677561676501687363686564756c6503",
+      "publicValues": "a965696e70757458209d94ba7c8849368d29860cb8039339df7c383f07bc658dd355c262b48fb562a167676173557365641a0006f519676f7574636f6d65a1656572726f72684f75744f664761736770726f6772616d582016825a0ab40c3fd8d8b7df4357a4a1475775996a09fc03faa6d0636d96d1a06c6776657273696f6e016862696e64696e67735820a0d6142184fb2c53ede821af62d64d12145eabfa98b60a1b68519347cbf9d3bb686761734c696d69741a0006f519686c616e677561676501687363686564756c6504",
       "statement": {
         "bindings": "a0d6142184fb2c53ede821af62d64d12145eabfa98b60a1b68519347cbf9d3bb",
-        "gasLimit": 455573,
-        "gasUsed": 455573,
+        "gasLimit": 455961,
+        "gasUsed": 455961,
         "input": "9d94ba7c8849368d29860cb8039339df7c383f07bc658dd355c262b48fb562a1",
         "language": 1,
         "outcome": {
           "error": "OutOfGas"
         },
         "program": "16825a0ab40c3fd8d8b7df4357a4a1475775996a09fc03faa6d0636d96d1a06c",
-        "schedule": 3
+        "schedule": 4
       }
     },
     {
@@ -67,18 +67,18 @@
       "gasLimit": 16777216,
       "name": "contract threshold_treasury: 2 of 3 sign",
       "program": "{\"let\":[[[\"s\",{\"var\":\"state\"}],[\"c\",{\"var\":\"call\"}],[\"message\",{\"blake2b256\":{\"cat\":[{\"var\":\"state.treasury\"},{\"int_to_bytes\":[{\"var\":\"state.nonce\"},8]},{\"var\":\"call.to\"},{\"int_to_bytes\":[{\"var\":\"call.amount\"},32]}]}}],[\"committee\",{\"type\":\"threshold\",\"k\":{\"var\":\"state.k\"},\"children\":{\"map\":[{\"var\":\"state.signers\"},{\"type\":\"dlog\",\"pk\":{\"var\":\"$current\"}}]}}]],{\"if\":[{\"and\":[{\"==\":[{\"var\":\"$c.method\"},\"spend\"]},{\"sigma_verify\":[{\"var\":\"$committee\"},{\"var\":\"$c.proof\"},{\"var\":\"$message\"}]}]},{\"state\":{\"set\":[{\"var\":\"$s\"},\"nonce\",{\"+\":[{\"var\":\"$s.nonce\"},1]}]},\"effects\":[{\"kind\":\"transfer\",\"to\":{\"var\":\"$c.to\"},\"amount\":{\"var\":\"$c.amount\"}}]},{\"object\":{\"reject\":\"k of the committee must sign this spend at this nonce\"}}]}]}",
-      "publicValues": "a965696e70757458204e28024af81241efa76d3abf4a66924244e30225d91297db64de31c6b77e521167676173557365641a0004fe6e676f7574636f6d65a166726573756c74582037e1594aa6da5bec16ad89928ab1dc180c5729fe1ec406130906fa567dece0676770726f6772616d58204a23b5ad0a10e871075288a5b8f5909208dd8e90cbaa8646ee01d69eea61fd526776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6503",
+      "publicValues": "a965696e70757458204e28024af81241efa76d3abf4a66924244e30225d91297db64de31c6b77e521167676173557365641a0005101e676f7574636f6d65a166726573756c74582037e1594aa6da5bec16ad89928ab1dc180c5729fe1ec406130906fa567dece0676770726f6772616d58204a23b5ad0a10e871075288a5b8f5909208dd8e90cbaa8646ee01d69eea61fd526776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6504",
       "statement": {
         "bindings": "e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575",
         "gasLimit": 16777216,
-        "gasUsed": 327278,
+        "gasUsed": 331806,
         "input": "4e28024af81241efa76d3abf4a66924244e30225d91297db64de31c6b77e5211",
         "language": 1,
         "outcome": {
           "result": "37e1594aa6da5bec16ad89928ab1dc180c5729fe1ec406130906fa567dece067"
         },
         "program": "4a23b5ad0a10e871075288a5b8f5909208dd8e90cbaa8646ee01d69eea61fd52",
-        "schedule": 3
+        "schedule": 4
       }
     },
     {
@@ -89,18 +89,18 @@
       "gasLimit": 16777216,
       "name": "contract vesting: release at 1333",
       "program": "{\"let\":[[[\"s\",{\"var\":\"state\"}],[\"height\",{\"var\":\"$ordinal\"}],[\"vested\",{\"if\":[{\"<\":[{\"var\":\"$height\"},{\"var\":\"state.cliff\"}]},0,{\">=\":[{\"var\":\"$height\"},{\"+\":[{\"var\":\"state.start\"},{\"var\":\"state.duration\"}]}]},{\"var\":\"state.total\"},{\"floor\":{\"/\":[{\"*\":[{\"var\":\"state.total\"},{\"-\":[{\"var\":\"$height\"},{\"var\":\"state.start\"}]}]},{\"var\":\"state.duration\"}]}}]}],[\"releasable\",{\"-\":[{\"var\":\"$vested\"},{\"var\":\"state.released\"}]}]],{\"if\":[{\"!=\":[{\"var\":\"call.method\"},\"release\"]},{\"object\":{\"reject\":\"unknown method\"}},{\">\":[{\"var\":\"$releasable\"},0]},{\"state\":{\"set\":[{\"var\":\"$s\"},\"released\",{\"var\":\"$vested\"}]},\"effects\":[{\"kind\":\"transfer\",\"to\":{\"var\":\"$s.beneficiary\"},\"amount\":{\"var\":\"$releasable\"}}]},{\"object\":{\"reject\":\"nothing to release yet\"}}]}]}",
-      "publicValues": "a965696e70757458201e6c4665c735613ac4ebbffd9a834997a7ac4c438e3773336ff0b3add8c5122667676173557365641a000288af676f7574636f6d65a166726573756c7458204e22f3e06a90d88cae64d9ba5af0109f8b3d7cf94c219c1811534c8e57ab17c56770726f6772616d58201be43adc9599c31a985e277a9f53ab0edff82f1788106ad5c7298fdba24347f26776657273696f6e016862696e64696e67735820a7095e6fec3aeb4e0311a65be10dd9ce31b6fcbff5d48826fcfb0e21a2a60346686761734c696d69741a01000000686c616e677561676501687363686564756c6503",
+      "publicValues": "a965696e70757458201e6c4665c735613ac4ebbffd9a834997a7ac4c438e3773336ff0b3add8c5122667676173557365641a00029561676f7574636f6d65a166726573756c7458204e22f3e06a90d88cae64d9ba5af0109f8b3d7cf94c219c1811534c8e57ab17c56770726f6772616d58201be43adc9599c31a985e277a9f53ab0edff82f1788106ad5c7298fdba24347f26776657273696f6e016862696e64696e67735820a7095e6fec3aeb4e0311a65be10dd9ce31b6fcbff5d48826fcfb0e21a2a60346686761734c696d69741a01000000686c616e677561676501687363686564756c6504",
       "statement": {
         "bindings": "a7095e6fec3aeb4e0311a65be10dd9ce31b6fcbff5d48826fcfb0e21a2a60346",
         "gasLimit": 16777216,
-        "gasUsed": 166063,
+        "gasUsed": 169313,
         "input": "1e6c4665c735613ac4ebbffd9a834997a7ac4c438e3773336ff0b3add8c51226",
         "language": 1,
         "outcome": {
           "result": "4e22f3e06a90d88cae64d9ba5af0109f8b3d7cf94c219c1811534c8e57ab17c5"
         },
         "program": "1be43adc9599c31a985e277a9f53ab0edff82f1788106ad5c7298fdba24347f2",
-        "schedule": 3
+        "schedule": 4
       }
     },
     {
@@ -108,11 +108,11 @@
       "gasLimit": 16777216,
       "name": "metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)",
       "program": "{\"hex_to_int\":[5]}",
-      "publicValues": "a965696e707574582029b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b677676761735573656419203f676f7574636f6d65a2626f706a6865785f746f5f696e74656572726f7264547970656770726f6772616d5820963a06970aa55069663ea27b80ceece162a0418aec12ab1b7aec4666323a09ba6776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6503",
+      "publicValues": "a965696e707574582029b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b6776767617355736564192043676f7574636f6d65a2626f706a6865785f746f5f696e74656572726f7264547970656770726f6772616d5820963a06970aa55069663ea27b80ceece162a0418aec12ab1b7aec4666323a09ba6776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6504",
       "statement": {
         "bindings": "e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575",
         "gasLimit": 16777216,
-        "gasUsed": 8255,
+        "gasUsed": 8259,
         "input": "29b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b677",
         "language": 1,
         "outcome": {
@@ -120,7 +120,7 @@
           "op": "hex_to_int"
         },
         "program": "963a06970aa55069663ea27b80ceece162a0418aec12ab1b7aec4666323a09ba",
-        "schedule": 3
+        "schedule": 4
       }
     },
     {
@@ -128,11 +128,11 @@
       "gasLimit": 16777216,
       "name": "metakit JsonLogicSpec: division by zero should throw error for integer division",
       "program": "{\"/\":[10,0]}",
-      "publicValues": "a965696e707574582029b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b6776767617355736564191edd676f7574636f6d65a2626f70612f656572726f726a41726974686d657469636770726f6772616d5820f18842d5a5eba58e586078cb8509c79a805f97794966934d84d6e84f302db4196776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6503",
+      "publicValues": "a965696e707574582029b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b6776767617355736564191ee1676f7574636f6d65a2626f70612f656572726f726a41726974686d657469636770726f6772616d5820f18842d5a5eba58e586078cb8509c79a805f97794966934d84d6e84f302db4196776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6504",
       "statement": {
         "bindings": "e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575",
         "gasLimit": 16777216,
-        "gasUsed": 7901,
+        "gasUsed": 7905,
         "input": "29b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b677",
         "language": 1,
         "outcome": {
@@ -140,7 +140,7 @@
           "op": "/"
         },
         "program": "f18842d5a5eba58e586078cb8509c79a805f97794966934d84d6e84f302db419",
-        "schedule": 3
+        "schedule": 4
       }
     },
     {
@@ -148,11 +148,11 @@
       "gasLimit": 16777216,
       "name": "dilf4s sigma_verify: a 64-byte key (metakit's encoding) is InvalidPoint, its proof and message bytes",
       "program": "{\"sigma_verify\": [{\"type\": \"dlog\", \"pk\": \"0x14e2946f9ea29efcd6c8d3bc8ebce97aff2267495f19207d83a5a278b3d1b6750d6d60e75a6a4aef02b7c664972665bbdfa16ef85493ca2cc449eea611b9ed31\"}, \"0xc96165908da06f904b1a9daac294f7da4130bf3ed75e21a94b6baaf90a6d9e00f5311178e486968e899fc065809d9d77c44b1377ec18be8bd25be121546888\", \"0x617574686f72697a65207369676d61\"]}",
-      "publicValues": "a965696e707574582029b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b67767676173557365641a0001c2ff676f7574636f6d65a3626f706c7369676d615f766572696679656361757365a1657369676d616c496e76616c6964506f696e74656572726f726643727970746f6770726f6772616d5820f94454f48136371fa44226ae0ad371d1a4f0996323e3ae2f946e47cf9ee44a3b6776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6503",
+      "publicValues": "a965696e707574582029b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b67767676173557365641a0001c303676f7574636f6d65a3626f706c7369676d615f766572696679656361757365a1657369676d616c496e76616c6964506f696e74656572726f726643727970746f6770726f6772616d5820f94454f48136371fa44226ae0ad371d1a4f0996323e3ae2f946e47cf9ee44a3b6776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6504",
       "statement": {
         "bindings": "e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575",
         "gasLimit": 16777216,
-        "gasUsed": 115455,
+        "gasUsed": 115459,
         "input": "29b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b677",
         "language": 1,
         "outcome": {
@@ -163,7 +163,7 @@
           "op": "sigma_verify"
         },
         "program": "f94454f48136371fa44226ae0ad371d1a4f0996323e3ae2f946e47cf9ee44a3b",
-        "schedule": 3
+        "schedule": 4
       }
     },
     {
@@ -171,7 +171,7 @@
       "gasLimit": 9007199254740992,
       "name": "dilf4s gas limit: 2^53 is Limit, with no gas used",
       "program": "{\"+\": [1, 2]}",
-      "publicValues": "a965696e707574582029b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b677676761735573656400676f7574636f6d65a1656572726f72654c696d69746770726f6772616d58203ff51cb74a41329e58fefa9d0b5b0a881f05a931edd1c3d48318e27e1f54d0526776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741b0020000000000000686c616e677561676501687363686564756c6503",
+      "publicValues": "a965696e707574582029b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b677676761735573656400676f7574636f6d65a1656572726f72654c696d69746770726f6772616d58203ff51cb74a41329e58fefa9d0b5b0a881f05a931edd1c3d48318e27e1f54d0526776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741b0020000000000000686c616e677561676501687363686564756c6504",
       "statement": {
         "bindings": "e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575",
         "gasLimit": 9007199254740992,
@@ -182,7 +182,7 @@
           "error": "Limit"
         },
         "program": "3ff51cb74a41329e58fefa9d0b5b0a881f05a931edd1c3d48318e27e1f54d052",
-        "schedule": 3
+        "schedule": 4
       }
     },
     {
@@ -190,25 +190,25 @@
       "gasLimit": 16777216,
       "name": "dilf4s input charges: a program that does not compile uses its input charges",
       "program": "{\"let\":[[[\"x\",1],[\"x\",2]],1]}",
-      "publicValues": "a965696e707574582029b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b6776767617355736564193df1676f7574636f6d65a1656572726f72694d616c666f726d65646770726f6772616d58202010f503cf72e4dde8e7eeebf56fd786a99bd1d365a380bed37228684e8f45ef6776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6503",
+      "publicValues": "a965696e707574582029b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b6776767617355736564193df5676f7574636f6d65a1656572726f72694d616c666f726d65646770726f6772616d58202010f503cf72e4dde8e7eeebf56fd786a99bd1d365a380bed37228684e8f45ef6776657273696f6e016862696e64696e67735820e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575686761734c696d69741a01000000686c616e677561676501687363686564756c6504",
       "statement": {
         "bindings": "e132f1bef5b9b0a0a5960ae256063cbf8bb2246ded70e4a8ac42a8efe733f575",
         "gasLimit": 16777216,
-        "gasUsed": 15857,
+        "gasUsed": 15861,
         "input": "29b11896e5a76b4284cefdc59e80e8fea8f0b571eaab42792575cf210554b677",
         "language": 1,
         "outcome": {
           "error": "Malformed"
         },
         "program": "2010f503cf72e4dde8e7eeebf56fd786a99bd1d365a380bed37228684e8f45ef",
-        "schedule": 3
+        "schedule": 4
       }
     }
   ],
   "circuit": "v6.1.0",
-  "elfSha256": "3b045c40dfd88ef14480c0444531ef713b97570f8f29545eab22f52733959711",
-  "programVKey": "0016619fa806fddb5c230a6aece965d89b998ee8e5bc39548c658ffe06d18f7a",
+  "elfSha256": "f2a0a81be34c6d887eb2a18517a8fc41834e9d88fa7c3df0666cd86fcff3c090",
+  "programVKey": "00d201e7e2290eaab31ea32801e4afef6e7acf04184702808bcdac5a4a10b24f",
   "sp1": "v6.10.0",
   "spec": "docs/specs/zk-jlvm.md",
-  "version": 5
+  "version": 6
 }
