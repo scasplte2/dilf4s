@@ -471,6 +471,16 @@ def checkMerkle (dir : String) : Run Bool := do
         Merkle.verifyConsistency p (Merkle.treeHash p (hashes p m)) root proof
         pure (proof.oldSize, proof.newSize)
       pure (outcome MerkleError.wire coordinates checked, wanted "value" (coordinates (m, size)))
+  -- the paths that the completeness theorems are about are the vectors' own
+  let digests (ds : List Digest) : Value := .arr (ds.map Wire.digest)
+  let built ← report "merkle_v3.json paths, as built" 162 <|
+    (each fun (p, _, inclusion, _) t => ((rows t inclusion).getD []).zipIdx.map fun (proof, i) => compare inclusion do
+      let path := (Merkle.decodeInclusion (.of (← cbor (← hexOf proof)))).toOption.map (·.path)
+      pure (digests (Merkle.inclusionPath p (hashes p (← nat t "size")) i), digests (← path))) ++
+    (each fun (p, _, _, consistency) t => ((rows t consistency).getD []).zipIdx.map fun (proof, m) =>
+      compare consistency do
+        let path := (Merkle.decodeConsistency (.of (← cbor (← hexOf proof)))).toOption.map (·.path)
+        pure (digests (Merkle.consistencyPath p m (hashes p (← nat t "size"))), digests (← path)))
   let e ← report "merkle_v3.json valueCommitments" 24 <| ((rows file "valueCommitments").getD []).flatMap fun r =>
     [compare "commitment" do
       pure (.bytes (commit (← cbor (← bytes r "cbor"))), .bytes (← bytes r "commitment")),
@@ -487,7 +497,7 @@ def checkMerkle (dir : String) : Run Bool := do
         | "consistency" => pure ((Merkle.decodeConsistency proof).map fun _ => ())
         | _ => throw .unreadableRow
       pure (outcome MerkleError.wire accepted decoded, wanted "error" (Json.toCanonical (← field r "error")))
-  pure (sizes && a && b && c && d && e && f && g)
+  pure (sizes && a && b && c && d && built && e && f && g)
 
 /-! ### trie_v4.json -/
 

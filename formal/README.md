@@ -183,6 +183,9 @@ so a theorem ending in that would say nothing; here a search of the two named li
   the root of the new tree's first leaves, or there is a collision between the new tree and what the verifier hashed.
   Each root and its size must be one tree's, which the caller has from a trusted head. Acceptance does not show it:
   `consistency_needs_head` has a proof from size 2 to size 3 accepted against the root of any four leaves.
+- **Merkle consistency is complete** (`consistency_complete`). For any tree of at most `2^63 - 1` leaves and any number of
+  its first leaves, the RFC 9162 proof between the two (`consistencyPath`) is accepted by the check of a decoded proof
+  (`verifyConsistency`). `merkle_consistency_verify` can still refuse a proof for its weight, before that check.
 - **A Poseidon Merkle path is sound** (`fold_sound`; `verify_sound` for a decoded proof, `runPmt_sound` for the whole
   `pmt_verify`). If a leaf folds to a tree's root along as many siblings as the tree is deep, it is the tree's leaf at
   that position, or two distinct pairs of children, one of the tree's and one of the fold of the siblings given, have
@@ -281,7 +284,7 @@ vectors that call it outside a program. It compares each value and each whole re
   encodings and content hashes within a limit. The 64-byte functions' rows and the JSON renderings within a limit are
   counted and left out.
 - `merkle_v3.json`, `trie_v4.json` and `poseidon_v1.json`. A Merkle proof's index and sizes are compared with its
-  tree's, and a trie proof answers every query it covers as its fixture's entries do.
+  tree's, and its path with the one the completeness theorems are about (`inclusionPath`, `consistencyPath`), and a trie proof answers every query it covers as its fixture's entries do.
 - `refusals_v3.json`: 80 proof checks. The 43 rows of the versioned trie are counted and left out.
 - `signing_v3.json`: verification, signatures and verifying keys of the schemes defined here (683, 45 and 36 rows), the
   three signatures of the Ed25519-BIP32 key, the proofs of possession and the signer recoveries. P-256, ristretto255,

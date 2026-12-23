@@ -275,4 +275,207 @@ theorem consistency_needs_head (p : Profile) (a b c d : Digest) :
   have hs : shiftToEven 1 2 = (0, 1) := by rw [shiftToEven, ite_eq_right (by decide), shiftToEven]; rfl
   simp [verifyConsistency, treeHash_split, treeHash_one, h1, h2, h3, hs, climbConsistency, matchRoot, bind, Except.bind]
 
+/-! ### Completeness -/
+
+/-- `SUBPROOF` (RFC 9162 section 2.1.4.1), from the leaves' hashes. `whole` says that the subtree is the old tree itself,
+whose hash the verifier has. -/
+def subproof (p : Profile) (m : Nat) (leaves : List Digest) (whole : Bool) : List Digest :=
+  if h : 0 < m ∧ m < leaves.length then
+    let k := 2 ^ (leaves.length - 1).log2
+    if m ≤ k then subproof p m (leaves.take k) whole ++ [treeHash p (leaves.drop k)]
+    else subproof p (m - k) (leaves.drop k) false ++ [treeHash p (leaves.take k)]
+  else if whole then [] else [treeHash p leaves]
+termination_by leaves.length
+decreasing_by
+  all_goals
+    have hk : 2 ^ (leaves.length - 1).log2 ≤ leaves.length - 1 := Nat.log2_self_le (by omega)
+    have hp : 0 < 2 ^ (leaves.length - 1).log2 := Nat.two_pow_pos _
+    simp only [List.length_take, List.length_drop] at *
+    omega
+
+/-- `PROOF` (the same section): the proof a producer builds that the tree of the first `m` leaves is the start of this
+one. -/
+def consistencyPath (p : Profile) (m : Nat) (leaves : List Digest) : List Digest := subproof p m leaves true
+
+theorem subproof_split (p : Profile) (m : Nat) (xs : List Digest) (b : Bool) (h : 0 < m ∧ m < xs.length) :
+    subproof p m xs b =
+      if m ≤ 2 ^ (xs.length - 1).log2 then
+        subproof p m (xs.take (2 ^ (xs.length - 1).log2)) b ++ [treeHash p (xs.drop (2 ^ (xs.length - 1).log2))]
+      else subproof p (m - 2 ^ (xs.length - 1).log2) (xs.drop (2 ^ (xs.length - 1).log2)) false ++
+        [treeHash p (xs.take (2 ^ (xs.length - 1).log2))] := by
+  rw [subproof, dite_eq_left h]
+
+theorem subproof_base (p : Profile) (xs : List Digest) (b : Bool) :
+    subproof p xs.length xs b = if b then [] else [treeHash p xs] := by
+  rw [subproof, dite_eq_right (by omega)]
+
+/-- An even old size halves with the level. -/
+theorem subproof_pairUp (p : Profile) (j : Nat) (xs : List Digest) (b : Bool) (h0 : 0 < j) (h : 2 * j ≤ xs.length) :
+    subproof p (2 * j) xs b = subproof p j (pairUp p xs) b := by
+  have hu := length_pairUp p xs
+  by_cases he : 2 * j = xs.length
+  · rw [he, subproof_base, show j = (pairUp p xs).length by omega, subproof_base, (pairUp_tree p xs).1]
+  · obtain ⟨k, hk, hk', hk0, hlt, ht, hd⟩ := split_pairUp p xs (by omega)
+    rw [subproof_split p _ xs b (by omega), subproof_split p j _ b (by omega), hk, hk', ht, hd, (pairUp_tree p _).1,
+      (pairUp_tree p _).1]
+    by_cases hl : j ≤ k
+    · rw [ite_eq_left (by omega), ite_eq_left hl, subproof_pairUp p j _ b h0 (by rw [List.length_take]; omega)]
+    · rw [ite_eq_right (by omega), ite_eq_right hl, show 2 * j - 2 * k = 2 * (j - k) by omega,
+        subproof_pairUp p (j - k) _ false (by omega) (by rw [List.length_drop]; omega)]
+termination_by xs.length
+decreasing_by all_goals simp only [List.length_take, List.length_drop]; omega
+
+theorem two_pow_odd {k : Nat} (h : 2 ^ k % 2 = 1) : 2 ^ k = 1 := by
+  cases k with
+  | zero => rfl
+  | succ k => rw [Nat.pow_succ] at h; omega
+
+/-- An odd old size: the old tree's last node, unless the verifier has it, then that node's path. -/
+theorem subproof_odd (p : Profile) (m : Nat) (xs : List Digest) (b : Bool) (x : Digest) (ho : m % 2 = 1)
+    (h : m < xs.length ∨ xs.length = 1) (hx : xs[m - 1]? = some x) :
+    subproof p m xs b = (if b = true ∧ m = 1 then [] else [x]) ++ inclusionPath p xs (m - 1) := by
+  have hi := (List.getElem?_eq_some_iff.mp hx).1
+  by_cases h1 : xs.length = 1
+  · obtain ⟨d, rfl⟩ := List.length_eq_one_iff.mp h1
+    obtain rfl : m = 1 := by simp at hi; omega
+    obtain rfl : d = x := by simpa using hx
+    rw [show subproof p 1 [d] b = _ from subproof_base p [d] b, inclusionPath_one, treeHash_one]
+    cases b <;> simp
+  · have hk : 2 ^ (xs.length - 1).log2 ≤ xs.length - 1 := Nat.log2_self_le (by omega)
+    have hp : 0 < 2 ^ (xs.length - 1).log2 := Nat.two_pow_pos _
+    have hodd := @two_pow_odd (xs.length - 1).log2
+    have hhalf : xs.length - 1 < 2 * 2 ^ (xs.length - 1).log2 := by
+      have := Nat.lt_log2_self (n := xs.length - 1); rw [Nat.pow_succ] at this; omega
+    rw [subproof_split p m xs b (by omega), inclusionPath_split p xs _ (by omega)]
+    generalize 2 ^ (xs.length - 1).log2 = k at *
+    by_cases hl : m ≤ k
+    · rw [ite_eq_left hl, ite_eq_left (show m - 1 < k by omega), subproof_odd p m (xs.take k) b x ho
+        (by rw [List.length_take]; omega) (by rw [List.getElem?_take_of_lt (by omega)]; exact hx), List.append_assoc]
+    · rw [ite_eq_right hl, ite_eq_right (show ¬m - 1 < k by omega), subproof_odd p (m - k) (xs.drop k) false x (by omega)
+        (by rw [List.length_drop]; omega) (by rw [List.getElem?_drop, ← hx]; congr 1; omega),
+        show m - k - 1 = m - 1 - k by omega, List.append_assoc]
+      simp [show m ≠ 1 by omega]
+termination_by xs.length
+decreasing_by all_goals simp only [List.length_take, List.length_drop]; omega
+
+/-- The honest path at the level where the verifier starts: the old tree's last node there, given when the old tree is
+not that node, then its path. -/
+theorem consistencyPath_level (p : Profile) (m : Nat) (xs : List Digest) (h0 : 0 < m) (h : m < xs.length) :
+    ∃ (ys : List Digest) (x : Digest), ys.length = (shiftToEven (m - 1) (xs.length - 1)).2 + 1 ∧
+      (shiftToEven (m - 1) (xs.length - 1)).1 < (shiftToEven (m - 1) (xs.length - 1)).2 ∧
+      treeHash p ys = treeHash p xs ∧
+      treeHash p (ys.take ((shiftToEven (m - 1) (xs.length - 1)).1 + 1)) = treeHash p (xs.take m) ∧
+      ys[(shiftToEven (m - 1) (xs.length - 1)).1]? = some x ∧
+      (2 ^ m.log2 = m → (shiftToEven (m - 1) (xs.length - 1)).1 = 0) ∧
+      consistencyPath p m xs = (if 2 ^ m.log2 = m then [] else [x]) ++
+        inclusionPath p ys (shiftToEven (m - 1) (xs.length - 1)).1 := by
+  rw [shiftToEven]
+  by_cases ho : m % 2 = 1
+  · rw [ite_eq_left (by omega)]
+    obtain ⟨x, hx⟩ : ∃ x, xs[m - 1]? = some x := ⟨_, List.getElem?_eq_getElem (by omega)⟩
+    have hpow : 2 ^ m.log2 = m ↔ m = 1 := by
+      constructor
+      · intro e; rw [← e]; exact two_pow_odd (by omega)
+      · rintro rfl; decide
+    refine ⟨xs, x, by dsimp only; omega, by dsimp only; omega, rfl, by dsimp only; rw [Nat.sub_add_cancel h0], hx,
+      fun e => by rw [hpow.mp e], ?_⟩
+    rw [consistencyPath, subproof_odd p m xs true x ho (.inl h) hx]
+    simp [hpow]
+  · have hu := length_pairUp p xs
+    obtain ⟨j, rfl⟩ : ∃ j, m = 2 * j := ⟨m / 2, by omega⟩
+    obtain ⟨ys, x, h1, h2, h3, h4, h5, h6, h7⟩ := consistencyPath_level p j (pairUp p xs) (by omega) (by omega)
+    rw [ite_eq_right (by omega), show (2 * j - 1) / 2 = j - 1 by omega,
+      show (xs.length - 1) / 2 = (pairUp p xs).length - 1 by omega]
+    have hpow : 2 ^ (2 * j).log2 = 2 * j ↔ 2 ^ j.log2 = j := by
+      rw [Nat.log2_def (2 * j), ite_eq_left (by omega), show 2 * j / 2 = j by omega, Nat.pow_succ]; omega
+    refine ⟨ys, x, h1, h2, h3.trans (pairUp_tree p xs).1, h4.trans ?_, h5, fun e => h6 (hpow.mp e), ?_⟩
+    · rw [← pairUp_take p xs j (by omega), (pairUp_tree p _).1]
+    · rw [consistencyPath, subproof_pairUp p j xs true (by omega) (by omega)]
+      simp only [hpow]
+      exact h7
+termination_by m
+decreasing_by omega
+
+/-- `climb_complete`, of the climb for two trees. -/
+theorem climbConsistency_complete (p : Profile) (sn : Nat) (xs : List Digest) (fn : Nat) (fr sr : Digest)
+    (hl : xs.length = sn + 1) (hr : xs[fn]? = some sr) :
+    climbConsistency p (inclusionPath p xs fn) fn sn fr sr = .ok (treeHash p (xs.take fn ++ [fr]), treeHash p xs) := by
+  have hf : fn < xs.length := (List.getElem?_eq_some_iff.mp hr).1
+  by_cases h0 : sn = 0
+  · subst h0
+    match xs, hl with
+    | [d], _ =>
+      obtain rfl : fn = 0 := by simpa using hf
+      obtain rfl : d = sr := by simpa using hr
+      simp [inclusionPath_one, climbConsistency, treeHash_one]
+  · have hu : (pairUp p xs).length = sn / 2 + 1 := by rw [length_pairUp]; omega
+    rw [inclusionPath_pairUp p xs fn (by omega) hf, ← (pairUp_tree p xs).1, ← (pairUp_tree p (xs.take fn ++ [fr])).1]
+    by_cases he : fn % 2 = 0 ∧ fn = sn
+    · obtain ⟨he, rfl⟩ := he
+      have e : 2 * (fn / 2) = fn := by omega
+      rw [climbConsistency_promoted p _ fr sr he h0, sibling, ite_eq_right (by omega),
+        List.getElem?_eq_none (by omega), pairUp_take_promoted p xs fn fr (by omega) he]
+      exact climbConsistency_complete p (fn / 2) (pairUp p xs) (fn / 2) fr sr hu
+        (pairUp_last p (fn / 2) xs (by omega) (by rw [e]; exact hr))
+    · by_cases ho : fn % 2 = 1
+      · obtain ⟨y, hy⟩ : ∃ y, xs[fn - 1]? = some y := ⟨_, List.getElem?_eq_getElem (by omega)⟩
+        rw [pairUp_take_paired p xs fn y fr hy ho]
+        simp only [sibling, ho, ite_true, hy, Option.toList_some, List.singleton_append, climbConsistency, h0, ite_false,
+          true_or, shiftToOdd_odd ho]
+        exact climbConsistency_complete p (sn / 2) (pairUp p xs) (fn / 2) _ _ hu
+          (pairUp_pair p (fn / 2) xs (by rw [← hy]; congr 1; omega) (by rw [← hr]; congr 1; omega)).1
+      · obtain ⟨y, hy⟩ : ∃ y, xs[fn + 1]? = some y := ⟨_, List.getElem?_eq_getElem (by omega)⟩
+        have hne : fn ≠ sn := by omega
+        rw [pairUp_take_promoted p xs fn fr (by omega) (by omega)]
+        simp only [sibling, ho, ite_false, hy, Option.toList_some, List.singleton_append, climbConsistency, h0, hne,
+          or_self]
+        exact climbConsistency_complete p (sn / 2) (pairUp p xs) (fn / 2) _ _ hu
+          (pairUp_pair p (fn / 2) xs (by rw [← hr]; congr 1; omega) (by rw [← hy]; congr 1; omega)).1
+termination_by sn
+decreasing_by all_goals omega
+
+/-- **Consistency is complete.** For any tree of at most `2^63 - 1` leaves and any number of its first leaves, 0 and all
+of them included, the RFC 9162 proof between the two is accepted by `verifyConsistency`, the check of a decoded proof. -/
+theorem consistency_complete (p : Profile) (data : List (List UInt8)) (m : Nat) (hm : m ≤ data.length)
+    (hb : data.length ≤ maxTreeIndex) :
+    verifyConsistency p (rootOf p (data.take m)) (rootOf p data)
+      { oldSize := m, newSize := data.length, path := consistencyPath p m (data.map p.leaf), inOrder := hm,
+        bounded := hb } = .ok () := by
+  unfold verifyConsistency
+  by_cases h0 : m = 0
+  · subst h0
+    simp only [ite_true]
+    rw [consistencyPath, subproof, dite_eq_right (by omega), ite_eq_left (by simp [rootOf, treeHash])]; rfl
+  · simp only [h0, ite_false]
+    by_cases he : m = data.length
+    · subst he
+      have : consistencyPath p data.length (data.map p.leaf) = [] := by
+        rw [consistencyPath, subproof, dite_eq_right (by simp)]; rfl
+      rw [ite_eq_left rfl, this, ite_eq_left (by simp)]; rfl
+    · obtain ⟨ys, x, h1, h2, h3, h4, h5, h6, h7⟩ :=
+        consistencyPath_level p m (data.map p.leaf) (by omega) (by rw [List.length_map]; omega)
+      rw [List.length_map] at h1 h2 h4 h5 h6 h7
+      have hr : rootOf p (data.take m) = treeHash p (ys.take ((shiftToEven (m - 1) (data.length - 1)).1 + 1)) := by
+        rw [h4, rootOf, List.map_take]
+      have hc := climbConsistency_complete p _ ys _ x x h1 h5
+      have ht : treeHash p (ys.take (shiftToEven (m - 1) (data.length - 1)).1 ++ [x]) = rootOf p (data.take m) := by
+        rw [hr, List.take_add_one, h5]; rfl
+      rw [ht, h3] at hc
+      rw [ite_eq_right he, h7]
+      by_cases hp : 2 ^ m.log2 = m
+      · have hx : rootOf p (data.take m) = x := by rw [← ht, h6 hp]; exact treeHash_one p x
+        simp only [hp, ite_true, List.nil_append]
+        cases hpath : inclusionPath p ys (shiftToEven (m - 1) (data.length - 1)).1 with
+        | nil =>
+          rw [inclusionPath_split p ys _ (by omega)] at hpath
+          split at hpath <;> simp at hpath
+        | cons c cs =>
+          rw [hpath] at hc
+          rw [← hx] at hc
+          simp only [hc]
+          simp [bind, Except.bind, matchRoot, rootOf]
+      · simp only [hp, ite_false, List.singleton_append]
+        simp only [hc]
+        simp [bind, Except.bind, matchRoot, rootOf]
+
 end Jlvm.Crypto.Merkle
