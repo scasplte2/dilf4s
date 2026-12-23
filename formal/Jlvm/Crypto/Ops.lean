@@ -217,11 +217,11 @@ def runDigest (a : Algorithm) : List Weighed → Checked Value
     | v => mismatch [.bytes, .text] .argument v
   | args => .error (.arity (.exactly 1) args.length)
 
-/-- One to four elements, as arguments or as one array that is not empty: their number, then each in order. -/
+/-- One to four elements, as arguments or as one array: their number, then each in order. -/
 def runPoseidon (args : List Weighed) : Checked Value := do
   let values : List Value := args.map (·.value)
   let values := match values with
-    | [.arr (x :: xs)] => x :: xs
+    | [.arr xs] => xs
     | _ => values
   let input (i : Nat) (v : Value) := element (.input i) v
   let inputs : Poseidon.Inputs ← match values with

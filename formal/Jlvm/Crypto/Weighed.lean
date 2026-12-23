@@ -27,11 +27,13 @@ def arr (xs : List Weighed) : Weighed where
   weight := xs.foldl (fun n x => min (n + x.weight) satMax) 1
   exact := by simp only [Value.weight_arr, List.foldl_map, Weighed.exact]
 
-/-- A map, weighed from its values' weights. Its entries are given in canonical key order. -/
-def map (es : List (String × Weighed)) : Weighed where
-  value := .map (es.map fun e => (e.1, e.2.value))
-  weight := es.foldl (fun n e => min (n + (1 + e.1.utf8ByteSize + e.2.weight)) satMax) 1
-  exact := by simp only [Value.weight_map, List.foldl_map, Weighed.exact]
+/-- A map, weighed from its values' weights. Its entries are given in canonical key order, and a null value is no entry
+(canonical-encoding.md section 1). -/
+def map (es : List (String × Weighed)) : Weighed :=
+  let es := es.filter fun e => !e.2.value.isNull
+  { value := .map (es.map fun e => (e.1, e.2.value))
+    weight := es.foldl (fun n e => min (n + (1 + e.1.utf8ByteSize + e.2.weight)) satMax) 1
+    exact := by simp only [Value.weight_map, List.foldl_map, Weighed.exact] }
 
 /-- The saturated sum of several values' weights. -/
 def total (xs : List Weighed) : Nat := xs.foldl (fun n x => min (n + x.weight) satMax) 0

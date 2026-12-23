@@ -1,3 +1,4 @@
+import Jlvm.Crypto.Axioms
 import Jlvm.Crypto.Wire
 
 /-
@@ -96,27 +97,37 @@ def built (j : Json) : Option Weighed := do
 
 /-! ### Comparing -/
 
-/-- A row's comparison: its name, and what it gave and what it should have, `none` for a row that cannot be read. -/
+/-- Why a check fails. -/
+inductive Failure where
+  | unreadableRow
+  | unequal (got want : Value)
+  /-- An outcome other than the one its rule states. -/
+  | otherOutcome
+
+def Failure.render : Failure → String
+  | .unreadableRow => "unreadable row"
+  | .unequal got want => s!"got {Wire.hex (Cbor.encode got)}, want {Wire.hex (Cbor.encode want)}"
+  | .otherOutcome => "another outcome than the one stated"
+
 structure Check where
   name : String
-  result : Option (Value × Value)
+  failure : Option Failure
 
-def Check.failure (c : Check) : Option String :=
-  match c.result with
-  | none => some s!"{c.name}: unreadable row"
-  | some (got, want) =>
-    if got = want then none else some s!"{c.name}: got {Wire.hex (Cbor.encode got)}, want {Wire.hex (Cbor.encode want)}"
-
-def compare (name : String) (result : Option (Value × Value)) : Check := ⟨name, result⟩
+/-- What a row gave and what it should have, `none` for a row that cannot be read. -/
+def compare (name : String) (result : Option (Value × Value)) : Check where
+  name
+  failure := match result with
+    | none => some .unreadableRow
+    | some (got, want) => if got = want then none else some (.unequal got want)
 
 def compareDigest (name : String) (result : Option (Digest × Digest)) : Check :=
-  ⟨name, result.map fun (got, want) => (Wire.digest got, Wire.digest want)⟩
+  compare name (result.map fun (got, want) => (Wire.digest got, Wire.digest want))
 
 /-- Prints a group's result; it passes when every check does and there are exactly `expected` of them. -/
 def report (group : String) (expected : Nat) (checks : List Check) : IO Bool := do
-  let failures := checks.filterMap Check.failure
+  let failures := checks.filterMap fun c => c.failure.map (c.name, ·)
   IO.println s!"{group}: {checks.length} checks, {checks.length - failures.length} pass, {failures.length} fail"
-  for f in failures.take 20 do IO.println s!"  FAIL {f}"
+  for (name, f) in failures.take 20 do IO.println s!"  FAIL {name}: {f.render}"
   if checks.length ≠ expected then IO.println s!"  FAIL count: got {checks.length}, want {expected}"
   pure (failures.isEmpty && checks.length = expected)
 
@@ -124,27 +135,46 @@ def exactly (label : String) (got want : Nat) : IO Bool := do
   if got ≠ want then IO.println s!"  FAIL {label}: got {got}, want {want}"
   pure (got = want)
 
-/-- A set of names, reported and matched exactly, in file order. -/
-def exactNames (label : String) (got want : List String) : IO Bool := do
+/-- A set of names, or of what else tells its members apart, reported and matched exactly, in file order. -/
+def exactNames {α : Type} [DecidableEq α] [Repr α] (label : String) (got want : List α) : IO Bool := do
   IO.println s!"  {label}: {got.length}"
-  if got ≠ want then IO.println s!"  FAIL {label}: got {got}"
+  if got ≠ want then IO.println s!"  FAIL {label}: got {repr got}"
   pure (got = want)
 
-def readFile (path : String) : IO Json := do
-  match Json.parse (← IO.FS.readFile path) with
-  | .ok j => pure j
-  | .error e => throw (IO.userError s!"{path}: {e.name}")
+/-- Why a vector file cannot be read. -/
+inductive FileError where
+  | file (path : String) (cause : IO.Error)
+  | json (path : String) (cause : Json.Error)
+
+def FileError.render : FileError → String
+  | .file path cause => s!"{path}: {cause}"
+  | .json path cause => s!"{path}: {cause.name}"
+
+/-- A group of checks: whether they all pass, or the file that stopped it. -/
+abbrev Run := ExceptT FileError IO
+
+def readFile (path : String) : Run Json := do
+  match ← (IO.FS.readFile path).toBaseIO with
+  | .error e => throw (.file path e)
+  | .ok text => match Json.parse text with
+    | .ok j => pure j
+    | .error e => throw (.json path e)
 
 /-! ### Published values -/
 
 def algorithms : List Algorithm := [.sha256, .sha3_256, .keccak256, .blake2b256]
 
-/-- An algorithm by the name the specs and vectors write (`hash-algorithm`). -/
-def algorithmNamed : String → Option Algorithm
-  | "SHA-256" => some .sha256
-  | "SHA3-256" => some .sha3_256
-  | "Keccak-256" => some .keccak256
-  | "BLAKE2b-256" => some .blake2b256
+/-- `hash-algorithm`: a function defined here, or one of the three with 64-byte digests, which are not. -/
+inductive NamedAlgorithm where
+  | here (algorithm : Algorithm)
+  | wide
+
+def NamedAlgorithm.named : String → Option NamedAlgorithm
+  | "SHA-256" => some (.here .sha256)
+  | "SHA3-256" => some (.here .sha3_256)
+  | "Keccak-256" => some (.here .keccak256)
+  | "BLAKE2b-256" => some (.here .blake2b256)
+  | "SHA-512" | "SHA3-512" | "BLAKE2b-512" => some .wide
   | _ => none
 
 /-- The messages of NIST's and the Keccak team's examples: empty, 24, 448 and 896 bits, and a million letters. -/
@@ -192,7 +222,7 @@ def published : Algorithm → List String
     "0741850f36cba4259628355d1073e24ddb9ca0e1bfac36fd39ae5dc2101e23a4",
     "2db48ecb8ff599010ec8327a3e0dc9e6e0ef71a7106acaeb81d1795587c31ab3"]
 
-def checkPublished : IO Bool := do
+def checkPublished : Run Bool := do
   let checks := algorithms.flatMap fun a =>
     let got := exampleMessages.map a.hash ++ [everyLength a]
     let want := published a
@@ -213,16 +243,16 @@ def states {ε α : Type} [BEq ε] [BEq α] (name : String) (got want : Except �
     | .ok a, .ok b => a == b
     | .error a, .error b => a == b
     | .ok _, .error _ | .error _, .ok _ => false
-  compare name (some (.bool same, .bool true))
+  ⟨name, if same then none else some .otherOutcome⟩
 
 /-- Rules of the specs that no row of the shared vectors tells from a likely mistake, each stated with its outcome. -/
-def checkRules : IO Bool := do
+def checkRules : Run Bool := do
   let zeros : Digest := ⟨List.replicate 32 0, by decide⟩
   let ones : Digest := ⟨List.replicate 32 1, by decide⟩
   let hashing := Merkle.Profile.tagged
   let two := hashing.node zeros ones
-  let consistency (o n : Digest) (oldSize newSize : Nat) (path : List Digest) :=
-    Merkle.verifyConsistency hashing o n { oldSize, newSize, path }
+  let consistency (o n : Digest) (oldSize newSize : Nat) (path : List Digest) (inOrder : oldSize ≤ newSize := by decide) :=
+    Merkle.verifyConsistency hashing o n { oldSize, newSize, path, inOrder }
   let bad := Weighed.of .null
   let bytes (d : Digest) := Weighed.of (.bytes d.val)
   let int (n : Int) := Weighed.of (.int n)
@@ -231,7 +261,14 @@ def checkRules : IO Bool := do
   let fixed (n : Int) := Weighed.of (Value.mapOf [("fixed", .int n)])
   let heavy := Weighed.of (.bytes (List.replicate maxProofWeight 0))
   let poseidonMerkle (role : Role) (e : PoseidonMerkleError) := Refusal.crypto (.refused role (.poseidonMerkle e))
-  report "rules the vectors do not pin" 14 [
+  let template := Value.mapOf [("k", .text "$")]
+  report "rules the vectors do not pin" 21 [
+    -- canonical-encoding.md section 1: a map holds no null
+    states "a null leaf in a map's template" (.ok (fill bad template).value : Except Unit Value) (.ok (.map [])),
+    states "its weight" (.ok (fill bad template).weight : Except Unit Nat) (.ok 1),
+    -- proofs-errors.cddl: a consistency proof between different sizes with no path, a perfect old tree's too
+    states "sizes 1 to 2 with no path" (consistency zeros ones 1 2 []) (.error (.invalidProof .emptyPath)),
+    states "sizes 3 to 4 with no path" (consistency zeros ones 3 4 []) (.error (.invalidProof .emptyPath)),
     -- merkle.md section 3
     states "size 0 with its empty root" (consistency hashing.empty ones 0 2 []) (.ok ()),
     states "size 0 with another old root" (consistency zeros ones 0 2 []) (.error (.invalidProof .emptyOldTree)),
@@ -249,8 +286,13 @@ def checkRules : IO Bool := do
       ((Trie.Node.one (List.replicate 8 false) zeros false (.stub ones)).checkMode (.fixed 1) 0)
       (.error (.branchValue 8 (.fixed 1))),
     -- zk.md section 4
-    states "a Poseidon Merkle depth of 0" (PoseidonMerkle.verify 0 0 ⟨0, []⟩ 0) (.error (.depth (.of 0))),
-    states "a Poseidon Merkle depth of 257" (PoseidonMerkle.verify 0 0 ⟨0, []⟩ 257) (.error (.depth (.of 257))),
+    states "a Poseidon Merkle depth of 0" (PoseidonMerkle.verify 0 0 ⟨[], 0⟩ 0) (.error (.depth (.of 0))),
+    states "a Poseidon Merkle depth of 257" (PoseidonMerkle.verify 0 0 ⟨[], 0⟩ 257) (.error (.depth (.of 257))),
+    states "a build at depth 4 with a position of 16" (PoseidonMerkle.build 4 [(15, 1), (16, 1)])
+      (.error (.position (.of 16) 4)),
+    -- jlvm.md section 6: one to four elements, as arguments or as one array
+    states "poseidon: one empty array" (HashOp.poseidon.run [Weighed.of (.arr [])]) (.error (.arity (.between 1 4) 0)),
+    states "poseidon: one array of five" (HashOp.poseidon.run [words 5]) (.error (.arity (.between 1 4) 5)),
     -- jlvm.md section 6: pmt_verify's number of siblings, then its index
     states "pmt_verify: too few siblings and an index past the depth"
       (HashOp.pmtVerify.run [bytes zeros, bytes zeros, int 4, words 1, int 2])
@@ -270,28 +312,6 @@ def checkRules : IO Bool := do
 
 /-! ### canonical_encoding_v4.json: digests, tagged hashes and content hashes -/
 
-def checkHashing (dir : String) : IO Bool := do
-  let file ← readFile s!"{dir}/canonical_encoding_v4.json"
-  let digests := (rows file "digests").getD []
-  let taggedRows := (rows file "taggedHash").getD []
-  let ours (r : Json) : Bool := ((text r "algorithm").bind algorithmNamed).isSome
-  let a ← report "canonical_encoding_v4.json digests" 12 <| (digests.filter ours).map fun r =>
-    compareDigest "digest" do
-      pure ((← algorithmNamed (← text r "algorithm")).hash (← bytes r "message"), ← digest r "digest")
-  let b ← report "canonical_encoding_v4.json taggedHash" 12 <| (taggedRows.filter ours).map fun r =>
-    compareDigest "tagged hash" do
-      pure (tagged (← algorithmNamed (← text r "algorithm")) (← text r "tag") (← bytes r "message"), ← digest r "digest")
-  let c ← exactly "digests of the 64-byte functions" (digests.filter (!ours ·)).length 9
-  let d ← exactly "tagged hashes of the 64-byte functions" (taggedRows.filter (!ours ·)).length 9
-  let accepted := ((rows file "json").getD [] ++ (rows file "model").getD []).filter fun r => (field r "contentHash").isSome
-  let e ← report "canonical_encoding_v4.json contentHash" 82 <| accepted.map fun r =>
-    compareDigest "content hash" do
-      let v ← cbor (← bytes r "cbor")
-      pure (tagged .sha256 (← text file "contentHashTag") (Cbor.encode v), ← digest r "contentHash")
-  pure (a && b && c && d && e)
-
-/-! ### merkle_v3.json -/
-
 def outcome {ε α : Type} (refusal : ε → Value) (value : α → Value) : Except ε α → Value
   | .ok x => Value.mapOf [("value", value x)]
   | .error e => Value.mapOf [("error", refusal e)]
@@ -301,13 +321,78 @@ def wanted (key : String) (v : Value) : Value := Value.mapOf [(key, v)]
 
 def accepted (_ : Unit) : Value := .text "accepted"
 
-def checkMerkle (dir : String) : IO Bool := do
+/-- What a value over a limit is refused with. -/
+def withinOutcome : Except TooLarge (List UInt8) → Value := outcome (fun e => tooLargeWire e.limit) .bytes
+
+/-- The outcome of a row that writes a value within a limit: the bytes under `key`, or the refusal. -/
+def withinWanted (r : Json) (key : String) : Option Value := do
+  match ← field r "outcome" with
+  | .str "accepted" => (wanted "value" ∘ .bytes) <$> bytes r key
+  | o => (wanted "error" ∘ Json.toCanonical) <$> field o "encodeError"
+
+/-- The value of a row that writes one within a limit, with the shared parts its steps build. -/
+def withinValue (r : Json) : Option Weighed := do
+  built (.obj (("leaf", ← field r "value") :: ((field r "steps").toList.map ("steps", ·))))
+
+/-- `limit-vector`'s encodings: those of canonical CBOR, and the JSON rendering, which these modules do not define. -/
+inductive LimitEncoding where
+  | cbor | contentHash | json
+  deriving DecidableEq
+
+def LimitEncoding.named : String → Option LimitEncoding
+  | "cbor" => some .cbor
+  | "contentHash" => some .contentHash
+  | "json" => some .json
+  | _ => none
+
+def checkHashing (dir : String) : Run Bool := do
+  let file ← readFile s!"{dir}/canonical_encoding_v4.json"
+  let named (key : String) := ((rows file key).getD []).map fun r => (r, (text r "algorithm").bind NamedAlgorithm.named)
+  let digests (key : String) (hash : Algorithm → Json → Option Digest) : List Check :=
+    (named key).filterMap fun (r, a) => match a with
+      | none => some (compareDigest key none)
+      | some .wide => none
+      | some (.here a) => some <| compareDigest key do pure (← hash a r, ← digest r "digest")
+  let wide (key : String) : Nat := ((named key).filter fun (_, a) => match a with
+    | some .wide => true
+    | some (.here _) | none => false).length
+  let a ← report "canonical_encoding_v4.json digests" 12 <| digests "digests" fun a r => do
+    pure (a.hash (← bytes r "message"))
+  let b ← report "canonical_encoding_v4.json taggedHash" 12 <| digests "taggedHash" fun a r => do
+    pure (tagged a (← text r "tag") (← bytes r "message"))
+  let c ← exactly "digests of the 64-byte functions" (wide "digests") 9
+  let d ← exactly "tagged hashes of the 64-byte functions" (wide "taggedHash") 9
+  let hashed := ((rows file "json").getD [] ++ (rows file "model").getD []).filter fun r => (field r "contentHash").isSome
+  let e ← report "canonical_encoding_v4.json contentHash" 82 <| hashed.map fun r =>
+    compareDigest "content hash" do
+      let v ← cbor (← bytes r "cbor")
+      pure (tagged .sha256 (← text file "contentHashTag") (Cbor.encode v), ← digest r "contentHash")
+  let limits := ((rows file "limits").getD []).map fun r => (r, (text r "encoding").bind LimitEncoding.named)
+  let within (which : LimitEncoding) (write : Weighed → Nat → Option (Except TooLarge (List UInt8))) : List Check :=
+    (limits.filter (·.2 = some which)).map fun (r, _) => compare ((text r "name").getD "(unnamed)") do
+      pure (withinOutcome (← write (← withinValue r) (← nat r "maxBytes")), ← withinWanted r "output")
+  let f ← report "canonical_encoding_v4.json limits, cbor" 11 <| within .cbor fun v n => some (encodeWithin v n)
+  let g ← report "canonical_encoding_v4.json limits, contentHash" 5 <| within .contentHash fun v n => do
+    pure ((contentHashWithin .sha256 (← text file "contentHashTag") v n).map (·.val))
+  let h ← exactly "limits, JSON renderings" (limits.filter (·.2 = some .json)).length 12
+  let i ← exactly "limits" limits.length 28
+  pure (a && b && c && d && e && f && g && h && i)
+
+/-! ### merkle_v3.json -/
+
+def checkMerkle (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/merkle_v3.json"
   let leaves := ((rows file "leaves").bind (·.mapM hexOf)).getD []
   let leafHashes := ((rows file "leafHashes").bind (·.mapM hexOf)).getD []
+  let sizes ← report "merkle_v3.json leaves, and tree sizes" 2 [
+    compare "a leaf hash for each leaf" (some (.arr [.int leaves.length, .int leafHashes.length], .arr [.int 8, .int 8])),
+    compare "sizes" do
+      let sizes ← ((rows file "trees").getD []).mapM (int · "size")
+      pure (.arr (sizes.map Value.int), .arr ((List.range 9).map fun (n : Nat) => Value.int n))]
   let a ← report "merkle_v3.json leafHashes" 8 <| (leaves.zip leafHashes).map fun (leaf, want) =>
     compareDigest "leaf hash" do pure (Merkle.Profile.tagged.leaf leaf, ← (digestOf want).toOption)
   let trees := (rows file "trees").getD []
+  let coordinates : Nat × Nat → Value := fun (i, n) => .arr [.int i, .int n]
   let hashes (p : Merkle.Profile) (n : Nat) := (leaves.take n).map p.leaf
   let profiles : List (Merkle.Profile × String × String × String) :=
     [(.tagged, "root", "inclusion", "consistency"),
@@ -322,20 +407,21 @@ def checkMerkle (dir : String) : IO Bool := do
       let root ← digest t root
       let size ← nat t "size"
       let leaf ← (hashes p size)[i]?
-      let checked : Except MerkleError Nat := do
+      let checked : Except MerkleError (Nat × Nat) := do
         let proof ← Merkle.decodeInclusion (.of proof)
         Merkle.verifyInclusion p root leaf proof
-        pure proof.index
-      pure (outcome MerkleError.wire (.int ·) checked, wanted "value" (.int i))
+        pure (proof.index, proof.size)
+      pure (outcome MerkleError.wire coordinates checked, wanted "value" (coordinates (i, size)))
   let d ← report "merkle_v3.json consistency proofs" 90 <| each fun (p, root, _, consistency) t =>
     ((rows t consistency).getD []).zipIdx.map fun (proof, m) => compare consistency do
       let proof ← cbor (← hexOf proof)
       let root ← digest t root
-      let checked : Except MerkleError Nat := do
+      let size ← nat t "size"
+      let checked : Except MerkleError (Nat × Nat) := do
         let proof ← Merkle.decodeConsistency (.of proof)
         Merkle.verifyConsistency p (Merkle.treeHash p (hashes p m)) root proof
-        pure proof.oldSize
-      pure (outcome MerkleError.wire (.int ·) checked, wanted "value" (.int m))
+        pure (proof.oldSize, proof.newSize)
+      pure (outcome MerkleError.wire coordinates checked, wanted "value" (coordinates (m, size)))
   let e ← report "merkle_v3.json valueCommitments" 24 <| ((rows file "valueCommitments").getD []).flatMap fun r =>
     [compare "commitment" do
       pure (.bytes (commit (← cbor (← bytes r "cbor"))), .bytes (← bytes r "commitment")),
@@ -343,14 +429,7 @@ def checkMerkle (dir : String) : IO Bool := do
       pure (Merkle.Profile.tagged.leaf (commit (← cbor (← bytes r "cbor"))), ← digest r "leafHash")]
   let f ← report "merkle_v3.json commitmentLimits" 8 <| ((rows file "commitmentLimits").getD []).map fun r =>
     compare ((text r "name").getD "(unnamed)") do
-      let v ← cbor (← bytes r "value")
-      let steps := (field r "steps").toList.map ("steps", ·)
-      let v ← built (.obj (("leaf", .str (Wire.hex (Cbor.encode v))) :: steps))
-      let want ← match field r "outcome" with
-        | some (.str "accepted") => (wanted "value" ∘ .bytes) <$> bytes r "commitment"
-        | some o => (wanted "error" ∘ Json.toCanonical) <$> field o "encodeError"
-        | none => none
-      pure (outcome (fun e => tooLargeWire e.limit) .bytes (commitWithin v (← nat r "maxBytes")), want)
+      pure (withinOutcome (commitWithin (← withinValue r) (← nat r "maxBytes")), ← withinWanted r "commitment")
   let g ← report "merkle_v3.json malformed" 13 <| ((rows file "malformed").getD []).map fun r =>
     compare ((text r "name").getD "(unnamed)") do
       let proof ← Weighed.of <$> cbor (← bytes r "cbor")
@@ -359,7 +438,7 @@ def checkMerkle (dir : String) : IO Bool := do
         | "consistency" => some ((Merkle.decodeConsistency proof).map fun _ => ())
         | _ => none
       pure (outcome MerkleError.wire accepted decoded, wanted "error" (Json.toCanonical (← field r "error")))
-  pure (a && b && c && d && e && f && g)
+  pure (sizes && a && b && c && d && e && f && g)
 
 /-! ### trie_v4.json -/
 
@@ -380,7 +459,12 @@ def listed (r : Json) : Option Value := do
 
 def notCovered : Value := .text "notCovered"
 
-def checkTrie (dir : String) : IO Bool := do
+/-- The fixtures, in file order. -/
+def trieFixtures : List String := [
+  "fixed-2", "fixed-2-prefix", "variable-3", "variable-3-prefix", "fixed-2-range", "variable-3-range",
+  "variable-3-everything", "fixed-2-twins"]
+
+def checkTrie (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/trie_v4.json"
   let nodes := field file "nodeHashes"
   let bitsOf (r : Json) : Option (List Bool) := do
@@ -409,6 +493,17 @@ def checkTrie (dir : String) : IO Bool := do
       ((((field f "proof").bind (rows · key))).getD []).map fun r =>
         compare s!"{(text f "name").getD "(unnamed)"} {key}" do
           answer (← modeOf (← field f "mode")) (← proven f) r
+  let named ← exactNames "trie_v4.json fixtures" (fixtures.map fun f => (text f "name").getD "(unnamed)") trieFixtures
+  -- each request a proof is declared to cover, which it answers
+  let covers (answered : Option Bool) : Option (Value × Value) := answered.map (.bool ·, .bool true)
+  let declared ← report "trie_v4.json declared coverage" 15 <|
+    (answers "keys" fun mode p r => covers do
+      pure (Trie.lookup p (← (Trie.keyPath mode (← hexOf r)).toOption) ≠ .notCovered)) ++
+    (answers "prefixes" fun _ p r => covers do
+      pure (Trie.list (Trie.prefixQuery (Trie.bits (← hexOf r))) p).isSome) ++
+    (answers "ranges" fun _ p r => covers do
+      let upper ← fieldIf r "until" hexOf
+      pure (Trie.list (Trie.rangeQuery (Trie.bits (← bytes r "from")) (upper.map Trie.bits)) p).isSome)
   let c ← report "trie_v4.json lookups" 29 <| answers "lookups" fun mode p r => do
     let got := match Trie.lookup p (← (Trie.keyPath mode (← bytes r "key")).toOption) with
       | .present h => Value.mapOf [("present", Wire.digest h)]
@@ -431,14 +526,16 @@ def checkTrie (dir : String) : IO Bool := do
       let root ← digest r "root"
       let checked := do Trie.verify mode root (← Trie.decodeProof proof)
       pure (outcome TrieError.wire accepted checked, wanted "error" (Json.toCanonical (← field r "error")))
-  pure (a && b && c && d && e && f)
+  pure (a && b && named && declared && c && d && e && f)
 
 /-! ### poseidon_v1.json -/
 
-def checkPoseidon (dir : String) : IO Bool := do
+def checkPoseidon (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/poseidon_v1.json"
   let number (j : Json) (k : String) : Option Poseidon.Fr := do element (← decimal (← field j k))
   let same (got want : Poseidon.Fr) : Value × Value := (.int got.val, .int want.val)
+  let root (got : Except PoseidonMerkleError Poseidon.Fr) (want : Poseidon.Fr) : Value × Value :=
+    (outcome PoseidonMerkleError.wire (.int ·.val) got, wanted "value" (.int want.val))
   let a ← report "poseidon_v1.json hashes" 5 <| ((rows file "poseidon").getD []).map fun r => compare "hash" do
     let inputs ← (← rows r "inputs").mapM fun x => (decimal x).bind element
     let inputs : Poseidon.Inputs ← match inputs with
@@ -454,18 +551,18 @@ def checkPoseidon (dir : String) : IO Bool := do
     | .obj fs => fs.mapM fun (k, v) => do pure (← k.toNat?, ← element (← decimal v))
     | _ => none
   let b ← report "poseidon_v1.json tree" 1 [compare "root" do
-    pure (same (PoseidonMerkle.treeRoot (← nat tree "depth") (← leaves)) (← number tree "root"))]
+    pure (root (PoseidonMerkle.build (← nat tree "depth") ((← leaves).map fun (i, x) => (↑i, x))) (← number tree "root"))]
   let c ← report "poseidon_v1.json proofs" 3 <| ((rows tree "proofs").getD []).map fun r => compare "proof" do
     let position ← (field r "position").bind decimal
     let siblings ← (← rows r "siblings").mapM fun x => (decimal x).bind element
     let leaf := ((← leaves).lookup position).getD 0
-    let holds := PoseidonMerkle.verify (← number tree "root") leaf ⟨position, siblings⟩ (← nat tree "depth")
+    let expected ← number tree "root"
+    let depth ← nat tree "depth"
+    let holds := do PoseidonMerkle.verify expected leaf ⟨siblings, ← PoseidonMerkle.checkPosition _ position⟩ depth
     pure (outcome PoseidonMerkleError.wire .bool holds, wanted "value" (.bool true))
   let d ← report "poseidon_v1.json builds" 5 <| ((rows file "builds").getD []).map fun r => compare "build" do
-    let entries ← (← rows r "entries").mapM fun e => do pure (← decimal (← field e "position"), ← number e "leaf")
-    -- a later entry for a position replaces an earlier one
-    let last := entries.foldl (fun acc (i, x) => (i, x) :: acc.filter (·.1 ≠ i)) []
-    pure (same (PoseidonMerkle.treeRoot (← nat r "depth") last) (← number r "root"))
+    let entries ← (← rows r "entries").mapM fun e => do pure (↑(← decimal (← field e "position")), ← number e "leaf")
+    pure (root (PoseidonMerkle.build (← nat r "depth") entries) (← number r "root"))
   pure (a && b && c && d)
 
 /-! ### refusals_v3.json -/
@@ -536,7 +633,7 @@ where
   merkle := rowOutcome "merkle" MerkleError.wire
   trie := rowOutcome "trie" TrieError.wire
 
-def checkRefusals (dir : String) : IO Bool := do
+def checkRefusals (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/refusals_v3.json"
   let cases := ((rows file "cases").getD []).map fun r => (r, (text r "check").bind RowCheck.named)
   let versioned := cases.filter fun (_, c) => match c with
@@ -623,26 +720,33 @@ def insideContracts : List String := [
   "contract threshold_treasury: 2 of 3 sign",
   "contract threshold_treasury: no replay at the next nonce"]
 
-/-- The cases that run out of gas before the operation is applied. -/
-def outOfGas : List String := [
-  "metakit gas oog: poseidon size pre-charge at 400",
-  "dilf4s proof weight: merkle_verify, 508400 padded digests, at the default limit: out of gas"]
+/-- A case that runs out of gas before the operation is applied: its limit, all of which it used. -/
+structure Exhausted where
+  name : String
+  available : Nat
+  gasUsed : Nat
+  deriving DecidableEq, Repr
+
+def outOfGas : List Exhausted := [
+  ⟨"metakit gas oog: poseidon size pre-charge at 400", 32122, 32122⟩,
+  ⟨"dilf4s proof weight: merkle_verify, 508400 padded digests, at the default limit: out of gas", 16777216, 16777216⟩]
 
 /-- What a `jlvm_v6.json` row says the operation did. -/
 inductive JlvmOutcome where
   | value (cbor : List UInt8)
   | refused (error : Value)
-  | outOfGas
+  | outOfGas (available gasUsed : Nat)
 
 def jlvmOutcome (c : Json) : Option JlvmOutcome := do
   let o ← field c "outcome"
   match field o "cbor", field o "error" with
   | some h, none => .value <$> hexOf h
   | none, some e =>
-    if text e "kind" = some "OutOfGas" then some .outOfGas else some (.refused (Json.toCanonical e))
+    if text e "kind" = some "OutOfGas" then pure (.outOfGas (← nat e "available") (← nat c "gasUsed"))
+    else pure (.refused (Json.toCanonical e))
   | _, _ => none
 
-def checkJlvm (dir : String) : IO Bool := do
+def checkJlvm (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/jlvm_v6.json"
   let named := ((rows file "cases").getD []).filterMap fun c => do
     let program ← (Json.parse (← text c "program")).toOption
@@ -651,22 +755,22 @@ def checkJlvm (dir : String) : IO Bool := do
   let split := named.map fun (c, program) => (c, direct c program, jlvmOutcome c)
   let inside := split.filterMap fun (c, d, _) => if d.isNone then some (name c) else none
   let exhausted := split.filterMap fun (c, d, o) => match d, o with
-    | some _, some .outOfGas => some (name c)
-    | _, _ => none
+    | some _, some (.outOfGas available gasUsed) => some (Exhausted.mk (name c) available gasUsed)
+    | none, _ | some _, none | some _, some (.value _) | some _, some (.refused _) => none
   let run := split.filterMap fun (c, d, o) => match d, o with
-    | none, _ | some _, some .outOfGas => none
+    | none, _ | some _, some (.outOfGas _ _) => none
     | some (op, args), o => some (c, op, args, o)
   let result (op : HashOp) (args : List Weighed) : Value := outcome (Refusal.wire op) (.bytes ∘ Cbor.encode) (op.run args)
   let checks := run.map fun (c, op, args, o) => compare (name c) <| o.bind fun
     | .value b => some (result op args, wanted "value" (.bytes b))
     | .refused e => some (result op args, wanted "error" e)
-    | .outOfGas => none
+    | .outOfGas _ _ => none
   let a ← report "jlvm_v6.json operations" 409 checks
   let values := (run.filter fun (_, _, _, o) => match o with
     | some (.value _) => true
-    | some (.refused _) | some .outOfGas | none => false).length
+    | some (.refused _) | some (.outOfGas _ _) | none => false).length
   IO.println s!"  {values} values, {run.length - values} refusals; by operation:"
-  let mut ok := true
+  let mut ok ← exactly "values" values 80
   for (op, want) in ([(.digest .sha256, 29), (.digest .sha3_256, 29), (.digest .keccak256, 29), (.digest .blake2b256, 29),
       (.poseidon, 38), (.pmtVerify, 55), (.merkleVerify, 34), (.merkleConsistencyVerify, 29), (.trieVerify, 69),
       (.triePrefixVerify, 32), (.trieRangeVerify, 36)] : List (HashOp × Nat)) do
@@ -683,7 +787,9 @@ def main (args : List String) : IO UInt32 := do
   let start ← IO.monoMsNow
   let results ← [checkPublished, checkRules, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir, checkRefusals dir,
     checkJlvm dir].mapM fun check => do
-      let ok ← check
+      let ok ← match ← check.run with
+        | .ok ok => pure ok
+        | .error e => IO.println s!"  FAIL {e.render}"; pure false
       IO.println s!"  ({(← IO.monoMsNow) - start} ms)"
       pure ok
   let ok := results.all id

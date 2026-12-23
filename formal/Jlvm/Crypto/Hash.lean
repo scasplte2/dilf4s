@@ -47,18 +47,28 @@ theorem commit_bytes_ne (b : List UInt8) (v : Value) (h : ∀ c, v ≠ .bytes c)
 /-- The encoding ceiling, 2^31 - 9 (canonical-encoding.md section 2). -/
 def maxEncodedBytes : Nat := 2 ^ 31 - 9
 
-/-- A commitment over the limit applied. -/
-structure CommitmentTooLarge where
+/-- An encoding or a commitment over the limit applied. -/
+structure TooLarge where
   limit : Nat
   deriving DecidableEq, Repr
 
-/-- The commitment within a caller's limit, a limit past the ceiling applied as the ceiling (merkle.md section 2). A
-value is never heavier than its encoding is long, so its weight alone can refuse it. -/
-def commitWithin (v : Weighed) (maxBytes : Nat) : Except CommitmentTooLarge (List UInt8) :=
+/-- What a value is written as, within a caller's limit; a limit past the ceiling is applied as the ceiling
+(canonical-encoding.md section 2). A value is never heavier than its encoding is long, so its weight alone can refuse
+it. -/
+def within (maxBytes : Nat) (write : Value → List UInt8) (v : Weighed) : Except TooLarge (List UInt8) :=
   let limit := min maxBytes maxEncodedBytes
   if v.weight > limit then .error ⟨limit⟩
   else
-    let b := commit v.value
+    let b := write v.value
     if b.length > limit then .error ⟨limit⟩ else .ok b
+
+def encodeWithin (v : Weighed) (maxBytes : Nat) : Except TooLarge (List UInt8) := within maxBytes Cbor.encode v
+
+/-- The commitment within a limit, which its tag byte counts against (merkle.md section 2). -/
+def commitWithin (v : Weighed) (maxBytes : Nat) : Except TooLarge (List UInt8) := within maxBytes commit v
+
+/-- `contentWithin` (canonical-encoding.md section 4): the tagged hash of an encoding within a limit. -/
+def contentHashWithin (a : Algorithm) (tag : String) (v : Weighed) (maxBytes : Nat) : Except TooLarge Digest :=
+  tagged a tag <$> encodeWithin v maxBytes
 
 end Jlvm.Crypto

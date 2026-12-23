@@ -27,6 +27,10 @@ lake exe cryptocheck ../shared/vectors  # the same for the hashes and the proof 
 
 The evaluator does not call the operations of `Jlvm/Crypto` yet, so their gas is not modelled.
 
+`Jlvm/Crypto` gives results and refusals exactly, in the order the specs state, by the plainest definitions. The bounds
+the specs put on an implementation's work do not apply to it, since it never runs on a node: it lists a trie before it
+compares a claim, walks a trie by recursion, and writes an encoding before it measures it.
+
 Not modelled: every other operation, `let`, the depth of the rendered surface (`Parser.surfaceDepth`), program
 rendering and identity, decoding a program's canonical form, and so an input given as canonical CBOR and its
 rational charges.
@@ -34,7 +38,8 @@ rational charges.
 ## Theorems
 
 No `sorry`, and no axiom beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`). `lake build`
-prints each theorem's axioms, and CI checks every one it prints.
+prints the axioms of each theorem below and of each theorem of `Jlvm/Crypto` (`Axioms.lean`), and CI compares the
+whole of what it prints with an exact list.
 
 - **Termination.** The evaluator is defined by well-founded recursion on the program, with no `partial` and no fuel.
   The measure is the size of the node, then the elements a callback has left: a callback runs its body, a subterm,
@@ -114,11 +119,12 @@ Current shared-corpus checks:
 row whose arguments can be read without evaluating a program. It compares each value and each whole refusal, typed
 reason included.
 
-- `canonical_encoding_v4.json`: the 32-byte digests, tagged hashes and content hashes. The 64-byte functions' rows are
-  counted and left out.
-- `merkle_v3.json`, `trie_v4.json` and `poseidon_v1.json`.
+- `canonical_encoding_v4.json`: the 32-byte digests, tagged hashes and content hashes, and the encodings and content
+  hashes within a limit. The 64-byte functions' rows and the JSON renderings within a limit are counted and left out.
+- `merkle_v3.json`, `trie_v4.json` and `poseidon_v1.json`. A Merkle proof's index and sizes are compared with its
+  tree's, and a trie proof is asked for every key, prefix and range it declares.
 - `refusals_v3.json`: 80 proof checks. The 43 rows of the versioned trie are counted and left out.
 - `jlvm_v6.json`: 409 of the 426 cases that name one of the 11 operations. Left out by exact name are 15 inside
-  contracts and 2 that run out of gas.
+  contracts and 2 that run out of gas, these with the limit and the gas used they record.
 
 All of them pass.

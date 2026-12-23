@@ -49,15 +49,19 @@ decreasing_by
 /-- `MerkleMaxTreeIndex`, 2^63 - 1. -/
 def maxTreeIndex : Nat := 2 ^ 63 - 1
 
+/-- A leaf's path in a tree that holds it. -/
 structure Inclusion where
   index : Nat
   size : Nat
   path : List Digest
+  inTree : index < size
 
+/-- A path between two sizes in order. -/
 structure Consistency where
   oldSize : Nat
   newSize : Nat
   path : List Digest
+  inOrder : oldSize ≤ newSize
 
 def pathDigests : Nat → List (List UInt8) → List Digest → Except MerkleError (List Digest)
   | _, [], acc => .ok acc.reverse
@@ -75,7 +79,7 @@ def decodeInclusion (v : Weighed) : Except MerkleError Inclusion := do
     let path ← Decode.required es "path" (Decode.array Decode.bytes)
     pure (index, size, path)).mapError (.encoding ∘ .value)
   let path ← pathDigests 0 path []
-  if index < size then pure { index, size, path } else throw (.indexOutOfRange index size)
+  if inTree : index < size then pure { index, size, path, inTree } else throw (.indexOutOfRange index size)
 
 /-- The record's shape, then its path's digests, then its sizes. -/
 def decodeConsistency (v : Weighed) : Except MerkleError Consistency := do
@@ -86,7 +90,8 @@ def decodeConsistency (v : Weighed) : Except MerkleError Consistency := do
     let path ← Decode.required es "path" (Decode.array Decode.bytes)
     pure (oldSize, newSize, path)).mapError (.encoding ∘ .value)
   let path ← pathDigests 0 path []
-  if oldSize ≤ newSize then pure { oldSize, newSize, path } else throw (.invalidSizes oldSize newSize)
+  if inOrder : oldSize ≤ newSize then pure { oldSize, newSize, path, inOrder }
+  else throw (.invalidSizes oldSize newSize)
 
 /-- "Right-shift both equally until `LSB(fn)` is set or `fn` is 0." -/
 def shiftToOdd (fn sn : Nat) : Nat × Nat :=
@@ -133,12 +138,11 @@ def verifyConsistency (p : Profile) (oldRoot newRoot : Digest) (proof : Consiste
     if proof.path.isEmpty ∧ oldRoot = p.empty then pure () else throw (.invalidProof .emptyOldTree)
   else if proof.oldSize = proof.newSize then
     if proof.path.isEmpty ∧ oldRoot = newRoot then pure () else throw (.invalidProof .equalSizes)
-  else
-    -- a perfect old tree is itself the path's first node
-    let path := if 2 ^ proof.oldSize.log2 = proof.oldSize then oldRoot :: proof.path else proof.path
-    match path with
+  else match proof.path with
     | [] => throw (.invalidProof .emptyPath)
-    | first :: rest =>
+    | c :: cs =>
+      -- a perfect old tree is itself the path's first node
+      let (first, rest) := if 2 ^ proof.oldSize.log2 = proof.oldSize then (oldRoot, c :: cs) else (c, cs)
       let (fn, sn) := shiftToEven (proof.oldSize - 1) (proof.newSize - 1)
       let (fr, sr) ← climbConsistency p rest fn sn first first
       matchRoot oldRoot fr
