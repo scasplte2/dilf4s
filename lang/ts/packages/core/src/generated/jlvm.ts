@@ -71,8 +71,7 @@ export const JlvmNull: c.Codec<JlvmNull> = c.record<JlvmNull>({});
  * `jlvm-op` (`shared/schemas/jlvm.cddl`).
  *
  * The operations of language version 1, by wire name (jlvm.md section 5): a closed list, each named by its own rule, so a
- * name that is not an identifier (`!`, `===`) is still a typed member (`Not`, `StrictEq`). Grouped as the spec groups
- * them.
+ * name that is not an identifier (`!`, `==`) is still a typed member (`Not`, `Eq`). Grouped as the spec groups them.
  */
 export type JlvmOp =
   /** The first branch whose condition is truthy, else the last argument (or null): lazy. */
@@ -89,14 +88,10 @@ export type JlvmOp =
   | "default"
   /** Binds names to values for its body. */
   | "let"
-  /** Structural equality. */
+  /** Structural equality: there is no coercion. The surface also accepts `===` for it (jlvm.md section 1, "Aliases"). */
   | "=="
-  /** Structural inequality. */
+  /** Structural inequality. The surface also accepts `!==` for it. */
   | "!="
-  /** Structural equality (the same as `==`: there is no coercion). */
-  | "==="
-  /** Structural inequality (the same as `!=`). */
-  | "!=="
   /** Less than. */
   | "<"
   /** Less than or equal. */
@@ -264,7 +259,7 @@ export type JlvmOp =
   /** A trie range listing proof. */
   | "trie_range_verify";
 
-export const JlvmOp: c.Codec<JlvmOp> = c.union<JlvmOp>("JlvmOp", [], ["if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"]);
+export const JlvmOp: c.Codec<JlvmOp> = c.union<JlvmOp>("JlvmOp", [], ["if", "and", "or", "!", "!!", "default", "let", "==", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"]);
 
 /** `jlvm-program` (`shared/schemas/jlvm.cddl`). */
 export interface JlvmProgram {
@@ -297,7 +292,7 @@ export const JlvmSpread: c.Codec<JlvmSpread> = c.record<JlvmSpread>({
 /**
  * `jlvm-var` (`shared/schemas/jlvm.cddl`).
  *
- * "$name.path" reads a binding (host, let or callback); any other path reads the input data.
+ * "$name.path" reads a binding (host, let or callback); any other path reads the input data, inside a callback too.
  */
 export interface JlvmVar {
   readonly var: string;

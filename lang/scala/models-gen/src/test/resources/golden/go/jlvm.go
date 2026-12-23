@@ -468,8 +468,7 @@ func (c *JlvmNullCodec) IsNil() bool { return c == nil }
 // JlvmOp is `jlvm-op` (shared/schemas/jlvm.cddl).
 //
 // The operations of language version 1, by wire name (jlvm.md section 5): a closed list, each named by its own rule, so a
-// name that is not an identifier (`!`, `===`) is still a typed member (`Not`, `StrictEq`). Grouped as the spec groups
-// them.
+// name that is not an identifier (`!`, `==`) is still a typed member (`Not`, `Eq`). Grouped as the spec groups them.
 type JlvmOp string
 
 // The first branch whose condition is truthy, else the last argument (or null): lazy.
@@ -493,17 +492,11 @@ const JlvmOpDefault JlvmOp = "default"
 // Binds names to values for its body.
 const JlvmOpLet JlvmOp = "let"
 
-// Structural equality.
+// Structural equality: there is no coercion. The surface also accepts `===` for it (jlvm.md section 1, "Aliases").
 const JlvmOpEq JlvmOp = "=="
 
-// Structural inequality.
+// Structural inequality. The surface also accepts `!==` for it.
 const JlvmOpNe JlvmOp = "!="
-
-// Structural equality (the same as `==`: there is no coercion).
-const JlvmOpStrictEq JlvmOp = "==="
-
-// Structural inequality (the same as `!=`).
-const JlvmOpStrictNe JlvmOp = "!=="
 
 // Less than.
 const JlvmOpLt JlvmOp = "<"
@@ -757,7 +750,7 @@ const JlvmOpTrieRangeVerify JlvmOp = "trie_range_verify"
 // Valid reports whether x is a member of JlvmOp.
 func (x JlvmOp) Valid() bool {
 	switch x {
-	case JlvmOpIf, JlvmOpAnd, JlvmOpOr, JlvmOpNot, JlvmOpTruthy, JlvmOpDefault, JlvmOpLet, JlvmOpEq, JlvmOpNe, JlvmOpStrictEq, JlvmOpStrictNe, JlvmOpLt, JlvmOpLe, JlvmOpGt, JlvmOpGe, JlvmOpAdd, JlvmOpSub, JlvmOpMul, JlvmOpDiv, JlvmOpMod, JlvmOpMin, JlvmOpMax, JlvmOpAbs, JlvmOpRound, JlvmOpRoundHalfUp, JlvmOpFloor, JlvmOpCeil, JlvmOpPow, JlvmOpMap, JlvmOpFilter, JlvmOpReduce, JlvmOpAll, JlvmOpSome, JlvmOpNone, JlvmOpFind, JlvmOpCount, JlvmOpMerge, JlvmOpIn, JlvmOpIntersect, JlvmOpUnique, JlvmOpSlice, JlvmOpReverse, JlvmOpFlatten, JlvmOpLength, JlvmOpCat, JlvmOpSubstr, JlvmOpLower, JlvmOpUpper, JlvmOpJoin, JlvmOpSplit, JlvmOpTrim, JlvmOpStartsWith, JlvmOpEndsWith, JlvmOpKeys, JlvmOpValues, JlvmOpEntries, JlvmOpGet, JlvmOpHas, JlvmOpSet, JlvmOpUnset, JlvmOpExists, JlvmOpMissing, JlvmOpMissingSome, JlvmOpTypeOf, JlvmOpHex, JlvmOpUnhex, JlvmOpHexToInt, JlvmOpBytesToInt, JlvmOpIntToBytes, JlvmOpSha256, JlvmOpSha3_256, JlvmOpKeccak256, JlvmOpBlake2b256, JlvmOpEd25519Verify, JlvmOpEd25519VerifyStrict, JlvmOpSecp256k1Verify, JlvmOpBip340Verify, JlvmOpEcrecover, JlvmOpBlsVerify, JlvmOpBlsAggregateVerify, JlvmOpPoseidon, JlvmOpPmtVerify, JlvmOpGroth16Verify, JlvmOpEcvrfVerify, JlvmOpBn254Add, JlvmOpBn254Mul, JlvmOpBn254Pairing, JlvmOpSchnorrVerify, JlvmOpSigmaVerify, JlvmOpMerkleVerify, JlvmOpMerkleConsistencyVerify, JlvmOpTrieVerify, JlvmOpTriePrefixVerify, JlvmOpTrieRangeVerify:
+	case JlvmOpIf, JlvmOpAnd, JlvmOpOr, JlvmOpNot, JlvmOpTruthy, JlvmOpDefault, JlvmOpLet, JlvmOpEq, JlvmOpNe, JlvmOpLt, JlvmOpLe, JlvmOpGt, JlvmOpGe, JlvmOpAdd, JlvmOpSub, JlvmOpMul, JlvmOpDiv, JlvmOpMod, JlvmOpMin, JlvmOpMax, JlvmOpAbs, JlvmOpRound, JlvmOpRoundHalfUp, JlvmOpFloor, JlvmOpCeil, JlvmOpPow, JlvmOpMap, JlvmOpFilter, JlvmOpReduce, JlvmOpAll, JlvmOpSome, JlvmOpNone, JlvmOpFind, JlvmOpCount, JlvmOpMerge, JlvmOpIn, JlvmOpIntersect, JlvmOpUnique, JlvmOpSlice, JlvmOpReverse, JlvmOpFlatten, JlvmOpLength, JlvmOpCat, JlvmOpSubstr, JlvmOpLower, JlvmOpUpper, JlvmOpJoin, JlvmOpSplit, JlvmOpTrim, JlvmOpStartsWith, JlvmOpEndsWith, JlvmOpKeys, JlvmOpValues, JlvmOpEntries, JlvmOpGet, JlvmOpHas, JlvmOpSet, JlvmOpUnset, JlvmOpExists, JlvmOpMissing, JlvmOpMissingSome, JlvmOpTypeOf, JlvmOpHex, JlvmOpUnhex, JlvmOpHexToInt, JlvmOpBytesToInt, JlvmOpIntToBytes, JlvmOpSha256, JlvmOpSha3_256, JlvmOpKeccak256, JlvmOpBlake2b256, JlvmOpEd25519Verify, JlvmOpEd25519VerifyStrict, JlvmOpSecp256k1Verify, JlvmOpBip340Verify, JlvmOpEcrecover, JlvmOpBlsVerify, JlvmOpBlsAggregateVerify, JlvmOpPoseidon, JlvmOpPmtVerify, JlvmOpGroth16Verify, JlvmOpEcvrfVerify, JlvmOpBn254Add, JlvmOpBn254Mul, JlvmOpBn254Pairing, JlvmOpSchnorrVerify, JlvmOpSigmaVerify, JlvmOpMerkleVerify, JlvmOpMerkleConsistencyVerify, JlvmOpTrieVerify, JlvmOpTriePrefixVerify, JlvmOpTrieRangeVerify:
 		return true
 	}
 	return false
@@ -765,7 +758,7 @@ func (x JlvmOp) Valid() bool {
 
 // AllJlvmOp is every member of JlvmOp, in schema order: a fresh slice.
 func AllJlvmOp() []JlvmOp {
-	return []JlvmOp{JlvmOpIf, JlvmOpAnd, JlvmOpOr, JlvmOpNot, JlvmOpTruthy, JlvmOpDefault, JlvmOpLet, JlvmOpEq, JlvmOpNe, JlvmOpStrictEq, JlvmOpStrictNe, JlvmOpLt, JlvmOpLe, JlvmOpGt, JlvmOpGe, JlvmOpAdd, JlvmOpSub, JlvmOpMul, JlvmOpDiv, JlvmOpMod, JlvmOpMin, JlvmOpMax, JlvmOpAbs, JlvmOpRound, JlvmOpRoundHalfUp, JlvmOpFloor, JlvmOpCeil, JlvmOpPow, JlvmOpMap, JlvmOpFilter, JlvmOpReduce, JlvmOpAll, JlvmOpSome, JlvmOpNone, JlvmOpFind, JlvmOpCount, JlvmOpMerge, JlvmOpIn, JlvmOpIntersect, JlvmOpUnique, JlvmOpSlice, JlvmOpReverse, JlvmOpFlatten, JlvmOpLength, JlvmOpCat, JlvmOpSubstr, JlvmOpLower, JlvmOpUpper, JlvmOpJoin, JlvmOpSplit, JlvmOpTrim, JlvmOpStartsWith, JlvmOpEndsWith, JlvmOpKeys, JlvmOpValues, JlvmOpEntries, JlvmOpGet, JlvmOpHas, JlvmOpSet, JlvmOpUnset, JlvmOpExists, JlvmOpMissing, JlvmOpMissingSome, JlvmOpTypeOf, JlvmOpHex, JlvmOpUnhex, JlvmOpHexToInt, JlvmOpBytesToInt, JlvmOpIntToBytes, JlvmOpSha256, JlvmOpSha3_256, JlvmOpKeccak256, JlvmOpBlake2b256, JlvmOpEd25519Verify, JlvmOpEd25519VerifyStrict, JlvmOpSecp256k1Verify, JlvmOpBip340Verify, JlvmOpEcrecover, JlvmOpBlsVerify, JlvmOpBlsAggregateVerify, JlvmOpPoseidon, JlvmOpPmtVerify, JlvmOpGroth16Verify, JlvmOpEcvrfVerify, JlvmOpBn254Add, JlvmOpBn254Mul, JlvmOpBn254Pairing, JlvmOpSchnorrVerify, JlvmOpSigmaVerify, JlvmOpMerkleVerify, JlvmOpMerkleConsistencyVerify, JlvmOpTrieVerify, JlvmOpTriePrefixVerify, JlvmOpTrieRangeVerify}
+	return []JlvmOp{JlvmOpIf, JlvmOpAnd, JlvmOpOr, JlvmOpNot, JlvmOpTruthy, JlvmOpDefault, JlvmOpLet, JlvmOpEq, JlvmOpNe, JlvmOpLt, JlvmOpLe, JlvmOpGt, JlvmOpGe, JlvmOpAdd, JlvmOpSub, JlvmOpMul, JlvmOpDiv, JlvmOpMod, JlvmOpMin, JlvmOpMax, JlvmOpAbs, JlvmOpRound, JlvmOpRoundHalfUp, JlvmOpFloor, JlvmOpCeil, JlvmOpPow, JlvmOpMap, JlvmOpFilter, JlvmOpReduce, JlvmOpAll, JlvmOpSome, JlvmOpNone, JlvmOpFind, JlvmOpCount, JlvmOpMerge, JlvmOpIn, JlvmOpIntersect, JlvmOpUnique, JlvmOpSlice, JlvmOpReverse, JlvmOpFlatten, JlvmOpLength, JlvmOpCat, JlvmOpSubstr, JlvmOpLower, JlvmOpUpper, JlvmOpJoin, JlvmOpSplit, JlvmOpTrim, JlvmOpStartsWith, JlvmOpEndsWith, JlvmOpKeys, JlvmOpValues, JlvmOpEntries, JlvmOpGet, JlvmOpHas, JlvmOpSet, JlvmOpUnset, JlvmOpExists, JlvmOpMissing, JlvmOpMissingSome, JlvmOpTypeOf, JlvmOpHex, JlvmOpUnhex, JlvmOpHexToInt, JlvmOpBytesToInt, JlvmOpIntToBytes, JlvmOpSha256, JlvmOpSha3_256, JlvmOpKeccak256, JlvmOpBlake2b256, JlvmOpEd25519Verify, JlvmOpEd25519VerifyStrict, JlvmOpSecp256k1Verify, JlvmOpBip340Verify, JlvmOpEcrecover, JlvmOpBlsVerify, JlvmOpBlsAggregateVerify, JlvmOpPoseidon, JlvmOpPmtVerify, JlvmOpGroth16Verify, JlvmOpEcvrfVerify, JlvmOpBn254Add, JlvmOpBn254Mul, JlvmOpBn254Pairing, JlvmOpSchnorrVerify, JlvmOpSigmaVerify, JlvmOpMerkleVerify, JlvmOpMerkleConsistencyVerify, JlvmOpTrieVerify, JlvmOpTriePrefixVerify, JlvmOpTrieRangeVerify}
 }
 
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
@@ -947,7 +940,7 @@ func (x *JlvmSpread) ShowPointer(s *core.Show, depth int) {
 
 // JlvmVar is `jlvm-var` (shared/schemas/jlvm.cddl).
 //
-// "$name.path" reads a binding (host, let or callback); any other path reads the input data.
+// "$name.path" reads a binding (host, let or callback); any other path reads the input data, inside a callback too.
 type JlvmVar struct {
 	// Var is the `var` entry.
 	Var string

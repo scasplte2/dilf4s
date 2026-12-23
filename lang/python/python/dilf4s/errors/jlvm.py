@@ -32,8 +32,6 @@ JlvmSite: TypeAlias = Literal[
     "let",
     "==",
     "!=",
-    "===",
-    "!==",
     "<",
     "<=",
     ">",

@@ -30,8 +30,6 @@ JlvmOp: TypeAlias = Literal[
     "let",
     "==",
     "!=",
-    "===",
-    "!==",
     "<",
     "<=",
     ">",
@@ -354,7 +352,8 @@ class SpreadKind:
 @final
 @dataclass(frozen=True, slots=True)
 class BindingShadow:
-    """A data path starting with a name `let` binds.
+    """A data path starting with a name bound where it stands: one `let` binds, or in a callback's body one the callback
+    does (`current` and `index`, and `accumulator` in `reduce`).
 
     Attributes:
         path: The path, previewed.

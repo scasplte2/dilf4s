@@ -162,7 +162,8 @@ jlvm-malformed-reason = {
   "op": jlvm.jlvm-op,
   ; The argument's kind.
   "actual": codec.value-kind //
-  ; A data path starting with a name `let` binds.
+  ; A data path starting with a name bound where it stands: one `let` binds, or in a callback's body one the callback
+  ; does (`current` and `index`, and `accumulator` in `reduce`).
   "kind": "BindingShadow",
   ; The path, previewed.
   "path": hash.preview,
@@ -632,16 +633,3 @@ jlvm-crypto-cause = {
 }
 
 jlvm-crypto-cause-kind = "Signing" / "Sigma" / "Zk" / "Groth16" / "Vrf" / "Hash" / "Merkle" / "Trie" / "Poseidon" / "PoseidonMerkle"
-
-; An evaluation's lint finding (jlvm.md section 2, "Inside a callback"), recorded beside its outcome: never a failure,
-; it changes no result and no gas, and the SP1 statement commits none (zk-jlvm.md). A family of one kind: its one map
-; is led by its kind, as a family of several is, so a kind added later is one more alternative. Two warnings are the
-; same when their previews are; every field is normative.
-jlvm-warning = {
-  ; Inside a callback, a plain path resolved in one frame while an outer frame or the data binds its first segment too.
-  "kind": "AmbiguousPath",
-  ; The path, previewed.
-  "path": hash.preview
-}
-
-jlvm-warning-kind = "AmbiguousPath"

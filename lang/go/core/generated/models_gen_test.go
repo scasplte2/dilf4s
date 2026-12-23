@@ -271,8 +271,6 @@ func models() []modelCodec {
 		model("jlvm-errors:jlvm-tree-head", jlvmerrors.DecodeJlvmTreeHead, jlvmerrors.EncodeJlvmTreeHead),
 		model("jlvm-errors:jlvm-type-reason", jlvmerrors.DecodeJlvmTypeReason, jlvmerrors.EncodeJlvmTypeReason),
 		model("jlvm-errors:jlvm-type-reason-kind", jlvmerrors.DecodeJlvmTypeReasonKind, jlvmerrors.EncodeJlvmTypeReasonKind),
-		model("jlvm-errors:jlvm-warning", jlvmerrors.DecodeJlvmWarning, jlvmerrors.EncodeJlvmWarning),
-		model("jlvm-errors:jlvm-warning-kind", jlvmerrors.DecodeJlvmWarningKind, jlvmerrors.EncodeJlvmWarningKind),
 		model("jlvm-vectors:built-copies", jlvmvectors.DecodeBuiltCopies, jlvmvectors.EncodeBuiltCopies),
 		model("jlvm-vectors:built-step", jlvmvectors.DecodeBuiltStep, jlvmvectors.EncodeBuiltStep),
 		model("jlvm-vectors:built-value", jlvmvectors.DecodeBuiltValue, jlvmvectors.EncodeBuiltValue),

@@ -3862,7 +3862,8 @@ func (e JlvmMalformedReasonSpreadKind) Error() string {
 	return fmt.Sprintf("SpreadKind (op: %v, actual: %v)", e.Op, e.Actual)
 }
 
-// A data path starting with a name `let` binds.
+// A data path starting with a name bound where it stands: one `let` binds, or in a callback's body one the callback
+// does (`current` and `index`, and `accumulator` in `reduce`).
 type JlvmMalformedReasonBindingShadow struct {
 	// The path, previewed.
 	Path core.Preview
@@ -6356,7 +6357,7 @@ func EncodeJlvmSite(x JlvmSite, at core.Encoding) (core.Value, error) {
 
 // DecodeJlvmSite is the alternative of JlvmSite that v is: a record by its keys, a text by itself.
 func DecodeJlvmSite(v core.Value) (JlvmSite, error) {
-	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"})
+	i, err := core.SelectAlternative(v, []core.Keys{}, []string{"var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"})
 	if err != nil {
 		return nil, err
 	}
@@ -6382,172 +6383,168 @@ func DecodeJlvmSite(v core.Value) (JlvmSite, error) {
 	case 9:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpNe}, nil
 	case 10:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpStrictEq}, nil
-	case 11:
-		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpStrictNe}, nil
-	case 12:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpLt}, nil
-	case 13:
+	case 11:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpLe}, nil
-	case 14:
+	case 12:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpGt}, nil
-	case 15:
+	case 13:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpGe}, nil
-	case 16:
+	case 14:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpAdd}, nil
-	case 17:
+	case 15:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSub}, nil
-	case 18:
+	case 16:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMul}, nil
-	case 19:
+	case 17:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpDiv}, nil
-	case 20:
+	case 18:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMod}, nil
-	case 21:
+	case 19:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMin}, nil
-	case 22:
+	case 20:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMax}, nil
-	case 23:
+	case 21:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpAbs}, nil
-	case 24:
+	case 22:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpRound}, nil
-	case 25:
+	case 23:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpRoundHalfUp}, nil
-	case 26:
+	case 24:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpFloor}, nil
-	case 27:
+	case 25:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpCeil}, nil
-	case 28:
+	case 26:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpPow}, nil
-	case 29:
+	case 27:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMap}, nil
-	case 30:
+	case 28:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpFilter}, nil
-	case 31:
+	case 29:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpReduce}, nil
-	case 32:
+	case 30:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpAll}, nil
-	case 33:
+	case 31:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSome}, nil
-	case 34:
+	case 32:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpNone}, nil
-	case 35:
+	case 33:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpFind}, nil
-	case 36:
+	case 34:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpCount}, nil
-	case 37:
+	case 35:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMerge}, nil
-	case 38:
+	case 36:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpIn}, nil
-	case 39:
+	case 37:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpIntersect}, nil
-	case 40:
+	case 38:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpUnique}, nil
-	case 41:
+	case 39:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSlice}, nil
-	case 42:
+	case 40:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpReverse}, nil
-	case 43:
+	case 41:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpFlatten}, nil
-	case 44:
+	case 42:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpLength}, nil
-	case 45:
+	case 43:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpCat}, nil
-	case 46:
+	case 44:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSubstr}, nil
-	case 47:
+	case 45:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpLower}, nil
-	case 48:
+	case 46:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpUpper}, nil
-	case 49:
+	case 47:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpJoin}, nil
-	case 50:
+	case 48:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSplit}, nil
-	case 51:
+	case 49:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTrim}, nil
-	case 52:
+	case 50:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpStartsWith}, nil
-	case 53:
+	case 51:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEndsWith}, nil
-	case 54:
+	case 52:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpKeys}, nil
-	case 55:
+	case 53:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpValues}, nil
-	case 56:
+	case 54:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEntries}, nil
-	case 57:
+	case 55:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpGet}, nil
-	case 58:
+	case 56:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpHas}, nil
-	case 59:
+	case 57:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSet}, nil
-	case 60:
+	case 58:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpUnset}, nil
-	case 61:
+	case 59:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpExists}, nil
-	case 62:
+	case 60:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMissing}, nil
-	case 63:
+	case 61:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMissingSome}, nil
-	case 64:
+	case 62:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTypeOf}, nil
-	case 65:
+	case 63:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpHex}, nil
-	case 66:
+	case 64:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpUnhex}, nil
-	case 67:
+	case 65:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpHexToInt}, nil
-	case 68:
+	case 66:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBytesToInt}, nil
-	case 69:
+	case 67:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpIntToBytes}, nil
-	case 70:
+	case 68:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSha256}, nil
-	case 71:
+	case 69:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSha3_256}, nil
-	case 72:
+	case 70:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpKeccak256}, nil
-	case 73:
+	case 71:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBlake2b256}, nil
-	case 74:
+	case 72:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEd25519Verify}, nil
-	case 75:
+	case 73:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEd25519VerifyStrict}, nil
-	case 76:
+	case 74:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSecp256k1Verify}, nil
-	case 77:
+	case 75:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBip340Verify}, nil
-	case 78:
+	case 76:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEcrecover}, nil
-	case 79:
+	case 77:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBlsVerify}, nil
-	case 80:
+	case 78:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBlsAggregateVerify}, nil
-	case 81:
+	case 79:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpPoseidon}, nil
-	case 82:
+	case 80:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpPmtVerify}, nil
-	case 83:
+	case 81:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpGroth16Verify}, nil
-	case 84:
+	case 82:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpEcvrfVerify}, nil
-	case 85:
+	case 83:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Add}, nil
-	case 86:
+	case 84:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Mul}, nil
-	case 87:
+	case 85:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpBn254Pairing}, nil
-	case 88:
+	case 86:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSchnorrVerify}, nil
-	case 89:
+	case 87:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpSigmaVerify}, nil
-	case 90:
+	case 88:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMerkleVerify}, nil
-	case 91:
+	case 89:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpMerkleConsistencyVerify}, nil
-	case 92:
+	case 90:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTrieVerify}, nil
-	case 93:
+	case 91:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTriePrefixVerify}, nil
 	default:
 		return JlvmSiteJlvmOp{Value: jlvm.JlvmOpTrieRangeVerify}, nil
@@ -7051,143 +7048,3 @@ func (JlvmTypeReasonKindCodec) Decode(v core.Value) (JlvmTypeReasonKind, error) 
 
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *JlvmTypeReasonKindCodec) IsNil() bool { return c == nil }
-
-// JlvmWarning is `jlvm-warning` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmWarningKind).
-//
-// An evaluation's lint finding (jlvm.md section 2, "Inside a callback"), recorded beside its outcome: never a failure,
-// it changes no result and no gas, and the SP1 statement commits none (zk-jlvm.md). A family of one kind: its one map
-// is led by its kind, as a family of several is, so a kind added later is one more alternative. Two warnings are the
-// same when their previews are; every field is normative.
-type JlvmWarning interface {
-	error
-	// Kind is the error's kind.
-	Kind() JlvmWarningKind
-	isJlvmWarning()
-}
-
-// Inside a callback, a plain path resolved in one frame while an outer frame or the data binds its first segment too.
-type JlvmWarningAmbiguousPath struct {
-	// The path, previewed.
-	Path core.Preview
-}
-
-// Kind is JlvmWarningKindAmbiguousPath.
-func (JlvmWarningAmbiguousPath) Kind() JlvmWarningKind {
-	return JlvmWarningKindAmbiguousPath
-}
-
-func (JlvmWarningAmbiguousPath) isJlvmWarning() {}
-
-// Error is the kind and its fields.
-func (e JlvmWarningAmbiguousPath) Error() string {
-	return fmt.Sprintf("AmbiguousPath (path: %v)", e.Path)
-}
-
-// EncodeJlvmWarning is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
-// type that is not a kind of JlvmWarning held by value, is a TypeMismatch.
-func EncodeJlvmWarning(x JlvmWarning, at core.Encoding) (core.Value, error) {
-	inner, err := at.Nested()
-	if err != nil {
-		return core.Value{}, err
-	}
-	switch e := x.(type) {
-	case JlvmWarningAmbiguousPath:
-		f0, err := core.EncodeLiteralText("AmbiguousPath", inner)
-		if err != nil {
-			return core.Value{}, err
-		}
-		f1, err := core.EncodePreview(e.Path, inner)
-		if err != nil {
-			return core.Value{}, err
-		}
-		return inner.Record(core.Req("kind", f0), core.Req("path", f1))
-	}
-	return core.Value{}, core.NoAlternative("JlvmWarning")
-}
-
-// DecodeJlvmWarning is the JlvmWarning that v is, by its "kind" first.
-func DecodeJlvmWarning(v core.Value) (JlvmWarning, error) {
-	if _, err := core.KindOf(v, []string{"AmbiguousPath"}); err != nil {
-		return nil, err
-	}
-	f, err := core.RecordFields(v, "kind", "path")
-	if err != nil {
-		return nil, err
-	}
-	f0, err := core.Required(f, "path", core.PreviewCodec{})
-	if err != nil {
-		return nil, err
-	}
-	return JlvmWarningAmbiguousPath{Path: f0}, nil
-}
-
-// JlvmWarningCodec is JlvmWarning's codec (EncodeJlvmWarning, DecodeJlvmWarning), as composites and entry points take it.
-type JlvmWarningCodec struct{ core.NoMisuse }
-
-// Encode is EncodeJlvmWarning.
-func (JlvmWarningCodec) Encode(x JlvmWarning, at core.Encoding) (core.Value, error) {
-	return EncodeJlvmWarning(x, at)
-}
-
-// Decode is DecodeJlvmWarning.
-func (JlvmWarningCodec) Decode(v core.Value) (JlvmWarning, error) {
-	return DecodeJlvmWarning(v)
-}
-
-// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
-func (c *JlvmWarningCodec) IsNil() bool { return c == nil }
-
-// JlvmWarningKind is `jlvm-warning-kind` (shared/schemas/jlvm-errors.cddl).
-type JlvmWarningKind string
-
-// JlvmWarningKindAmbiguousPath is the text "AmbiguousPath".
-const JlvmWarningKindAmbiguousPath JlvmWarningKind = "AmbiguousPath"
-
-// Valid reports whether x is a member of JlvmWarningKind.
-func (x JlvmWarningKind) Valid() bool {
-	switch x {
-	case JlvmWarningKindAmbiguousPath:
-		return true
-	}
-	return false
-}
-
-// AllJlvmWarningKind is every member of JlvmWarningKind, in schema order: a fresh slice.
-func AllJlvmWarningKind() []JlvmWarningKind {
-	return []JlvmWarningKind{JlvmWarningKindAmbiguousPath}
-}
-
-// ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
-// may build one of any length, which a recursive model holding it would otherwise format whole.
-func (x JlvmWarningKind) ShowAt(s *core.Show, _ int) { s.Text(string(x)) }
-
-// ShowPointer shows the text x points to, depth levels in, or "nil": a nil one is never followed (core.Show).
-func (x *JlvmWarningKind) ShowPointer(s *core.Show, depth int) {
-	core.ShowPointerOf(core.ShowValue[JlvmWarningKind])(s, depth, x)
-}
-
-// EncodeJlvmWarningKind is the canonical value of x; a value that is not a member is a TypeMismatch.
-func EncodeJlvmWarningKind(x JlvmWarningKind, at core.Encoding) (core.Value, error) {
-	return core.EncodeTextChoice(x, x.Valid(), "JlvmWarningKind", at)
-}
-
-// DecodeJlvmWarningKind is the member of JlvmWarningKind that v is.
-func DecodeJlvmWarningKind(v core.Value) (JlvmWarningKind, error) {
-	return core.DecodeTextChoice(v, JlvmWarningKind.Valid)
-}
-
-// JlvmWarningKindCodec is JlvmWarningKind's codec (EncodeJlvmWarningKind, DecodeJlvmWarningKind), as composites and entry points take it.
-type JlvmWarningKindCodec struct{ core.NoMisuse }
-
-// Encode is EncodeJlvmWarningKind.
-func (JlvmWarningKindCodec) Encode(x JlvmWarningKind, at core.Encoding) (core.Value, error) {
-	return EncodeJlvmWarningKind(x, at)
-}
-
-// Decode is DecodeJlvmWarningKind.
-func (JlvmWarningKindCodec) Decode(v core.Value) (JlvmWarningKind, error) {
-	return DecodeJlvmWarningKind(v)
-}
-
-// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
-func (c *JlvmWarningKindCodec) IsNil() bool { return c == nil }

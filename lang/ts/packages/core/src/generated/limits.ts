@@ -103,9 +103,6 @@ export const JLVM_MAX_PROGRAM_SIZE = 262144;
 /** `jlvm-max-value-weight` (`shared/schemas/limits.cddl`). */
 export const JLVM_MAX_VALUE_WEIGHT = 16777216;
 
-/** `jlvm-max-warnings` (`shared/schemas/limits.cddl`). */
-export const JLVM_MAX_WARNINGS = 64;
-
 /**
  * `kes-max-height` (`shared/schemas/limits.cddl`).
  *

@@ -186,9 +186,6 @@ pub struct JlvmCase {
     pub outcome: JlvmOutcome,
     /// The `gasUsed` entry.
     pub gas_used: u64,
-    /// The warnings (jlvm-errors.cddl's jlvm-warning), in first-observed order, after preview-based deduplication and
-    /// the warning cap; every field of each is normative.
-    pub warnings: Vec<super::jlvm_errors::JlvmWarning>,
 }
 
 impl c::Model for JlvmCase {
@@ -206,12 +203,11 @@ impl c::Model for JlvmCase {
             c::optional_field("sweep", &c::ModelOf::<JlvmSweep>::NEW, self.sweep.as_ref(), inner)?,
             c::field("outcome", &c::ModelOf::<JlvmOutcome>::NEW, &self.outcome, inner)?,
             c::field("gasUsed", &c::UINT, &self.gas_used, inner)?,
-            c::field("warnings", &c::VecOf { element: c::ModelOf::<super::jlvm_errors::JlvmWarning>::NEW, min: 0, max: None }, &self.warnings, inner)?,
         ])
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["name", "program", "data", "programCbor", "dataCbor", "env", "built", "gasLimit", "sweep", "outcome", "gasUsed", "warnings"])?;
+        let fields = c::Fields::of(value, &["name", "program", "data", "programCbor", "dataCbor", "env", "built", "gasLimit", "sweep", "outcome", "gasUsed"])?;
         let f0 = fields.required("name", &c::Text)?;
         let f1 = fields.required("program", &c::Text)?;
         let f2 = fields.required("data", &c::Text)?;
@@ -223,8 +219,7 @@ impl c::Model for JlvmCase {
         let f8 = fields.optional("sweep", &c::ModelOf::<JlvmSweep>::NEW)?;
         let f9 = fields.required("outcome", &c::ModelOf::<JlvmOutcome>::NEW)?;
         let f10 = fields.required("gasUsed", &c::UINT)?;
-        let f11 = fields.required("warnings", &c::VecOf { element: c::ModelOf::<super::jlvm_errors::JlvmWarning>::NEW, min: 0, max: None })?;
-        Ok(Self { name: f0, program: f1, data: f2, program_cbor: f3, data_cbor: f4, env: f5, built: f6, gas_limit: f7, sweep: f8, outcome: f9, gas_used: f10, warnings: f11 })
+        Ok(Self { name: f0, program: f1, data: f2, program_cbor: f3, data_cbor: f4, env: f5, built: f6, gas_limit: f7, sweep: f8, outcome: f9, gas_used: f10 })
     }
 }
 
@@ -433,9 +428,9 @@ impl c::Model for JlvmVectors {
         let inner = at.nested()?;
         inner.record([
             c::field("spec", &c::LiteralText("docs/specs/jlvm.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(6), &(), inner)?,
+            c::field("version", &c::LiteralInt(7), &(), inner)?,
             c::field("language", &c::LiteralInt(1), &(), inner)?,
-            c::field("schedule", &c::LiteralInt(4), &(), inner)?,
+            c::field("schedule", &c::LiteralInt(5), &(), inner)?,
             c::field("gasLimit", &c::UINT, &self.gas_limit, inner)?,
             c::field("source", &c::Text, &self.source, inner)?,
             c::field("cases", &c::VecOf { element: c::ModelOf::<JlvmCase>::NEW, min: 0, max: None }, &self.cases, inner)?,
@@ -447,9 +442,9 @@ impl c::Model for JlvmVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "language", "schedule", "gasLimit", "source", "cases", "aliases", "decodings"])?;
         fields.required("spec", &c::LiteralText("docs/specs/jlvm.md"))?;
-        fields.required("version", &c::LiteralInt(6))?;
+        fields.required("version", &c::LiteralInt(7))?;
         fields.required("language", &c::LiteralInt(1))?;
-        fields.required("schedule", &c::LiteralInt(4))?;
+        fields.required("schedule", &c::LiteralInt(5))?;
         let f4 = fields.required("gasLimit", &c::UINT)?;
         let f5 = fields.required("source", &c::Text)?;
         let f6 = fields.required("cases", &c::VecOf { element: c::ModelOf::<JlvmCase>::NEW, min: 0, max: None })?;
