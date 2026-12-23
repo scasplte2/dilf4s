@@ -932,7 +932,7 @@ def inputEv (program data : Input) (env : List (String × Value)) : Ev Value := 
   charge (gasMul dataByte data.size)
   let e ← program.program
   let d ← data.data
-  let root ← liftE (compile [] e)
+  let root ← liftE (compileProgram e)
   let v ← eval root ⟨d, env, []⟩
   charge (gasMul resultNode v.nodes)
   let left ← gasLeft

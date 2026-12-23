@@ -96,11 +96,13 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   exactly that of the value's canonical CBOR, which the model therefore never writes to charge for it, and no encoding is
   shorter than its value's weight, as jlvm.md section 2 states.
 
-Weight, node count and encoded length run as loops (`addWeight`, `addNodes`, `addLength`), so that a list of millions of
-elements is measured in constant stack. An element equal to the one before it is measured once, and a test of two
-references to one object is immediate (core's `withPtrEqDecEq`), so a value built with shared parts costs what it
-occupies. Each is proved equal to the definition the theorems use, and the compiler takes
-it from that proof (`@[csimp]`).
+Weight, node count and encoded length run as loops (`measureWeight`, `measureNodes`, `measureLength`), so that a list of
+millions of elements is measured in constant stack. Each is proved equal to the definition the theorems use, and the
+compiler takes it from that proof (`@[csimp]`). An element that is the same object as the one before it is not measured
+again (core's `withPtrEq`), so `[x, x]` nested to any depth takes one step a level. That is all the sharing they see: a
+shared part reached any other way, from a map's values or from two neighbours that differ around it, is measured each
+time it is reached, and such parts nested in one another take time exponential in their depth. `Value.depth` sees no
+sharing at all. The definitions are the specification; the production implementations keep each value's measures with it.
 
 ## How it is checked against the vectors
 
@@ -129,8 +131,8 @@ canonical form and read back.
 
 A case is in scope when the program it runs, its canonical CBOR where the row gives that, calls only the operations
 modelled, aliases included. Every place an expression stands is looked at, the fields of an `object` included, and no
-literal, default or result key. The test reads the program, never its expected outcome. A program that is not JSON, or
-not CBOR, is in scope, since its outcome is its reader's alone.
+literal, default or result key. The test reads the program, never its expected outcome. An
+`object` or a `var` refused for its shape calls nothing. A program that is not JSON, or not CBOR, is in scope, since its outcome is its reader's alone.
 
 Current shared-corpus checks:
 - encoding: all 138 JSON rows, the 71 accepted encodings decoded back and all 87 CBOR refusals pass;

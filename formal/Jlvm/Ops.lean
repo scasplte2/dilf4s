@@ -164,7 +164,8 @@ example : refusalOf (cat [.num (1 / 3), .num (2 ^ 4096)]) = some .limit := by de
 example : refusalOf (cat [.num (1 / 3)]) = some (.arithmetic (.op .cat)) := by decide +kernel
 
 /- The bound is on the text's weight, 1 and its bytes: 2^24 - 1 bytes are built, and one more is `Limit`, as it is of byte
-strings, here one string sixteen times over. -/
+strings, here one string sixteen times over. The refusal is the same whether it comes before the result is built or
+after, so these do not show which. -/
 #guard
   let half := "".pushn 'a' (2 ^ 23)
   (cat [.text half, .text ("".pushn 'a' (2 ^ 23 - 1))]).isOk && refusalOf (cat [.text half, .text half]) == some .limit

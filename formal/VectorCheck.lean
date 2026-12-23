@@ -46,12 +46,16 @@ def fromHex (s : String) : Option (List UInt8) :=
 
 mutual
 /-- The operations a program's text calls: `j` stands where an expression does. A `literal` and a `var`'s default are
-values, and the keys of an `object`, or of any map expression, are the result's own. -/
+values, and the keys of an `object`, or of any map expression, are the result's own. An `object` of anything but fields
+and a `var` of a wrong shape are refused before anything in them is read as an expression, so nothing in them is called. -/
 def opsIn : Json → List Op
   | .arr xs => opsInList xs
   | .obj [("literal", _)] => []
   | .obj [("object", .obj fs)] => opsInFields fs
-  | .obj [("var", .arr [p, _])] => opsIn p
+  | .obj [("object", _)] => []
+  | .obj [("var", .arr [p])] => opsIn p
+  | .obj [("var", .arr [p, d])] => if (defaultValue d).isOk then opsIn p else []
+  | .obj [("var", .arr _)] => []
   | .obj [(k, a)] => (opNamed k).toList ++ opsIn a
   | .obj fs => opsInFields fs
   | .null | .bool _ | .num _ | .str _ => []
@@ -102,6 +106,10 @@ is one. A canonical form is read the same way. -/
 #guard opsOf (.text "{\"object\":{\"literal\":{\"sha256\":\"0x\"}}}") == [.sha256]
 #guard opsOf (.text "{\"literal\":{\"sha256\":\"0x\"}}") == []
 #guard opsOf (.text "{\"var\":[\"a\",{\"literal\":{\"sha256\":1}}]}") == []
+#guard opsOf (.text "{\"object\":[{\"sha256\":\"0x\"}]}") == []
+#guard opsOf (.text "{\"var\":[{\"sha256\":\"0x\"},1,2]}") == []
+#guard opsOf (.text "{\"var\":[{\"sha256\":\"0x\"},[1]]}") == []
+#guard opsOf (.text "{\"var\":[{\"sha256\":\"0x\"},1]}") == [.sha256]
 #guard ["{\"object\":{\"sha256\":1}}", "{\"object\":{\"literal\":{\"sha256\":\"0x\"}}}", "{\"+\":{\"var\":[[{\"hex\":\"0x\"}],1]}}"].map
     (fun s => (readProgram s).toOption.map (fun e => opsOf (.cbor (Cbor.encode (canonicalForm e))))) ==
   [some [], some [.sha256], some [.add, .hex]]

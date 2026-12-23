@@ -74,56 +74,41 @@ def encodedLengthEntries : List (String × Value) → Nat
 end
 
 mutual
-/-- `encodedLength`, added to a total: a loop over a list's elements, as `Value.addWeight` is. -/
-def addLength (n : Nat) : Value → Nat
-  | .arr xs => addLengthList (n + headLength xs.length) .null 1 xs
-  | .map es => addLengthEntries (n + headLength es.length) es
-  | .null => n + 1
-  | .bool _ => n + 1
-  | .num q => n + (if q.den = 1 then intLength q.num else 3 + intLength q.num + intLength q.den)
-  | .text s => n + (headLength s.utf8ByteSize + s.utf8ByteSize)
-  | .bytes b => n + (headLength b.length + b.length)
-def addLengthList (n : Nat) (last : Value) (measured : Nat) : List Value → Nat
-  | [] => n
+/-- `encodedLength`, measured as `Value.measureWeight` measures `rawWeight`. -/
+def measureLength : (v : Value) → {n : Nat // n = encodedLength v}
+  | .arr xs =>
+    let r := measureLengthList (headLength xs.length) .null ⟨1, rfl⟩ xs
+    ⟨r.val, by rw [r.property, encodedLength]⟩
+  | .map es =>
+    let r := measureLengthEntries (headLength es.length) es
+    ⟨r.val, by rw [r.property, encodedLength]⟩
+  | .null | .bool _ => ⟨1, by rw [encodedLength]⟩
+  | .num q => ⟨if q.den = 1 then intLength q.num else 3 + intLength q.num + intLength q.den, by rw [encodedLength]⟩
+  | .text s => ⟨headLength s.utf8ByteSize + s.utf8ByteSize, by rw [encodedLength]⟩
+  | .bytes b => ⟨headLength b.length + b.length, by rw [encodedLength]⟩
+def measureLengthList (n : Nat) (last : Value) (m : {n : Nat // n = encodedLength last}) :
+    (xs : List Value) → {k : Nat // k = n + encodedLengthList xs}
+  | [] => ⟨n, rfl⟩
   | x :: xs =>
-    match sameValue x last with
-    | isTrue _ => addLengthList (n + measured) last measured xs
-    | isFalse _ => addLengthList (n + addLength 0 x) x (addLength 0 x) xs
-def addLengthEntries (n : Nat) : List (String × Value) → Nat
-  | [] => n
-  | (k, v) :: es => addLengthEntries (addLength (n + (headLength k.utf8ByteSize + k.utf8ByteSize)) v) es
+    let w := Value.measureAfter m x (fun _ => measureLength x)
+    let r := measureLengthList (n + w.val) x w xs
+    ⟨r.val, by rw [r.property, w.property, encodedLengthList, Nat.add_assoc]⟩
+def measureLengthEntries (n : Nat) : (es : List (String × Value)) → {k : Nat // k = n + encodedLengthEntries es}
+  | [] => ⟨n, rfl⟩
+  | (k, v) :: es =>
+    let w := measureLength v
+    let r := measureLengthEntries (n + (headLength k.utf8ByteSize + k.utf8ByteSize + w.val)) es
+    ⟨r.val, by rw [r.property, w.property, encodedLengthEntries, Nat.add_assoc]⟩
 end
 
-mutual
-theorem addLength_eq : ∀ (v : Value) (n : Nat), addLength n v = n + encodedLength v
-  | .arr xs, n => by simp only [addLength, encodedLength, addLengthList_eq xs _ .null 1 rfl]; omega
-  | .map es, n => by simp only [addLength, encodedLength, addLengthEntries_eq es]; omega
-  | .null, n => by simp only [addLength, encodedLength]
-  | .bool _, n => by simp only [addLength, encodedLength]
-  | .num _, n => by simp only [addLength, encodedLength]
-  | .text _, n => by simp only [addLength, encodedLength]
-  | .bytes _, n => by simp only [addLength, encodedLength]
-theorem addLengthList_eq : ∀ (xs : List Value) (n : Nat) (last : Value) (measured : Nat), measured = encodedLength last →
-    addLengthList n last measured xs = n + encodedLengthList xs
-  | [], n, _, _, _ => by simp only [addLengthList, encodedLengthList, Nat.add_zero]
-  | x :: xs, n, last, measured, h => by
-    unfold addLengthList
-    split
-    · rename_i same _
-      rw [addLengthList_eq xs _ last measured h, h, same]; simp only [encodedLengthList]; omega
-    · rw [addLengthList_eq xs _ x (addLength 0 x) (by rw [addLength_eq x, Nat.zero_add]), addLength_eq x]
-      simp only [encodedLengthList]; omega
-theorem addLengthEntries_eq : ∀ (es : List (String × Value)) (n : Nat),
-    addLengthEntries n es = n + encodedLengthEntries es
-  | [], n => by simp only [addLengthEntries, encodedLengthEntries, Nat.add_zero]
-  | (k, v) :: es, n => by
-    simp only [addLengthEntries, encodedLengthEntries, addLength_eq v, addLengthEntries_eq es]; omega
-end
-
-def encodedLengthLoop (v : Value) : Nat := addLength 0 v
+def encodedLengthLoop (v : Value) : Nat := (measureLength v).val
 
 @[csimp] theorem encodedLength_eq_loop : @encodedLength = @encodedLengthLoop := by
-  funext v; rw [encodedLengthLoop, addLength_eq, Nat.zero_add]
+  funext v; exact (measureLength v).property.symm
+
+/- As of the weight: neither shared parts nor misses are measured by their size written out. -/
+#guard encodedLength (Value.sharedPair 200) == 2 * (2 ^ 201 - 1) + 5
+#guard encodedLength (Nat.repeat (fun v => Value.arr [.num 0, v]) 200 .null) == 401
 
 /-- The longest canonical encoding anything writes: 2^31 - 9 bytes, the encoding ceiling (conformance.md section 4). -/
 def maxEncodedBytes : Nat := 2 ^ 31 - 9
