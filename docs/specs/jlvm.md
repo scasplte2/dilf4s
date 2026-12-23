@@ -617,11 +617,16 @@ array argument; only the syntax spreads (§1).
 | Operation | Semantics |
 |---|---|
 | `keys` `values` `entries` | In code-point order of the keys. |
-| `get [o, k]`, `get [o, k, default]` | The value at `k`, else null or the default. |
+| `get [o, k]`, `get [o, k, default]` | Of an object and text, the value at `k`; of an array and an integer, the element at `k`, counted from 0. Else null or the default. |
 | `has [o, k]` | Whether `k` is present. |
 | `set [o, k, v]` | `o` with `k` set to `v` (null removes it). |
 | `unset [o, k]` | `o` without `k`. |
 | `typeof` | §2. |
+
+`get` reads an array as a path does: an index that is negative or not below the length names nothing, however large it
+is, and a default replaces a null element as it replaces an absent one. Its first argument is checked first: neither an
+object nor an array is `Type`, `Expected` `["map", "array"]`. Then the second is, against the first: `["text"]` for an
+object, `["int"]` for an array, so a rational or a text of digits is no index.
 
 ### 5.5 Bytes and hashing
 
@@ -982,7 +987,12 @@ of the work it pays for.
 the key itself. A search compares the key with one entry's per level, and each comparison reads the keys' common prefix, so a key sharing a long
 prefix with the map's costs per level. The rates absorb the trees' real heights (the JVM's red-black tree is at most
 twice as tall as balanced, Rust's AVL tree at most 1.45 times) and the JVM's `set` and `unset`, which search twice. The
-charge is 0 when argument 0 is not a map or argument 1 not text (the operation then fails with `Type`).
+charge is 0 when argument 0 is not a map or argument 1 not text (the operation then fails with `Type`, except `get` of
+an array).
+
+`get` of an array searches nothing. With an integer index, inside the array or not, it pays `perPathSegment` once
+besides its base, as a path pays for the step into an array; with any other index it pays the base alone and fails with
+`Type`.
 
 A path, written or computed, and a `missing` or `missing_some` key, pay `get`'s search,
 `levels × (perLevel(get) + perBlock(get) × ⌊length/128⌋)`, for each map they are looked up in, `length` being the
