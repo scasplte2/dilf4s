@@ -118,6 +118,8 @@ jobs:
           'Jlvm.gas_within_limit' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.gas_within_limit_inputs' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.gas_within_limit_text' depends on axioms: [propext, Classical.choice, Quot.sound]
+          'Jlvm.get_element' depends on axioms: [propext, Classical.choice, Quot.sound]
+          'Jlvm.get_index_charge' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.identity_eq_or_collision' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.identity_program' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.mixed_le' depends on axioms: [propext, Quot.sound]

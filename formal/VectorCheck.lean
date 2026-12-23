@@ -367,7 +367,7 @@ def rereads (program : String) : Option Bool :=
     | none => some false
 
 /-- SHA-256 of the canonical CBOR of every case's name, in file order: a case dropped, replaced or renamed changes it. -/
-def caseNames : String := "2fefeef4f914052d0473ea3e9a0fcc609ff93f76d5a694e5587ea590498136b5"
+def caseNames : String := "dc8374fba788eb787e3a40dc1e7e94885ab4f3bdccbe97306a2f6fa6599dc4f4"
 
 /-- What a case's row must record: that it runs out at a limit, its own or the file's, all of it available and used, or
 a refusal whole. -/
@@ -394,8 +394,8 @@ def Pinned.holds (p : Pinned) (fileLimit : Nat) (case : Json) : Bool :=
   | .refused op reason => recorded == some (.error (Crypto.CurveRefusal.wire op (.crypto reason)))
 
 /-- How many cases expect each kind of error. -/
-def errorKinds : List (ErrorKind × Nat) := [(.malformed, 248), (.type, 727), (.arity, 1176), (.arithmetic, 17),
-  (.domain, 24), (.crypto, 117), (.limit, 27), (.outOfGas, 39)]
+def errorKinds : List (ErrorKind × Nat) := [(.malformed, 248), (.type, 734), (.arity, 1177), (.arithmetic, 17),
+  (.domain, 24), (.crypto, 117), (.limit, 27), (.outOfGas, 41)]
 
 /-- Every case whose program the JSON parser refuses, in file order. -/
 def refusedTexts : List String := [
@@ -507,10 +507,10 @@ def checkJlvm (path : String) : Run Bool := do
   for (k, want) in otherVersions do IO.println s!"  FAIL {k}: got {repr (nat? (field file k))}, want {want}"
   let refusedNames := unparsed.toList == refusedTexts
   if !refusedNames then IO.println s!"  FAIL programs refused as text: {unparsed}"
-  let counts := [("cases", cases.length, 3599), ("given as canonical CBOR", givenCbor, 22),
-    ("with built bindings", givenBuilt, 33), ("values", cases.length - errors, 1224), ("errors", errors, 2375),
-    ("errors as recorded, whole", whole, 2375), ("cryptographic refusals", refusals, 765),
-    ("canonical forms read back", rereadCount, 3522), ("decodings", (rows "decodings").length, 38),
+  let counts := [("cases", cases.length, 3630), ("given as canonical CBOR", givenCbor, 22),
+    ("with built bindings", givenBuilt, 33), ("values", cases.length - errors, 1245), ("errors", errors, 2385),
+    ("errors as recorded, whole", whole, 2385), ("cryptographic refusals", refusals, 765),
+    ("canonical forms read back", rereadCount, 3553), ("decodings", (rows "decodings").length, 38),
     ("decodings read as programs", decoded, 5), ("decodings refused as Malformed", decodingsOf .malformed, 26),
     ("decodings refused as Limit", decodingsOf .limit, 7), ("aliases", (rows "aliases").length, 6),
     ("identities compared", identities.length, 12),

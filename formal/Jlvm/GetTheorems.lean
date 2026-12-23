@@ -123,3 +123,6 @@ element. Anything but an integer is no index, for the base charge alone; and onl
       resultNode + resultByte
 
 end Jlvm
+
+#print axioms Jlvm.get_element
+#print axioms Jlvm.get_index_charge
