@@ -374,10 +374,13 @@ object Values {
   }
 
   /**
-   * Keys and path segments are compared, and rendered in warnings, in time that grows with their length: each counts once
+   * Keys and path segments are compared in time that grows with their length: each counts once
    * more per block of this many UTF-16 units. Names under a block cost what they always did.
    */
   val KeyBlock: Int = 32
+
+  /** A sum of non-negative counts, saturating instead of wrapping. */
+  def plus(a: Long, b: Long): Long = if (a > Long.MaxValue - b) Long.MaxValue else a + b
 
   /** A path segment's count: 1, plus one per [[KeyBlock]] of its length. */
   def segmentCount(s: String): Long = 1L + s.length / KeyBlock
@@ -465,8 +468,7 @@ final case class Unpaid(needed: Gas)
  * A data path's segment as a walk reads it ([[Values.at]]): the key it names in an object and the element it names in
  * an array. A written path's segments are text, an index being a decimal without leading zeros. A computed path's are
  * its own values, read as they are: text as written, and an integer naming the element at it in an array directly. An
- * integer is rendered as its decimal form only where text is compared or shown: an object's key, a callback frame's
- * name, a warning.
+ * integer is rendered as its decimal form only where text is compared: an object's key.
  */
 trait PathSegment[S] {
   def key(s: S): String

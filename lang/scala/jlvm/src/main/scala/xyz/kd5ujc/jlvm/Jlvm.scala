@@ -217,7 +217,7 @@ final class Jlvm private (crypto: CryptoOps) {
       case Config.Driver.Direct       => Machine.direct(semantics, first, start)
     }
     val (charged, returned) = resultCharged(config.schedule, meter, result)
-    Outcome(charged.used, returned, charged.warnings)
+    Outcome(charged.used, returned)
   }
 
   /** A schedule with [[IoCharges]] charges a value returned per node and per byte of its encoding, last (jlvm.md §7). */

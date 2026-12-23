@@ -110,7 +110,7 @@ object IoCharges {
     if (bytes <= 8L) 0L else (bytes - 1L) / 8L + 1L
 
   /**
-   * Schedule v4's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02,
+   * Schedule v5's, which are v4's. Each rate is the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02,
    * `resultByte` in those of 2026-12-05 and `inputRationalLimbs2` in those of 2026-12-10 (GasRatios against the
    * anchor, jlvm.md §7 "Calibration"), rounded up: the JVM is the higher backend for each, Rust about 1.7 to 1.8 times
    * lower for exponents, 1.8 to 3.8 for rationals of bignum parts (more for wider ones) and 1.8 to 10 for parts in
@@ -130,7 +130,7 @@ object IoCharges {
    *     Run 49695133733 confirms the split for results with payload; `resultNode` stays 25 by the exception the
    *     spec's "Changing a rate", rule 1, names (`docs/specs/jlvm.md`).
    */
-  val V4: IoCharges = IoCharges(
+  val V5: IoCharges = IoCharges(
     programByte = Gas(208),
     dataByte = Gas(53),
     inputRationalLimbs2 = Gas(5),

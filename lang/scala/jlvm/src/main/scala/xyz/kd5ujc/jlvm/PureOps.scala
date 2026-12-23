@@ -51,12 +51,12 @@ object PureOps {
       case Not    => Option(unary(op, args)(v => bool(!truthy(v)).asRight))
       case Truthy => Option(unary(op, args)(v => bool(truthy(v)).asRight))
 
-      case Eq | StrictEq => Option(binary(op, args)((a, b) => bool(equal(a, b)).asRight))
-      case Ne | StrictNe => Option(binary(op, args)((a, b) => bool(!equal(a, b)).asRight))
-      case Lt            => Option(ordering(op, args, _ < 0, between = true))
-      case Le            => Option(ordering(op, args, _ <= 0, between = true))
-      case Gt            => Option(ordering(op, args, _ > 0, between = false))
-      case Ge            => Option(ordering(op, args, _ >= 0, between = false))
+      case Eq => Option(binary(op, args)((a, b) => bool(equal(a, b)).asRight))
+      case Ne => Option(binary(op, args)((a, b) => bool(!equal(a, b)).asRight))
+      case Lt => Option(ordering(op, args, _ < 0, between = true))
+      case Le => Option(ordering(op, args, _ <= 0, between = true))
+      case Gt => Option(ordering(op, args, _ > 0, between = false))
+      case Ge => Option(ordering(op, args, _ >= 0, between = false))
 
       case Add         => Option(total(op, args, Ratio.Zero)(_ + _))
       case Mul         => Option(total(op, args, Ratio.One)(_ * _))

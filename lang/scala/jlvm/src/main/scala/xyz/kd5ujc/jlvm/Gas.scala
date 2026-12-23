@@ -284,7 +284,8 @@ object GasSchedule {
   import SizeUnit.{Arguments, Elements, Limbs2, Nodes, RationalLimbs2, RationalWeight, Weight}
 
   /**
-   * Version 4. Each rate follows its work: reading content pays by weight (ordering, arithmetic, text, bytes, hashing,
+   * Version 5: version 4 without the charges for the frames a plain path searched inside callbacks, and without `===` and
+   * `!==`, which are `==` and `!=`; every rate is version 4's (docs/specs/jlvm.md §7). Each rate follows its work: reading content pays by weight (ordering, arithmetic, text, bytes, hashing,
    * signature messages), a callback over a collection pays per element (`map`, `filter`, `find`), a structural walk pays
    * per node besides its weight (equality, `in`, the keys of `unique` and `intersect`), and `pow` is priced at its worst
    * case.
@@ -294,8 +295,8 @@ object GasSchedule {
    * JVM's and Rust's), measured with `benchmarks` GasRatios (docs/specs/jlvm.md §7). A per-unit rate of 1 is the floor
    * for work that grows with its input, even where the measured rate is lower.
    */
-  val V4: GasSchedule = GasSchedule(
-    version = 4,
+  val V5: GasSchedule = GasSchedule(
+    version = 5,
     ops = scala.collection.immutable.Map(
       If      -> c(20),
       And     -> c(15),
@@ -305,14 +306,12 @@ object GasSchedule {
       Default -> c(15),
       Let     -> c(30),
       // a structural walk, priced at its slowest memory layout: a tree whose nodes lie scattered (jlvm.md §7, "Walks")
-      Eq       -> c(50, 14, Nodes).plus(1, Weight),
-      Ne       -> c(50, 14, Nodes).plus(1, Weight),
-      StrictEq -> c(50, 14, Nodes).plus(1, Weight),
-      StrictNe -> c(50, 14, Nodes).plus(1, Weight),
-      Lt       -> c(65, 1, Weight).plus(14, RationalWeight),
-      Le       -> c(65, 1, Weight).plus(14, RationalWeight),
-      Gt       -> c(65, 1, Weight).plus(14, RationalWeight),
-      Ge       -> c(65, 1, Weight).plus(14, RationalWeight),
+      Eq -> c(50, 14, Nodes).plus(1, Weight),
+      Ne -> c(50, 14, Nodes).plus(1, Weight),
+      Lt -> c(65, 1, Weight).plus(14, RationalWeight),
+      Le -> c(65, 1, Weight).plus(14, RationalWeight),
+      Gt -> c(65, 1, Weight).plus(14, RationalWeight),
+      Ge -> c(65, 1, Weight).plus(14, RationalWeight),
       // integer sums and products are linear; rational ones, and every quotient, normalise through a quadratic gcd
       Add         -> c(40, 4, Weight).plus(7, RationalLimbs2).plus(40, Elements),
       Sub         -> c(40, 3, Weight).plus(7, RationalLimbs2).plus(60, Elements),
@@ -433,10 +432,10 @@ object GasSchedule {
     // per unit of (6 + bits/64)^2 of a decimal expansion: about 1 gas a unit for the widest numbers (Rust's 1/5^1700
     // the most), and the 6 limbs pay for a small integer's ~100
     rendering = Gas(2),
-    io = Some(IoCharges.V4)
+    io = Some(IoCharges.V5)
   )
 
-  val Latest: GasSchedule = V4
+  val Latest: GasSchedule = V5
 }
 
 /**
@@ -478,4 +477,4 @@ object GasLimit {
 }
 
 /** The result of an evaluation: the gas it used, **whether it succeeded or failed**, and the value or the error. */
-final case class Outcome(gasUsed: Gas, result: Either[JlvmError, CanonicalValue], warnings: Vector[Warning] = Vector.empty)
+final case class Outcome(gasUsed: Gas, result: Either[JlvmError, CanonicalValue])
