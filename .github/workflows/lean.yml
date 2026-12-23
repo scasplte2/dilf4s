@@ -50,6 +50,7 @@ jobs:
           grep -oE "'[^']+' (depends on axioms: \[[^]]*\]|does not depend on any axioms)" "$RUNNER_TEMP/build.log" |
             LC_ALL=C sort > "$RUNNER_TEMP/axioms.txt"
           diff - "$RUNNER_TEMP/axioms.txt" <<'EOF'
+          'Jlvm.Cbor.decode_encode' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Crypto.Algorithm.length_hash' depends on axioms: [propext, Quot.sound]
           'Jlvm.Crypto.HashOp.run_digest' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Crypto.Sigma.sizeOf_lookup' depends on axioms: [propext, Quot.sound]
