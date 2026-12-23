@@ -557,6 +557,32 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
     }
   }
 
+  test("get of an array reads what a path does at every index, and a default replaces null") {
+    val index = Gen.oneOf(Gen.choose(-2L, 6L).map(BigInt(_)), CanonicalGens.bigInt, Gen.oneOf(32, 64, 5000).map(BigInt(1) << _))
+    forall(Gen.zip(Gen.listOfN(4, CanonicalGens.value(1)), index)) {
+      case (vs, n) =>
+        val xs = a(vs*)
+        val at = CanonicalGens.int(n)
+        val expected = vs.zipWithIndex.collectFirst { case (v, j) if BigInt(j) == n => v }.getOrElse(CNull)
+        expect
+          .same(ok(expected), run(Op.Get, xs, at))
+          .and(expect.same(expected, Values.step[CText | CInt](xs, at)))
+          .and(expect.same(ok(if (expected == CNull) i(7) else expected), run(Op.Get, xs, at, i(7))))
+    }
+  }
+
+  pureTest("get checks its first argument, then its second against the first") {
+    def expected(kinds: ValueKind*)(actual: ValueKind) = Left(JlvmError.Type(Op.Get, TypeReason.Expected(kinds.toVector, actual)))
+    val xs = a(i(1), i(2))
+    val o = m("1" -> i(1))
+    expect
+      .same(expected(ValueKind.Map, ValueKind.Array)(ValueKind.Text), run(Op.Get, t("x"), CNull))
+      .and(expect.same(expected(ValueKind.Map, ValueKind.Array)(ValueKind.Null), run(Op.Get, CNull, i(0), i(1))))
+      .and(expect.same(expected(ValueKind.Text)(ValueKind.Int), run(Op.Get, o, i(1))))
+      .and(expect.same(expected(ValueKind.Int)(ValueKind.Text), run(Op.Get, xs, t("1"))))
+      .and(expect.same(expected(ValueKind.Int)(ValueKind.Rational), run(Op.Get, xs, q(1, 2), i(1))))
+  }
+
   // ---- bytes and hashing
 
   test("hex and unhex are inverse; int_to_bytes and bytes_to_int are inverse") {

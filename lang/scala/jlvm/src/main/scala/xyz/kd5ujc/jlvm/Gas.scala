@@ -178,16 +178,24 @@ final case class GasSchedule(
    */
   def sized(op: Op, args: Vector[CanonicalValue]): Gas = sizedWithin(op, args, Gas.Max)
 
+  /** What `get` pays to read an array (argument 0) at an integer (argument 1): one step of a path; 0 for anything else. */
+  private[jlvm] def indexed(op: Op, args: Vector[CanonicalValue]): Gas =
+    (op, args) match {
+      case (Op.Get, CanonicalValue.CArray(_) +: CanonicalValue.CInt(_) +: _) => perPathSegment
+      case _                                                                 => Gas.Zero
+    }
+
   /**
    * [[sized]], stopping as soon as the sum exceeds `cap` (the gas left): the sum so far, already more than can be paid,
    * is then the charge. Every argument's size is O(1), so an argument list a caller supplies (a spread's array) is
    * walked only as far as the gas left can pay for.
    *
-   * A [[Search]] is charged with the second argument, on the first two; [[Merging]] after the last.
+   * A [[Search]] is charged with the second argument, on the first two, as [[indexed]] is; [[Merging]] after the last.
    */
   def sizedWithin(op: Op, args: Vector[CanonicalValue], cap: Gas): Gas = {
     val c = cost(op)
-    def searched(i: Int, sum: Gas): Gas = if (i == 1) c.search.fold(sum)(s => sum + GasSchedule.searched(s, args)) else sum
+    def searched(i: Int, sum: Gas): Gas =
+      if (i == 1) c.search.fold(sum)(s => sum + GasSchedule.searched(s, args)) + indexed(op, args) else sum
     GasSchedule
       .within(Gas.Zero, args.size, cap) { (total, i) =>
         searched(i, (c.rate(i) +: c.extra).foldLeft(total)((t, r) => t + r.perUnit * GasSchedule.units(r.unit, args(i))))

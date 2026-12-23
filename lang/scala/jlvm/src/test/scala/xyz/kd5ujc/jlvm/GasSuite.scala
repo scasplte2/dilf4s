@@ -156,6 +156,22 @@ object GasSuite extends SimpleIOSuite with Checkers {
     }
   }
 
+  pureTest("get of an array charges one path segment for an integer index, whatever it is, and nothing for any other") {
+    import xyz.kd5ujc.core.canonical.CanonicalValue
+    import xyz.kd5ujc.numerics.Ratio
+    val xs = CanonicalValue.array(Vector.tabulate(3)(CanonicalValue.CInt(_))).fixture
+    val integers = List[BigInt](0, 2, 3, -1, BigInt(1) << 200, -(BigInt(1) << 200)).map(i => CanonicalValue.int(i).fixture)
+    val others = List(CanonicalValue.text("1").fixture, CanonicalValue.number(Ratio.of(1, 2).fixture).fixture, CanonicalValue.CNull, xs)
+    val S = GasSchedule.V5
+    integers.foldMap { i =>
+      expect
+        .same(S.perPathSegment.value, S.sized(Op.Get, Vector(xs, i)).value)
+        .and(expect.same(S.perPathSegment.value, S.sized(Op.Get, Vector(xs, i, xs)).value))
+        .and(expect.same(0L, S.sized(Op.Has, Vector(xs, i)).value))
+    }
+      .and(others.foldMap(k => expect.same(0L, S.sized(Op.Get, Vector(xs, k)).value)))
+  }
+
   pureTest("merging maps charges each entry after the first map at each level of all their entries; arrays do not") {
     import xyz.kd5ujc.core.canonical.CanonicalValue
     def m(n: Int) = CanonicalValue.map((0 until n).map(i => s"k$i" -> CanonicalValue.CInt(i))).fixture
@@ -180,6 +196,8 @@ object GasSuite extends SimpleIOSuite with Checkers {
     val large = CanonicalValue.map((0 until 40).map(i => s"key$i" -> CanonicalValue.CInt(i))).fixture
     val third = CanonicalValue.number(Ratio.of(1, 3).fixture).fixture
     val wide: CanonicalValue = CanonicalValue.int(BigInt(1) << 300).fixture
+    val xs = CanonicalValue.array(Vector(small, large)).fixture
+    val three = CanonicalValue.CInt(3)
     val lists: Vector[Vector[CanonicalValue]] = Vector(
       Vector.empty,
       Vector(small),
@@ -187,22 +205,26 @@ object GasSuite extends SimpleIOSuite with Checkers {
       Vector(large, text, small),
       Vector(small, large, small, large),
       Vector(third, wide, third, CanonicalValue.CInt(7), text),
+      Vector(xs, three),
+      Vector(xs, three, large, small),
       Vector.fill(50)(wide)
     )
     // the charge by its definition: each argument at its position's rate and the extra rates, a search with the second
     // argument, a merging after the last
-    def prefixes(c: OpCost, args: Vector[CanonicalValue]): Vector[Gas] =
+    def indexed(op: Op, args: Vector[CanonicalValue]): Gas =
+      if (op == Op.Get && args.headOption.contains(xs) && args.lift(1).contains(three)) V1.perPathSegment else Gas.Zero
+    def prefixes(op: Op, c: OpCost, args: Vector[CanonicalValue]): Vector[Gas] =
       args.indices.toVector
         .scanLeft(Gas.Zero) { (total, i) =>
           val own = (c.rate(i) +: c.extra).foldLeft(total)((t, r) => t + r.perUnit * GasSchedule.units(r.unit, args(i)))
-          if (i == 1) c.search.fold(own)(s => own + GasSchedule.searched(s, args)) else own
+          if (i == 1) c.search.fold(own)(s => own + GasSchedule.searched(s, args)) + indexed(op, args) else own
         }
         .drop(1)
-    def whole(c: OpCost, args: Vector[CanonicalValue]): Gas = {
+    def whole(op: Op, c: OpCost, args: Vector[CanonicalValue]): Gas = {
       val each = args.zipWithIndex.foldLeft(Gas.Zero) {
         case (total, (v, i)) => (c.rate(i) +: c.extra).foldLeft(total)((t, r) => t + r.perUnit * GasSchedule.units(r.unit, v))
       }
-      val searched = c.search.fold(each)(s => each + GasSchedule.searched(s, args))
+      val searched = c.search.fold(each)(s => each + GasSchedule.searched(s, args)) + indexed(op, args)
       c.merging.fold(searched)(mg => searched + GasSchedule.merged(mg, args))
     }
     val cases = for {
@@ -217,8 +239,8 @@ object GasSuite extends SimpleIOSuite with Checkers {
       .and(cases.foldMap {
         case (op, args) =>
           val c = V1.cost(op)
-          val full = whole(c, args)
-          val sums = prefixes(c, args)
+          val full = whole(op, c, args)
+          val sums = prefixes(op, c, args)
           val caps = (Vector(Gas.Zero, Gas(1), full, Gas(full.value - 1), Gas.Max) ++ sums ++ sums.map(g => Gas(g.value - 1))).distinct
           expect
             .same(full.value, V1.sized(op, args).value)

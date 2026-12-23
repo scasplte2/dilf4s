@@ -555,8 +555,16 @@ object PureOps {
 
   private def get(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
-      case Vector(m, k, rest*) if rest.sizeIs <= 1 =>
-        (obj(op, m), str(op, k)).mapN((o, key) => o.getOrElse(key, rest.headOption.getOrElse(CNull)))
+      case Vector(collection, at, rest*) if rest.sizeIs <= 1 =>
+        val found = collection match {
+          case CMap(entries) => str(op, at).map(entries.getOrElse(_, CNull))
+          case CArray(vs)    => index(op, at).map(i => if (i >= 0 && i < vs.size) vs(i.toInt) else CNull)
+          case other         => tpe(op, TypeReason.Expected(Vector(ValueKind.Map, ValueKind.Array), ValueKind.of(other)))
+        }
+        found.map {
+          case CNull => rest.headOption.getOrElse(CNull)
+          case v     => v
+        }
       case _ => arity(op, ArgumentCount.Between(2, 3), args.size)
     }
 
