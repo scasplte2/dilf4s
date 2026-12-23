@@ -56,8 +56,7 @@ public class JlvmHostBindingsTest {
     for (final Jlvm.Outcome o : outcomes) {
       assertAll(
         () -> assertEquals(Optional.of(expected), o.result().failure(), what + ": the refusal"),
-        () -> assertEquals(0L, o.gasUsed(), what + ": no gas used"),
-        () -> assertEquals(List.of(), o.warnings(), what + ": no warnings")
+        () -> assertEquals(0L, o.gasUsed(), what + ": no gas used")
       );
     }
   }
@@ -168,8 +167,7 @@ public class JlvmHostBindingsTest {
     final Jlvm.Outcome refusal = ok(Jlvm.evaluate(backends(), UNCOMPILABLE, DATA, Map.of("a", integer(7)), Jlvm.DEFAULT_GAS_LIMIT), "evaluate");
     assertAll(
       () -> assertEquals(Optional.of(notText(new Preview("a.b", 3, false))), refusal.result().failure(), "a let name with '.': the refusal"),
-      () -> assertEquals(inputs, refusal.gasUsed(), "a let name with '.': the inputs' charges"),
-      () -> assertEquals(List.of(), refusal.warnings(), "a let name with '.': no warnings")
+      () -> assertEquals(inputs, refusal.gasUsed(), "a let name with '.': the inputs' charges")
     );
   }
 

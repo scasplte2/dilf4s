@@ -2,7 +2,6 @@ package xyz.kd5ujc.dilf4s;
 
 import static xyz.kd5ujc.dilf4s.error.HostType.*;
 
-import java.util.List;
 import java.util.Map;
 
 import xyz.kd5ujc.dilf4s.error.JlvmError;
@@ -243,38 +242,18 @@ public final class Jlvm {
    */
   public static final long MAX_GAS_LIMIT = Programs.MaxGasLimit();
 
-  /** The most distinct warnings an evaluation keeps. */
-  public static final int MAX_WARNINGS = Programs.MaxWarnings();
-
-  /** A lint finding of an evaluation: it never changes a result or its gas. */
-  public sealed interface Warning permits Warning.AmbiguousPath {
-
-    /**
-     * Inside a callback, a plain path resolved in an element while an outer element or the data holds the same first
-     * key: {@code $current} (or an explicit outer path) says which is meant.
-     *
-     * @param path the path, as a preview
-     */
-    record AmbiguousPath(xyz.kd5ujc.dilf4s.error.Preview path) implements Warning {}
-  }
-
   /**
-   * An evaluation's outcome: the gas it used whether it succeeded or failed (out of gas, the whole limit), the value or
-   * the refusal, and the warnings.
+   * An evaluation's outcome: the gas it used whether it succeeded or failed (out of gas, the whole limit), and the
+   * value or the refusal.
    *
    * @param gasUsed the gas used
    * @param result the value, or the refusal
-   * @param warnings the warnings, distinct, at most {@link #MAX_WARNINGS}
    */
-  public record Outcome(long gasUsed, Result<Value, JlvmError> result, List<Warning> warnings) {
-    public Outcome {
-      warnings = Bytes.listCopy(warnings);
-    }
-  }
+  public record Outcome(long gasUsed, Result<Value, JlvmError> result) {}
 
   /** An evaluation's outcome, its value wrapped for the Java API. */
   private static Outcome outcome(Programs.Evaluated o) {
-    return new Outcome(o.gasUsed(), o.result().map(Wrap::of), o.warnings());
+    return new Outcome(o.gasUsed(), o.result().map(Wrap::of));
   }
 
   /**

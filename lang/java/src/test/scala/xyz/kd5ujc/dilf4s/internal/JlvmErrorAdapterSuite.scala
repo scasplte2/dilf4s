@@ -44,6 +44,8 @@ object JlvmErrorAdapterSuite extends FunSuite {
       new JError.Arithmetic(JError.Op.DIV, new JError.ArithmeticReason.NonTerminatingDecimal(true, 3, 5)),
       JlvmError.Domain(Site.Var, DomainReason.ComputedPath(PathRefusal.EmptyPathSegment(ab))) ->
       new JError.Domain(new JError.Site.Var(), new JError.DomainReason.ComputedPath(new JError.PathRefusal.EmptyPathSegment(jab))),
+      JlvmError.Domain(Site.Var, DomainReason.ComputedPath(PathRefusal.ComputedBinding(ab))) ->
+      new JError.Domain(new JError.Site.Var(), new JError.DomainReason.ComputedPath(new JError.PathRefusal.ComputedBinding(jab))),
       JlvmError.Crypto(Op.MerkleConsistencyVerify, CryptoReason.TreeSize(TreeHead.OldHead)) ->
       new JError.Crypto(JError.Op.MERKLE_CONSISTENCY_VERIFY, new JError.CryptoReason.TreeSize(JError.TreeHead.OLD_HEAD)),
       JlvmError.Limit(LimitReason.GasRange(1L << 60, (1L << 53) - 1)) ->

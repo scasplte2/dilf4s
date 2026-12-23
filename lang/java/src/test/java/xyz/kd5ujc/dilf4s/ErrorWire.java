@@ -472,13 +472,6 @@ final class ErrorWire {
     };
   }
 
-  /** A JLVM warning as {@code jlvm-errors.cddl}'s {@code jlvm-warning} writes it, as plain Java ({@link #plain}). */
-  static Map<String, Object> jlvmWarning(Jlvm.Warning w) {
-    return switch (w) {
-      case Jlvm.Warning.AmbiguousPath x -> plainMap(new Fields("AmbiguousPath").put("path", preview(x.path())).value());
-    };
-  }
-
   /** A JLVM error as {@code jlvm-errors.cddl} writes it, but for a {@code Crypto} error's cause ({@link #jlvmWhole}). */
   static Value.Map jlvm(JlvmError e) {
     return switch (e) {
@@ -506,6 +499,7 @@ final class ErrorWire {
     return switch (r) {
       case JlvmError.PathRefusal.EmptyPathSegment x -> new Fields("EmptyPathSegment").put("path", preview(x.path())).value();
       case JlvmError.PathRefusal.EmptyBindingName x -> new Fields("EmptyBindingName").put("path", preview(x.path())).value();
+      case JlvmError.PathRefusal.ComputedBinding x -> new Fields("ComputedBinding").put("path", preview(x.path())).value();
     };
   }
 

@@ -28,8 +28,8 @@ import xyz.kd5ujc.dilf4s.error.RenderError;
 import xyz.kd5ujc.dilf4s.error.ZkError;
 
 /**
- * {@code shared/vectors/jlvm_v6.json} through the Java API: every case evaluated by {@link Jlvm#evaluate} on the
- * loaded backends, its outcome (the value's CBOR and JSON surface, or the refusal whole), gas and warnings exactly as
+ * {@code shared/vectors/jlvm_v7.json} through the Java API: every case evaluated by {@link Jlvm#evaluate} on the
+ * loaded backends, its outcome (the value's CBOR and JSON surface, or the refusal whole) and gas exactly as
  * the vector has them; and every alias and decoding row, a refused one's error whole. The binding's BN254 engine is
  * gnark, whose own refusal ({@code Backend}) no row holds (conformance.md section 6): its one row is accounted for by
  * name, with gnark's exact refusal.
@@ -40,13 +40,13 @@ public class JlvmVectorsTest {
 
   @BeforeAll
   static void load() throws IOException {
-    vectors = file("jlvm_v6.json");
+    vectors = file("jlvm_v7.json");
   }
 
   @Test
   void aliases() {
     final List<Value.Map> rows = rows(vectors, "aliases");
-    assertEquals(4, rows.size());
+    assertEquals(6, rows.size());
     assertAll(rows.stream().map(r -> () -> {
       final Jlvm.Program alias = ok(Jlvm.parse(str(r, "program")), str(r, "alias"));
       final Jlvm.Program own = ok(Jlvm.parse(str(r, "own")), str(r, "op"));
@@ -61,8 +61,8 @@ public class JlvmVectorsTest {
   @Test
   void decodings() {
     final List<Value.Map> rows = rows(vectors, "decodings");
-    assertEquals(37, rows.size());
-    assertEquals(32L, rows.stream().filter(r -> map(get(r, "outcome")).get("error").isPresent()).count(), "the refused forms");
+    assertEquals(38, rows.size());
+    assertEquals(33L, rows.stream().filter(r -> map(get(r, "outcome")).get("error").isPresent()).count(), "the refused forms");
     assertEquals(
       List.of(
         "a program of shared parts reads as itself",
@@ -132,7 +132,7 @@ public class JlvmVectorsTest {
    * ({@code programCbor}, {@code dataCbor}), each read and charged by the evaluation (jlvm.md section 7).
    */
   static Jlvm.Outcome run(Value.Map c) {
-    return bindings(c).fold(e -> new Jlvm.Outcome(0L, Result.<Value, JlvmError>err(e), List.of()), env -> {
+    return bindings(c).fold(e -> new Jlvm.Outcome(0L, Result.<Value, JlvmError>err(e)), env -> {
       final Map<String, Value> bindings = new LinkedHashMap<>();
       env.forEach(b -> bindings.put(b.getKey(), b.getValue()));
       opt(c, "built").ifPresent(b -> map(b).entries().forEach((k, recipe) -> bindings.put(k, built(recipe))));
@@ -212,7 +212,7 @@ public class JlvmVectorsTest {
   @Test
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
-    assertEquals(3615, rows.size(), "the cases");
+    assertEquals(3599, rows.size(), "the cases");
     assertEquals(
       GNARK.keySet(),
       rows.stream().map(c -> str(c, "name")).filter(GNARK::containsKey).collect(Collectors.toSet()),
@@ -231,8 +231,6 @@ public class JlvmVectorsTest {
       final Jlvm.Outcome o = run(c);
       final Value.Map expected = map(get(c, "outcome"));
       assertEquals(num(c, "gasUsed"), o.gasUsed(), name + ": the gas used");
-      // each warning whole, as jlvm-errors.cddl's jlvm-warning writes it: its kind and its preview's head and length
-      assertEquals(ErrorWire.row(c, "warnings"), o.warnings().stream().map(ErrorWire::jlvmWarning).toList(), name + ": the warnings in order");
       switch (o.result()) {
         case Result.Ok<Value, JlvmError> v -> {
           assertEquals(opt(expected, "cbor").map(V::text), Optional.of(hex(ok(Cbor.encode(v.value()), "encode"))), name + ": the value's CBOR");
@@ -266,7 +264,7 @@ public class JlvmVectorsTest {
       .count();
     final long built = rows.stream().filter(c -> c.get("built").isPresent()).count();
     assertAll(
-      () -> assertEquals(1223L, values, "the cases with a value"),
+      () -> assertEquals(1224L, values, "the cases with a value"),
       () -> assertEquals(80L, causes, "the cases with a Crypto cause"),
       () -> assertEquals(33L, built, "the cases with built bindings"),
       () -> assertTrue(rows.stream().filter(c -> c.get("built").isPresent()).flatMap(c -> map(get(c, "built")).entries().values().stream().map(V::built))
