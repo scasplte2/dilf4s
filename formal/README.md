@@ -215,6 +215,15 @@ so a theorem ending in that would say nothing; here a search of the two named li
   With it the theorems above speak of values, for trees and tries built from values: `inclusionHolds_values`,
   `consistencyHolds_values`, `keyHolds_values`, `prefixHolds_values` and `rangeHolds_values`. A claimed value must be
   `Canonical`; that every value an evaluation makes is so is not proved.
+- **The whole operations are sound** (`OpsTheorems.lean`), the reading of their arguments included, over trees and tries
+  of values. When the operation answers `true`, what its arguments claim is true, or there is a collision:
+  `merkleVerify_sound` (the leaf argument is the tree's value at the proof's index), `merkleConsistencyVerify_sound` (the
+  old tree's values are the first of the new one's), `trieVerify_sound` (the key has the value, or none when the value is
+  null), `triePrefixVerify_sound` and `trieRangeVerify_sound` (the entries argument is exactly the array of the trie's
+  entries that the query asks for). `merkleVerify_rfc6962_sound` and `merkleConsistencyVerify_rfc6962_sound` are the forms
+  that name RFC 6962's profile, over trees of byte strings. The hypotheses are on the trusted arguments: a head argument
+  is the root and the size of one tree, a root argument is that of a trie of these keys and values in the mode given
+  (`HoldsValues`). The claimed value or entries must be `Canonical`.
 
 ## How it is checked against the vectors
 
