@@ -180,8 +180,7 @@ reading the proved-call guest's canonical CBOR input).
 Every one of the 94 operations has at least 28 case rows (counted 2026-11-30). `"language"` names the JLVM language
 version the cases run under (1), and `"schedule"` the gas schedule (4), apart from the file's own `"version"` (6). 22
 rows give the program or the data as canonical CBOR (`programCbor`, `dataCbor`): every SDK's harness gives the
-evaluation those bytes, and the MCP server, whose tool takes text, and the Lean model, which does not decode a program,
-exclude exactly those 22. The 2,350 rows of the operation sweep (each
+evaluation those bytes, as the Lean model's does, and the MCP server, whose tool takes text, excludes exactly those 22. The 2,350 rows of the operation sweep (each
 operation on no arguments, and on 1 to 3 copies of one sample of each of 8 kinds) carry a typed `"sweep"` field, its
 argument count and sample kind; the SP1 guest's row selection reads it (`rs/zk/cases/src/vectors.rs`), and Rust pins
 its count (`rs/jlvm/tests/vectors.rs`). The SP1 guest's coverage test
@@ -338,7 +337,7 @@ The vector columns above say what is gated. These tables say where each capabili
 
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
-| §1 Data model: integers and rationals capped at 33219 bits (`IntegerTooWide`, `RationalTooWide`); null-dropping maps; cached weight, node count (`jlvm.md` §2) and depth. The Lean model's count is `formal/Jlvm/Value.lean:205` (`nodes`); Go's is `Value.Nodes` at `lang/go/core/value.go:290`, cached in `arrayOf` at `:168` and `mapOfSorted` at `:221` | `lang/scala/core/m/canonical/CanonicalValue.scala:345` (`int`), `:353` (`number`); the count `nodes` at `lang/scala/core/m/canonical/CanonicalValue.scala:41`, cached in `CArray` at `:210`; Java `Value.nodes()` at `lang/java/src/main/java/xyz/kd5ujc/dilf4s/Value.java:61` | `rs/core/src/value.rs:209` (`Value::integer`), `:238` (`Value::number`), `:248` (`Value::map`); the count `Value::nodes` at `lang/rust/core/src/value.rs:192`, and Python's `Value.nodes` at `lang/python/src/value.rs:446` | `ts/core/src/value.ts:356` (`IntValue.of`), `:531` (`RationalValue.number`), `:879` (`MapValue.of`); the count `nodes`, cached in `ArrayValue` at `lang/ts/packages/core/src/value.ts:700` and `MapValue` at `:815` |
+| §1 Data model: integers and rationals capped at 33219 bits (`IntegerTooWide`, `RationalTooWide`); null-dropping maps; cached weight, node count (`jlvm.md` §2) and depth. The Lean model's count is `formal/Jlvm/Value.lean:295` (`nodes`); Go's is `Value.Nodes` at `lang/go/core/value.go:290`, cached in `arrayOf` at `:168` and `mapOfSorted` at `:221` | `lang/scala/core/m/canonical/CanonicalValue.scala:345` (`int`), `:353` (`number`); the count `nodes` at `lang/scala/core/m/canonical/CanonicalValue.scala:41`, cached in `CArray` at `:210`; Java `Value.nodes()` at `lang/java/src/main/java/xyz/kd5ujc/dilf4s/Value.java:61` | `rs/core/src/value.rs:209` (`Value::integer`), `:238` (`Value::number`), `:248` (`Value::map`); the count `Value::nodes` at `lang/rust/core/src/value.rs:192`, and Python's `Value.nodes` at `lang/python/src/value.rs:446` | `ts/core/src/value.ts:356` (`IntValue.of`), `:531` (`RationalValue.number`), `:879` (`MapValue.of`); the count `nodes`, cached in `ArrayValue` at `lang/ts/packages/core/src/value.ts:700` and `MapValue` at `:815` |
 | §1 Wrong-typed arguments are `TypeMismatch` | n/a: the types rule them out | n/a: the types rule them out | every entry point listed in §1; `ts/core/test/caller-types.test.ts`. No vector (by design) |
 | §1 Caller bytes through one boundary, snapshotted once; over-long fields as `Oversized` | n/a | n/a | `ts/core/src/bytes.ts:107` (`ownCopy`), `:123` (`onePassView`, single-pass readers only), `ts/proofs/src/check.ts:45` (`Oversized`); source scan with the one-pass allowlist `ts/core/test/byte-boundary.test.ts:117`; a buffer written between reads `ts/signing/test/snapshot.test.ts` (GAP-49 closed) |
 | §1 Immutable models | n/a: immutable by construction | n/a: immutable by construction | frozen at load; `ts/core/test/frozen.test.ts`, `ts/proofs/test/frozen.test.ts`, `ts/signing/test/frozen.test.ts` |
@@ -732,7 +731,7 @@ Some reasons only one implementation can raise, each in the list of reasons no r
 `HexTextSurface` are every JLVM's (Scala's, Rust's and TypeScript's): a program is checked to render when it is built,
 so reading a canonical form reaches them, and `decodings` rows pin both whole (only `Render` holding `TooLarge` has no
 row: a program's size bound keeps every literal under it); `IndexFault` is Rust's alone, an inconsistent deduplicating index in its evaluator (`rs/jlvm/src/values.rs:664`).
-The Lean model checks the kind and `op` of each error row in its scope, not its typed reason. Its operations are a
+The Lean model checks the kind and `op` of each error row in its scope, and an `Arity`'s counts, not its typed reason. Its operations are a
 closed type (`formal/Jlvm/Program.lean`'s `Op`, the 94 wire names of `jlvm-op` in schema order, each with its `wire`
 text and `Op.ofWire` proved its inverse), and its errors name their site as an operation or `var` (`Site`), never as
 text; `VectorCheck` reads a row's `op` into the same type at its boundary.

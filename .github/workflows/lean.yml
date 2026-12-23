@@ -21,6 +21,8 @@ permissions:
 jobs:
   lean:
     runs-on: ubuntu-latest
+    # some guards measure values that share parts, and would run without end if the sharing were lost
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: formal
@@ -54,8 +56,10 @@ jobs:
           'Jlvm.Crypto.HashOp.run_digest' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Crypto.commit_bytes_ne' depends on axioms: [propext, Quot.sound]
           'Jlvm.Crypto.length_beBytes' depends on axioms: [propext]
+          'Jlvm.encoded_length' depends on axioms: [propext, Quot.sound]
           'Jlvm.eq_size_le' depends on axioms: [propext, Quot.sound]
           'Jlvm.gas_within_limit' depends on axioms: [propext, Classical.choice, Quot.sound]
+          'Jlvm.gas_within_limit_inputs' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.gas_within_limit_text' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.mixed_le' depends on axioms: [propext, Quot.sound]
           'Jlvm.node_count' depends on axioms: [propext, Quot.sound]

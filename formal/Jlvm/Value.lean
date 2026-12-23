@@ -112,6 +112,16 @@ end
 
 instance : DecidableEq Value := decEqValue
 
+/-- What `x` measures by `f`, when `last` measures `m`: `m` itself when the two are one object, and otherwise `x` measured,
+once, since the thunk keeps it. Two objects are never compared, however alike. -/
+@[inline] def measureAfter {f : Value → Nat} {last : Value} (m : {n : Nat // n = f last}) (x : Value)
+    (measure : Unit → {n : Nat // n = f x}) : {n : Nat // n = f x} :=
+  let t := Thunk.mk measure
+  match h : withPtrEq x last (fun _ => t.get.val == m.val)
+      (by intro same; subst same; simp only [beq_iff_eq]; rw [t.get.property, m.property]) with
+  | true => ⟨m.val, by simp only [withPtrEq, beq_iff_eq] at h; rw [← h]; exact t.get.property⟩
+  | false => t.get
+
 
 def int (n : Int) : Value := .num n
 
@@ -159,13 +169,49 @@ where
     | [] => 0
     | (k, v) :: es => 1 + k.utf8ByteSize + rawWeight v + rawWeightEntries es
 
+mutual
+/-- `rawWeight`, measured: a loop over a list's elements, so a list of any length takes constant stack. An element that is
+the same object as the one before it is not measured again (`measureAfter`). Its type states that it is `rawWeight`, and
+the compiler runs it for that; `measureNodes` and `Cbor.measureLength` are the like. -/
+def measureWeight : (v : Value) → {n : Nat // n = rawWeight v}
+  | .arr xs =>
+    let r := measureWeightList (1) .null ⟨1, rfl⟩ xs
+    ⟨r.val, by rw [r.property, rawWeight]⟩
+  | .map es =>
+    let r := measureWeightEntries (1) es
+    ⟨r.val, by rw [r.property, rawWeight]⟩
+  | .null => ⟨1, by rw [rawWeight]⟩
+  | .bool _ => ⟨1, by rw [rawWeight]⟩
+  | .num q => ⟨if q.den = 1 then 1 + bitLength q.num / 64 else 2 + bitLength q.num / 64 + natBits q.den / 64, by rw [rawWeight]⟩
+  | .text s => ⟨1 + s.utf8ByteSize, by rw [rawWeight]⟩
+  | .bytes b => ⟨1 + b.length, by rw [rawWeight]⟩
+def measureWeightList (n : Nat) (last : Value) (m : {n : Nat // n = rawWeight last}) :
+    (xs : List Value) → {k : Nat // k = n + rawWeight.rawWeightList xs}
+  | [] => ⟨n, rfl⟩
+  | x :: xs =>
+    let w := measureAfter m x (fun _ => measureWeight x)
+    let r := measureWeightList (n + w.val) x w xs
+    ⟨r.val, by rw [r.property, w.property, rawWeight.rawWeightList, Nat.add_assoc]⟩
+def measureWeightEntries (n : Nat) : (es : List (String × Value)) → {k : Nat // k = n + rawWeight.rawWeightEntries es}
+  | [] => ⟨n, rfl⟩
+  | (k, v) :: es =>
+    let w := measureWeight v
+    let r := measureWeightEntries (n + (1 + k.utf8ByteSize + w.val)) es
+    ⟨r.val, by rw [r.property, w.property, rawWeight.rawWeightEntries, Nat.add_assoc]⟩
+end
+
+def rawWeightLoop (v : Value) : Nat := (measureWeight v).val
+
+@[csimp] theorem rawWeight_eq_loop : @rawWeight = @rawWeightLoop := by
+  funext v; exact (measureWeight v).property.symm
+
 /-- The weight, saturating at `2^63 - 1`. A saturating left fold of non-negative terms is the saturated sum, so this
 is the reference's `foldLeft(1L)(Weight.add)` (core `CanonicalValue.weight`). -/
 def weight (v : Value) : Nat := min v.rawWeight satMax
 
 /-- The node count of a value written out in full, before saturation: its weight with every payload term removed.
 A null, boolean, integer, text or byte string is one node, a rational two (numerator and denominator), and each map
-key one. No charge reads it. -/
+key one. -/
 def rawNodes : Value → Nat
   | .null => 1
   | .bool _ => 1
@@ -181,6 +227,50 @@ where
   rawNodesEntries : List (String × Value) → Nat
     | [] => 0
     | (_, v) :: es => 1 + rawNodes v + rawNodesEntries es
+
+mutual
+/-- `rawNodes`, measured as `measureWeight` measures `rawWeight`. -/
+def measureNodes : (v : Value) → {n : Nat // n = rawNodes v}
+  | .arr xs =>
+    let r := measureNodesList (1) .null ⟨1, rfl⟩ xs
+    ⟨r.val, by rw [r.property, rawNodes]⟩
+  | .map es =>
+    let r := measureNodesEntries (1) es
+    ⟨r.val, by rw [r.property, rawNodes]⟩
+  | .null => ⟨1, by rw [rawNodes]⟩
+  | .bool _ => ⟨1, by rw [rawNodes]⟩
+  | .num q => ⟨if q.den = 1 then 1 else 2, by rw [rawNodes]⟩
+  | .text _ => ⟨1, by rw [rawNodes]⟩
+  | .bytes _ => ⟨1, by rw [rawNodes]⟩
+def measureNodesList (n : Nat) (last : Value) (m : {n : Nat // n = rawNodes last}) :
+    (xs : List Value) → {k : Nat // k = n + rawNodes.rawNodesList xs}
+  | [] => ⟨n, rfl⟩
+  | x :: xs =>
+    let w := measureAfter m x (fun _ => measureNodes x)
+    let r := measureNodesList (n + w.val) x w xs
+    ⟨r.val, by rw [r.property, w.property, rawNodes.rawNodesList, Nat.add_assoc]⟩
+def measureNodesEntries (n : Nat) : (es : List (String × Value)) → {k : Nat // k = n + rawNodes.rawNodesEntries es}
+  | [] => ⟨n, rfl⟩
+  | (_, v) :: es =>
+    let w := measureNodes v
+    let r := measureNodesEntries (n + (1 + w.val)) es
+    ⟨r.val, by rw [r.property, w.property, rawNodes.rawNodesEntries, Nat.add_assoc]⟩
+end
+
+def rawNodesLoop (v : Value) : Nat := (measureNodes v).val
+
+@[csimp] theorem rawNodes_eq_loop : @rawNodes = @rawNodesLoop := by
+  funext v; exact (measureNodes v).property.symm
+
+/-- `[x, 0]` beside `[x, 1]`, `x` a null paired with itself `n` times: two objects that differ around one they share. -/
+def sharedPair (n : Nat) : Value :=
+  let x := n.repeat (fun v => .arr [v, v]) .null
+  .arr [.arr [x, .num 0], .arr [x, .num 1]]
+
+/- Neither object is compared with the other, and neither is measured by its size written out: `x` alone is 2^201 - 1. -/
+#guard (sharedPair 200).rawWeight == 2 * (2 ^ 201 - 1) + 5 && (sharedPair 200).rawNodes == 2 * (2 ^ 201 - 1) + 5
+/- A miss measures its element once: 200 levels, each a list whose second element misses, take 200 steps, not 2^200. -/
+#guard (Nat.repeat (fun v => Value.arr [.num 0, v]) 200 .null).rawWeight == 401
 
 /-- The payload units of a value written out in full, before saturation: the terms of its weight that `rawNodes`
 drops. These are the UTF-8 bytes of its texts and keys, the bytes of its byte strings, and the 64-bit limbs of each
