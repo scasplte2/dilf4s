@@ -80,7 +80,7 @@ describe("the operation catalogue", { timeout: 120_000 }, () => {
     const get = CATALOGUE.find((e) => e.op === "get");
     expect(get?.params.map((q) => q.kinds)).toEqual([["object", "array"], ["string", "integer"], ["any"]]);
     const data = '{"o": {"a": 5}, "xs": [6]}';
-    expect(['[{"var": "o"}, "a"]', '[{"var": "xs"}, 0]'].map((a) => run(`{"get": ${a}}`, data).outcome?.value)).toEqual([5, 6]);
+    expect(['[{"var": "o"}, "a"]', '[{"var": "xs"}, 0]'].map((a) => run(`{"get": ${a}}`, data).outcome?.value)).toEqual([{ json: "5", weight: 1, cbor: "05" }, { json: "6", weight: 1, cbor: "06" }]);
     expect(['[{"var": "o"}, 0]', '[{"var": "xs"}, "0"]', '["a", 0]'].map((a) => verdict(run(`{"get": ${a}}`, data)))).toEqual(["Type get", "Type get", "Type get"]);
   });
 

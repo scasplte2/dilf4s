@@ -2,7 +2,7 @@
  * `get` of an array and an integer index, beside `get` of a map (jlvm.md section 5.4): the element or the default, the
  * refusals in their order, and the gas, each total summed from section 7's charges.
  */
-import type { Value as V, ValueKind } from "@kd5ujc/dilf4s-core";
+import { ArrayValue, MapValue, Value, type Value as V, type ValueKind } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import type { GasSchedule } from "../src/gas.js";
@@ -16,9 +16,9 @@ const S: GasSchedule = { ...SCHEDULE_V5, io: undefined };
 
 const json = (text: string): V => expectOk(parseValue(text), text);
 
-function at(program: string, limit: number): ReturnType<typeof run> {
+function at(program: string, limit: number, data: V = json(DATA)): ReturnType<typeof run> {
   const checked = expectOk(compile(expectOk(parse(program), program)), program);
-  return run(S, checked, json(DATA), undefined, limit, 0);
+  return run(S, checked, data, undefined, limit, 0);
 }
 
 const DATA = '{"xs": [10, null, "c"], "none": [], "m": {"0": "text zero", "a": 1}}';
@@ -66,6 +66,36 @@ describe("get of an array", () => {
       gives(`{"get": [{"var": "none"}, ${i}]}`, "null", called + segment);
       gives(`{"get": [{"var": "none"}, ${i}, 7]}`, "7", called + segment + literal);
     }
+  });
+
+  it("takes any integer, past a path's 9 digits and 64 bits and past the number bound, and never refuses its width", () => {
+    // the widest integers a value holds: `abs` of either is Limit
+    const widest = [(1n << 33219n) - 1n, -(1n << 33219n)];
+    for (const n of [999_999_999n, 1_000_000_000n, (1n << 63n) - 1n, 1n << 63n, -(1n << 63n) - 1n, ...widest]) {
+      const i = expectOk(Value.int(n), "an integer");
+      const data = expectOk(MapValue.of([["i", i], ["xs", expectOk(ArrayValue.of([Value.null]), "an array")]]), "data");
+      // 2 entries: 3 levels a read
+      const gas = base + 2 * (70 + segment + 17 * 3) + segment;
+      const bare = at('{"get": [{"var": "xs"}, {"var": "i"}]}', gas, data);
+      expect([bare.result, bare.used]).toStrictEqual([{ ok: true, value: Value.null }, gas]);
+      const defaulted = at('{"get": [{"var": "xs"}, {"var": "i"}, "d"]}', gas + literal, data);
+      expect([valued(expectOk(defaulted.result, "the default")), defaulted.used]).toStrictEqual([valued(json('"d"')), gas + literal]);
+      if (widest.includes(n)) expect(at('{"abs": [{"var": "i"}]}', 1_000_000, data).result).toMatchObject({ ok: false, error: { kind: "Limit" } });
+    }
+  });
+
+  it("with too many arguments pays its step, by the first two alone, before its Arity error", () => {
+    const arity = (actual: number): unknown => ({ ok: false, error: { kind: "Arity", op: "get", expected: { kind: "Between", min: 2, max: 3 }, actual } });
+    const whole = (program: string): unknown => {
+      const o = at(program, 1_000_000);
+      return [o.result, o.used];
+    };
+    const four = called + 2 * literal;
+    const program = '{"get": [{"var": "xs"}, 0, 1, 2]}';
+    expect(whole(program)).toStrictEqual([arity(4), four + segment]);
+    expect(at(program, four + segment - 1).result, "one gas short").toStrictEqual({ ok: false, error: { kind: "OutOfGas", required: four + segment, available: four + segment - 1 } });
+    expect(whole('{"get": [{"var": "xs"}, "0", 1, 2]}'), "no integer second").toStrictEqual([arity(4), four]);
+    expect(whole('{"get": [{"var": "xs"}]}'), "no second").toStrictEqual([arity(1), called - literal]);
   });
 
   it("replaces a null element with the default", () => {
