@@ -14,12 +14,12 @@ import GasCases.{GasCase, Work}
  * evaluation's inputs (decoding a canonical encoding, parsing a program's or the data's JSON text, checking that a
  * rational is in lowest terms, converting a literal's exponent) and on its result (measuring and encoding it). Each case
  * times one piece of that work against a baseline of the same work on a small or control input, and is charged
- * schedule v4's charge for the difference at one rate ([[IoCharges.V4]]), so its measured gas over its charge is that
+ * schedule v5's charge for the difference at one rate ([[IoCharges.V5]]), so its measured gas over its charge is that
  * rate's multiple. The group names the rate.
  */
 object IoCases {
 
-  private val io = IoCharges.V4
+  private val io = IoCharges.V5
   private val unlimited = Config(limit = GasLimit.Max)
   private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
   private def t(s:                                 String): CanonicalValue = get(CanonicalValue.text(s))
@@ -45,7 +45,7 @@ object IoCases {
    * `depth` passes wraps every chain in one more array, so the chains' nodes are allocated level by level (breadth
    * first) rather than chain by chain, as the data's parser builds them. Its encoding is [[chains]]'s.
    */
-  private val levelByLevel: String = """{"reduce":[{"var":"r"},{"map":[{"var":"accumulator"},[{"var":""}]]},{"var":"a0"}]}"""
+  private val levelByLevel: String = """{"reduce":[{"var":"r"},{"map":[{"var":"$accumulator"},[{"var":"$current"}]]},{"var":"a0"}]}"""
 
   /** Ordinary values a node decodes, parses or encodes, about 2^18 bytes or more each: no rational, no exponent. */
   private lazy val ordinary: List[(String, CanonicalValue)] = List(

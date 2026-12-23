@@ -35,7 +35,7 @@ import GasCases.GasCase
  */
 object EqualityCases {
 
-  private val schedule = GasSchedule.V4
+  private val schedule = GasSchedule.V5
 
   /** An array expression of `n` reads, which a baseline evaluates in place of an operation over `n` arguments. */
   private def array(n: Int): Long = schedule.literal.value + schedule.element.value * n
@@ -170,11 +170,11 @@ object EqualityCases {
   /** `k` copies, or `1 copy`. */
   private def copies(k: Int, adjective: String = ""): String = if (k == 1) s"1 ${adjective}copy" else s"$k ${adjective}copies"
 
-  /** `==`, `!=` and `===`: R7's equal DAGs (red-team finding R7), its shapes that do the most work per gas, and data. */
+  /** `==` and `!=`: R7's equal DAGs (red-team finding R7), its shapes that do the most work per gas, and data. */
   private lazy val equality: List[GasCase] =
     List(12, 20, 21).map(d => two(s"==: [acc, acc] x$d from [1], built twice", "==", twice(doubled(d, one)), v("$x"), v("$y"))) ++
-    List("!=", "===").map(op => two(s"$op: [acc, acc] x20 from [1], built twice", op, twice(doubled(20, one)), v("$x"), v("$y"))) ++
     List(
+      two("!=: [acc, acc] x20 from [1], built twice", "!=", twice(doubled(20, one)), v("$x"), v("$y")),
       // a full walk to a difference in the last leaf
       two(
         "==: [acc, acc] x20 against one differing in the last leaf",

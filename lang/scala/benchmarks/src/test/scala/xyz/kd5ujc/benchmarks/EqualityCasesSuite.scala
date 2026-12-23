@@ -29,7 +29,6 @@ object EqualityCasesSuite extends SimpleIOSuite {
       ("==: [acc, acc] x20 from [1], built twice", "==", 32L, 94371860L, Ok),
       ("==: [acc, acc] x21 from [1], built twice", "==", 32L, 188743700L, Ok),
       ("!=: [acc, acc] x20 from [1], built twice", "!=", 32L, 94371860L, False),
-      ("===: [acc, acc] x20 from [1], built twice", "===", 32L, 94371860L, Ok),
       ("==: [acc, acc] x20 against one differing in the last leaf", "==", 32L, 94371860L, False),
       ("==: [acc x16] x5 from [1], built twice", "==", 32L, 65011760L, Ok),
       ("==: [acc, acc] x20 from [[]], built twice", "==", 32L, 94371860L, Ok),

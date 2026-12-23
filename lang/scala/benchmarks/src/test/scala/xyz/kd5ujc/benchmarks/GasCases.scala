@@ -92,7 +92,7 @@ object GasCases {
   /** The second reference, for the cross-check: `sha256` of 1024 bytes, hashing rather than curve arithmetic. */
   val ReferenceName: String = "reference: sha256, 1024 bytes"
 
-  private val schedule = GasSchedule.V4
+  private val schedule = GasSchedule.V5
   private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
   private def t(s:                                 String): CanonicalValue = get(CanonicalValue.text(s))
   private def a(vs:                                Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
@@ -167,7 +167,7 @@ object GasCases {
     }
 
   private val arithmetic: List[GasCase] =
-    List(Op.Add, Op.Sub, Op.Div, Op.Mod, Op.Min, Op.Max, Op.Lt, Op.Le, Op.Gt, Op.Ge, Op.Eq, Op.Ne, Op.StrictEq, Op.StrictNe)
+    List(Op.Add, Op.Sub, Op.Div, Op.Mod, Op.Min, Op.Max, Op.Lt, Op.Le, Op.Gt, Op.Ge, Op.Eq, Op.Ne)
       .flatMap(numbers(_, 64, 4000)) ++
     numbers(Op.Mul, 64, 2000) ++
     List(Op.Add, Op.Sub, Op.Mul, Op.Div, Op.Mod, Op.Lt, Op.Min, Op.Max).flatMap(rationals(_, 256, 1000, 2000)) ++
@@ -198,7 +198,7 @@ object GasCases {
         int(-999)
       )
     ) ++
-    List(Op.Eq, Op.StrictEq, Op.Lt).flatMap(o =>
+    List(Op.Eq, Op.Ne, Op.Lt).flatMap(o =>
       List(op("equal 64,000-character texts", o, text(64000), t(new String(chars(64000).toCharArray)))) ++
       Option.when(o != Op.Lt)(op("equal 8000-int arrays", o, ints(8000), ints(8000))).toList
     )
@@ -267,22 +267,21 @@ object GasCases {
   }
 
   /**
-   * A plain path inside callbacks searches each enclosing frame whose element is a map, as `get` searches
-   * (docs/specs/jlvm.md §7, Variable): 256 iterations over integers, each entering `depth` callbacks over a one-element
-   * array holding a map of `n` keys sharing a `prefix`-character prefix, whose body reads, 16 times, a key the map lacks
-   * that shares the prefix. The baseline runs the same callbacks with 16 literals: the reads are most of the work, so the
+   * A path into `$current` searches the element, when it is a map, as `get` searches (docs/specs/jlvm.md §7, Variable):
+   * 256 iterations over integers, each entering `depth` callbacks over a one-element array holding a map of `n` keys
+   * sharing a `prefix`-character prefix, whose body reads, 16 times, a key the map lacks that shares the prefix. The baseline runs the same callbacks with 16 literals: the reads are most of the work, so the
    * baselines' noise is small beside it.
    */
-  private val frames: List[GasCase] =
+  private val elements: List[GasCase] =
     List((8, 1, 1), (8, 4096, 1), (1024, 1, 1), (1024, 1, 4), (65536, 1, 1), (65536, 1, 4), (1 << 20, 1, 1), (1024, 4096, 2)).map {
       case (n, prefix, depth) =>
         def nested(body: Json): Json =
           (1 to depth).foldLeft(body)((b, _) => Json.obj("map" -> Json.arr(Json.arr(Json.obj("var" -> "m".asJson)), b)))
         def program(body: Json) = Json.obj("map" -> Json.arr(Json.obj("var" -> "is".asJson), nested(body))).noSpaces
         pair(
-          s"var: 16 reads of an absent key in $depth map frames of $n keys, $prefix-character prefix, 256 times",
+          s"var: 16 reads of an absent key of $$current, a map of $n keys, $prefix-character prefix, in $depth callbacks, 256 times",
           "var",
-          program(Json.fromValues(Vector.fill(16)(Json.obj("var" -> ("k" * prefix + "zzzzzz").asJson)))),
+          program(Json.fromValues(Vector.fill(16)(Json.obj("var" -> ("$current." + "k" * prefix + "zzzzzz").asJson)))),
           program(Json.fromValues(Vector.fill(16)(1.asJson))),
           m("is" -> ints(256), "m" -> prefixedMap(n, prefix))
         )
@@ -743,7 +742,7 @@ object GasCases {
 
   /** groth16 and the BN254 family from the committed vectors: their inputs are fixed points and proofs. */
   private[benchmarks] def zk: IO[List[GasCase]] =
-    IO.blocking(new String(Files.readAllBytes(Paths.get("shared", "vectors", "jlvm_v6.json")), UTF_8)).flatMap { s =>
+    IO.blocking(new String(Files.readAllBytes(Paths.get("shared", "vectors", "jlvm_v7.json")), UTF_8)).flatMap { s =>
       // the programs of every committed vector that evaluates to a value other than false, decoded: such a vector that
       // does not decode fails the cases (a refused vector's program need not parse)
       IO.fromEither(
@@ -934,7 +933,7 @@ object GasCases {
         name = ReferenceName,
         group = "reference"
       ) :: (nodes ++ logic ++ arithmetic ++ spreads ++ extrema ++ textOps ++ arrays ++ callbacks ++ mapBounds ++ maps ++
-      lookups ++ frames ++ bytesOps ++ signatures(secp, bls) ++ vrf ++ sg ++ z ++ merkle ++ tries ++ listings ++ trieChains ++ io ++
+      lookups ++ elements ++ bytesOps ++ signatures(secp, bls) ++ vrf ++ sg ++ z ++ merkle ++ tries ++ listings ++ trieChains ++ io ++
       EqualityCases.all ++ UncountedCases.all)
     }
 }

@@ -27,8 +27,8 @@ object GasCalibration extends IOApp {
 
   val Rate: Double = 150.0
 
-  /** Schedule v4's operation charges alone: the cases time evaluations of compiled programs, never an input's read. */
-  private val schedule = GasSchedule.V4.copy(io = None)
+  /** Schedule v5's operation charges alone: the cases time evaluations of compiled programs, never an input's read. */
+  private val schedule = GasSchedule.V5.copy(io = None)
   private val unlimited = Config(limit = GasLimit.Max, schedule = schedule)
 
   private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
