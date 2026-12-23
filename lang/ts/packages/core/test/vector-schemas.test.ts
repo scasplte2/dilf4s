@@ -22,7 +22,7 @@ const schemas: Readonly<Record<string, (value: Value) => Result<Value, RoundTrip
   "bloom_v1.json": roundTrip(models.bloomVectors.BloomVectors),
   "canonical_encoding_v4.json": roundTrip(models.canonicalVectors.CanonicalVectors),
   "diagnostics_v1.json": roundTrip(models.diagnosticVectors.DiagnosticVectors),
-  "jlvm_v6.json": roundTrip(models.jlvmVectors.JlvmVectors),
+  "jlvm_v7.json": roundTrip(models.jlvmVectors.JlvmVectors),
   "kes_v2.json": roundTrip(models.kesVectors.KesVectors),
   "merkle_v3.json": roundTrip(models.merkleVectors.MerkleVectors),
   "poseidon_v1.json": roundTrip(models.poseidonVectors.PoseidonVectors),

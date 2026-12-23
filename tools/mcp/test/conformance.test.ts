@@ -1,5 +1,5 @@
 /**
- * Every textual conformance vector in `shared/vectors/jlvm_v6.json`, called through `jlvm_evaluate` by an MCP client,
+ * Every textual conformance vector in `shared/vectors/jlvm_v7.json`, called through `jlvm_evaluate` by an MCP client,
  * each giving the vector's value (canonical CBOR, and its surface JSON exactly when the vector records one) or its
  * error's record (kind, `op`, cause's family and kind, as a statement commits to it) and its gas. A text
  * that does not parse is a refusal, which the vectors record as that error with no gas. Each error, and each refusal
@@ -24,7 +24,7 @@ import { built, connected, loadVectors, repoDir, serve, settle, type Called } fr
 
 type Case = models.jlvmVectors.JlvmCase;
 
-const vectors = loadVectors("jlvm_v6.json", models.jlvmVectors.JlvmVectors);
+const vectors = loadVectors("jlvm_v7.json", models.jlvmVectors.JlvmVectors);
 const zk = loadVectors("zk_jlvm_v6.json", models.zkJlvmVectors.ZkJlvmVectors);
 
 /**
@@ -33,7 +33,7 @@ const zk = loadVectors("zk_jlvm_v6.json", models.zkJlvmVectors.ZkJlvmVectors);
  * requires of an error's.
  */
 const committed: ReadonlyMap<string, unknown> = new Map(
-  (JSON.parse(readFileSync(`${repoDir}shared/vectors/jlvm_v6.json`, "utf8")) as { readonly cases: readonly { readonly name: string; readonly outcome: { readonly error?: unknown } }[] }).cases.map(
+  (JSON.parse(readFileSync(`${repoDir}shared/vectors/jlvm_v7.json`, "utf8")) as { readonly cases: readonly { readonly name: string; readonly outcome: { readonly error?: unknown } }[] }).cases.map(
     (c) => [c.name, c.outcome.error],
   ),
 );
@@ -177,7 +177,7 @@ async function calledOverStdio(c: Case, limit: bigint): Promise<Called> {
   return { structured: result.structuredContent, isError: result.isError === true, text: result.content[0]?.text ?? "" };
 }
 
-describe("jlvm_v6.json through jlvm_evaluate", { timeout: 600_000 }, () => {
+describe("jlvm_v7.json through jlvm_evaluate", { timeout: 600_000 }, () => {
   it("the file holds exactly the textual and built cases this test covers", () => {
     expect(vectors.cases.length, "cases").toBe(3615);
     expect(textual.length, "textual cases").toBe(3560);
@@ -252,7 +252,7 @@ describe("zk_jlvm_v6.json through jlvm_evaluate", { timeout: 120_000 }, () => {
   it("each call's statement is the file's, and its canonical CBOR is the proof's public values", async () => {
     const { call, close } = await connected();
     expect(zk.calls.length).toBe(10);
-    // a call refused before the JLVM reads it, as its jlvm_v6.json row is: 2^53 is a number, but no safe integer
+    // a call refused before the JLVM reads it, as its jlvm_v7.json row is: 2^53 is a number, but no safe integer
     expect(zk.calls.filter((c) => ADMITTED.has(c.name)).map((c) => c.name), "the calls refused before the JLVM").toEqual([
       "dilf4s gas limit: 2^53 is Limit, with no gas used",
     ]);

@@ -152,7 +152,8 @@ describe("the aliases === and !==", () => {
   it("are no operations of the canonical form", () => {
     for (const alias of ["===", "!=="]) {
       const form = json(`{"jlvm": 1, "expr": {"op": "${alias}", "args": [{"lit": 1}, {"lit": 1}]}}`);
-      expect(fromCanonical(form), alias).toStrictEqual({ ok: false, error: { kind: "Malformed", reason: { kind: "UnknownOperation", name: Preview.of(alias) } } });
+      const cause = { path: ["expr", "op"].map((k) => ({ kind: "Key", key: Preview.of(k) })), reason: { kind: "UnknownTextAlternative", actual: Preview.of(alias) } };
+      expect(fromCanonical(form), alias).toStrictEqual({ ok: false, error: { kind: "Malformed", reason: { kind: "Decode", cause } } });
     }
   });
 });

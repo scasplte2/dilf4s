@@ -9,7 +9,7 @@ import { fromCanonical, parse, render } from "../src/index.js";
 import { renderValue } from "../src/render.js";
 import { expectErr, expectOk, hex, loadVectors, readRepoFile } from "./vectors.js";
 
-const vectors = loadVectors("jlvm_v6.json", models.jlvmVectors.JlvmVectors);
+const vectors = loadVectors("jlvm_v7.json", models.jlvmVectors.JlvmVectors);
 
 describe("rendering", { timeout: 120_000 }, () => {
   it("reads back as the same program, for every program of the vectors that parses", () => {

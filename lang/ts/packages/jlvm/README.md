@@ -3,7 +3,7 @@
 The dilf4s JLVM in TypeScript: the strict, deterministic, gas-metered expression language of
 [`docs/specs/jlvm.md`](../../../../docs/specs/jlvm.md) (language version 1, gas schedule version 5), giving the same
 values, errors and gas as the Scala reference (`lang/scala/jlvm/`) and the Rust crate (`lang/rust/jlvm`). The conformance vectors
-`shared/vectors/jlvm_v6.json` are its gate.
+`shared/vectors/jlvm_v7.json` are its gate.
 
 ```ts
 import { Input, evaluate } from "@kd5ujc/dilf4s-jlvm";

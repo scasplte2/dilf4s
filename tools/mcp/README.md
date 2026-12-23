@@ -96,7 +96,7 @@ A host embedding the server calls `createServer({ gasCap })` and connects it to 
 
 ## What it guarantees
 
-- **The nodes' outcomes.** The TS JLVM gives the value, error and gas of `shared/vectors/jlvm_v6.json` on
+- **The nodes' outcomes.** The TS JLVM gives the value, error and gas of `shared/vectors/jlvm_v7.json` on
   every case, as the Scala and Rust nodes do. This package's tests run every case a text can carry through
   `jlvm_evaluate` from an MCP client, and every call of `shared/vectors/zk_jlvm_v6.json`, whose statements and public
   values it reproduces. The 31 cases whose bindings are built with shared parts are heavier than any text the server

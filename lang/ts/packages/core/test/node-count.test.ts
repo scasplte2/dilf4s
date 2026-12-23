@@ -23,7 +23,7 @@ const VECTOR_FILES: readonly string[] = [
   "bloom_v1.json",
   "canonical_encoding_v4.json",
   "diagnostics_v1.json",
-  "jlvm_v6.json",
+  "jlvm_v7.json",
   "kes_v2.json",
   "merkle_v3.json",
   "poseidon_v1.json",
@@ -312,7 +312,7 @@ describe("nodes", { timeout: 120_000 }, () => {
   });
 
   it("is the reference count on every JLVM case's program, data and result, read as JSON and as CBOR alike", () => {
-    const cases = loadVectors("jlvm_v6.json", models.jlvmVectors.JlvmVectors).cases;
+    const cases = loadVectors("jlvm_v7.json", models.jlvmVectors.JlvmVectors).cases;
     const roots: (readonly [string, V])[] = [];
     const refused: (readonly [string, CanonicalError])[] = [];
     const disagreements: string[] = [];

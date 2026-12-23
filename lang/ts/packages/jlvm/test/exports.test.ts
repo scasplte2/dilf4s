@@ -51,10 +51,9 @@ describe("the package's exports", () => {
     // IO_CHARGES_V5, schedule v5's `io`, are reachable from SCHEDULE_V5 and LATEST_SCHEDULE alike, and IO_CHARGES_V5 is
     // exported too; programCharge, dataCharge and rationalUnits are one function each; Input is four (it, its
     // prototype, Input.text and Input.cbor); committedError, a function declaration, is two (it and its prototype), as
-    // are statement, checkStatement, decodeStatement and publicValues. Schedule v5's walks hold 10 more objects than
-    // schedule v2's, in each of the two schedule exports: a rate more for each of the four equalities, `in`, `unique`
-    // and `intersect` (7), and merkle_verify's claim rate (its byArgument pair and rate) and weight rate (3)
-    expect(objects.length).toBe(547);
+    // are statement, checkStatement, decodeStatement and publicValues. Each schedule export
+    // reaches, for every operation, its cost, its extra rates' array and each rate in it
+    expect(objects.length).toBe(535);
     const mutable = objects.filter((o) => !Object.isFrozen(o));
     expect(mutable.map((o) => (Array.isArray(o) ? `array of ${o.length.toString()}` : `${Object.prototype.toString.call(o)} ${Reflect.ownKeys(o).map(String).slice(0, 4).join(",")} ${String((o as { constructor?: { name?: string } }).constructor?.name)}`))).toEqual([]);
     for (const c of [jlvm.Program, jlvm.Compiled, jlvm.Bindings, jlvm.Input]) {
