@@ -114,7 +114,10 @@ design, as a needle's against its near-copies; `job.sh` and `campaign.py --confi
 Some suite cases cannot be priced by the protocol at all, and `shape.py`'s `EXCLUDED` declares each, by suite, with a
 typed reason (`Unmeasurable`). Each is excluded on both backends, so both harnesses time the same cases. They are the
 four `rounding` rows of `a 2000-bit rational` (`dominant-baseline`: the baseline divides the same rational, so its work
-is 8 to 78 times the case's net and no round is accepted), `let: one binding` of `bindings` and, on Rust, the 65,536
+is 8 to 78 times the case's net and no round is accepted), `value program: 32,768 literals 0.5` of `io-value`
+(`dominant-baseline` too: its baseline, as long a program of integers, is built, measured and compiled at 10 times the
+case's net or more, and no round of the 16 JVM processes of run 51232901623 was accepted; `decode rationals: 65,536
+rationals 1/3` prices the same rate), `let: one binding` of `bindings` and, on Rust, the 65,536
 `get`s of one key in 2^20 keys of `lookups` (both `nonpositive-net`: the case costs no more than its baseline, so no
 round is accepted, and a tie would be a nonpositive cost). The JVM can price that `get`, but it answers no question the
 varying keys do not, so it is excluded there too. A job never times an excluded case: its cases file holds the suite's
