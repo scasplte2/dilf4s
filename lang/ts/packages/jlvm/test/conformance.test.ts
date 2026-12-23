@@ -17,8 +17,8 @@ const vectors = loadVectors("jlvm_v7.json", models.jlvmVectors.JlvmVectors);
 
 describe("jlvm_v7.json", { timeout: 600_000 }, () => {
   it("every case gives the vector's outcome, whole, and its gas", () => {
-    expect(vectors.cases).toHaveLength(3615);
-    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2392);
+    expect(vectors.cases).toHaveLength(3599);
+    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2375);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];
@@ -54,8 +54,8 @@ describe("jlvm_v7.json", { timeout: 600_000 }, () => {
   });
 
   it("every canonical form is read as its row says, its refusals whole and in the normative order (jlvm.md section 1)", () => {
-    expect(vectors.decodings.length).toBe(37);
-    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(32);
+    expect(vectors.decodings.length).toBe(38);
+    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(33);
     const rendered: string[] = [];
     for (const row of vectors.decodings) {
       const r = fromCanonical(built(row.form));
@@ -78,7 +78,7 @@ describe("jlvm_v7.json", { timeout: 600_000 }, () => {
   });
 
   it("every alias parses to the program its own name writes, with the row's canonical form and identity", () => {
-    expect(vectors.aliases).toHaveLength(4);
+    expect(vectors.aliases).toHaveLength(6);
     for (const row of vectors.aliases) {
       const alias = expectOk(parse(row.program), row.alias);
       const own = expectOk(parse(row.own), row.op);
@@ -105,6 +105,6 @@ describe("jlvm_v7.json", { timeout: 600_000 }, () => {
       OutOfGas: "OutOfGas",
     };
     expect(Object.values(kinds).filter((k) => !errors.some((e) => e.kind === k)), "kinds without a row").toEqual([]);
-    expect(errors.filter((e) => "op" in e && e.op === "var").length, "rows with op var").toBe(4);
+    expect(errors.filter((e) => "op" in e && e.op === "var").length, "rows with op var").toBe(9);
   });
 });
