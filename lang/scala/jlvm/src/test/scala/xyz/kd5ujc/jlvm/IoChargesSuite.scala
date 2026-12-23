@@ -118,7 +118,7 @@ object IoChargesSuite extends SimpleIOSuite {
 
 /**
  * A schedule with [[IoCharges]] charges the returned value per node, from its cached count, then per byte of its
- * encoding, last, measured only as far as the gas left after the node charge pays for. These run schedule v4's operations with its result rate alone, against the same operations with
+ * encoding, last, measured only as far as the gas left after the node charge pays for. These run schedule v5's operations with its result rate alone, against the same operations with
  * none, so the inputs' charges do not move the gas compared.
  */
 object IoChargesEvaluationSuite extends weaver.IOSuite {

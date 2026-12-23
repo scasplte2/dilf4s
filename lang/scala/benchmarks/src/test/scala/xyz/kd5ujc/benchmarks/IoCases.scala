@@ -10,7 +10,7 @@ import scodec.bits.ByteVector
 import GasCases.{GasCase, Work}
 
 /**
- * Cases for schedule v4's input and result rates (docs/specs/jlvm.md §7, "Inputs and results"): a node's work on an
+ * Cases for schedule v5's input and result rates (docs/specs/jlvm.md §7, "Inputs and results"): a node's work on an
  * evaluation's inputs (decoding a canonical encoding, parsing a program's or the data's JSON text, checking that a
  * rational is in lowest terms, converting a literal's exponent) and on its result (measuring and encoding it). Each case
  * times one piece of that work against a baseline of the same work on a small or control input, and is charged

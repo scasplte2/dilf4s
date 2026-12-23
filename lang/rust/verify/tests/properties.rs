@@ -229,7 +229,9 @@ fn helper_edges() {
         assert_eq!(<Op as OpClass>::from_name(op.wire()), Some(op), "{} reads back by name", op.wire());
         check("op_wire", op.wire(), helpers::op_wire(op.wire()));
     }
-    for alias in ["getKey", "setKey", "deleteKey", "size"] {
+    for (alias, op) in helpers::ALIASES {
+        assert_eq!(<Op as OpClass>::from_name(alias), Some(op), "{alias} is {}", op.wire());
+        assert_eq!(Op::from_wire(alias), None, "{alias} is no wire name");
         check("op_wire", alias, helpers::op_wire(alias));
     }
     let records: [(&[&str], &[&str]); 3] = [(&["a"], &["a"]), (&["a"], &["a", "b"]), (&[], &["c"])];

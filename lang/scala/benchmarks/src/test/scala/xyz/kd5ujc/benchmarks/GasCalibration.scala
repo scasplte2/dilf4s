@@ -14,7 +14,7 @@ import xyz.kd5ujc.numerics.Ratio
 import scodec.bits.ByteVector
 
 /**
- * A quick, single-process look at JLVM gas schedule v4 against wall-clock time, at a nominal [[Rate]] gas per
+ * A quick, single-process look at JLVM gas schedule v5 against wall-clock time, at a nominal [[Rate]] gas per
  * microsecond. The schedule is priced by [[GasRatios]] instead (ratios to the `secp256k1_verify` anchor on both node
  * backends, docs/specs/jlvm.md §7): absolute rates drift with the machine and its clock, ratios do not. What remains
  * useful here is the shape of a fit (every operation timed through `Jlvm.evaluate` at a small and a large argument size,

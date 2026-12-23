@@ -689,7 +689,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   test("a value program is evaluated as an evaluation given a program as a value is, and data read as an evaluation reads it") {
     val pair = FixtureFailure.get(Parser.parse("[1,2]"))
     val reader = FixtureFailure.get(Parser.parse(GasRatios.DataReader).flatMap(Compiled(_)))
-    // the reader's charge before the data's: its canonical form's bytes at schedule v4's 208
+    // the reader's charge before the data's: its canonical form's bytes at schedule v5's 208
     val readerBytes = reader.basis.bytes * 208L
     // a limit that pays for the reader and 300 more, 5 bytes of data at 53; and one below `[1,2]`'s canonical form, 30
     // bytes at 208 (its text, 5 bytes, would fit)

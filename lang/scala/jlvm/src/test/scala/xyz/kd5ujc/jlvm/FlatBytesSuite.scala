@@ -32,7 +32,7 @@ object FlatBytesSuite extends IOSuite {
   private def obj(kvs:  (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(kvs.toVector))
 
   /**
-   * Evaluated on schedule v4's operation costs without its input and result charges: the depth a program reaches is
+   * Evaluated on schedule v5's operation costs without its input and result charges: the depth a program reaches is
    * what its operations' charges allow, the same for a result of one byte or of thousands.
    */
   private def eval(jlvm: Jlvm, json: String, data: CanonicalValue): Outcome =

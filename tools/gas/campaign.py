@@ -1133,7 +1133,7 @@ class ReusedProcess(CampaignError):
 
 @dataclass
 class DuplicateRun(CampaignError):
-    """A run directory given twice, by any path: its readings would count as two runs' (rule 1's independent runs)."""
+    """A run directory given twice, by any path: its readings would count twice (jlvm.md §7, rule 1)."""
     path: str
 
 

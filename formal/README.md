@@ -184,7 +184,8 @@ accepted limit lies below the saturation point. So both theorems hold for every 
 
 - **Theorem 12, `get` of an array** (`get_element`, `GetTheorems.lean`). `get` of an array and an integer index gives what
   a path's read of that element gives, a default included, whether the index is negative, past the end or on a null. It
-  pays what the path's step does, one segment (`get_index_charge`). The array has at most 10^9 elements: a path's index has
+  pays one segment's charge, whatever the index (`get_index_charge`). A path's step pays the same up to 31 UTF-16 units of
+  written index, and more for a longer one. The array has at most 10^9 elements: a path's index has
   at most 9 digits, so in a longer array `get` reads elements that no path names. An integer past 64 bits names nothing to
   `get`, and is a `Domain` error as a computed path's segment.
 

@@ -303,8 +303,7 @@ its artifacts are downloaded.
 ## Deciding a rate
 
 A rate is decided from `campaign.py --decisions`, never from the summary, which rounds `highest/charged` to two decimals
-and flags convergence per cohort of processes: `docs/specs/jlvm.md` §7's rules 1 and 3 are per process, per case and
-strict. Download each hosted run's job artifacts into a directory of its own, as the summary job does (`gh run download
+and flags convergence per cohort of processes: `docs/specs/jlvm.md` §7's rules 1 and 3 are per case and strict. Download each hosted run's job artifacts into a directory of its own, as the summary job does (`gh run download
 <run id> --pattern 'gas-[0-9]*' --dir <run directory>`), and give every hosted run of the code the rate's cases time
 (rule 3's runs):
 
@@ -322,16 +321,14 @@ id and the attempt positive integers, the commit 40 lowercase hexadecimal digits
 one commit (attempts may differ: a re-run job's is its own), and every `plan.json` must be the same bytes, a plan
 `plan.py` accepts; and two run directories that record one run id are refused, as one run counted twice. Each is checked
 before any job.json is read. Each row says where its job ran: `hosting`, and for a hosted job its `run`, `attempt` and
-`commit`. A local run's rows are written to be read, and decide nothing: they trigger no raise, count as no run for T2
-and bound no raise.
+`commit`. A local run's rows are written to be read, and decide nothing: they enter no reading.
 
 `<out>/decisions.tsv` holds one row per case of each process its job vouches for, each value unrounded. Its `identity`
 is the case's: the SHA-256 of its program's, baseline's and data's digests and its adjustment, from the cases file the
 job uploaded, so rows of one name and two identities are two cases, and `identities.tsv` lists every name that has more
 than one among the jobs with rows, with each run and job that holds each (a job with no confirmed process has no row to
 read by identity, and its gaps say why). Read rows by identity, never by name alone. A case with no accepted round in a
-process, or with a nonpositive one, has a row with its reason (`unpriced`) and no reading: it neither triggers a raise
-nor bounds one. Each `condition` column says whether that process passes that condition of convergence
+process, or with a nonpositive one, has a row with its reason (`unpriced`) and no reading: it enters no reading. Each `condition` column says whether that process passes that condition of convergence
 (`ratios.Condition`), and `converged` whether it passes all.
 
 `<out>/gaps.tsv` reconciles each run with its plan. A hosted run's plan is its `plan.json`: each job's job.json must be
@@ -348,20 +345,15 @@ excused only by naming it (`--excuse job <run directory> <job> <missing>`, `--ex
 `nonpositive-round`; an `unread-job` gap's job is its directory, any other's its id), and an excuse that names no gap is
 refused. A local job's cases file holds the cases' texts: digest it first (`shape.py --digest`), as the workflow does.
 
-Then, case by case (one identity), over the hosted rows (`hosting` hosted) of every run given, each backend's rows of
-the case decide on their own whether it rises (rule 1):
+Then, case by case (one identity) and backend by backend, take the case's **reading** (rule 1) from the hosted rows
+(`hosting` hosted) whose `cpu` is the reference model, AMD EPYC 7763, and whose `commit` holds the code in force:
 
-- **T1.** Some hosted row of the case whose `converged` is `converged` has `gas/charge` above 1.05 (strictly: 1.05
-  itself stays).
-- **T2.** On some backend, no hosted row of the case has converged, in any run, and that backend's hosted rows above
-  1.05 come from two independent runs: two `run` values. Unconverged rows of a case on a backend that has converged
-  rows of it trigger nothing.
+- take the median `gas` of each job's processes, converged or not, then the median over the jobs. Fewer than three jobs
+  give no reading: run more before deciding;
+- the case's reading is the higher backend's. The charge rises only if the reading is more than 1.25 times `charge`
+  (strictly: 1.25 itself stays), and it rises to the reading, rounded up (rule 3).
 
-Once T1 or T2 holds on either backend, rule 3 sets the raise, over both: the highest `gas` of the case's hosted rows on
-either backend in every run of the code it prices (each row's `commit` is its run's), at any heap, converged or not,
-rounded up. A backend's unconverged readings that triggered nothing still bound the raise. Which coefficient of the
-charge rises is a fitting choice made against the rate's other cases and their highest readings, and a new unit or a
-split is rule 5's lowering, never a raise. Rule 1's exception stands: the result's chains of nested arrays raise neither
-`resultNode` nor `resultByte`. A case `shape.py` excludes (`excluded.tsv`: those of each shape the run's jobs measure,
+Rows of other CPU models are reported and decide nothing. Which coefficient of the charge rises is a fitting choice made
+against the readings of the rate's other cases, and a new unit or a split is rule 5's lowering, never a raise. A case `shape.py` excludes (`excluded.tsv`: those of each shape the run's jobs measure,
 and in a hosted run those of every planned measuring job's, read or not) is never timed, so it has no row and decides
 nothing.

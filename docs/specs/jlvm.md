@@ -804,8 +804,8 @@ Schedule v5 is schedule v4 without two kinds of charge. A plain path always read
 callbacks no longer pays for the callbacks around it, nor for a search of their elements; and `===` and `!==` are
 aliases (§1), so they have no rows of their own. Every rate is schedule v4's.
 
-Schedule v4 replaced schedule v3. It raised the rates that hosted runs showed more than 5% below their work ("Changing a
-rate", rule 1) and added two charges, the search of each map a path is looked up in ("Map searches") and the segments of
+Schedule v4 replaced schedule v3. It raised the rates that hosted runs showed more than 5% below their work (the
+tolerance then in force) and added two charges, the search of each map a path is looked up in ("Map searches") and the segments of
 a `missing` or `missing_some` key ("Paths parsed at run time"); every other charge was schedule v3's, which charged the
 walks and the result per node (§2) as well as per unit of weight ("Walks", "Inputs and results"):
 
@@ -875,7 +875,7 @@ by `GasRatios export`), through the evaluator on the direct driver:
   exactly one CPU. It refuses any other configuration and names this one in its output. A run may declare another
   fixed heap, which its output then names instead; such a run is not the reference configuration. A capacity
   measurement does so to find the heap a size needs; a measuring run does so where collections at 4 GiB land inside
-  its baselines (the level-built trees of "Walks"), and its readings are indicative ("Changing a rate", rule 1). The
+  its baselines (the level-built trees of "Walks"), and its readings are indicative. The
   serial collector runs every collection on the measuring core, inside the round of the allocation that caused it, so
   collection is paid by the work that allocated and no collector thread competes with a round. The heap is fixed and
   touched in full at start, so it never resizes and no round meets a first-touch page fault. A process times one group
@@ -893,9 +893,10 @@ by `GasRatios export`), through the evaluator on the direct driver:
   checked against `case/reference × reference/anchor`. The JVM runs ten processes and Rust three, more where a
   price-setting case's processes are more than 5% apart. A process's heap and code layout move an operation by up to
   tens of percent, and each process is an independent start of the reference configuration: whichever layout it
-  gets, a node starting the same way can get. So a case's ratio is the **highest** of its processes, not a
-  percentile: a state seen in one start of ten is a state about one node in ten is in. `ratios.py` also reports the
-  second-highest process and how many lie within 5% of the highest, so a lone slow process stands out. A slow
+  gets, a node starting the same way can get. So `ratios.py` reports the **highest** of a case's processes, not a
+  percentile: a state seen in one start of ten is a state about one node in ten is in. It also reports the
+  second-highest process and how many lie within 5% of the highest, so a lone slow process stands out. A price is set
+  from another figure, the case's reading ("Changing a rate", rule 1). A slow
   result is kept even when the case is cheaper re-run alone, for the same reason. Re-runs alone only add
   measurements, for cases added after a full run. A case is converged when every process has an accepted round, with
   its interval within ±5% and its cross-check agreeing within 5%; its baselines disagree in at most 5% of all its
@@ -912,7 +913,8 @@ by `GasRatios export`), through the evaluator on the direct driver:
   by these rules:
   1. From 2026-12-23, a rate is raised when, and only when, a case's **reading** is more than 25% above its charge. The
      reading is taken on one CPU model, the **AMD EPYC 7763**, on the code in force: the median over at least three
-     hosted jobs of each job's median process, on the slower backend. Other models are reported and set no price.
+     hosted jobs of each job's median process, converged or not, on the slower backend. Other models are reported and
+     set no price.
      - *One model.* In the campaigns of 2026-12-20 to 2026-12-22 (18,936 readings), the converged JVM readings of a case
        differed between CPU models by 21% at the median and 63% at the 90th percentile, but between machines of one
        model by 3% and 13%. A price that covers the highest reading of any model rises with every model a campaign
@@ -1264,7 +1266,7 @@ converged. These are point estimates, and a difference only some models show is 
 JVM read the chains at most 0.71 on the Xeon Platinum 8573C and 0.96 on the Xeon 6975P-C, and Rust read them 0.83 on the
 Xeon Platinum 8370C, on code whose Rust arrays did not yet keep their node count. In this run, on the same code and the
 same model, the JVM's other Xeon Platinum 8573C VM read the level-built chains at 0.91 and 0.37. `resultNode` stays 25,
-by the exception to "Changing a rate", rule 1, for this case.
+by the exception the pricing rules then made for this case.
 
 <!-- io-charges: generated from IoCharges.V5 by IoChargesGen; do not edit -->
 
@@ -1425,12 +1427,12 @@ and maps of short keys at most 0.15. At 12 GiB, texts of 8 characters gathered i
 whose charges schedule v3 kept, its JVM processes at 12 GiB read `==` 1.05, `in` 1.13 (against 16 copies), `unique`
 0.50, `intersect` 0.89, `merkle_verify` 1.02 and `trie_verify` 1.12, each highest on one AMD EPYC model, and Rust at
 most 0.37. No process reading above its charge converged: each interval is wider than ±5% (`==` 8.2%, `trie_verify`
-7.6%, `merkle_verify` 41%, and `in` too few accepted rounds for one). By "Changing a rate", rule 1, `in` and
+7.6%, `merkle_verify` 41%, and `in` too few accepted rounds for one). By the pricing rules then in force, `in` and
 `trie_verify` stayed unless a second independent run read them more than 5% above their charges; `==` and
 `merkle_verify` lay within the 5%. The audit runs of 2026-12-20 did for `in`, and for `==`, which schedule v4 therefore
 raises (above), and did not for `trie_verify` or `merkle_verify`. They also read `==` on shuffled depth-17 trees at up
 to 1.24 and 1.49 times schedule v3's charge, unconverged; JVM processes do converge on that case, at most at 0.52, so
-rule 1 raises nothing for it. `intersect` read 1.15 in one of the two runs and 1.04 in the other, which is no raise
+those rules raised nothing for it. `intersect` read 1.15 in one of the two runs and 1.04 in the other, which is no raise
 either.
 
 A third run of the `layout` suite at schedule v2's rates, which charge these trees as schedule v3 did (run
@@ -1439,7 +1441,7 @@ and at most 0.37 on Rust.
 
 The JVM processes ran with a 12 GiB heap, not the reference configuration's 4 GiB (at 4 GiB, building those trees
 collects inside the baselines). None of the processes behind these rates converged, so their readings are indicative;
-the rates cover the highest of them, as "Changing a rate" requires. (In run 49011356928, 1 to 3 JVM processes converged
+the rates cover the highest of them, as the pricing rules then required. (In run 49011356928, 1 to 3 JVM processes converged
 on four lighter rows, `==` at depth 14 and `in` against one copy, at most 2.30 times the former charge.) Rust is lower:
 among run 49011356928's converged processes, at most 2.08 (`==`, at depth 15), 4.72, 2.17 and 2.86 times the former
 charges; for `merkle_verify` at 8, at most 0.97 of any process and 0.31 converged. Values without such layouts pay far

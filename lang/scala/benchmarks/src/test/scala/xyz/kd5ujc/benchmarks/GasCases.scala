@@ -36,7 +36,7 @@ object GasCases {
   /**
    * What a case times, once per evaluation of its program and of its baseline (the cases file's seventh field). An
    * evaluation is the JLVM's metered work; the others are a node's work on an evaluation's inputs and result, which
-   * schedule v4 charges per byte, per rational and per exponent unit (docs/specs/jlvm.md §7, "Inputs and results"):
+   * schedule v5 charges per byte, per rational and per exponent unit (docs/specs/jlvm.md §7, "Inputs and results"):
    *   - `Evaluate`: the program, evaluated against the data;
    *   - `ParseProgram`: the program field, a program's JSON text, parsed and compiled as an evaluation given that text
    *     reads it (`Compiled.read`);
@@ -73,7 +73,7 @@ object GasCases {
   /**
    * `adjust` is added to `gasUsed(program) - gasUsed(baseline)` to give the gas the schedule charges for the work being
    * timed: for an operation over argument reads, the baseline's array expression (`literal + element × n`). A case
-   * whose work is not an evaluation is charged `adjust` alone: schedule v4's charge for the work it times.
+   * whose work is not an evaluation is charged `adjust` alone: schedule v5's charge for the work it times.
    */
   final case class GasCase(
     name:     String,
