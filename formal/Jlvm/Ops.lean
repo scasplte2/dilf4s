@@ -243,4 +243,167 @@ def countOf : Value → Except Err Value
   | .arr xs => .ok (.num (xs.length : Int))
   | _ => .error (.type (.op .count))
 
+/-- An integer position, any width: it is clamped to a length, never computed with (jlvm.md section 8 #17). -/
+def position (op : Op) : Value → Except Err Int
+  | .num q => if q.den = 1 then .ok q.num else .error (.type (.op op))
+  | _ => .error (.type (.op op))
+
+/-- A position in a sequence of `n`, by JavaScript's bounds: a negative one counts from the end, and either is clamped. -/
+def clamp (i : Int) (n : Nat) : Nat := if i < 0 then ((n : Int) + i).toNat else min i.toNat n
+
+def arrayOf (op : Op) : Value → Except Err (List Value)
+  | .arr xs => .ok xs
+  | _ => .error (.type (.op op))
+
+def entriesOf (op : Op) : Value → Except Err (List (String × Value))
+  | .map es => .ok es
+  | _ => .error (.type (.op op))
+
+def textOf (op : Op) : Value → Except Err String
+  | .text s => .ok s
+  | _ => .error (.type (.op op))
+
+/-- `slice`: the array, then the start, then the end are read before any is used. -/
+def slice (vs : List Value) : Except Err Value :=
+  let cut (a start : Value) (stop : Option Value) : Except Err Value := do
+    let xs ← arrayOf .slice a
+    let i ← position .slice start
+    let j ← stop.mapM (position .slice)
+    let to := (j.map (clamp · xs.length)).getD xs.length
+    bounded (.arr ((xs.take to).drop (clamp i xs.length)))
+  match vs with
+  | [a, start] => cut a start none
+  | [a, start, stop] => cut a start (some stop)
+  | _ => .error (.arity (.op .slice))
+
+def lengthOf : Value → Except Err Value
+  | .text s => .ok (.num (s.length : Int))
+  | .arr xs => .ok (.num (xs.length : Int))
+  | .bytes b => .ok (.num (b.length : Int))
+  | .map es => .ok (.num (es.length : Int))
+  | .null | .bool _ | .num _ => .error (.type (.op .length))
+
+/-- Whether `needle` occurs in the sequence as a run. -/
+def occurs {α : Type} [BEq α] (needle : List α) : List α → Bool
+  | [] => needle.isEmpty
+  | x :: xs => needle.isPrefixOf (x :: xs) || occurs needle xs
+
+/-- `in`: a null needle is in nothing, whatever the haystack. -/
+def member (needle haystack : Value) : Except Err Value :=
+  match needle, haystack with
+  | .null, _ => .ok (.bool false)
+  | .text n, .text h => .ok (.bool (occurs n.toList h.toList))
+  | .bytes n, .bytes h => .ok (.bool (occurs n h))
+  | n, .arr xs => .ok (.bool (xs.contains n))
+  | _, _ => .error (.type (.op .«in»))
+
+/-- The most elements `unique` reads, and `intersect` in each of its arrays (jlvm.md section 2). -/
+def maxDedupElements : Nat := 2 ^ 22
+
+/-- An array short enough to deduplicate, from its length alone. -/
+def dedupBounded (xs : List Value) : Except Err Unit :=
+  if xs.length ≤ maxDedupElements then .ok () else .error .limit
+
+/-- A value `unique` or `intersect` compares: a collection is compared by its encoding, which the encoding ceiling
+bounds (jlvm.md section 7, "Deduplicating"). -/
+def keyable (v : Value) : Except Err Unit :=
+  match v with
+  | .arr _ | .map _ => if Cbor.encodedLength v ≤ Cbor.maxEncodedBytes then .ok () else .error .limit
+  | .null | .bool _ | .num _ | .text _ | .bytes _ => .ok ()
+
+/-- `unique`: every element is keyed before any is compared, and each value's first occurrence is kept. -/
+def unique (v : Value) : Except Err Value := do
+  let xs ← arrayOf .unique v
+  dedupBounded xs
+  xs.forM keyable
+  bounded (.arr xs.eraseDups)
+
+/-- Whether every value is in `ys`: each is keyed as it is reached, up to the first that is missing. -/
+def allIn (ys : List Value) : List Value → Except Err Bool
+  | [] => .ok true
+  | x :: xs => do
+    keyable x
+    if ys.contains x then allIn ys xs else pure false
+
+/-- `intersect`: null is the empty set. Otherwise both kinds, then both lengths, then every element of the second array
+keyed, and the first's as they are looked up. -/
+def intersect (a b : Value) : Except Err Value :=
+  match a, b with
+  | .null, _ => .ok (.bool true)
+  | .arr _, .null => .ok (.bool false)
+  | _, _ => do
+    let xs ← arrayOf .intersect a
+    let ys ← arrayOf .intersect b
+    dedupBounded xs
+    dedupBounded ys
+    ys.forM keyable
+    pure (.bool (← allIn ys xs))
+
+/-- A map's entries in code-point order of their keys: canonical order puts the shorter key first. -/
+def codePointOrder (es : List (String × Value)) : List (String × Value) :=
+  es.mergeSort (fun a b => !decide (b.1 < a.1))
+
+/-- `keys`, `values` and `entries`: `item` of each entry; of null, null. -/
+def listing (op : Op) (item : String × Value → Value) : Value → Except Err Value
+  | .null => .ok .null
+  | .map es => bounded (.arr ((codePointOrder es).map item))
+  | _ => .error (.type (.op op))
+
+/-- `get`: the map's and the key's kinds, first then second; what it holds is returned as it is. -/
+def get (vs : List Value) : Except Err Value :=
+  let read (m k dflt : Value) : Except Err Value := do
+    let es ← entriesOf .get m
+    let key ← textOf .get k
+    pure ((Value.lookup es key).getD dflt)
+  match vs with
+  | [m, k] => read m k .null
+  | [m, k, dflt] => read m k dflt
+  | _ => .error (.arity (.op .get))
+
+def has (m k : Value) : Except Err Value := do
+  let es ← entriesOf .has m
+  let key ← textOf .has k
+  pure (.bool (Value.lookup es key).isSome)
+
+/-- `set` and `unset` (which sets null): a null value removes the key, and the map built is bounded either way. -/
+def update (op : Op) (m k v : Value) : Except Err Value := do
+  let es ← entriesOf op m
+  let key ← textOf op k
+  bounded (.map (Value.insertEntry key v es))
+
+def set (vs : List Value) : Except Err Value :=
+  match vs with
+  | [m, k, v] => update .set m k v
+  | _ => .error (.arity (.op .set))
+
+/-! ### Lookups (jlvm.md section 4.4) -/
+
+/-- What `missing` or `missing_some` is asked: the keys to read as data paths, and how many must be present for none to be
+reported, when it says. -/
+structure Lookup where
+  least : Option Int
+  keys : List String
+
+/-- The values a lookup reads as paths, unchecked: its charge is computed from them before any is. -/
+def LookupOp.paths : LookupOp → List Value → List Value
+  | .missing, [.arr ks] => ks
+  | .missing, ks => ks
+  | .missingSome, [_, .arr ks] => ks
+  | .missingSome, _ => []
+
+/-- A lookup's arguments, checked: the minimum before the keys, and the keys in order. A second argument of
+`missing_some` that is not an array is `Arity`, as every implementation has it; jlvm.md does not say. -/
+def LookupOp.requested (op : LookupOp) (vs : List Value) : Except Err Lookup :=
+  match op, vs with
+  | .missing, vs => do pure ⟨none, ← (LookupOp.missing.paths vs).mapM (textOf .missing)⟩
+  | .missingSome, [least, .arr ks] => do
+    let n ← integral .missingSome least
+    pure ⟨some n, ← ks.mapM (textOf .missingSome)⟩
+  | .missingSome, _ => .error (.arity (.op .missingSome))
+
+/-- What a lookup returns once the keys absent are known: those, or none when enough are present. -/
+def Lookup.result (l : Lookup) (gone : List String) : Except Err Value :=
+  let enough := l.least.any (fun n => n ≤ (l.keys.length : Int) - gone.length)
+  bounded (.arr (if enough then [] else gone.map .text))
+
 end Jlvm

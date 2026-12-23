@@ -57,11 +57,27 @@ def StrictOp.base : StrictOp → Nat
   | .pow => 20000
   | .cat => 65
   | .merge => 210
-  | .count => 45
+  | .count | .length => 45
+  | .«in» | .flatten => 70
+  | .intersect => 50
+  | .unique | .set | .unset | .«exists» | .typeOf => 60
+  | .slice => 120
+  | .reverse => 55
+  | .keys => 130
+  | .values => 80
+  | .entries => 160
+  | .get | .has => 40
+
+/-- A lookup's base charge, and its rate per element of each argument. -/
+def LookupOp.base : LookupOp → Nat
+  | .missing => 65
+  | .missingSome => 80
+def lookupPerElement : Nat := 20
 
 /-- Every slice operation's base is at least the smallest node charge, 10. -/
 theorem LogicOp.base_ge (op : LogicOp) : 10 ≤ op.base := by cases op <;> decide
 theorem EachOp.base_ge (op : EachOp) : 10 ≤ op.base := by cases op <;> decide
+theorem LookupOp.base_ge (op : LookupOp) : 10 ≤ op.base := by cases op <;> decide
 theorem StrictOp.base_ge (op : StrictOp) : 10 ≤ op.base := by cases op <;> decide
 
 inductive SizeUnit where
@@ -103,6 +119,17 @@ def rates : StrictOp → List (Nat × SizeUnit)
   | .cat => [(1, .weight), (4, .elements), (14, .arguments)]
   | .merge => [(8, .weight)]
   | .count => [(2, .elements)]
+  | .«in» => [(22, .nodes), (1, .weight), (1, .elements)]
+  | .intersect => [(462, .elements), (20, .nodes), (4, .weight)]
+  | .unique => [(711, .elements), (20, .nodes), (4, .weight)]
+  | .slice => [(7, .elements)]
+  | .reverse => [(12, .elements)]
+  | .flatten | .values => [(7, .weight)]
+  | .length => [(1, .weight)]
+  | .keys => [(5, .weight)]
+  | .entries => [(11, .weight)]
+  | .get | .has | .set | .unset | .typeOf => []
+  | .«exists» => [(1, .elements)]
 
 /-- A callback's per-element charge on its collection. -/
 def perElement : EachOp → Nat
@@ -128,19 +155,38 @@ def merging (vs : List Value) : Nat :=
     let weight := (later.map (fun es => (Value.map es).weight)).foldl gasAdd 0
     gasMul (gasAdd (gasMul 12 entries) (gasMul 2 (weight / 128))) (levels total)
 
+/-- Searching a map of `entries` for `key`: `perLevel` a level, and `perBlock` more for each 128 UTF-16 units of the key. -/
+def searchGas (perLevel perBlock : Nat) (key : String) (entries : Nat) : Nat :=
+  gasMul (gasAdd perLevel (gasMul perBlock (utf16Length key / 128))) (levels entries)
+
+/-- `get`'s search rates, which `has` and every path pay too, and `set`'s and `unset`'s. -/
+def getPerLevel : Nat := 17
+def getPerBlock : Nat := 1
+def setPerLevel : Nat := 18
+def setPerBlock : Nat := 2
+
+/-- A map operation's search of its first argument for its second: 0 unless they are a map and text. -/
+def searching (perLevel perBlock : Nat) : List Value → Nat
+  | .map es :: .text k :: _ => searchGas perLevel perBlock k es.length
+  | _ => 0
+
 /-- `total` and one argument's size charge. -/
 def withSize (op : StrictOp) (total : Nat) (v : Value) : Nat :=
   (rates op).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) total
 
-/-- `each`, the arguments' size charges summed, and `merge`'s charge for merging them. -/
-def withMerging (op : StrictOp) (vs : List Value) (each : Nat) : Nat :=
+/-- `each`, the arguments' size charges summed, and the charge for the maps the operation searches: `merge`'s for merging
+them, or the search of a map operation. -/
+def withMaps (op : StrictOp) (vs : List Value) (each : Nat) : Nat :=
   match op with
   | .merge => gasAdd each (merging vs)
+  | .get | .has => gasAdd each (searching getPerLevel getPerBlock vs)
+  | .set | .unset => gasAdd each (searching setPerLevel setPerBlock vs)
   | .not | .truthy | .eq | .ne | .strictEq | .strictNe | .lt | .le | .gt | .ge | .add | .sub | .mul | .div | .mod | .min
-  | .max | .abs | .round | .roundHalfUp | .floor | .ceil | .pow | .cat | .count => each
+  | .max | .abs | .round | .roundHalfUp | .floor | .ceil | .pow | .cat | .count | .«in» | .intersect | .unique
+  | .slice | .reverse | .flatten | .length | .keys | .values | .entries | .«exists» | .typeOf => each
 
 /-- The size charge of `op` on its evaluated arguments. -/
-def sized (op : StrictOp) (vs : List Value) : Nat := withMerging op vs (vs.foldl (withSize op) 0)
+def sized (op : StrictOp) (vs : List Value) : Nat := withMaps op vs (vs.foldl (withSize op) 0)
 
 /-- `sized`, stopping at the first sum above `left`, the gas left: the sum so far, already more than can be paid, is then
 the charge (`GasSchedule.sizedWithin`). -/
@@ -148,7 +194,7 @@ def sizedWithin (op : StrictOp) (vs : List Value) (left : Nat) : Nat :=
   go vs 0
 where
   go : List Value → Nat → Nat
-    | [], total => withMerging op vs total
+    | [], total => withMaps op vs total
     | v :: rest, total =>
       let sum := withSize op total v
       if sum ≤ left then go rest sum else sum
@@ -346,20 +392,16 @@ def segmentCount (s : String) : Nat := 1 + utf16Length s / 32
 
 def readCost (segments : Nat) : Nat := gasAdd varAccess (gasMul perPathSegment segments)
 
-/-- `get`'s search rates: per level of a map, and per level and block of the key. -/
-def getPerLevel : Nat := 17
-def getPerBlock : Nat := 1
-
 /-- The levels a lookup in a frame searches: a map element's, as `get` pays; any other frame's is constant work. -/
 def frameLevels : Frame → Nat
   | .element (.map es) => levels es.length
   | .element _ | .accumulating _ _ => 0
 
-/-- Each enclosing frame compares the first segment, and each map element is searched for it as `get` searches. A
-path with no first key (the empty path) searches no frame. -/
-def frameCost (sc : Scope) (first : Nat) : Nat :=
+/-- Each enclosing frame compares the first segment, of count `first`, and when the path `searches`, each map element is
+searched for it as `get` searches. The empty path has no first key and searches no frame. -/
+def frameCost (sc : Scope) (first : Nat) (searches : Bool) : Nat :=
   gasAdd (gasMul (gasMul perPathSegment sc.frames.length) first)
-    (if first = 0 then 0
+    (if !searches then 0
      else gasMul (gasAdd getPerLevel (gasMul getPerBlock first)) (sc.frames.foldl (fun n f => gasAdd n (frameLevels f)) 0))
 
 theorem readCost_ge (n x : Nat) : 10 ≤ gasAdd (readCost n) x := by
@@ -369,7 +411,7 @@ theorem readCost_ge (n x : Nat) : 10 ≤ gasAdd (readCost n) x := by
 one, and nothing for anything else (`GasSchedule.stepped`). -/
 def searchCharge (v : Value) (seg : String) : Nat :=
   match v with
-  | .map es => gasMul (gasAdd getPerLevel (gasMul getPerBlock (utf16Length seg / 128))) (levels es.length)
+  | .map es => searchGas getPerLevel getPerBlock seg es.length
   | _ => 0
 
 /-- The value at a path, each map paid for before it is searched; anything absent is null (`Values.walk`). -/
@@ -420,7 +462,7 @@ def pathCount (p : List String) : Nat := p.foldl (fun n s => n + segmentCount s)
 search. -/
 def readCharge (ref : VarRef) (sc : Scope) : Nat :=
   match ref with
-  | .data (first :: rest) => gasAdd (readCost (pathCount (first :: rest))) (frameCost sc (segmentCount first))
+  | .data (first :: rest) => gasAdd (readCost (pathCount (first :: rest))) (frameCost sc (segmentCount first) true)
   | .data [] => gasAdd (readCost 0) 0
   | .bound n p => gasAdd (readCost (segmentCount n + pathCount p)) 0
 
@@ -445,25 +487,55 @@ def segCountOf : Value → Nat
   | .text t => segmentCount t
   | _ => 1
 
-/-- `total` and the segments of `ss`, summed only until the sum exceeds `left`, the gas left (`GasSchedule.within`):
-the sum so far, already more than can be paid, is then the charge. -/
-def segmentsWithin (left : Nat) : List Value → Nat → Nat
+/-- `total` and the `cost` of each of `ss`, summed only until the sum exceeds `left`, the gas left
+(`GasSchedule.within`): the sum so far, already more than can be paid, is then the charge. -/
+def within (left : Nat) (cost : Value → Nat) : List Value → Nat → Nat
   | [], total => total
   | s :: ss, total =>
-    let sum := gasAdd total (gasMul perPathSegment (segCountOf s))
-    if sum ≤ left then segmentsWithin left ss sum else sum
+    let sum := gasAdd total (cost s)
+    if sum ≤ left then within left cost ss sum else sum
 
-theorem segmentsWithin_ge (left : Nat) (ss : List Value) (total : Nat) (h : 10 ≤ total) :
-    10 ≤ segmentsWithin left ss total := by
+theorem within_ge (left : Nat) (cost : Value → Nat) (ss : List Value) (total : Nat) (h : 10 ≤ total) :
+    10 ≤ within left cost ss total := by
   induction ss generalizing total with
   | nil => exact h
   | cons s ss ih =>
-    have hs : 10 ≤ gasAdd total (gasMul perPathSegment (segCountOf s)) := by unfold gasAdd satMax; omega
-    unfold segmentsWithin
+    have hs : 10 ≤ gasAdd total (cost s) := by unfold gasAdd satMax; omega
+    unfold within
     dsimp only
     split
     · exact ih _ hs
     · exact hs
+
+/-! ### Lookups -/
+
+/-- What a key of a lookup pays before any is checked or parsed: its parsing, and the frames it may search, its whole text
+standing for its first segment. The key `""` is the empty path, which searches none. A key that is not text, refused
+once the charge is paid, counts as one segment. -/
+def keyCharge (sc : Scope) (key : Value) : Nat :=
+  gasAdd (gasMul splitPerUnit key.weight) (frameCost sc (segCountOf key) (key != .text ""))
+
+/-- The keys whose data path is absent, in order: each pays for its segments, then for each map it is looked up in, before
+the next is read. A key is split on `.` as it stands: one no `var` could write (`a..b`, `$x`) names those keys of the
+data. -/
+def absent (sc : Scope) : List String → Ev (List String)
+  | [] => Ev.pure []
+  | key :: rest => do
+    let path := if key.isEmpty then [] else key.splitOn "."
+    charge (gasMul perPathSegment (pathCount path))
+    let (v, _) ← resolve sc path
+    let gone ← absent sc rest
+    Ev.pure (if v.isNull then key :: gone else gone)
+
+/-- A lookup on its evaluated arguments: one charge for their sizes and the keys, then the arguments checked, then the
+keys read. -/
+def lookUp (op : LookupOp) (vs : List Value) (sc : Scope) : Ev Value := do
+  let sizes := vs.foldl (fun t v => gasAdd t (gasMul lookupPerElement v.elements)) 0
+  let left ← gasLeft
+  charge (within left (keyCharge sc) (op.paths vs) sizes)
+  let asked ← liftE (op.requested vs)
+  let gone ← absent sc asked.keys
+  liftE (asked.result gone)
 
 /-! ### Strict operations, metered -/
 
@@ -532,6 +604,22 @@ def operate (op : StrictOp) (vs : List Value) : Ev Value :=
   | .ceil => liftE (numUnary op.op vs (ceilOf ·))
   | .merge => liftE (merge vs)
   | .count => liftE (unary op.op vs countOf)
+  | .«in» => liftE (binary op.op vs member)
+  | .intersect => liftE (binary op.op vs intersect)
+  | .unique => liftE (unary op.op vs unique)
+  | .slice => liftE (slice vs)
+  | .reverse => liftE (unary op.op vs (fun v => do bounded (.arr (← arrayOf op.op v).reverse)))
+  | .flatten => liftE (unary op.op vs (fun v => do bounded (.arr ((← arrayOf op.op v).flatMap spreadOne))))
+  | .length => liftE (unary op.op vs lengthOf)
+  | .keys => liftE (unary op.op vs (listing op.op (fun e => .text e.1)))
+  | .values => liftE (unary op.op vs (listing op.op (·.2)))
+  | .entries => liftE (unary op.op vs (listing op.op (fun e => .arr [.text e.1, e.2])))
+  | .get => liftE (get vs)
+  | .has => liftE (binary op.op vs has)
+  | .set => liftE (set vs)
+  | .unset => liftE (binary op.op vs (fun m k => update op.op m k .null))
+  | .«exists» => Ev.pure (.bool (vs.all (!·.isNull)))
+  | .typeOf => liftE (unary op.op vs (fun v => .ok (.text v.kind)))
 
 /-! ### Evaluation -/
 
@@ -569,8 +657,8 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
     | .arr ss => do
       let first := (ss.head?.map segCountOf).getD 0
       let left ← gasLeft
-      chargeStep (segmentsWithin left ss (gasAdd (readCost 0) (frameCost sc first)))
-        (segmentsWithin_ge _ _ _ (readCost_ge _ _))
+      chargeStep (within left (fun s => gasMul perPathSegment (segCountOf s)) ss (gasAdd (readCost 0) (frameCost sc first !ss.isEmpty)))
+        (within_ge _ _ _ _ (readCost_ge _ _))
       let p ← liftE (ss.mapM segment)
       lookupRef (.data p) d sc
     | _ => fail (.type .var)
@@ -587,6 +675,9 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
     let vs ← evalAll args sc
     charge (sized op vs)
     operate op vs
+  | .lookup op args => do
+    chargeStep op.base op.base_ge
+    lookUp op (← evalAll args sc) sc
   | .spread op a => do
     chargeStep op.base op.base_ge
     let v ← eval a sc

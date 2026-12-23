@@ -334,12 +334,18 @@ def checkProgram (e : Expr) : Except Err Unit :=
 /-- The strict operations of the slice: every argument is evaluated, left to right, before the operation runs. -/
 inductive StrictOp where
   | not | truthy | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub | mul | div | mod | min | max | abs
-  | round | roundHalfUp | floor | ceil | pow | cat | merge | count
+  | round | roundHalfUp | floor | ceil | pow | cat | merge | count | «in» | intersect | unique | slice | reverse | flatten
+  | length | keys | values | entries | get | has | set | unset | «exists» | typeOf
   deriving DecidableEq, Repr, Inhabited
 
 /-- The lazy logic operations of the slice. -/
 inductive LogicOp where
   | and | or | «default»
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The data lookups: strict in their arguments, but they read the scope. -/
+inductive LookupOp where
+  | missing | missingSome
   deriving DecidableEq, Repr, Inhabited
 
 /-- The callbacks that run their body on each element with nothing but the element and its index bound, `count` with a
@@ -353,7 +359,13 @@ def StrictOp.op : StrictOp → Op
   | .lt => .lt | .le => .le | .gt => .gt | .ge => .ge | .add => .add | .sub => .sub | .mul => .mul | .div => .div
   | .mod => .mod | .min => .min | .max => .max | .abs => .abs | .round => .round | .roundHalfUp => .roundHalfUp
   | .floor => .floor | .ceil => .ceil | .pow => .pow | .cat => .cat | .merge => .merge
-  | .count => .count
+  | .count => .count | .«in» => .«in» | .intersect => .intersect | .unique => .unique | .slice => .slice
+  | .reverse => .reverse | .flatten => .flatten | .length => .length | .keys => .keys | .values => .values
+  | .entries => .entries | .get => .get | .has => .has | .set => .set | .unset => .unset | .«exists» => .«exists»
+  | .typeOf => .typeOf
+
+def LookupOp.op : LookupOp → Op
+  | .missing => .missing | .missingSome => .missingSome
 
 def LogicOp.op : LogicOp → Op
   | .and => .and | .or => .or | .«default» => .«default»
@@ -362,8 +374,8 @@ def EachOp.op : EachOp → Op
   | .map => .map | .filter => .filter | .all => .all | .«none» => .«none» | .find => .find | .count => .count
 
 /-- How the slice evaluates an operation: `if`'s branches, `let`, a lazy logic operation, a callback, `some`'s quorum,
-`reduce`, a strict operation, or not at all (`other`: an operation outside the modelled slice, which no in-scope program
-has). -/
+`reduce`, a strict operation, a data lookup, or not at all (`other`: an operation outside the modelled slice, which no
+in-scope program has). -/
 inductive SliceForm where
   | cond
   | bind
@@ -372,6 +384,7 @@ inductive SliceForm where
   | quorum
   | fold
   | strict (op : StrictOp)
+  | lookup (op : LookupOp)
   | other
 
 /-- Each operation's form on `args` written arguments, so the slice is defined once, by an exhaustive match. Only `count`
@@ -391,9 +404,12 @@ def Op.form (args : Nat) : Op → SliceForm
   | .div => .strict .div | .mod => .strict .mod | .min => .strict .min | .max => .strict .max | .abs => .strict .abs
   | .round => .strict .round | .roundHalfUp => .strict .roundHalfUp | .floor => .strict .floor
   | .ceil => .strict .ceil | .pow => .strict .pow | .cat => .strict .cat | .merge => .strict .merge
-  | .«in» | .intersect | .unique | .slice | .reverse | .flatten | .length
-  | .substr | .lower | .upper | .join | .split | .trim | .startsWith | .endsWith | .keys | .values | .entries | .get
-  | .has | .set | .unset | .«exists» | .missing | .missingSome | .typeOf | .hex | .unhex | .hexToInt | .bytesToInt
+  | .«in» => .strict .«in» | .intersect => .strict .intersect | .unique => .strict .unique | .slice => .strict .slice
+  | .reverse => .strict .reverse | .flatten => .strict .flatten | .length => .strict .length | .keys => .strict .keys
+  | .values => .strict .values | .entries => .strict .entries | .get => .strict .get | .has => .strict .has
+  | .set => .strict .set | .unset => .strict .unset | .«exists» => .strict .«exists» | .typeOf => .strict .typeOf
+  | .missing => .lookup .missing | .missingSome => .lookup .missingSome
+  | .substr | .lower | .upper | .join | .split | .trim | .startsWith | .endsWith | .hex | .unhex | .hexToInt | .bytesToInt
   | .intToBytes | .sha256 | .sha3_256 | .keccak256 | .blake2b256 | .ed25519Verify | .ed25519VerifyStrict
   | .secp256k1Verify | .bip340Verify | .ecrecover | .blsVerify | .blsAggregateVerify | .poseidon | .pmtVerify
   | .groth16Verify | .ecvrfVerify | .bn254Add | .bn254Mul | .bn254Pairing | .schnorrVerify | .sigmaVerify
@@ -402,6 +418,7 @@ def Op.form (args : Nat) : Op → SliceForm
 /-- The slice's own operation types name the operations whose form they are. -/
 theorem StrictOp.form_op (s : StrictOp) (n : Nat) (h : s ≠ .count ∨ n ≠ 2) : s.op.form n = .strict s := by
   cases s <;> first | rfl | exact ite_eq_right (h.resolve_left (fun h => h rfl))
+theorem LookupOp.form_op (l : LookupOp) (n : Nat) : l.op.form n = .lookup l := by cases l <;> rfl
 theorem LogicOp.form_op (l : LogicOp) (n : Nat) : l.op.form n = .logic l := by cases l <;> rfl
 theorem EachOp.form_op (e : EachOp) (n : Nat) (h : e ≠ .count ∨ n = 2) : e.op.form n = .each e := by
   cases e <;> first | rfl | exact ite_eq_left (h.resolve_left (fun h => h rfl))
@@ -409,7 +426,7 @@ theorem EachOp.form_op (e : EachOp) (n : Nat) (h : e ≠ .count ∨ n = 2) : e.o
 /-- Whether the slice evaluates an operation. -/
 def Op.inSlice (o : Op) : Bool :=
   match o.form 0 with
-  | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .strict _ => true
+  | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .strict _ | .lookup _ => true
   | .other => false
 
 /-- An operation is in the slice or not whatever the number of its arguments. -/
@@ -420,7 +437,9 @@ theorem Op.form_other (o : Op) (n : Nat) : (o.form n matches .other) = !o.inSlic
 example : (Op.every.filter Op.inSlice).map Op.wire =
     ["if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/",
      "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter",
-     "reduce", "all", "some", "none", "find", "count", "merge", "cat"] := by decide
+     "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique",
+     "slice", "reverse", "flatten", "length", "cat", "keys", "values", "entries", "get", "has", "set", "unset", "exists",
+     "missing", "missing_some", "typeof"] := by decide
 
 /-- The evaluation form. `other` is an operation outside the modelled slice: no in-scope program has one. -/
 inductive Node where
@@ -437,6 +456,7 @@ inductive Node where
   | bind (bindings : List (String × Node)) (body : Node)
   | quorum (over body : Node) (least : Option Node)
   | fold (over body : Node) (init : Option Node)
+  | lookup (op : LookupOp) (args : List Node)
   | other (op : Op)
   deriving Inhabited, Repr
 
@@ -448,7 +468,7 @@ def pairs : List Node → List (Node × Node)
 def spreadNode (op : Op) (arg : Node) : Node :=
   match op.form 1 with
   | .strict s => .spread s arg
-  | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .other => .other op
+  | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .lookup _ | .other => .other op
 
 /-- Whether a `let` may bind a name: not empty, without `.`, and without a leading `$` (jlvm.md section 4.2). -/
 def bindable (name : String) : Bool := !name.isEmpty && !name.contains '.' && !name.startsWith "$"
@@ -508,6 +528,7 @@ def compile (lets : List String) : Expr → Except Err Node
         pure (.fold (← compile lets over) (← compile lets body) (some (← compile lets init)))
       | _ => throw .malformed
     | .strict s => .strict s <$> compileList lets args
+    | .lookup l => .lookup l <$> compileList lets args
     | .other => pure (.other op)
 termination_by x => sizeOf x
 def compileList (lets : List String) : List Expr → Except Err (List Node)

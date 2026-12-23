@@ -46,6 +46,36 @@ def encodeEntries : List (String × Value) → List UInt8
   | (k, v) :: es => encodeText k ++ encode v ++ encodeEntries es
 end
 
+/-- The bytes a head takes, for its argument. -/
+def headLength (arg : Nat) : Nat :=
+  if arg < 24 then 1 else if arg < 2 ^ 8 then 2 else if arg < 2 ^ 16 then 3 else if arg < 2 ^ 32 then 5 else 9
+
+def intLength (i : Int) : Nat :=
+  let n := match i with
+    | .ofNat n => n
+    | .negSucc n => n
+  if n < 2 ^ 64 then headLength n else 1 + headLength (magnitude n).length + (magnitude n).length
+
+mutual
+/-- The length of a value's canonical CBOR, computed without building it (`encodedLength_eq`). -/
+def encodedLength : Value → Nat
+  | .null | .bool _ => 1
+  | .num q => if q.den = 1 then intLength q.num else 3 + intLength q.num + intLength q.den
+  | .text s => headLength s.utf8ByteSize + s.utf8ByteSize
+  | .bytes b => headLength b.length + b.length
+  | .arr xs => headLength xs.length + encodedLengthList xs
+  | .map es => headLength es.length + encodedLengthEntries es
+def encodedLengthList : List Value → Nat
+  | [] => 0
+  | x :: xs => encodedLength x + encodedLengthList xs
+def encodedLengthEntries : List (String × Value) → Nat
+  | [] => 0
+  | (k, v) :: es => headLength k.utf8ByteSize + k.utf8ByteSize + encodedLength v + encodedLengthEntries es
+end
+
+/-- The longest canonical encoding anything writes: 2^31 - 9 bytes, the encoding ceiling (conformance.md section 4). -/
+def maxEncodedBytes : Nat := 2 ^ 31 - 9
+
 /-- The decoder's refusals, `CanonicalError`'s kinds (conformance.md section 1). -/
 inductive Error where
   | unexpectedEnd | nonCanonical | unsupported | invalidUtf8 | depthExceeded | integerTooWide | rationalTooWide
