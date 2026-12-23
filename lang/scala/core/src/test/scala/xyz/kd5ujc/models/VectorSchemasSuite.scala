@@ -35,7 +35,7 @@ object VectorSchemasSuite extends SimpleIOSuite {
     "sigma_dilf4s_v2.json"       -> sigma_dilf4s_vectors.SigmaDilf4sVectors.codec,
     "sigma_refusals_v3.json"     -> sigma_refusal_vectors.SigmaRefusalVectors.codec,
     "versioned_trie_v3.json"     -> versioned_trie_vectors.VersionedTrieVectors.codec,
-    "zk_jlvm_v6.json"            -> zk_jlvm_vectors.ZkJlvmVectors.codec,
+    "zk_jlvm_v7.json"            -> zk_jlvm_vectors.ZkJlvmVectors.codec,
     "zk_v3.json"                 -> zk_vectors.ZkVectors.codec
   )
 

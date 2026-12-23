@@ -34,7 +34,7 @@ const schemas: Readonly<Record<string, (value: Value) => Result<Value, RoundTrip
   "trie_v4.json": roundTrip(models.trieVectors.TrieVectors),
   "versioned_trie_v3.json": roundTrip(models.versionedTrieVectors.VersionedTrieVectors),
   "vrf_v3.json": roundTrip(models.vrfVectors.VrfVectors),
-  "zk_jlvm_v6.json": roundTrip(models.zkJlvmVectors.ZkJlvmVectors),
+  "zk_jlvm_v7.json": roundTrip(models.zkJlvmVectors.ZkJlvmVectors),
   "zk_v3.json": roundTrip(models.zkVectors.ZkVectors),
 };
 

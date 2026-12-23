@@ -55,7 +55,7 @@ func schemas() map[string]string {
 		"trie_v4.json":               "trie-vectors:trie-vectors",
 		"versioned_trie_v3.json":     "versioned-trie-vectors:versioned-trie-vectors",
 		"vrf_v3.json":                "vrf-vectors:vrf-vectors",
-		"zk_jlvm_v6.json":            "zk-jlvm-vectors:zk-jlvm-vectors",
+		"zk_jlvm_v7.json":            "zk-jlvm-vectors:zk-jlvm-vectors",
 		"zk_v3.json":                 "zk-vectors:zk-vectors",
 	}
 }

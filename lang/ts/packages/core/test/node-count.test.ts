@@ -35,7 +35,7 @@ const VECTOR_FILES: readonly string[] = [
   "trie_v4.json",
   "versioned_trie_v3.json",
   "vrf_v3.json",
-  "zk_jlvm_v6.json",
+  "zk_jlvm_v7.json",
   "zk_v3.json",
 ];
 const VECTOR_MODEL_ROWS = 11;

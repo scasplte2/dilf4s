@@ -165,7 +165,7 @@ object JlvmVectors {
   /** An error's view as JSON, through its generated codec. */
   def wire(e: JlvmError): Json = views.JlvmError.codec.encode(view(e)).flatMap(CanonicalCirce.toCirce).fixture
 
-  /** A committed error as `zk_jlvm_v6.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
+  /** A committed error as `zk_jlvm_v7.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
   def committedJson(c: zkModel.ZkJlvmError): Json =
     Json.fromFields(
       List("error" -> c.error.wire.asJson) ++ c.op.map(s => "op" -> s.wire.asJson) ++ c.cause.map(x => "cause" -> committedCause(x))

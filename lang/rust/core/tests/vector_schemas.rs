@@ -61,7 +61,7 @@ const SCHEMAS: [(&str, Check); 17] = [
     ("trie_v4.json", round_trip::<trie_vectors::TrieVectors>),
     ("versioned_trie_v3.json", round_trip::<versioned_trie_vectors::VersionedTrieVectors>),
     ("vrf_v3.json", round_trip::<vrf_vectors::VrfVectors>),
-    ("zk_jlvm_v6.json", round_trip::<zk_jlvm_vectors::ZkJlvmVectors>),
+    ("zk_jlvm_v7.json", round_trip::<zk_jlvm_vectors::ZkJlvmVectors>),
     ("zk_v3.json", round_trip::<zk_vectors::ZkVectors>),
 ];
 

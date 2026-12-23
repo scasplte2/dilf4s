@@ -14,8 +14,8 @@ for gas schedule 5 (§7, "Schedules"):
 
 The previous version is the file on `main` at b19c106c (#333).
 
-Status: `jlvm_v7.json` is complete. `zk_jlvm_v6.json` holds statements and a proof made under schedule 4, and waits for
-the guest to be proved again.
+Status: complete. Both files carry their new names and content, and the guest was proved again for `zk_jlvm_v7.json`
+(program key `0x00584c84…`, below).
 
 This note says what changes from the previous version, file by file. The repository has no changelog, so this note is
 the record. `vectors-v6.md` records version 6.
@@ -31,10 +31,11 @@ The rule is the one in `vectors-v2.md`. A file whose rows changed takes the next
 |---|---|---|
 | `jlvm_v6.json` → `jlvm_v7.json` | renamed | `"schedule"` 4 → 5, and no case has `warnings`. `cases` 3615 → 3599: 71 rows removed and 55 added (below). Of the 3544 rows in both, 3470 did not change, 64 have another program, and 10 have the same program with another gas or outcome. `aliases` 4 → 6: `===` and `!==`. `decodings` 37 → 38: `===` as an operation of a canonical form is `Malformed` `Decode`. |
 | `jlvm_parse_refusals_v3.tsv` | unchanged | The parser refuses none of the added rows: `BindingShadow` is found when a program is compiled. Its 77 rows stay as they were. |
-| `zk_jlvm_v6.json` | pending | Its statements and its proof are schedule 4's, until the guest is proved again. |
+| `zk_jlvm_v6.json` → `zk_jlvm_v7.json` | renamed, proved again | The same 10 calls. Every statement's `schedule` is 5; every `gasUsed` and outcome stays. The program key, the ELF digest and the proof are the new guest's (below). |
 | every other file | unchanged | No row changed. |
 
 `jlvm-vectors.cddl` changes its literals (`"version"` 7, `"schedule"` 5) and loses the field `warnings`.
+`zk-jlvm-vectors.cddl` changes its `"version"` literal to 7.
 `jlvm-errors.cddl` loses `jlvm-warning` and gains `ComputedBinding`. `jlvm.cddl` loses the two operations, and
 `limits.cddl` the bound on warnings.
 
@@ -119,3 +120,14 @@ the charges alone.
 | `names: exact segments read a data key that starts with $` | `3` | 5027 |
 | `names: a missing key that starts with $ is looked up in the data` | `["$other"]` | 7565 |
 | `names: a computed path's text is paid for before it is refused: one gas short is OutOfGas` | `OutOfGas`, the whole limit | 4686 |
+
+## `zk_jlvm_v7.json`: the guest
+
+The same 10 calls, with the same programs, data and gas limits as in version 6. In every statement `schedule` goes from
+4 to 5. Every `gasUsed` and every outcome stays: the calls' callbacks read `$` names alone, and none
+uses `===`, `!==` or `get` on an array.
+
+The guest links the evaluator, so the names rules, `get` on arrays and schedule 5 move its ELF and its key. It was proved
+again on euler's CPU for `contract multisig_wallet: 2 of 3 owners sign` (6,477,041 cycles), under:
+- `programVKey` `0x00584c84dfa73dfe68b18b8cb9a9a4db0dd1d3ad79114e0366f7bac215be10ba`;
+- `elfSha256` `e5fe510255c58b895caa445d164a7096409d774b9de40f8d587d4bb4b74b3cbe`.

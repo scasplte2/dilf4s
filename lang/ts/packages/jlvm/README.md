@@ -94,7 +94,7 @@ The package's tests are in `test/`:
 
 - `conformance.test.ts`: the vectors, the alias rows and the error-kind coverage.
 - `dispatch.test.ts`: one handler per operation, each running, and the spec's gas table.
-- `zk-jlvm.test.ts`: `shared/vectors/zk_jlvm_v6.json`: each call's statement and public values, and the pinned SP1
+- `zk-jlvm.test.ts`: `shared/vectors/zk_jlvm_v7.json`: each call's statement and public values, and the pinned SP1
   Groth16 proof through `groth16_verify`.
 - `crypto.test.ts`: the section 6 vectors rerun on arguments the machine built (maps and arrays from expressions).
 - `names.test.ts`: what a plain path, a `$name` and an alias read, with their exact gas and refusals.

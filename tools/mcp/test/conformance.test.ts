@@ -7,7 +7,7 @@
  * with the file's own JSON, never with what an implementation gives. The rows the server refuses before the JLVM reads
  * them are pinned by name with their whole refusals. Each case's gas limit is sent exactly: as a number when a
  * JavaScript number holds it, else as its digits on the stdio transport. Every proved call of
- * `shared/vectors/zk_jlvm_v6.json` gives the file's statement, whose canonical CBOR is the proof's public values.
+ * `shared/vectors/zk_jlvm_v7.json` gives the file's statement, whose canonical CBOR is the proof's public values.
  *
  * The cases whose bindings are built with shared parts (`built`) are heavier than any text the server accepts: each is
  * checked to be so. The cases that give their program or data as canonical CBOR, which the server takes only as text,
@@ -25,7 +25,7 @@ import { built, connected, loadVectors, repoDir, serve, settle, type Called } fr
 type Case = models.jlvmVectors.JlvmCase;
 
 const vectors = loadVectors("jlvm_v7.json", models.jlvmVectors.JlvmVectors);
-const zk = loadVectors("zk_jlvm_v6.json", models.zkJlvmVectors.ZkJlvmVectors);
+const zk = loadVectors("zk_jlvm_v7.json", models.zkJlvmVectors.ZkJlvmVectors);
 
 /**
  * Each row's committed error, by name, as the file's JSON holds it: the typed reason a result must hold, read apart
@@ -248,7 +248,7 @@ describe("jlvm_v7.json through jlvm_evaluate", { timeout: 600_000 }, () => {
   });
 });
 
-describe("zk_jlvm_v6.json through jlvm_evaluate", { timeout: 120_000 }, () => {
+describe("zk_jlvm_v7.json through jlvm_evaluate", { timeout: 120_000 }, () => {
   it("each call's statement is the file's, and its canonical CBOR is the proof's public values", async () => {
     const { call, close } = await connected();
     expect(zk.calls.length).toBe(10);
