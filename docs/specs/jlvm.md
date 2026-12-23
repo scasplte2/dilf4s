@@ -821,9 +821,9 @@ walks and the result per node (§2) as well as per unit of weight ("Walks", "Inp
 
 **What gas pays for.** Gas meters the work a validating node does to execute a program, on every supported node backend:
 the JVM (the reference, the primary server backend) and Rust (`lang/rust/jlvm`). Prover, SP1-guest and client costs play
-no part. Every charge is at least the work's cost on the **slowest** backend, within the 5% of measurement tolerance at
-which a rate stays (§7, "Changing a rate"; rule 1 names the one exception), so no backend is materially underpaid and no
-operation is cheaper than its work (a denial-of-service vector).
+no part. Every charge is meant to cover the work's cost on the **slowest** backend on the reference CPU model, within the
+25% at which a rate stays ("Changing a rate", rule 1), so that no operation is much cheaper than its work (a
+denial-of-service vector). A node on another CPU model can be paid less for some operations.
 
 **The anchor.** `secp256k1_verify` of an 18-byte message is the unit everything is priced against: its own charge
 (`7200 + weight`, 7,318 gas) is what it costs on each backend. Every other charge is the work's time **as a ratio to
@@ -903,21 +903,25 @@ by `GasRatios export`), through the evaluator on the direct driver:
   cost; and its warm-up settled.
 - **Pricing.** A base and per-unit rates are fitted to cases at small and large sizes and at adversarial shapes (keys
   sharing long prefixes, deep maps, trees whose nodes lie scattered in memory, worst-case substring searches, long trie
-  keys, ground VRF counters), so that each charge is at least the measured cost, within the 5% at which a rate stays
-  ("Changing a rate", rule 1, which names the one exception). Where even an operation's slowest case lies far below its
-  charge, the charge is lowered to within about 2× of that case ("Changing a rate", rule 4); ordinary inputs may lie
-  much further below. A per-unit rate of 1 is the floor for work that grows with its input.
+  keys, ground VRF counters), so that each charge covers the measured cost ("Changing a rate", rules 1 and 3).
+  Where even an operation's slowest case lies far below its charge, the charge is lowered to within about 2× of that
+  case ("Changing a rate", rule 4); ordinary inputs may lie much further below. A per-unit rate of 1 is the floor for
+  work that grows with its input.
 - **Changing a rate.** A program's gas budget is set against the rates in force, so rates move only on this evidence,
   by these rules:
-  1. From 2026-12-13, a rate is raised when, and only when, hosted runs show a case more than 5% above its charge, the
-     tolerance within which a case converges: a converged process, or, on a backend whose processes cannot converge on
-     the case (as the JVM's did not on the level-built trees that priced the walks, whose collections land in the
-     baselines), processes that far above it in two independent runs. Within 5% the rate stays, as `dataByte`'s did
-     until schedule v4 (below). Rates set before then stand as recorded (`ed25519_verify_strict`'s base rose on a
-     reading 3.6% above).
-     One exception stands (2026-12-16): `resultNode` stays 25 although processes on one hosted VM converged on the
-     result's chains of nested arrays 20 to 23% above their charge, and rule 3 would raise it to 35, because the same
-     code on the same CPU model read far lower on other VMs ("Inputs and results").
+  1. From 2026-12-23, a rate is raised when, and only when, a case's **reading** is more than 25% above its charge. The
+     reading is taken on one CPU model, the **AMD EPYC 7763**, on the code in force: the median over at least three
+     hosted jobs of each job's median process, on the slower backend. Other models are reported and set no price.
+     - *One model.* In the campaigns of 2026-12-20 to 2026-12-22 (18,936 readings), the converged JVM readings of a case
+       differed between CPU models by 21% at the median and 63% at the 90th percentile, but between machines of one
+       model by 3% and 13%. A price that covers the highest reading of any model rises with every model a campaign
+       meets. This model is the one hosted runners gave most often, and its readings lie in the middle of the models'.
+     - *25%.* One JVM machine in 200 read more than 25% above its own model's median for the case. One in 16 read more
+       than 5% above, the tolerance from 2026-12-13 to 2026-12-22.
+
+     An operation is timed when it is added or its code changes, not again to confirm a rate. Rates set before
+     2026-12-23 stand as recorded: they were set to cover the highest reading of any model, within 5% (`resultNode`
+     within 23%).
   2. Every operation whose work walks a value's tree node by node keeps cases among `tools/gas/shape.py`'s suites
      whose trees lie scattered in memory ("Walks" below): a charge sees a value's weight and node count, never where
      its nodes lie. Operations that share one walk share its cases: `!=` evaluates `==`'s. An
@@ -925,21 +929,19 @@ by `GasRatios export`), through the evaluator on the direct driver:
      proposition at 450 a unit of weight, so at least 450 a node (no value has more nodes than weight), against about
      37 a node for the slowest walk measured on the code in force (the result encoding's chains of nested arrays around
      a zero, about one byte and one node a unit of weight: 1.36 of 27 a node on Rust, run 49695133733).
-  3. A raise covers the highest reading of the case in every hosted run of it on the code it prices, at whatever heap
-     it ran, converged or not, rounded up: not only the latest run's. A run of code since replaced prices nothing
+  3. A raise goes to the case's reading (rule 1), rounded up. A run of code since replaced prices nothing
      (`resultByte`'s readings of 2026-12-02 predate its encoder's rewrite of 2026-12-05).
   4. A rate is lowered only deliberately, several at once from one campaign, never as a side effect of a run. A lower
-     rate breaks no program; a raised one breaks budgets set under the old one, so a raise goes to the highest reading
-     (rule 3) and a lowering stops above it.
+     rate breaks no program; a raised one breaks budgets set under the old one, so a lowering stops above the
+     case's reading (rule 3).
   5. A change of unit (an operation charged in another size unit, or split across two) is made as a lowering (rule 4),
      never as a raise, so that no charge rises:
      - where a charge of `r` per unit of a size (the weight, or a result's encoded bytes) comes to charge `rn` per
        node and `rw` per unit of that size, `rn + rw = r`. No size is less than the node count (§2), so a value whose
        size is its node count, as a value without payload's weight is, pays as before, and every other value pays
        less;
-     - the weight rate `rw` is at least 1 (Calibration, "Pricing"), and stops above the highest reading of every
-       payload-heavy case of the operation (texts, byte strings, wide numbers, long keys) in every hosted run of it
-       (rule 3), as a lowering does;
+     - the weight rate `rw` is at least 1 (Calibration, "Pricing"), and stops above the reading of every
+       payload-heavy case of the operation (texts, byte strings, wide numbers, long keys; rule 3), as a lowering does;
      - for a kind of payload no row has measured, `rw` is at least the operation's rate per unit of weight before
        walks were priced at their slowest layout, until rows measure it;
      - the node rate keeps rule 2's cases, which `rn + rw = r` covers as `r` did, since they are values without
@@ -950,6 +952,13 @@ by `GasRatios export`), through the evaluator on the direct driver:
 
 **The default limit** is 2^24 = 16,777,216 gas, Ethereum's per-transaction cap (EIP-7825): about 70 ms of work on the
 JVM and 140 ms on Rust on the reference machine. Hosts pass their own limit per evaluation.
+
+**Memory.** Gas does not meter memory, but bounds it, since an operation is charged for what it builds. A host should
+have, for all the evaluations it runs at once, **16 bytes of heap per unit of each one's gas limit, and 64 MB for the
+process**: about 270 MB for each evaluation at the default limit. Of 67 programs written to hold as much as they can at
+that limit, the worst held 174 MB on Rust (10.4 bytes per gas) and 156 MB on the JVM, and the most any needed was a
+168 MiB JVM heap. These are the worst found, not a proved bound. What a program holds grows in proportion to its limit, so a host that
+raises the limit or runs more evaluations at once raises its heap with them.
 
 **The limit's range.** A gas limit is an integer from 0 to 2^53 − 1 (`jlvm-max-gas-limit`, exact in every language).
 - A limit at the maximum is metered like any other. Amounts saturate above every limit, so `OutOfGas` can occur at
@@ -1219,7 +1228,7 @@ the spread between VMs.
 byte, converged (EPYC 9V45, a map of 46,656 short keys parsed), which rounds up to 52; on the tree before, the highest
 is 50.25 (Xeon 6973P-C, 262,144 empty texts decoded, unconverged) and the highest converged 49.75 (the map of short
 keys, EPYC 9V45). `dataByte` stayed 49 then, about 4% below the slowest model measured (51.21 is 4.5% above 49), within
-the 5% at which a rate stays ("Changing a rate", rule 1), as it had after the re-run of 2026-12-03 (run 47014930836),
+the 5% at which a rate then stayed, as it had after the re-run of 2026-12-03 (run 47014930836),
 whose 49.12 rounded up to 50. Run 51232901623 read the same map of short keys at 19,760,541 gas, converged, on an EPYC
 9V45: 1.08 times its charge at 49, 52.94 a byte. Schedule v4 therefore charges 53. Rust read at most 6,899,509 there,
 0.38 of the charge at 49.
