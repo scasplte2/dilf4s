@@ -1,3 +1,4 @@
+import Jlvm.Crypto.ConsistencyTheorems
 import Jlvm.Crypto.CurveOps
 import Jlvm.Crypto.MerkleTheorems
 
@@ -15,3 +16,8 @@ Every theorem of Jlvm/Crypto, with the axioms it rests on. CI compares what the 
 #print axioms Jlvm.Crypto.Merkle.inclusion_sound
 #print axioms Jlvm.Crypto.Merkle.inclusionHolds_sound
 #print axioms Jlvm.Crypto.Merkle.inclusion_complete
+#print axioms Jlvm.Crypto.Merkle.rootOf_binds
+#print axioms Jlvm.Crypto.Merkle.consistency_sound_hashes
+#print axioms Jlvm.Crypto.Merkle.consistency_sound
+#print axioms Jlvm.Crypto.Merkle.consistencyHolds_sound
+#print axioms Jlvm.Crypto.Merkle.consistency_needs_head

@@ -169,6 +169,16 @@ here a search of the two lists returns the pair (`Collides.found`), and whoever 
   caller has it from a trusted head (merkle.md section 3).
 - **Merkle inclusion is complete** (`inclusion_complete`). The RFC 9162 path of any leaf of any tree of at most
   `2^63 - 1` leaves is accepted.
+- **A Merkle root and size bind the leaves** (`rootOf_binds`). Two lists of leaves of one length with one root are the
+  same list, or there is a collision.
+- **Merkle consistency is sound** (`consistency_sound`; `consistencyHolds_sound` for the check
+  `merkle_consistency_verify` runs). If a proof is accepted between the root and size of one tree and those of another,
+  the first tree's leaves are the first leaves of the second, or there is a collision. An old size of 0 is covered: the
+  empty tree is the start of every tree, as merkle.md section 3 has it. `consistency_sound_hashes` assumes nothing of the
+  old root: it must be the root of the new tree's first leaves.
+  Here too each root and its size must be one tree's. `consistency_needs_head` shows the theorem fails without that: a
+  proof from size 2 to size 3 is accepted against the root of any four leaves. The caller has the pair from a trusted
+  head.
 
 ## How it is checked against the vectors
 
