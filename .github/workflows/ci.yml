@@ -311,7 +311,7 @@ jobs:
       - run: git diff --exit-code -- ':(top)*.lock'
 
   # Differential fuzzing of the three JLVMs (tools/difffuzz/README.md), on what the three jobs above built: the Scala
-  # classpath, the Rust runner and the TypeScript packages, so nothing is compiled twice. First every jlvm_v6.json case,
+  # classpath, the Rust runner and the TypeScript packages, so nothing is compiled twice. First every jlvm_v7.json case,
   # each record checked against its row; then a fixed seed and count, capped at five minutes
   difffuzz:
     needs: [changes, scala, rust, typescript]

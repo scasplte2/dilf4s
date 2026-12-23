@@ -17,7 +17,7 @@ A call is exactly the six things a JLVM result is a function of (`jlvm.md`), the
 - the input data;
 - the host bindings, each a name and a value;
 - the gas limit;
-- the language version and the gas schedule, which are the guest's: language 1, the latest schedule (4).
+- the language version and the gas schedule, which are the guest's: language 1, the latest schedule (5).
 
 The guest `dilf4s-zk-jlvm-call` (`lang/rust/zk/guest/src/bin/jlvm_call.rs`) reads the call in canonical form:
 
@@ -33,10 +33,10 @@ the statement. The evaluation charges the program and the data as the canonical 
 "Inputs given as values"): `programByte` per byte of the program's canonical CBOR, `dataByte` per byte of the data's
 (a byte string's head and payload, not its commitment's `0x00 ‖ b`), `inputRationalLimbs2` per non-integer rational in
 either, and no exponent charge. A call's `gasUsed` is therefore that of the same evaluation given those bytes. Where
-`jlvm_v6.json`'s row of the same name gives the program and the data as text, its `gasUsed` differs by the inputs'
+`jlvm_v7.json`'s row of the same name gives the program and the data as text, its `gasUsed` differs by the inputs'
 charges; where it gives them as canonical CBOR (`programCbor` and `dataCbor`), it is the same. Decoding before the evaluation is the prover's work, never metered: bytes that do not decode make a
 call with no statement (below). The guest links no JSON parser. Whoever runs the guest writes the call: the host
-(`dilf4s-zk-jlvm`) writes it from surface texts (`jlvm.md` §1, as `jlvm_v6.json` holds them), each parsed as the
+(`dilf4s-zk-jlvm`) writes it from surface texts (`jlvm.md` §1, as `jlvm_v7.json` holds them), each parsed as the
 conformance vectors are run and then encoded.
 
 - **A call with no statement.** The guest halts with exit code 1 when the program's bytes are not a program's
@@ -136,14 +136,14 @@ zk-jlvm-poseidon-merkle-cause = { "poseidonMerkle": proofs.poseidon-merkle-error
 ```
 
 `zk-jlvm-error` commits an error by its kind, its `op` and its cause's family and kind (`jlvm.md` §3). The typed
-reason the error holds (`jlvm-errors.cddl`), normative in `jlvm_v6.json`, is never committed: a statement's bytes do
+reason the error holds (`jlvm-errors.cddl`), normative in `jlvm_v7.json`, is never committed: a statement's bytes do
 not change when a reason is refined, and a proof does not attest one. An error's message is presentation and never
 committed. `OutOfGas` is pinned by its kind and `gasUsed`, which is then the limit.
 
 | Field | Value |
 |---|---|
 | `language` | the JLVM language version, 1 |
-| `schedule` | the gas schedule's version, 4 |
+| `schedule` | the gas schedule's version, 5 |
 | `program` | the program's identity, `taggedHash_SHA-256("dilf4s/jlvm/program/v1", cbor(program))` |
 | `input` | `taggedHash_SHA-256("dilf4s/zk/jlvm/input/v1", commit(data))` |
 | `bindings` | `taggedHash_SHA-256("dilf4s/zk/jlvm/bindings/v1", e₁ ‖ … ‖ eₙ)`, the bindings in name order (UTF-8 byte order, which is code-point order; an SDK whose names can hold a lone surrogate, which is not text, ranks it as its own code point, the order of the names' WTF-8 encodings, so that every SDK refuses the same one first), each `eᵢ = taggedHash_SHA-256("dilf4s/zk/jlvm/binding/v1", cbor(nameᵢ) ‖ commit(valueᵢ))`; no bindings is the tagged hash of nothing |
