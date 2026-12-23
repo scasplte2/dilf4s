@@ -2246,7 +2246,8 @@ object JlvmOperationForm {
 /**
  * `jlvm-path-refusal` (`shared/schemas/jlvm-errors.cddl`): an error family, by kind ([[JlvmPathRefusalKind]]).
  *
- * Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, or a `$` with no binding name.
+ * Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, a `$` with no binding name, or
+ * a binding named by a computed path.
  */
 sealed trait JlvmPathRefusal extends Product with Serializable {
 
@@ -2273,6 +2274,15 @@ object JlvmPathRefusal {
     def kind: JlvmPathRefusalKind = JlvmPathRefusalKind.EmptyBindingName
   }
 
+  /**
+   * A computed path starting `$`: only a written path names a binding. Found before any other fault of the path.
+   *
+   * @param path The path, previewed.
+   */
+  final case class ComputedBinding(path: xyz.kd5ujc.core.canonical.Preview) extends JlvmPathRefusal {
+    def kind: JlvmPathRefusalKind = JlvmPathRefusalKind.ComputedBinding
+  }
+
   lazy val codec: Codec[JlvmPathRefusal] = Codec.leveled(
     (value, level) =>
       value match {
@@ -2286,6 +2296,11 @@ object JlvmPathRefusal {
             Codec.field("kind", Codec.text, "EmptyBindingName", inner),
             Codec.field("path", Codec.preview, a.path, inner)
           ))
+        case a: JlvmPathRefusal.ComputedBinding =>
+          Codec.record(level)(inner => List(
+            Codec.field("kind", Codec.text, "ComputedBinding", inner),
+            Codec.field("path", Codec.preview, a.path, inner)
+          ))
       },
     xyz.kd5ujc.core.canonical.CanonicalDecoder.family[JlvmPathRefusal](
       "EmptyPathSegment" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmPathRefusal](Set("kind", "path")) { fields$ =>
@@ -2297,6 +2312,11 @@ object JlvmPathRefusal {
           for {
             path <- fields$.required("path")(using Codec.preview.decoder)
           } yield JlvmPathRefusal.EmptyBindingName(path)
+        },
+      "ComputedBinding" -> xyz.kd5ujc.core.canonical.CanonicalDecoder.record[JlvmPathRefusal](Set("kind", "path")) { fields$ =>
+          for {
+            path <- fields$.required("path")(using Codec.preview.decoder)
+          } yield JlvmPathRefusal.ComputedBinding(path)
         }
     )
   )
@@ -2307,6 +2327,7 @@ object JlvmPathRefusal {
 enum JlvmPathRefusalKind(val wire: String) {
   case EmptyPathSegment extends JlvmPathRefusalKind("EmptyPathSegment")
   case EmptyBindingName extends JlvmPathRefusalKind("EmptyBindingName")
+  case ComputedBinding extends JlvmPathRefusalKind("ComputedBinding")
 
   /** The member as the schema writes it: a rendering shows the wire text, never the case's name. */
   override def toString: String = wire
@@ -2321,7 +2342,7 @@ object JlvmPathRefusalKind {
 
   lazy val codec: Codec[JlvmPathRefusalKind] = Codec.leveled(
     (m, level) => Codec.text.encodeAt(m.wire, level),
-    Codec.choice[JlvmPathRefusalKind](List(), List(("EmptyPathSegment", JlvmPathRefusalKind.EmptyPathSegment), ("EmptyBindingName", JlvmPathRefusalKind.EmptyBindingName)))
+    Codec.choice[JlvmPathRefusalKind](List(), List(("EmptyPathSegment", JlvmPathRefusalKind.EmptyPathSegment), ("EmptyBindingName", JlvmPathRefusalKind.EmptyBindingName), ("ComputedBinding", JlvmPathRefusalKind.ComputedBinding)))
   )
 }
 

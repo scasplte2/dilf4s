@@ -803,7 +803,8 @@ export const JlvmOperationForm: c.Codec<JlvmOperationForm> = c.union<JlvmOperati
 /**
  * `jlvm-path-refusal` (`shared/schemas/jlvm-errors.cddl`): an error family, by `kind` (`JlvmPathRefusalKind`).
  *
- * Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, or a `$` with no binding name.
+ * Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, a `$` with no binding name, or
+ * a binding named by a computed path.
  */
 export type JlvmPathRefusal =
   /** An empty segment. */
@@ -817,17 +818,24 @@ export type JlvmPathRefusal =
       readonly kind: "EmptyBindingName";
       /** The path, previewed. */
       readonly path: Preview;
+    }
+  /** A computed path starting `$`: only a written path names a binding. Found before any other fault of the path. */
+  | {
+      readonly kind: "ComputedBinding";
+      /** The path, previewed. */
+      readonly path: Preview;
     };
 
 export const JlvmPathRefusal: c.Codec<JlvmPathRefusal> = c.family<JlvmPathRefusal>("JlvmPathRefusal", {
   EmptyPathSegment: c.record<Extract<JlvmPathRefusal, { readonly kind: "EmptyPathSegment" }>>({ kind: c.required("kind", c.literalText("EmptyPathSegment")), path: c.required("path", c.preview) }),
   EmptyBindingName: c.record<Extract<JlvmPathRefusal, { readonly kind: "EmptyBindingName" }>>({ kind: c.required("kind", c.literalText("EmptyBindingName")), path: c.required("path", c.preview) }),
+  ComputedBinding: c.record<Extract<JlvmPathRefusal, { readonly kind: "ComputedBinding" }>>({ kind: c.required("kind", c.literalText("ComputedBinding")), path: c.required("path", c.preview) }),
 });
 
 /** `jlvm-path-refusal-kind` (`shared/schemas/jlvm-errors.cddl`). */
-export type JlvmPathRefusalKind = "EmptyPathSegment" | "EmptyBindingName";
+export type JlvmPathRefusalKind = "EmptyPathSegment" | "EmptyBindingName" | "ComputedBinding";
 
-export const JlvmPathRefusalKind: c.Codec<JlvmPathRefusalKind> = c.union<JlvmPathRefusalKind>("JlvmPathRefusalKind", [], ["EmptyPathSegment", "EmptyBindingName"]);
+export const JlvmPathRefusalKind: c.Codec<JlvmPathRefusalKind> = c.union<JlvmPathRefusalKind>("JlvmPathRefusalKind", [], ["EmptyPathSegment", "EmptyBindingName", "ComputedBinding"]);
 
 /**
  * `jlvm-removed-op` (`shared/schemas/jlvm-errors.cddl`).

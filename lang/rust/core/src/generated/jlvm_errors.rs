@@ -2823,7 +2823,8 @@ impl core::fmt::Display for JlvmOperationForm {
 
 /// `jlvm-path-refusal` (`shared/schemas/jlvm-errors.cddl`). An error family: its kinds are [`JlvmPathRefusalKind`].
 ///
-/// Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, or a `$` with no binding name.
+/// Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, a `$` with no binding name, or
+/// a binding named by a computed path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JlvmPathRefusal {
     /// An empty segment.
@@ -2836,6 +2837,11 @@ pub enum JlvmPathRefusal {
         /// The path, previewed.
         path: c::Preview,
     },
+    /// A computed path starting `$`: only a written path names a binding. Found before any other fault of the path.
+    ComputedBinding {
+        /// The path, previewed.
+        path: c::Preview,
+    },
 }
 
 impl JlvmPathRefusal {
@@ -2844,6 +2850,7 @@ impl JlvmPathRefusal {
         match self {
             Self::EmptyPathSegment { .. } => JlvmPathRefusalKind::EmptyPathSegment,
             Self::EmptyBindingName { .. } => JlvmPathRefusalKind::EmptyBindingName,
+            Self::ComputedBinding { .. } => JlvmPathRefusalKind::ComputedBinding,
         }
     }
 }
@@ -2853,6 +2860,7 @@ impl core::fmt::Display for JlvmPathRefusal {
         match self {
             Self::EmptyPathSegment { path: a0 } => write!(f, "EmptyPathSegment (path: {a0})"),
             Self::EmptyBindingName { path: a0 } => write!(f, "EmptyBindingName (path: {a0})"),
+            Self::ComputedBinding { path: a0 } => write!(f, "ComputedBinding (path: {a0})"),
         }
     }
 }
@@ -2871,20 +2879,29 @@ impl c::Model for JlvmPathRefusal {
                 c::field("kind", &c::LiteralText("EmptyBindingName"), &(), inner)?,
                 c::field("path", &c::Previewed, a0, inner)?,
             ]),
+            Self::ComputedBinding { path: a0 } => inner.record([
+                c::field("kind", &c::LiteralText("ComputedBinding"), &(), inner)?,
+                c::field("path", &c::Previewed, a0, inner)?,
+            ]),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::kind_of(value, &["EmptyPathSegment", "EmptyBindingName"])? {
+        match c::kind_of(value, &["EmptyPathSegment", "EmptyBindingName", "ComputedBinding"])? {
             0 => {
                 let fields = c::Fields::of(value, &["kind", "path"])?;
                 let f0 = fields.required("path", &c::Previewed)?;
                 Ok(Self::EmptyPathSegment { path: f0 })
             },
-            _ => {
+            1 => {
                 let fields = c::Fields::of(value, &["kind", "path"])?;
                 let f0 = fields.required("path", &c::Previewed)?;
                 Ok(Self::EmptyBindingName { path: f0 })
+            },
+            _ => {
+                let fields = c::Fields::of(value, &["kind", "path"])?;
+                let f0 = fields.required("path", &c::Previewed)?;
+                Ok(Self::ComputedBinding { path: f0 })
             },
         }
     }
@@ -2897,6 +2914,8 @@ pub enum JlvmPathRefusalKind {
     EmptyPathSegment,
     /// The text `EmptyBindingName`.
     EmptyBindingName,
+    /// The text `ComputedBinding`.
+    ComputedBinding,
 }
 
 impl c::Model for JlvmPathRefusalKind {
@@ -2904,26 +2923,29 @@ impl c::Model for JlvmPathRefusalKind {
         match self {
             Self::EmptyPathSegment => at.leaf(c::Value::text("EmptyPathSegment")),
             Self::EmptyBindingName => at.leaf(c::Value::text("EmptyBindingName")),
+            Self::ComputedBinding => at.leaf(c::Value::text("ComputedBinding")),
         }
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        match c::select_alternative(value, &[], &["EmptyPathSegment", "EmptyBindingName"])? {
+        match c::select_alternative(value, &[], &["EmptyPathSegment", "EmptyBindingName", "ComputedBinding"])? {
             0 => Ok(Self::EmptyPathSegment),
-            _ => Ok(Self::EmptyBindingName),
+            1 => Ok(Self::EmptyBindingName),
+            _ => Ok(Self::ComputedBinding),
         }
     }
 }
 
 impl JlvmPathRefusalKind {
     /// Every alternative, in schema order.
-    pub const ALL: [Self; 2] = [Self::EmptyPathSegment, Self::EmptyBindingName];
+    pub const ALL: [Self; 3] = [Self::EmptyPathSegment, Self::EmptyBindingName, Self::ComputedBinding];
 
     /// This alternative's position in [`Self::ALL`].
     pub const fn index(self) -> usize {
         match self {
             Self::EmptyPathSegment => 0,
             Self::EmptyBindingName => 1,
+            Self::ComputedBinding => 2,
         }
     }
 }
@@ -2933,6 +2955,7 @@ impl core::fmt::Display for JlvmPathRefusalKind {
         match self {
             Self::EmptyPathSegment => f.write_str("EmptyPathSegment"),
             Self::EmptyBindingName => f.write_str("EmptyBindingName"),
+            Self::ComputedBinding => f.write_str("ComputedBinding"),
         }
     }
 }

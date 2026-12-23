@@ -4900,7 +4900,8 @@ func (c *JlvmOperationFormCodec) IsNil() bool { return c == nil }
 
 // JlvmPathRefusal is `jlvm-path-refusal` (shared/schemas/jlvm-errors.cddl): an error family, by kind (JlvmPathRefusalKind).
 //
-// Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, or a `$` with no binding name.
+// Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, a `$` with no binding name, or
+// a binding named by a computed path.
 type JlvmPathRefusal interface {
 	error
 	// Kind is the error's kind.
@@ -4944,6 +4945,24 @@ func (e JlvmPathRefusalEmptyBindingName) Error() string {
 	return fmt.Sprintf("EmptyBindingName (path: %v)", e.Path)
 }
 
+// A computed path starting `$`: only a written path names a binding. Found before any other fault of the path.
+type JlvmPathRefusalComputedBinding struct {
+	// The path, previewed.
+	Path core.Preview
+}
+
+// Kind is JlvmPathRefusalKindComputedBinding.
+func (JlvmPathRefusalComputedBinding) Kind() JlvmPathRefusalKind {
+	return JlvmPathRefusalKindComputedBinding
+}
+
+func (JlvmPathRefusalComputedBinding) isJlvmPathRefusal() {}
+
+// Error is the kind and its fields.
+func (e JlvmPathRefusalComputedBinding) Error() string {
+	return fmt.Sprintf("ComputedBinding (path: %v)", e.Path)
+}
+
 // EncodeJlvmPathRefusal is the canonical value of x, encoded at at: its "kind" and that kind's fields. A nil x, or one of a
 // type that is not a kind of JlvmPathRefusal held by value, is a TypeMismatch.
 func EncodeJlvmPathRefusal(x JlvmPathRefusal, at core.Encoding) (core.Value, error) {
@@ -4972,13 +4991,23 @@ func EncodeJlvmPathRefusal(x JlvmPathRefusal, at core.Encoding) (core.Value, err
 			return core.Value{}, err
 		}
 		return inner.Record(core.Req("kind", f0), core.Req("path", f1))
+	case JlvmPathRefusalComputedBinding:
+		f0, err := core.EncodeLiteralText("ComputedBinding", inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		f1, err := core.EncodePreview(e.Path, inner)
+		if err != nil {
+			return core.Value{}, err
+		}
+		return inner.Record(core.Req("kind", f0), core.Req("path", f1))
 	}
 	return core.Value{}, core.NoAlternative("JlvmPathRefusal")
 }
 
 // DecodeJlvmPathRefusal is the JlvmPathRefusal that v is, by its "kind" first.
 func DecodeJlvmPathRefusal(v core.Value) (JlvmPathRefusal, error) {
-	i, err := core.KindOf(v, []string{"EmptyPathSegment", "EmptyBindingName"})
+	i, err := core.KindOf(v, []string{"EmptyPathSegment", "EmptyBindingName", "ComputedBinding"})
 	if err != nil {
 		return nil, err
 	}
@@ -4993,7 +5022,7 @@ func DecodeJlvmPathRefusal(v core.Value) (JlvmPathRefusal, error) {
 			return nil, err
 		}
 		return JlvmPathRefusalEmptyPathSegment{Path: f0}, nil
-	default:
+	case 1:
 		f, err := core.RecordFields(v, "kind", "path")
 		if err != nil {
 			return nil, err
@@ -5003,6 +5032,16 @@ func DecodeJlvmPathRefusal(v core.Value) (JlvmPathRefusal, error) {
 			return nil, err
 		}
 		return JlvmPathRefusalEmptyBindingName{Path: f0}, nil
+	default:
+		f, err := core.RecordFields(v, "kind", "path")
+		if err != nil {
+			return nil, err
+		}
+		f0, err := core.Required(f, "path", core.PreviewCodec{})
+		if err != nil {
+			return nil, err
+		}
+		return JlvmPathRefusalComputedBinding{Path: f0}, nil
 	}
 }
 
@@ -5031,10 +5070,13 @@ const JlvmPathRefusalKindEmptyPathSegment JlvmPathRefusalKind = "EmptyPathSegmen
 // JlvmPathRefusalKindEmptyBindingName is the text "EmptyBindingName".
 const JlvmPathRefusalKindEmptyBindingName JlvmPathRefusalKind = "EmptyBindingName"
 
+// JlvmPathRefusalKindComputedBinding is the text "ComputedBinding".
+const JlvmPathRefusalKindComputedBinding JlvmPathRefusalKind = "ComputedBinding"
+
 // Valid reports whether x is a member of JlvmPathRefusalKind.
 func (x JlvmPathRefusalKind) Valid() bool {
 	switch x {
-	case JlvmPathRefusalKindEmptyPathSegment, JlvmPathRefusalKindEmptyBindingName:
+	case JlvmPathRefusalKindEmptyPathSegment, JlvmPathRefusalKindEmptyBindingName, JlvmPathRefusalKindComputedBinding:
 		return true
 	}
 	return false
@@ -5042,7 +5084,7 @@ func (x JlvmPathRefusalKind) Valid() bool {
 
 // AllJlvmPathRefusalKind is every member of JlvmPathRefusalKind, in schema order: a fresh slice.
 func AllJlvmPathRefusalKind() []JlvmPathRefusalKind {
-	return []JlvmPathRefusalKind{JlvmPathRefusalKindEmptyPathSegment, JlvmPathRefusalKindEmptyBindingName}
+	return []JlvmPathRefusalKind{JlvmPathRefusalKindEmptyPathSegment, JlvmPathRefusalKindEmptyBindingName, JlvmPathRefusalKindComputedBinding}
 }
 
 // ShowAt writes x into s as fmt formats it, read only as far as the budget holds (core.Show): a caller
