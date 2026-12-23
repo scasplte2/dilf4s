@@ -24,11 +24,11 @@
     },
     {
       "path": "$.transitions[2].guard",
-      "program": {">": [{"reduce": [{"var": "state.revealed"}, {"+": [{"var": "accumulator"}, 1]}, 0]}, 0]}
+      "program": {">": [{"reduce": [{"var": "state.revealed"}, {"+": [{"var": "$accumulator"}, 1]}, 0]}, 0]}
     },
     {
       "path": "$.transitions[2].effect",
-      "program": {"merge": [{"var": "state"}, {"status": "SETTLED", "settledAt": {"var": "event.timestamp"}, "winner": {"var": ["tally.winner", null]}, "clearingPrice": {"var": ["tally.second", 0]}, "tally": {"reduce": [{"var": "state.revealed"}, {"if": [{">": [{"var": "current.amount"}, {"var": "accumulator.max"}]}, {"max": {"var": "current.amount"}, "second": {"var": "accumulator.max"}, "winner": {"var": "current.bidder"}}, {"if": [{">": [{"var": "current.amount"}, {"var": "accumulator.second"}]}, {"max": {"var": "accumulator.max"}, "second": {"var": "current.amount"}, "winner": {"var": "accumulator.winner"}}, {"var": "accumulator"}]}]}, {"max": 0, "second": 0, "winner": null}]}}]},
+      "program": {"merge": [{"var": "state"}, {"status": "SETTLED", "settledAt": {"var": "event.timestamp"}, "winner": {"var": ["tally.winner", null]}, "clearingPrice": {"var": ["tally.second", 0]}, "tally": {"reduce": [{"var": "state.revealed"}, {"if": [{">": [{"var": "$current.amount"}, {"var": "$accumulator.max"}]}, {"max": {"var": "$current.amount"}, "second": {"var": "$accumulator.max"}, "winner": {"var": "$current.bidder"}}, {"if": [{">": [{"var": "$current.amount"}, {"var": "$accumulator.second"}]}, {"max": {"var": "$accumulator.max"}, "second": {"var": "$current.amount"}, "winner": {"var": "$accumulator.winner"}}, {"var": "$accumulator"}]}]}, {"max": 0, "second": 0, "winner": null}]}}]},
       "changes": [
         "TS: $timestamp recorded as \"settledAt\" -> event.timestamp (caller-supplied)"
       ]

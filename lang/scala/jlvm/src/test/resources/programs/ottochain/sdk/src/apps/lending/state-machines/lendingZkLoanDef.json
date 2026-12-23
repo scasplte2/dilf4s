@@ -3,7 +3,7 @@
   "expressions": [
     {
       "path": "$.transitions[0].guard",
-      "program": {"and": [{"in": [{"var": "state.borrower"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"===": [{"var": "event.assetId"}, {"var": "state.collateralAssetId"}]}]}
+      "program": {"and": [{"in": [{"var": "state.borrower"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"===": [{"var": "event.assetId"}, {"var": "state.collateralAssetId"}]}]}
     },
     {
       "path": "$.transitions[0].effect",
@@ -14,11 +14,11 @@
     },
     {
       "path": "$.transitions[1].guard",
-      "program": {"or": [{"in": [{"var": "state.borrower"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"in": [{"var": "state.lender"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}]}
+      "program": {"or": [{"in": [{"var": "state.borrower"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.lender"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}
     },
     {
       "path": "$.transitions[2].guard",
-      "program": {"and": [{"in": [{"var": "state.lender"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"groth16_verify": [{"var": "state.lendingRuleVKey"}, {"var": "event.witness.publicValues"}, {"var": "event.witness.proof"}]}, {"===": [{"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.witness.publicValues"}}, 2, 64]}]}}, {"var": "state.lendingRuleLogicHash"}]}, {"===": [{"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.witness.publicValues"}}, 130, 64]}]}}, {"var": "state.keccakTrue"}]}, {"===": [{"substr": [{"hex": {"var": "event.witness.publicValues"}}, 256, 2]}, "01"]}]},
+      "program": {"and": [{"in": [{"var": "state.lender"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"groth16_verify": [{"var": "state.lendingRuleVKey"}, {"var": "event.witness.publicValues"}, {"var": "event.witness.proof"}]}, {"===": [{"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.witness.publicValues"}}, 2, 64]}]}}, {"var": "state.lendingRuleLogicHash"}]}, {"===": [{"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.witness.publicValues"}}, 130, 64]}]}}, {"var": "state.keccakTrue"}]}, {"===": [{"substr": [{"hex": {"var": "event.witness.publicValues"}}, 256, 2]}, "01"]}]},
       "changes": [
         "HEXT: substr over 0x-hex data reads its hex text",
         "HEXT: a 0x-prefixed word is rebuilt as bytes (unhex), or as text when it is a map key"
@@ -33,7 +33,7 @@
     },
     {
       "path": "$.transitions[3].guard",
-      "program": {"in": [{"var": "state.borrower"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}
+      "program": {"in": [{"var": "state.borrower"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}
     },
     {
       "path": "$.transitions[3].effect",
@@ -60,7 +60,7 @@
     },
     {
       "path": "$.transitions[5].guard",
-      "program": {"in": [{"var": "state.lender"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}
+      "program": {"in": [{"var": "state.lender"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}
     },
     {
       "path": "$.transitions[5].effect",

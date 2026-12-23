@@ -3,7 +3,7 @@
   "expressions": [
     {
       "path": "$.transitions[0].guard",
-      "program": {"in": [{"var": "state.issuerAddress"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]},
+      "program": {"in": [{"var": "state.issuerAddress"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/corporate/state-machines/index.ts#corpSecuritiesDef $.transitions[1].guard",
         "ottochain-sdk@a53a6e0:src/apps/corporate/state-machines/index.ts#corpSecuritiesDef $.transitions[4].guard",
@@ -30,7 +30,7 @@
     },
     {
       "path": "$.transitions[2].guard",
-      "program": {"and": [{"in": [{"var": "state.issuerAddress"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"==": [{"var": "state.pendingIssue.holderId"}, {"var": "event.holderId"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingIssue.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingIssue.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.entityId"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.entityId"}]}, "currentStateId"]}, "ACTIVE"]}, false]}]}
+      "program": {"and": [{"in": [{"var": "state.issuerAddress"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"==": [{"var": "state.pendingIssue.holderId"}, {"var": "event.holderId"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingIssue.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingIssue.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.entityId"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.entityId"}]}, "currentStateId"]}, "ACTIVE"]}, false]}]}
     },
     {
       "path": "$.transitions[2].effect",
@@ -38,7 +38,7 @@
     },
     {
       "path": "$.transitions[3].guard",
-      "program": {"and": [{"in": [{"var": "state.holder.walletAddress"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"or": [{"==": [{"var": "state.restrictions.isRestricted"}, false]}, {"==": [{"var": "state.restrictions.restrictionEndDate"}, null]}, {">=": [{"var": "$ordinal"}, {"var": "state.restrictions.restrictionEndDate"}]}]}, {"==": [{"var": "state.restrictions.rofr"}, null]}]},
+      "program": {"and": [{"in": [{"var": "state.holder.walletAddress"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"or": [{"==": [{"var": "state.restrictions.isRestricted"}, false]}, {"==": [{"var": "state.restrictions.restrictionEndDate"}, null]}, {">=": [{"var": "$ordinal"}, {"var": "state.restrictions.restrictionEndDate"}]}]}, {"==": [{"var": "state.restrictions.rofr"}, null]}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ]
@@ -53,7 +53,7 @@
     },
     {
       "path": "$.transitions[5].guard",
-      "program": {"in": [{"var": "state.holder.walletAddress"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}
+      "program": {"in": [{"var": "state.holder.walletAddress"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}
     },
     {
       "path": "$.transitions[5].effect",
@@ -66,7 +66,7 @@
     },
     {
       "path": "$.transitions[6].guard",
-      "program": {"and": [{"in": [{"var": "state.holder.walletAddress"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"==": [{"var": "state.pendingRepurchase.repurchaseDate"}, {"var": "event.repurchaseDate"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingRepurchase.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingRepurchase.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]}
+      "program": {"and": [{"in": [{"var": "state.holder.walletAddress"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"==": [{"var": "state.pendingRepurchase.repurchaseDate"}, {"var": "event.repurchaseDate"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingRepurchase.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingRepurchase.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]}
     },
     {
       "path": "$.transitions[6].effect",
@@ -83,7 +83,7 @@
     },
     {
       "path": "$.transitions[8].guard",
-      "program": {"and": [{"in": [{"var": "state.issuerAddress"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"==": [{"var": "state.pendingReissue.holderId"}, {"var": "event.holderId"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingReissue.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingReissue.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]}
+      "program": {"and": [{"in": [{"var": "state.issuerAddress"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"==": [{"var": "state.pendingReissue.holderId"}, {"var": "event.holderId"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingReissue.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingReissue.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]}
     },
     {
       "path": "$.transitions[8].effect",
@@ -103,7 +103,7 @@
     },
     {
       "path": "$.transitions[11].guard",
-      "program": {"and": [{"in": [{"var": "state.issuerAddress"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"==": [{"var": "state.pendingRetire.retiredDate"}, {"var": "event.retiredDate"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingRetire.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingRetire.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]},
+      "program": {"and": [{"in": [{"var": "state.issuerAddress"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"==": [{"var": "state.pendingRetire.retiredDate"}, {"var": "event.retiredDate"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingRetire.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingRetire.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]},
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/corporate/state-machines/index.ts#corpSecuritiesDef $.transitions[12].guard"
       ]
@@ -130,7 +130,7 @@
     },
     {
       "path": "$.transitions[15].guard",
-      "program": {"and": [{"in": [{"var": "state.issuerAddress"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"==": [{"var": "state.pendingDividend.actionId"}, {"var": "event.actionId"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingDividend.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingDividend.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]}
+      "program": {"and": [{"in": [{"var": "state.issuerAddress"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"==": [{"var": "state.pendingDividend.actionId"}, {"var": "event.actionId"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingDividend.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingDividend.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]}
     },
     {
       "path": "$.transitions[15].effect",
@@ -141,7 +141,7 @@
     },
     {
       "path": "$.transitions[16].effect",
-      "program": {"merge": [{"var": "state"}, {"object": {"restrictions": {"merge": [{"var": "state.restrictions"}, {"restrictionType": {"filter": [{"var": "state.restrictions.restrictionType"}, {"!=": [{"var": ""}, {"var": "event.restrictionType"}]}]}, "isRestricted": {">": [{"reduce": [{"filter": [{"var": "state.restrictions.restrictionType"}, {"!=": [{"var": ""}, {"var": "event.restrictionType"}]}]}, {"+": [{"var": "accumulator"}, 1]}, 0]}, 0]}}]}}}, {"_emit": [{"name": "RESTRICTION_REMOVED", "data": {"var": "event"}, "destination": "external"}]}]},
+      "program": {"merge": [{"var": "state"}, {"object": {"restrictions": {"merge": [{"var": "state.restrictions"}, {"restrictionType": {"filter": [{"var": "state.restrictions.restrictionType"}, {"!=": [{"var": "$current"}, {"var": "event.restrictionType"}]}]}, "isRestricted": {">": [{"reduce": [{"filter": [{"var": "state.restrictions.restrictionType"}, {"!=": [{"var": "$current"}, {"var": "event.restrictionType"}]}]}, {"+": [{"var": "$accumulator"}, 1]}, 0]}, 0]}}]}}}, {"_emit": [{"name": "RESTRICTION_REMOVED", "data": {"var": "event"}, "destination": "external"}]}]},
       "changes": [
         "K: single-key map \"restrictions\" written as {\"object\": ...}"
       ]

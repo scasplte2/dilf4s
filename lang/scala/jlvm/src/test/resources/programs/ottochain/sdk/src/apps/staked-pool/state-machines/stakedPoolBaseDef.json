@@ -3,7 +3,7 @@
   "expressions": [
     {
       "path": "$.transitions[6].guard",
-      "program": {"and": [{"in": [{"var": "state.authority"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {">=": [{"count": [{"var": "state.submissions"}]}, {"var": "state.quorum"}]}]}
+      "program": {"and": [{"in": [{"var": "state.authority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {">=": [{"count": [{"var": "state.submissions"}]}, {"var": "state.quorum"}]}]}
     },
     {
       "path": "$.transitions[6].effect",

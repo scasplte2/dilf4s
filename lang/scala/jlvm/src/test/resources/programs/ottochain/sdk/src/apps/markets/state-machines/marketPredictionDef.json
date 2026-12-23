@@ -31,14 +31,14 @@
     },
     {
       "path": "$.transitions[3].guard",
-      "program": {"or": [{"in": [{"var": "state.creator"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"and": [{"var": "state.deadline"}, {">=": [{"var": "$ordinal"}, {"var": "state.deadline"}]}]}]},
+      "program": {"or": [{"in": [{"var": "state.creator"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"and": [{"var": "state.deadline"}, {">=": [{"var": "$ordinal"}, {"var": "state.deadline"}]}]}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ]
     },
     {
       "path": "$.transitions[4].guard",
-      "program": {"some": [{"map": [{"var": "proofs"}, {"var": "address"}]}, {"in": [{"var": ""}, {"var": "state.oracles"}]}]}
+      "program": {"some": [{"map": [{"var": "proofs"}, {"var": "$current.address"}]}, {"in": [{"var": "$current"}, {"var": "state.oracles"}]}]}
     },
     {
       "path": "$.transitions[4].effect",
@@ -49,7 +49,7 @@
     },
     {
       "path": "$.transitions[5].guard",
-      "program": {"and": [{"some": [{"map": [{"var": "proofs"}, {"var": "address"}]}, {"in": [{"var": ""}, {"var": "state.oracles"}]}]}, {"!": [{"in": [{"var": "event.agent"}, {"map": [{"var": "state.resolutions"}, {"var": "oracle"}]}]}]}]}
+      "program": {"and": [{"some": [{"map": [{"var": "proofs"}, {"var": "$current.address"}]}, {"in": [{"var": "$current"}, {"var": "state.oracles"}]}]}, {"!": [{"in": [{"var": "event.agent"}, {"map": [{"var": "state.resolutions"}, {"var": "$current.oracle"}]}]}]}]}
     },
     {
       "path": "$.transitions[5].effect",
@@ -61,7 +61,7 @@
     },
     {
       "path": "$.transitions[6].guard",
-      "program": {"and": [{"some": [{"map": [{"var": "proofs"}, {"var": "address"}]}, {"in": [{"var": ""}, {"var": "state.oracles"}]}]}, {">=": [{"count": {"var": "state.resolutions"}}, {"var": "state.quorum"}]}]}
+      "program": {"and": [{"some": [{"map": [{"var": "proofs"}, {"var": "$current.address"}]}, {"in": [{"var": "$current"}, {"var": "state.oracles"}]}]}, {">=": [{"count": {"var": "state.resolutions"}}, {"var": "state.quorum"}]}]}
     },
     {
       "path": "$.transitions[6].effect",
@@ -72,7 +72,7 @@
     },
     {
       "path": "$.transitions[7].guard",
-      "program": {"and": [{">": [{"length": [{"filter": [{"var": "state.positions"}, {"===": [{"var": "agent"}, {"var": "event.agent"}]}]}]}, 0]}, {"var": "event.stake"}]}
+      "program": {"and": [{">": [{"length": [{"filter": [{"var": "state.positions"}, {"===": [{"var": "$current.agent"}, {"var": "event.agent"}]}]}]}, 0]}, {"var": "event.stake"}]}
     },
     {
       "path": "$.transitions[7].effect",
@@ -83,7 +83,7 @@
     },
     {
       "path": "$.transitions[8].guard",
-      "program": {"and": [{"in": [{"var": "state.arbiter"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"in": [{"var": "event.finalOutcome"}, {"var": "state.outcomes"}]}]}
+      "program": {"and": [{"in": [{"var": "state.arbiter"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "event.finalOutcome"}, {"var": "state.outcomes"}]}]}
     },
     {
       "path": "$.transitions[8].effect",
@@ -94,7 +94,7 @@
     },
     {
       "path": "$.transitions[9].guard",
-      "program": {">=": [{"length": [{"filter": [{"var": "state.resolutions"}, {"===": [{"var": "outcome"}, "INVALID"]}]}]}, {"var": "state.quorum"}]}
+      "program": {">=": [{"length": [{"filter": [{"var": "state.resolutions"}, {"===": [{"var": "$current.outcome"}, "INVALID"]}]}]}, {"var": "state.quorum"}]}
     },
     {
       "path": "$.transitions[9].effect",
@@ -105,7 +105,7 @@
     },
     {
       "path": "$.transitions[10].guard",
-      "program": {"and": [{">": [{"length": [{"filter": [{"var": "state.positions"}, {"and": [{"===": [{"var": "agent"}, {"var": "event.agent"}]}, {"===": [{"var": "outcome"}, {"var": "state.finalOutcome"}]}]}]}]}, 0]}, {"!": [{"in": [{"var": "event.agent"}, {"map": [{"var": "state.claims"}, {"var": "agent"}]}]}]}]}
+      "program": {"and": [{">": [{"length": [{"filter": [{"var": "state.positions"}, {"and": [{"===": [{"var": "$current.agent"}, {"var": "event.agent"}]}, {"===": [{"var": "$current.outcome"}, {"var": "state.finalOutcome"}]}]}]}]}, 0]}, {"!": [{"in": [{"var": "event.agent"}, {"map": [{"var": "state.claims"}, {"var": "$current.agent"}]}]}]}]}
     },
     {
       "path": "$.transitions[10].effect",

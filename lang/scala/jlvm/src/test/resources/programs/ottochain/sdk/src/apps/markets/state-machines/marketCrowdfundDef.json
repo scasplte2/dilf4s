@@ -3,7 +3,7 @@
   "expressions": [
     {
       "path": "$.transitions[0].guard",
-      "program": {"in": [{"var": "state.creator"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]},
+      "program": {"in": [{"var": "state.creator"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/markets/state-machines/index.ts#marketCrowdfundDef $.transitions[1].guard",
         "ottochain-sdk@a53a6e0:src/apps/markets/state-machines/index.ts#marketPredictionDef $.transitions[0].guard",
@@ -19,7 +19,7 @@
     },
     {
       "path": "$.transitions[2].guard",
-      "program": {"and": [{">": [{"var": "event.amount"}, 0]}, {"!": [{"in": [{"var": "state.creator"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}]}, {"or": [{"!": [{"var": "state.minPledge"}]}, {">=": [{"var": "event.amount"}, {"var": "state.minPledge"}]}]}, {"<=": [{"var": "$ordinal"}, {"var": "state.deadline"}]}]},
+      "program": {"and": [{">": [{"var": "event.amount"}, 0]}, {"!": [{"in": [{"var": "state.creator"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}, {"or": [{"!": [{"var": "state.minPledge"}]}, {">=": [{"var": "event.amount"}, {"var": "state.minPledge"}]}]}, {"<=": [{"var": "$ordinal"}, {"var": "state.deadline"}]}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ]
@@ -33,7 +33,7 @@
     },
     {
       "path": "$.transitions[3].guard",
-      "program": {"and": [{">": [{"var": "event.additionalAmount"}, 0]}, {"<=": [{"var": "$ordinal"}, {"var": "state.deadline"}]}, {">": [{"length": [{"filter": [{"var": "state.pledges"}, {"===": [{"var": "backer"}, {"var": "event.agent"}]}]}]}, 0]}]},
+      "program": {"and": [{">": [{"var": "event.additionalAmount"}, 0]}, {"<=": [{"var": "$ordinal"}, {"var": "state.deadline"}]}, {">": [{"length": [{"filter": [{"var": "state.pledges"}, {"===": [{"var": "$current.backer"}, {"var": "event.agent"}]}]}]}, 0]}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ]
@@ -54,7 +54,7 @@
     },
     {
       "path": "$.transitions[4].effect",
-      "program": {"merge": [{"var": "state"}, {"status": "FUNDED", "fundedAt": {"var": "$ordinal"}, "stretchGoalsReached": {"filter": [{"var": "state.stretchGoals"}, {"<=": [{"var": "target"}, {"var": "state.totalPledged"}]}]}}]},
+      "program": {"merge": [{"var": "state"}, {"status": "FUNDED", "fundedAt": {"var": "$ordinal"}, "stretchGoalsReached": {"filter": [{"var": "state.stretchGoals"}, {"<=": [{"var": "$current.target"}, {"var": "state.totalPledged"}]}]}}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ]
@@ -78,7 +78,7 @@
     },
     {
       "path": "$.transitions[6].guard",
-      "program": {"and": [{">": [{"length": [{"filter": [{"var": "state.pledges"}, {"===": [{"var": "backer"}, {"var": "event.agent"}]}]}]}, 0]}, {"!": [{"in": [{"var": "event.agent"}, {"var": "state.refundsClaimed"}]}]}]}
+      "program": {"and": [{">": [{"length": [{"filter": [{"var": "state.pledges"}, {"===": [{"var": "$current.backer"}, {"var": "event.agent"}]}]}]}, 0]}, {"!": [{"in": [{"var": "event.agent"}, {"var": "state.refundsClaimed"}]}]}]}
     },
     {
       "path": "$.transitions[6].effect",

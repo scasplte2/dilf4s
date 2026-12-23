@@ -3,7 +3,7 @@
   "expressions": [
     {
       "path": "$.transitions[0].guard",
-      "program": {"and": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {">=": [{"var": "event.amount"}, {"var": "state.requiredAmount"}]}]}
+      "program": {"and": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {">=": [{"var": "event.amount"}, {"var": "state.requiredAmount"}]}]}
     },
     {
       "path": "$.transitions[0].effect",
@@ -14,7 +14,7 @@
     },
     {
       "path": "$.transitions[1].guard",
-      "program": {"or": [{"in": [{"var": "state.beneficiary"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"var": "state.autoActivate"}]}
+      "program": {"or": [{"in": [{"var": "state.beneficiary"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"var": "state.autoActivate"}]}
     },
     {
       "path": "$.transitions[1].effect",
@@ -26,7 +26,7 @@
     },
     {
       "path": "$.transitions[2].guard",
-      "program": {"in": [{"var": "state.beneficiary"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}
+      "program": {"in": [{"var": "state.beneficiary"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}
     },
     {
       "path": "$.transitions[2].effect",
@@ -37,7 +37,7 @@
     },
     {
       "path": "$.transitions[3].guard",
-      "program": {"or": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {">=": [{"var": "$ordinal"}, {"var": "state.releaseDeadline"}]}]},
+      "program": {"or": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {">=": [{"var": "$ordinal"}, {"var": "state.releaseDeadline"}]}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ]
@@ -51,7 +51,7 @@
     },
     {
       "path": "$.transitions[4].guard",
-      "program": {"and": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"<": [{"var": "$ordinal"}, {"var": "state.releaseDeadline"}]}]},
+      "program": {"and": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"<": [{"var": "$ordinal"}, {"var": "state.releaseDeadline"}]}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ]
@@ -66,7 +66,7 @@
     },
     {
       "path": "$.transitions[5].guard",
-      "program": {"and": [{"in": [{"var": "state.arbiter"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"===": [{"reduce": [{"var": "event.splits"}, {"+": [{"var": "accumulator"}, {"var": "current.amount"}]}, 0]}, {"var": "state.balance"}]}]}
+      "program": {"and": [{"in": [{"var": "state.arbiter"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"===": [{"reduce": [{"var": "event.splits"}, {"+": [{"var": "$accumulator"}, {"var": "$current.amount"}]}, 0]}, {"var": "state.balance"}]}]}
     },
     {
       "path": "$.transitions[5].effect",
@@ -74,7 +74,7 @@
     },
     {
       "path": "$.transitions[6].guard",
-      "program": {"or": [{"and": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"in": [{"var": "state.beneficiary"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}]}, {">=": [{"var": "$ordinal"}, {"var": "state.expiresAt"}]}]},
+      "program": {"or": [{"and": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.beneficiary"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}, {">=": [{"var": "$ordinal"}, {"var": "state.expiresAt"}]}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ]
@@ -92,7 +92,7 @@
     },
     {
       "path": "$.transitions[7].guard",
-      "program": {"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}
+      "program": {"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}
     }
   ]
 }

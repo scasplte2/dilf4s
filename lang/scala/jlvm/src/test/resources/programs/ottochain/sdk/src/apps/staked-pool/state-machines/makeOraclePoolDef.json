@@ -3,7 +3,7 @@
   "expressions": [
     {
       "path": "$.transitions[0].guard",
-      "program": {"in": [{"var": "state.authority"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]},
+      "program": {"in": [{"var": "state.authority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#makeOraclePoolDef $.transitions[3].guard",
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#makeOraclePoolDef $.transitions[4].guard",
@@ -48,7 +48,7 @@
     },
     {
       "path": "$.transitions[1].guard",
-      "program": {"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"===": [{"var": "event.stakeAmount"}, {"var": "state.stakeAmount"}]}, {"!": [{"has": [{"var": "state.participants"}, {"var": "event.agent"}]}]}, {"and": [{"has": [{"var": "heldAssets"}, {"var": "event.stakeAssetId"}]}, {">=": [{"get": [{"get": [{"var": "heldAssets"}, {"var": "event.stakeAssetId"}]}, "amount"]}, {"var": "state.stakeAmount"}]}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.registryId"}]}, {"some": [{"map": [{"var": "proofs"}, {"var": "address"}]}, {">=": [{"get": [{"get": [{"get": [{"get": [{"var": "machines"}, {"var": "state.registryId"}]}, "state"]}, "reputations"]}, {"var": ""}]}, {"var": "state.minReputation"}]}]}, false]}]},
+      "program": {"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"===": [{"var": "event.stakeAmount"}, {"var": "state.stakeAmount"}]}, {"!": [{"has": [{"var": "state.participants"}, {"var": "event.agent"}]}]}, {"and": [{"has": [{"var": "heldAssets"}, {"var": "event.stakeAssetId"}]}, {">=": [{"get": [{"get": [{"var": "heldAssets"}, {"var": "event.stakeAssetId"}]}, "amount"]}, {"var": "state.stakeAmount"}]}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.registryId"}]}, {"some": [{"map": [{"var": "proofs"}, {"var": "$current.address"}]}, {">=": [{"get": [{"get": [{"get": [{"get": [{"var": "machines"}, {"var": "state.registryId"}]}, "state"]}, "reputations"]}, {"var": "$current"}]}, {"var": "state.minReputation"}]}]}, false]}]},
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#makeOraclePoolDef $.transitions[2].guard",
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#stakedPoolBaseDef $.transitions[1].guard",
@@ -96,7 +96,7 @@
     },
     {
       "path": "$.transitions[5].guard",
-      "program": {"and": [{"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"has": [{"var": "state.participants"}, {"var": "event.agent"}]}]}, {"<=": [{"var": "$ordinal"}, {"+": [{"var": "state.epochStartedAt"}, {"var": "state.epochLength"}]}]}, {"none": [{"var": "state.submissions"}, {"===": [{"get": [{"var": ""}, "addr"]}, {"var": "event.agent"}]}]}]},
+      "program": {"and": [{"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"has": [{"var": "state.participants"}, {"var": "event.agent"}]}]}, {"<=": [{"var": "$ordinal"}, {"+": [{"var": "state.epochStartedAt"}, {"var": "state.epochLength"}]}]}, {"none": [{"var": "state.submissions"}, {"===": [{"get": [{"var": "$current"}, "addr"]}, {"var": "event.agent"}]}]}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ],
@@ -119,7 +119,7 @@
     },
     {
       "path": "$.transitions[6].guard",
-      "program": {"and": [{"in": [{"var": "state.authority"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {">=": [{"count": [{"var": "state.submissions"}]}, {"var": "state.quorum"}]}, {">=": [{"var": "$ordinal"}, {"+": [{"var": "state.epochStartedAt"}, {"var": "state.epochLength"}]}]}]},
+      "program": {"and": [{"in": [{"var": "state.authority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {">=": [{"count": [{"var": "state.submissions"}]}, {"var": "state.quorum"}]}, {">=": [{"var": "$ordinal"}, {"+": [{"var": "state.epochStartedAt"}, {"var": "state.epochLength"}]}]}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ],
@@ -130,14 +130,14 @@
     },
     {
       "path": "$.transitions[6].effect",
-      "program": {"merge": [{"var": "state"}, {"status": "SETTLED", "inConsensus": {"map": [{"filter": [{"var": "state.submissions"}, {"<=": [{"abs": [{"-": [{"get": [{"var": ""}, "value"]}, {"/": [{"reduce": [{"map": [{"var": "state.submissions"}, {"get": [{"var": ""}, "value"]}]}, {"+": [{"var": "accumulator"}, {"var": "current"}]}, 0]}, {"count": [{"map": [{"var": "state.submissions"}, {"get": [{"var": ""}, "value"]}]}]}]}]}]}, {"var": "state.outlierBound"}]}]}, {"get": [{"var": ""}, "addr"]}]}, "claimed": {}, "result": {"value": {"/": [{"reduce": [{"map": [{"filter": [{"var": "state.submissions"}, {"<=": [{"abs": [{"-": [{"get": [{"var": ""}, "value"]}, {"/": [{"reduce": [{"map": [{"var": "state.submissions"}, {"get": [{"var": ""}, "value"]}]}, {"+": [{"var": "accumulator"}, {"var": "current"}]}, 0]}, {"count": [{"map": [{"var": "state.submissions"}, {"get": [{"var": ""}, "value"]}]}]}]}]}]}, {"var": "state.outlierBound"}]}]}, {"get": [{"var": ""}, "value"]}]}, {"+": [{"var": "accumulator"}, {"var": "current"}]}, 0]}, {"count": [{"map": [{"filter": [{"var": "state.submissions"}, {"<=": [{"abs": [{"-": [{"get": [{"var": ""}, "value"]}, {"/": [{"reduce": [{"map": [{"var": "state.submissions"}, {"get": [{"var": ""}, "value"]}]}, {"+": [{"var": "accumulator"}, {"var": "current"}]}, 0]}, {"count": [{"map": [{"var": "state.submissions"}, {"get": [{"var": ""}, "value"]}]}]}]}]}]}, {"var": "state.outlierBound"}]}]}, {"get": [{"var": ""}, "value"]}]}]}]}, "epoch": {"var": "state.epoch"}, "finalizedAt": {"var": "$ordinal"}}}]},
+      "program": {"merge": [{"var": "state"}, {"status": "SETTLED", "inConsensus": {"map": [{"filter": [{"var": "state.submissions"}, {"<=": [{"abs": [{"-": [{"get": [{"var": "$current"}, "value"]}, {"/": [{"reduce": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}, {"+": [{"var": "$accumulator"}, {"var": "$current"}]}, 0]}, {"count": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}]}]}]}]}, {"var": "state.outlierBound"}]}]}, {"get": [{"var": "$current"}, "addr"]}]}, "claimed": {}, "result": {"value": {"/": [{"reduce": [{"map": [{"filter": [{"var": "state.submissions"}, {"<=": [{"abs": [{"-": [{"get": [{"var": "$current"}, "value"]}, {"/": [{"reduce": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}, {"+": [{"var": "$accumulator"}, {"var": "$current"}]}, 0]}, {"count": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}]}]}]}]}, {"var": "state.outlierBound"}]}]}, {"get": [{"var": "$current"}, "value"]}]}, {"+": [{"var": "$accumulator"}, {"var": "$current"}]}, 0]}, {"count": [{"map": [{"filter": [{"var": "state.submissions"}, {"<=": [{"abs": [{"-": [{"get": [{"var": "$current"}, "value"]}, {"/": [{"reduce": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}, {"+": [{"var": "$accumulator"}, {"var": "$current"}]}, 0]}, {"count": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}]}]}]}]}, {"var": "state.outlierBound"}]}]}, {"get": [{"var": "$current"}, "value"]}]}]}]}, "epoch": {"var": "state.epoch"}, "finalizedAt": {"var": "$ordinal"}}}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ]
     },
     {
       "path": "$.transitions[7].guard",
-      "program": {"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"some": [{"var": "state.inConsensus"}, {"===": [{"var": ""}, {"var": "event.agent"}]}]}, {"!": [{"has": [{"var": "state.claimed"}, {"var": "event.agent"}]}]}, {"has": [{"var": "heldAssets"}, {"var": "event.rewardAssetId"}]}]},
+      "program": {"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"some": [{"var": "state.inConsensus"}, {"===": [{"var": "$current"}, {"var": "event.agent"}]}]}, {"!": [{"has": [{"var": "state.claimed"}, {"var": "event.agent"}]}]}, {"has": [{"var": "heldAssets"}, {"var": "event.rewardAssetId"}]}]},
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#makeOraclePoolDef $.transitions[8].guard",
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#stakedPoolBaseDef $.transitions[7].guard",
@@ -167,7 +167,7 @@
     },
     {
       "path": "$.transitions[9].guard",
-      "program": {"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"has": [{"var": "state.stakeAssetIds"}, {"var": "event.agent"}]}]},
+      "program": {"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"has": [{"var": "state.stakeAssetIds"}, {"var": "event.agent"}]}]},
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#makeOraclePoolDef $.transitions[10].guard",
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#stakedPoolBaseDef $.transitions[9].guard",

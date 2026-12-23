@@ -3,7 +3,7 @@
   "expressions": [
     {
       "path": "$.transitions[0].guard",
-      "program": {"in": [{"var": "state.organizer"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]},
+      "program": {"in": [{"var": "state.organizer"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/markets/state-machines/index.ts#marketGroupBuyDef $.transitions[1].guard"
       ]
@@ -35,7 +35,7 @@
     },
     {
       "path": "$.transitions[3].effect",
-      "program": {"merge": [{"var": "state"}, {"status": "THRESHOLD_MET", "thresholdMetAt": {"var": "$ordinal"}, "currentTier": {"reduce": [{"var": "state.priceTiers"}, {"if": [{"<=": [{"var": "current.minQuantity"}, {"var": "state.totalQuantity"}]}, {"var": "current.tier"}, {"var": "accumulator"}]}, 0]}}]},
+      "program": {"merge": [{"var": "state"}, {"status": "THRESHOLD_MET", "thresholdMetAt": {"var": "$ordinal"}, "currentTier": {"reduce": [{"var": "state.priceTiers"}, {"if": [{"<=": [{"var": "$current.minQuantity"}, {"var": "state.totalQuantity"}]}, {"var": "$current.tier"}, {"var": "$accumulator"}]}, 0]}}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ]
@@ -49,7 +49,7 @@
     },
     {
       "path": "$.transitions[4].effect",
-      "program": {"merge": [{"var": "state"}, {"orders": {"cat": [{"var": "state.orders"}, [{"buyer": {"var": "event.agent"}, "quantity": {"var": "event.quantity"}, "shippingInfo": {"var": "event.shippingInfo"}, "orderedAt": {"var": "$ordinal"}}]]}, "totalQuantity": {"+": [{"var": "state.totalQuantity"}, {"var": "event.quantity"}]}, "currentTier": {"reduce": [{"var": "state.priceTiers"}, {"if": [{"<=": [{"var": "current.minQuantity"}, {"+": [{"var": "state.totalQuantity"}, {"var": "event.quantity"}]}]}, {"var": "current.tier"}, {"var": "accumulator"}]}, {"var": "state.currentTier"}]}}]},
+      "program": {"merge": [{"var": "state"}, {"orders": {"cat": [{"var": "state.orders"}, [{"buyer": {"var": "event.agent"}, "quantity": {"var": "event.quantity"}, "shippingInfo": {"var": "event.shippingInfo"}, "orderedAt": {"var": "$ordinal"}}]]}, "totalQuantity": {"+": [{"var": "state.totalQuantity"}, {"var": "event.quantity"}]}, "currentTier": {"reduce": [{"var": "state.priceTiers"}, {"if": [{"<=": [{"var": "$current.minQuantity"}, {"+": [{"var": "state.totalQuantity"}, {"var": "event.quantity"}]}]}, {"var": "$current.tier"}, {"var": "$accumulator"}]}, {"var": "state.currentTier"}]}}]},
       "changes": [
         "BND: $ordinal: a host binding"
       ]
@@ -71,7 +71,7 @@
     },
     {
       "path": "$.transitions[6].guard",
-      "program": {"or": [{"in": [{"var": "state.vendor"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"in": [{"var": "state.organizer"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}]}
+      "program": {"or": [{"in": [{"var": "state.vendor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.organizer"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}
     },
     {
       "path": "$.transitions[6].effect",
@@ -89,7 +89,7 @@
     },
     {
       "path": "$.transitions[8].guard",
-      "program": {"and": [{">": [{"length": [{"filter": [{"var": "state.orders"}, {"===": [{"var": "buyer"}, {"var": "event.agent"}]}]}]}, 0]}, {"!": [{"in": [{"var": "event.agent"}, {"var": "state.refundsClaimed"}]}]}]}
+      "program": {"and": [{">": [{"length": [{"filter": [{"var": "state.orders"}, {"===": [{"var": "$current.buyer"}, {"var": "event.agent"}]}]}]}, 0]}, {"!": [{"in": [{"var": "event.agent"}, {"var": "state.refundsClaimed"}]}]}]}
     }
   ]
 }
