@@ -32,7 +32,7 @@ object CryptoOpsSuite extends IOSuite with Checkers {
     )
 
   /**
-   * Schedule v4's operation costs without its input and result charges, for the tests that compare what operations
+   * Schedule v5's operation costs without its input and result charges, for the tests that compare what operations
    * charge: the inputs' and the result's charges (IoChargesSuite, and the vectors) only add to them.
    */
   private val OpsOnly = Config(schedule = GasSchedule.V5.copy(io = None))

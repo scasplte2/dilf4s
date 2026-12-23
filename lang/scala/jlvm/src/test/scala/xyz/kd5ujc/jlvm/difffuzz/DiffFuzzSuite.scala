@@ -392,14 +392,14 @@ object DiffFuzzSuite extends IOSuite {
         (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 57,
         (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 2,
         (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 7,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 130,
-        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 6,
-        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 2,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 151,
+        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 8,
+        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 3,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
-        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 206,
+        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 210,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 2,
-        // 33 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
-        (CaseSource.Form, JlvmErrorKind.Malformed) -> 353,
+        // 34 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
+        (CaseSource.Form, JlvmErrorKind.Malformed) -> 361,
         (CaseSource.Form, JlvmErrorKind.Limit)     -> 26
       )
       // each refusal for a literal with no surface form, by the index of its case and its whole reason: the generator
@@ -427,7 +427,6 @@ object DiffFuzzSuite extends IOSuite {
           expect.same(
             List(
               280  -> overLong,
-              297  -> overLong,
               336  -> overLong,
               545  -> hexText,
               701  -> overLong,
@@ -451,6 +450,8 @@ object DiffFuzzSuite extends IOSuite {
               2617 -> nonTerminating,
               2648 -> overLong,
               2713 -> overLong,
+              2915 -> hexText,
+              2923 -> overLong,
               3318 -> overLong,
               3438 -> nonTerminating,
               3459 -> hexText,

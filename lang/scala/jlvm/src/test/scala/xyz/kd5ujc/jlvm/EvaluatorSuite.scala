@@ -28,7 +28,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
   private def value(json:   String): CanonicalValue = JsonSurface.parse(json).fixture
 
   /**
-   * Schedule v4's operation costs without its input and result charges: this suite pins what the operations charge,
+   * Schedule v5's operation costs without its input and result charges: this suite pins what the operations charge,
    * which the inputs' and the result's charges (IoChargesSuite, and the vectors) would only add to.
    */
   private val OpsOnly = GasSchedule.V5.copy(io = None)

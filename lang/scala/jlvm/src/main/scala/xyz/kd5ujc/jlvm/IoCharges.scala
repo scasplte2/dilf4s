@@ -3,7 +3,7 @@ package xyz.kd5ujc.jlvm
 import xyz.kd5ujc.core.canonical.{CanonicalValue, Cbor}
 
 /**
- * Schedule v4's charges for what an evaluation reads and what it returns (docs/specs/jlvm.md §7, "Inputs and
+ * Schedule v5's charges for what an evaluation reads and what it returns (docs/specs/jlvm.md §7, "Inputs and
  * results"). Each is taken before the work it pays for, and each is computed from sizes known before that work: the
  * bytes of an input as given, a rational's part lengths as its encoding states them, a literal's exponent as written,
  * the result's node count and encoded length. Priced from the hosted-runner calibration campaign of 2026-12-02,

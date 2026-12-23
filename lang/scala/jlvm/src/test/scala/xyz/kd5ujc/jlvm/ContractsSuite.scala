@@ -12,7 +12,8 @@ import weaver.{Expectations, IOSuite}
 
 /**
  * Example contracts from the projects JLVM replaces, run end to end. `proofchain-fungible.json` is proofchain's ERC-20
- * (`e2e-test/resources/fungible.json` at 28b2d9d), verbatim; `fungible.json` is its port to strict semantics. The
+ * (`e2e-test/resources/fungible.json` at 28b2d9d), its callbacks' elements read through `$current`; `fungible.json` is
+ * its port to strict semantics. The
  * counter is ottochain's counter script as its author first wrote it, before `count` had to be renamed. The
  * `metakit_*.json` programs are metakit's ComplexContractsSuite contracts (escrow, voting, marketplace) at de2a856,
  * verbatim: they are strict JLVM as written.

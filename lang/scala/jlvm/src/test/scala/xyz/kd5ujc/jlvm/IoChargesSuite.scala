@@ -10,7 +10,7 @@ import xyz.kd5ujc.test.FixtureFault
 import weaver.SimpleIOSuite
 
 /**
- * Schedule v4's input and result charges as docs/specs/jlvm.md §7 states them, between two markers: [[IoChargesSuite]]
+ * Schedule v5's input and result charges as docs/specs/jlvm.md §7 states them, between two markers: [[IoChargesSuite]]
  * fails when they are stale. Regenerate with `tools/sbt "jlvm/Test/runMain xyz.kd5ujc.jlvm.IoChargesGen"`. Rust's
  * `io_charges` test and TypeScript's `io-charges.test.ts` render the same line from their own constants.
  */
@@ -31,7 +31,7 @@ object IoChargesTable {
     List(
       Begin,
       "",
-      "Schedule v4, inputs and results: " + rates.map { case (k, g) => s"`$k` ${g.value}" }.mkString(", ") + ".",
+      s"Schedule v${GasSchedule.V5.version}, inputs and results: " + rates.map { case (k, g) => s"`$k` ${g.value}" }.mkString(", ") + ".",
       "",
       End
     ).mkString("\n")
@@ -131,10 +131,10 @@ object IoChargesEvaluationSuite extends weaver.IOSuite {
   type Res = Jlvm
   def sharedResource: Resource[IO, Jlvm] = Resource.eval(Jlvm.load[IO])
 
-  /** Schedule v4's operations with no input or result charge: the baseline the result charge is measured against. */
+  /** Schedule v5's operations with no input or result charge: the baseline the result charge is measured against. */
   private val NoIo = GasSchedule.V5.copy(io = None)
 
-  /** Schedule v4's operations with its result charge alone, so the inputs' charges do not move the gas compared. */
+  /** Schedule v5's operations with its result charge alone, so the inputs' charges do not move the gas compared. */
   private val WithIo =
     GasSchedule.V5.copy(io = Some(IoCharges.Free.copy(resultNode = IoCharges.V5.resultNode, resultByte = IoCharges.V5.resultByte)))
   private val Limit = GasLimit.Default.amount.value

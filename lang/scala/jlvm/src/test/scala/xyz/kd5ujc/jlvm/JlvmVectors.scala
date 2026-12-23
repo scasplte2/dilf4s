@@ -905,6 +905,16 @@ object JlvmVectorsSuite extends IOSuite {
             Left(JlvmError.Limit(JlvmError.LimitReason.ProgramSize(Program.MaxSize))),
             Right(()),
             Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadUnsupported(Op.Not))),
+            Left(
+              JlvmError.Malformed(
+                JlvmError.MalformedReason.Decode(
+                  DecodeFailure(
+                    List("expr", "op").map(k => PathSegment.Key(Preview.of(k))),
+                    DecodeReason.UnknownTextAlternative(Preview.of("==="))
+                  )
+                )
+              )
+            ),
             Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadArgumentList(Op.Add))),
             Right(()),
             // 254 arrays, the default's quoting array and the var's map: the surface is 257 deep
