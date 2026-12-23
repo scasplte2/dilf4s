@@ -230,6 +230,11 @@ describe("each failure carries its typed reason and retained cause, and its wire
     expect(e).toStrictEqual({ kind: "Domain", op: "var", reason });
     expect(wire(e)).toStrictEqual({ kind: "Domain", op: "var", reason });
     expect(messageOf(e)).toBe('empty segment in var path "a..b" (UTF-8 length 4)');
+    const named = failure('{"var": {"cat": ["$a.", ".b"]}}');
+    const binding = { kind: "ComputedPath", refusal: { kind: "ComputedBinding", path: Preview.of("$a..b") } } as const;
+    expect(named).toStrictEqual({ kind: "Domain", op: "var", reason: binding });
+    expect(wire(named)).toStrictEqual({ kind: "Domain", op: "var", reason: binding });
+    expect(messageOf(named)).toBe('a computed path names a binding: "$a..b" (UTF-8 length 5)');
   });
 
   it("a refusal keeps core's own, which the wire form never carries: a decimal that does not terminate, a negative magnitude", () => {

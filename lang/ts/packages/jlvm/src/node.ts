@@ -3,7 +3,7 @@
  * once, by {@link compile}, so evaluation never meets a malformed form; what remains are value errors. Compilation
  * walks the program bottom up with an explicit stack, carrying the names in scope as a persistent sorted set, so it
  * never recurses and never hashes a name the program chose. It numbers each name the program binds
- * ({@link Names}), so evaluation finds a binding by its number.
+ * ({@link Numbering}), so evaluation finds a binding by its number.
  */
 import { BoolValue, MapValue, NullValue, Preview, type Value } from "@kd5ujc/dilf4s-core";
 import { compareCodePoints, MapShape } from "@kd5ujc/dilf4s-core/internal";
@@ -19,7 +19,7 @@ export type Logical = "and" | "or" | "default";
 /** `map`, `filter`, `all`, `none`, `find`, and `count` with a callback. */
 export type Iteration = "map" | "filter" | "all" | "none" | "find" | "count";
 
-/** A `let`'s bindings, in evaluation order, each with the number of its name ({@link Names}). */
+/** A `let`'s bindings, in evaluation order, each with the number of its name ({@link Numbering}). */
 export interface Bindings {
   readonly bindings: readonly (readonly [number, Node])[];
   /** The names' segment counts, summed once: what each evaluation charges per insertion. */
@@ -31,26 +31,8 @@ export const CURRENT = 0;
 export const INDEX = 1;
 export const ACCUMULATOR = 2;
 
-/**
- * The names a program binds, the callbacks' and every `let`'s, each numbered once: a `$name` and each binding of that
- * name meet at one number, so evaluation finds a name's innermost binding in one step whatever the nesting, as the
- * reference reads its one map of bindings (`Machine.scala` `Scope`). The `let` names are kept in core's map, each
- * bound to its number: compared, never hashed.
- */
-export interface Names {
-  /** The numbers of names only a `let` binds, after {@link ACCUMULATOR}. */
-  readonly lets: MapValue;
-  /** How many names there are: every number is below it. */
-  readonly count: number;
-}
-
-/** The number of `name`, if the program binds it. */
-export function nameNumber(names: Names, name: string): number | undefined {
-  return callbackName(name) ?? letNameNumber(names, name);
-}
-
 /** The number of a callback's name, the same in every program. */
-export function callbackName(name: string): number | undefined {
+function callbackName(name: string): number | undefined {
   switch (name) {
     case "current":
       return CURRENT;
@@ -63,24 +45,22 @@ export function callbackName(name: string): number | undefined {
   }
 }
 
-/** The number of a name only a `let` binds, if a `let` of the program binds it. */
-export function letNameNumber(names: Names, name: string): number | undefined {
-  const n = names.lets.get(name);
-  return n?.kind === "int" ? Number(n.value) : undefined;
-}
-
-/** A program checked for evaluation: its tree, and the names it binds. */
-export interface Checked {
-  readonly root: Node;
-  readonly names: Names;
-}
-
-/** The names numbered as a program compiles: the callbacks' at first. */
+/**
+ * The names a program binds, the callbacks' and every `let`'s, each numbered once as the program compiles: a `$name` and
+ * each binding of that name meet at one number, so evaluation finds a name's innermost binding in one step whatever the
+ * nesting. The names only a `let` binds are numbered after {@link ACCUMULATOR}, and kept in core's map, each bound to
+ * its number: compared, never hashed.
+ */
 class Numbering {
-  #names: Names = { lets: MapValue.empty, count: ACCUMULATOR + 1 };
+  #lets = MapValue.empty;
+  #count = ACCUMULATOR + 1;
 
-  get names(): Names {
-    return this.#names;
+  /** The number of `name`, if it has one. */
+  known(name: string): number | undefined {
+    const callback = callbackName(name);
+    if (callback !== undefined) return callback;
+    const n = this.#lets.get(name);
+    return n?.kind === "int" ? Number(n.value) : undefined;
   }
 
   /**
@@ -88,14 +68,15 @@ class Numbering {
    * narrower than an integer can be, so neither is ever refused; each would be the canonical `Limit` of `let`.
    */
   number(name: string): Out<number> {
-    const found = nameNumber(this.#names, name);
+    const found = this.known(name);
     if (found !== undefined) return good(found);
-    const n = this.#names.count;
+    const n = this.#count;
     const id = count("let", n);
     if (!id.ok) return id;
-    const lets = this.#names.lets.set(name, id.value);
+    const lets = this.#lets.set(name, id.value);
     if (!lets.ok) return bad(canonicalLimit("let", lets.error));
-    this.#names = { lets: lets.value, count: n + 1 };
+    this.#lets = lets.value;
+    this.#count = n + 1;
     return good(n);
   }
 }
@@ -178,13 +159,8 @@ const all = (es: readonly Expr[], scope: Scope): readonly (readonly [Expr, Scope
  * Compiles a program: bottom up, with an explicit stack. The work is linear in the program's size, times the log of its
  * scope and of the names it binds.
  */
-export function compile(program: Program): Out<Checked> {
+export function compile(program: Program): Out<Node> {
   const numbering = new Numbering();
-  const root = compiled(program, numbering);
-  return root.ok ? good({ root: root.value, names: numbering.names }) : root;
-}
-
-function compiled(program: Program, numbering: Numbering): Out<Node> {
   const first = plan(programExpr(program), MapValue.empty, numbering);
   if (!isPlan(first)) return first;
   const stack: { readonly plan: Plan; readonly out: Node[] }[] = [{ plan: first, out: [] }];
@@ -231,7 +207,7 @@ function plan(e: Expr, scope: Scope, numbering: Numbering): Planned {
       }
       const segments = (ref.bound ? segmentCount(ref.name) : 0) + pathCount(ref.path);
       // a `let` around this read has numbered its names already: a name not numbered yet is no binding here
-      const name = ref.bound ? nameNumber(numbering.names, ref.name) : undefined;
+      const name = ref.bound ? numbering.known(ref.name) : undefined;
       return good({ t: "read", ref, default: v.default, segments, name });
     }
     case "varAt": {

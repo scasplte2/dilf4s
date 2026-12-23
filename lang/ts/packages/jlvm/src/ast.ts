@@ -49,18 +49,33 @@ export type VarRef = { readonly bound: false; readonly path: readonly string[] }
 /** The `.`-separated segments of `s`, empty ones included. */
 export const segments = (s: string): readonly string[] => s.split(".");
 
+/** The segments of a path that is not `""`, none of them empty. */
+function filled(s: string): Result<readonly string[], PathRefusal> {
+  const segs = segments(s);
+  return segs.some((g) => g.length === 0) ? { ok: false, error: { kind: "EmptyPathSegment", path: Preview.of(s) } } : { ok: true, value: segs };
+}
+
 /**
- * A `var` path from its text: `""` is the whole data; no segment is empty, and a `$` name is not. Its refusal is the
- * path's own: a program's path is `Malformed`, a computed one `Domain` (`VarRef.parsed`).
+ * A written `var` path from its text: `""` is the whole data; no segment is empty, and a `$` name is not. Its refusal is
+ * the path's own, which makes the program `Malformed`.
  */
 export function parseVar(s: string): Result<VarRef, PathRefusal> {
   if (s.length === 0) return { ok: true, value: { bound: false, path: [] } };
-  const segs = segments(s);
-  if (segs.some((g) => g.length === 0)) return { ok: false, error: { kind: "EmptyPathSegment", path: Preview.of(s) } };
-  const [head = "", ...rest] = segs;
-  if (!head.startsWith("$")) return { ok: true, value: { bound: false, path: segs } };
+  const segs = filled(s);
+  if (!segs.ok) return segs;
+  const [head = "", ...rest] = segs.value;
+  if (!head.startsWith("$")) return { ok: true, value: { bound: false, path: segs.value } };
   const name = head.slice(1);
   return name.length === 0 ? { ok: false, error: { kind: "EmptyBindingName", path: Preview.of(s) } } : { ok: true, value: { bound: true, name, path: rest } };
+}
+
+/**
+ * A computed path from the text it evaluated to: a data path alone, so text starting with `$` is refused before any
+ * other fault of the path. No value chooses which binding is read (jlvm.md section 4.1).
+ */
+export function parseComputed(s: string): Result<readonly string[], PathRefusal> {
+  if (s.startsWith("$")) return { ok: false, error: { kind: "ComputedBinding", path: Preview.of(s) } };
+  return s.length === 0 ? { ok: true, value: [] } : filled(s);
 }
 
 /** What an expression is, read off its fields. */

@@ -345,6 +345,8 @@ function pathMessage(r: PathRefusal): string {
       return `empty segment in var path ${preview(r.path)}`;
     case "EmptyBindingName":
       return `empty binding name in ${preview(r.path)}`;
+    case "ComputedBinding":
+      return `a computed path names a binding: ${preview(r.path)}`;
   }
 }
 

@@ -3,7 +3,7 @@
  * path the innermost binding. No key of an element changes what a path reads. The gas is that of the operations, each
  * total summed from section 7's charges.
  */
-import { Preview, Value, type Value as V } from "@kd5ujc/dilf4s-core";
+import { MapValue, Preview, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import type { GasSchedule } from "../src/gas.js";
@@ -69,6 +69,33 @@ describe("a plain path in a callback", () => {
     const inner = run1 + (10 + 11 * 4) + (segment + search(3)) + ofOrder + 2 * segment;
     const outer = run1 + (30 + 11) + segment + 40 + ofOrder;
     gives(program, data, '[[["all", "a", 1, 0], ["all", "a", 2, 1]], [["all", "b", 3, 0]]]', 40 + (segment + search(3)) + 18 * 2 + 2 * outer + 18 * 3 + 3 * inner);
+  });
+});
+
+describe("a computed path", () => {
+  /** `cat`'s charges on `n` texts of `units` code units together: its base, the literals, and each text's weight, element and argument. */
+  const cat = (n: number, units: number): number => 65 + 10 * n + (units + n) + 4 * n + 14 * n;
+
+  it("that is text starting with $ is refused as ComputedBinding, before any other fault, whatever is bound or defaulted", () => {
+    const env = expectOk(MapValue.of([["x", json("1")]]), "env");
+    const refused = (program: string, path: string, gas: number): void => {
+      const checked = expectOk(compile(expectOk(parse(program), program)), program);
+      const o = run(S, checked, json('{"$x": 1}'), env, 1_000_000, 0);
+      expect([o.result, o.used], program).toStrictEqual([{ ok: false, error: { kind: "Domain", op: "var", reason: { kind: "ComputedPath", refusal: { kind: "ComputedBinding", path: Preview.of(path) } } } }, gas]);
+    };
+    // the text's 6 a unit of weight is paid, and no access
+    for (const rest of ["", "x", ".", "..x", "x..y", "nope", "current"]) refused(`{"var": {"cat": ["$", "${rest}"]}}`, `$${rest}`, cat(2, 1 + rest.length) + 6 * (rest.length + 2));
+    refused('{"var": [{"cat": ["$", "x"]}, "default"]}', "$x", cat(2, 2) + 6 * 3);
+    refused('{"let": [[["x", 2]], {"var": {"cat": ["$", "x"]}}]}', "$x", 30 + 11 + 10 + cat(2, 2) + 6 * 3);
+    refused('{"map": [[1], {"var": {"cat": ["$", "index"]}}]}', "$index", 40 + (10 + 11 + 10) + 18 + run1 + cat(2, 6) + 6 * 7);
+  });
+
+  it("reads the data, a key starting with $ by the array form, and a callback's name as any other key", () => {
+    const program = (path: string): string => `{"map": [[1], {"var": ${path}}]}`;
+    const around = 40 + (10 + 11 + 10) + 18 + run1;
+    gives(program('[["$x"]]'), '{"$x": 7}', "[7]", around + (10 + 11 + 10) + segment + search(2));
+    gives(program('{"cat": ["cur", "rent"]}'), '{"current": 9}', "[9]", around + cat(2, 7) + 6 * 8 + segment + search(2));
+    gives(program('{"cat": [""]}'), "7", "[7]", around + cat(1, 0) + 6 + 70);
   });
 });
 

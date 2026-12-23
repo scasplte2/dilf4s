@@ -30,7 +30,7 @@ import type { JlvmError, LimitReason } from "./error.js";
 import { DEFAULT_GAS_LIMIT, LATEST_SCHEDULE, MAX_GAS_LIMIT, SCHEDULE_V5, type GasSchedule } from "./gas.js";
 import { dataCharge, exponentCharge, IO_CHARGES_V5, IO_FREE, programCharge, rationalCharge, rationalUnits, resultCharge } from "./io-charges.js";
 import { run } from "./machine.js";
-import { compile as compileNode, type Checked } from "./node.js";
+import { compile as compileNode, type Node } from "./node.js";
 import { checkStatement, decodeStatement, publicValues, statement } from "./proved.js";
 import { data as readData, dataBytes, given, Input, isInput, Meter, program as readProgram, programBytes, rationalUnitsOf, source, type ChargeBasis, type GivenData, type GivenProgram, type Refused } from "./reading.js";
 import { renderProgram } from "./render.js";
@@ -129,8 +129,8 @@ export function decode(bytes: Uint8Array): Result<Program, JlvmError | TypeMisma
 const COMPILED: unique symbol = Symbol("compiled");
 
 // set once, by Compiled's static block
-let makeCompiled!: (p: Program, c: Checked, b: ChargeBasis) => Compiled;
-let checkedOf!: (c: Compiled) => Checked;
+let makeCompiled!: (p: Program, c: Node, b: ChargeBasis) => Compiled;
+let checkedOf!: (c: Compiled) => Node;
 let isCompiledOf!: (x: object) => boolean;
 
 /**
@@ -139,11 +139,11 @@ let isCompiledOf!: (x: object) => boolean;
  */
 export class Compiled {
   readonly #program: Program;
-  readonly #checked: Checked;
+  readonly #checked: Node;
   readonly #basis: ChargeBasis;
   /** Whether {@link compile} made it, with its key: JavaScript can call a private constructor. */
   readonly #made: boolean;
-  private constructor(key: symbol, program: Program, checked: Checked, basis: ChargeBasis) {
+  private constructor(key: symbol, program: Program, checked: Node, basis: ChargeBasis) {
     this.#made = key === COMPILED;
     this.#program = program;
     this.#checked = checked;
@@ -337,7 +337,7 @@ export function evaluate(program: Program | Compiled | Input, data: Value | Inpu
   if (!p.ok) return refusedOutcome(p.error);
   const value = readData(meter, givenData);
   if (!value.ok) return refusedOutcome(value.error);
-  let checked: Checked;
+  let checked: Node;
   switch (p.value.t) {
     case "ready":
       checked = p.value.checked;

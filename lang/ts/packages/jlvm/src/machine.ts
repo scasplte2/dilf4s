@@ -11,15 +11,15 @@
 import { Preview, type TextValue, type Value } from "@kd5ujc/dilf4s-core";
 import type { MapShape } from "@kd5ujc/dilf4s-core/internal";
 
-import { segments as splitPath, parseVar, type VarRef } from "./ast.js";
+import { segments as splitPath, parseComputed, type VarRef } from "./ast.js";
 import { CRYPTO } from "./crypto.js";
 import { arity, domain, exactly, expectedKind, KINDS, malformed, type JlvmError } from "./error.js";
 import { amount, base, compared, perUnit, pathText, plus, rendered as renderCharge, Searches, sized, sizedWithin, times, UNPAID, type GasSchedule, type Unpaid } from "./gas.js";
 import { resultedCharge } from "./io-charges.js";
-import { ACCUMULATOR, callbackName, CURRENT, INDEX, letNameNumber, type Bindings as LetBindings, type Checked, type Iteration, type Logical, type Names, type Node } from "./node.js";
+import { ACCUMULATOR, CURRENT, INDEX, type Bindings as LetBindings, type Iteration, type Logical, type Node } from "./node.js";
 import type { CryptoOp, StrictOp, VariadicOp } from "./op.js";
 import * as ops from "./ops.js";
-import { array, ARRAY_LITERAL, arrayAt, bad, bool, compareNumbers, count, FALSE, integer, mapAt, MAX_RESULT_WEIGHT, NULL, num, OBJECT_LITERAL, overWeight, pathCount, pathSegments, segmentCount, smallIntegerText, TRUE, truthy, walk, type Num, type Out } from "./values.js";
+import { array, ARRAY_LITERAL, arrayAt, bad, bool, compareNumbers, count, FALSE, integer, mapAt, MAX_RESULT_WEIGHT, NULL, num, OBJECT_LITERAL, overWeight, pathCount, pathSegments, smallIntegerText, TRUE, truthy, walk, type Num, type Out } from "./values.js";
 
 /**
  * The host's bindings, as the machine reads them: the value bound to a name (null when bound to null), or `undefined`
@@ -42,7 +42,6 @@ class Bound {
   readonly names: number[] = [];
   readonly shadowed: (number | undefined)[] = [];
   readonly innermost: (number | undefined)[] = [];
-  letNames = 0;
 }
 
 // ------------------------------------------------------------------------------------------------ steps
@@ -77,8 +76,8 @@ type Then =
   | { readonly t: "paid"; readonly next: () => Step }
   /** `Machine.scala:256`: reads a path already paid for; a `$name` by its number, if the program binds the name. */
   | { readonly t: "lookup"; readonly ref: VarRef; readonly name: number | undefined; readonly default: Value | undefined }
-  /** `Machine.scala:256`: reads a computed path already paid for; its `$name`'s number is found now. */
-  | { readonly t: "lookupComputed"; readonly ref: VarRef; readonly default: Value | undefined }
+  /** `Machine.scala:256`: reads a computed data path already paid for. */
+  | { readonly t: "walk"; readonly path: readonly string[]; readonly default: Value | undefined }
   /** `Machine.scala:126`: parses a computed text path, already paid for. */
   | { readonly t: "parsePath"; readonly text: string; readonly default: Value | undefined }
   /** `Machine.scala:138`: converts a computed array path's segments, already paid for. */
@@ -209,9 +208,8 @@ export interface Ran {
 /**
  * One evaluation's state: the inputs, the meter, and the `$` bindings in scope. Those of `let`s and callbacks are a
  * stack, outermost first: a `let`'s bindings go out of scope when its body returns, a callback's when a run of its body
- * does, and evaluation is depth-first. Beside it, each name the program binds ({@link Names}) has the position of its
- * innermost binding, so a read finds it in one step at any depth; a binding going out of scope restores the one it
- * shadowed.
+ * does, and evaluation is depth-first. Beside it, each name the program binds has the position of its innermost binding, so a
+ * read finds it in one step at any depth; a binding going out of scope restores the one it shadowed.
  */
 class Machine {
   /** The `$` bindings of `let`s and callbacks, made at the first binding: an evaluation that binds nothing has none. */
@@ -222,7 +220,6 @@ class Machine {
     private readonly schedule: GasSchedule,
     private readonly data: Value,
     private readonly env: HostEnv | undefined,
-    private readonly names: Names,
     private readonly limit: number,
     inputs: number,
   ) {
@@ -346,11 +343,11 @@ class Machine {
         return then.next();
       case "lookup":
         return this.lookup(then.ref, then.name, then.default);
-      case "lookupComputed":
-        return this.lookup(then.ref, this.number(then.ref), then.default);
+      case "walk":
+        return this.walked(this.data, then.path, then.default);
       case "parsePath": {
-        const r = parseVar(then.text);
-        return r.ok ? this.read(r.value, then.default) : fail(domain("var", { kind: "ComputedPath", refusal: r.error }));
+        const r = parseComputed(then.text);
+        return r.ok ? charge(this.readCost(pathCount(r.value)), { t: "walk", path: r.value, default: then.default }) : fail(domain("var", { kind: "ComputedPath", refusal: r.error }));
       }
       case "segmentPath": {
         const p: string[] = [];
@@ -359,7 +356,7 @@ class Machine {
           if (!seg.ok) return fail(seg.error);
           p.push(seg.value);
         }
-        return this.lookup({ bound: false, path: p }, undefined, then.default);
+        return this.walked(this.data, p, then.default);
       }
       case "all":
         return this.all(then.args, 0, [], then.then);
@@ -512,15 +509,9 @@ class Machine {
     return plus(this.schedule.varAccess, times(this.schedule.perPathSegment, segments));
   }
 
-  /** Charges for the access and each segment, then reads (`Machine.scala:249-257`). */
-  private read(ref: VarRef, d: Value | undefined): Step {
-    const segments = ref.bound ? plus(segmentCount(ref.name), pathCount(ref.path)) : pathCount(ref.path);
-    return charge(this.readCost(segments), { t: "lookupComputed", ref, default: d });
-  }
-
   /**
-   * Reads a path whose access and segments are paid for (`Machine.scala` `lookup`), paying for each map it searches as it
-   * goes: a plain path from the data, inside a callback too, and a `$name` by `name`, its number.
+   * Reads a written path whose access and segments are paid for (`Machine.scala` `lookup`), paying for each map it
+   * searches as it goes: a plain path from the data, inside a callback too, and a `$name` by `name`, its number.
    */
   private lookup(ref: VarRef, name: number | undefined, d: Value | undefined): Step {
     if (!ref.bound) return this.walked(this.data, ref.path, d);
@@ -648,17 +639,6 @@ class Machine {
 
   // ---- bindings
 
-  /**
-   * The number of a computed path's `$name`, its read paid for. A callback's name has its own; any other is looked up
-   * only while a `let` binds a name, as otherwise the host's bindings are all there are for it.
-   */
-  private number(ref: VarRef): number | undefined {
-    if (!ref.bound) return undefined;
-    const callback = callbackName(ref.name);
-    if (callback !== undefined) return callback;
-    return (this.#bound?.letNames ?? 0) > 0 ? letNameNumber(this.names, ref.name) : undefined;
-  }
-
   /** The binding of `$name`, numbered `id` if the program binds it: the innermost of a `let` or a callback, else the host's. */
   private binding(id: number | undefined, name: string): Value | undefined {
     const b = this.#bound;
@@ -674,7 +654,6 @@ class Machine {
     b.names.push(name);
     b.values.push(value);
     b.innermost[name] = b.values.length - 1;
-    if (name > ACCUMULATOR) b.letNames++;
   }
 
   /** The `n` innermost bindings out of scope: each name's binding before them is innermost again. */
@@ -687,7 +666,6 @@ class Machine {
       b.values.pop();
       if (name === undefined) return;
       b.innermost[name] = shadows;
-      if (name > ACCUMULATOR) b.letNames--;
     }
   }
 
@@ -845,6 +823,6 @@ export function absent(keys: readonly TextValue[], isAbsent: (key: TextValue) =>
 }
 
 /** Evaluates a compiled program (`Machine.run`): the gas used, and the value or error. */
-export function run(schedule: GasSchedule, program: Checked, data: Value, env: HostEnv | undefined, gasLimit: number, inputs: number): Ran {
-  return new Machine(schedule, data, env, program.names, gasLimit, inputs).run(program.root);
+export function run(schedule: GasSchedule, program: Node, data: Value, env: HostEnv | undefined, gasLimit: number, inputs: number): Ran {
+  return new Machine(schedule, data, env, gasLimit, inputs).run(program);
 }
