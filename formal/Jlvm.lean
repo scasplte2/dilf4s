@@ -8,3 +8,7 @@ import Jlvm.Ops
 import Jlvm.Eval
 import Jlvm.Statement
 import Jlvm.Theorems
+import Jlvm.CborTheorems
+import Jlvm.InputTheorems
+import Jlvm.IdentityTheorems
+import Jlvm.ProgramTheorems
