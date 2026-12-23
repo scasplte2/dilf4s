@@ -628,6 +628,270 @@ theorem decode_encode (v : Value) (h : WF v) (hd : v.depth ≤ maxDepth) (hl : (
   rw [payAll_free, pure_bind] at this
   exact this
 
+/-! ### What the decoder accepts -/
+
+theorem bindD_ok {α β : Type} {x : Decoder Id α} {f : α → Decoder Id β} {b : β} :
+    (x >>= f) = pure b ↔ ∃ a, x = pure a ∧ f a = pure b := by
+  have h : ∀ y : Except Error α, @bind (Decoder Id) _ α β y f = pure b ↔
+      ∃ a, y = (pure a : Decoder Id α) ∧ f a = pure b := by
+    intro y
+    cases y with
+    | ok a => exact ⟨fun h => ⟨a, rfl, h⟩, fun ⟨_, h1, h2⟩ => by cases h1; exact h2⟩
+    | error e => exact ⟨nofun, fun ⟨_, h1, _⟩ => nomatch h1⟩
+  exact h x
+
+theorem liftD_ok {α : Type} {x : Except Error α} {a : α} : (liftM x : Decoder Id α) = pure a ↔ x = .ok a := Iff.rfl
+
+theorem pureD {α : Type} {a b : α} (h : (pure a : Decoder Id α) = pure b) : a = b := by cases h; rfl
+
+theorem lexLt_trans : ∀ {a b c : List UInt8}, lexLt a b = true → lexLt b c = true → lexLt a c = true
+  | [], [], _, h, _ => by cases h
+  | [], _ :: _, [], _, h => by cases h
+  | [], _ :: _, _ :: _, _, _ => rfl
+  | _ :: _, [], _, h, _ => by cases h
+  | _ :: _, _ :: _, [], _, h => by cases h
+  | x :: xs, y :: ys, z :: zs, h1, h2 => by
+    simp only [lexLt] at *
+    split at h1
+    · split at h2
+      · rw [ite_eq_left (UInt8.lt_trans (by assumption) (by assumption))]
+      · split at h2
+        · subst y; rw [ite_eq_left (by assumption)]
+        · cases h2
+    · split at h1
+      · subst x
+        split at h2
+        · rw [ite_eq_left (by assumption)]
+        · split at h2
+          · rw [ite_eq_right (by assumption), ite_eq_left (by assumption)]; exact lexLt_trans h1 h2
+          · cases h2
+      · cases h1
+
+theorem encodeNum_int (i : Int) : encodeNum (i : Rat) = encodeInt i := by simp [encodeNum]
+
+theorem wf_int {i : Int} (h : bitLength i ≤ maxIntegerBits) : WF (.num (i : Rat)) := by
+  refine .num _ (by simpa using h) ?_
+  have : natBits (i : Rat).den = 1 := by simp; rfl
+  rw [this]; decide
+
+theorem readTagged_ok {tag : Nat} {bs r : List UInt8} {v : Value} (h : readTagged free tag bs = pure (v, r)) :
+    head 6 tag ++ bs = encode v ++ r ∧ WF v ∧ v.depth = 0 := by
+  unfold readTagged at h
+  split at h
+  · rename_i ht
+    replace h := bindD_ok.1 h
+    obtain ⟨⟨n, _, after⟩, h1, h⟩ := h
+    obtain ⟨rfl, lo, hi⟩ := readBignum_ok (liftD_ok.1 h1)
+    cases pureD h
+    obtain rfl | rfl := ht
+    · refine ⟨?_, by simpa using wf_int (i := (n : Int)) hi, rfl⟩
+      have := encodeNum_int (n : Int)
+      simp only [encode, ite_true]
+      rw [this, show ((n : Int)) = Int.ofNat n from rfl, encodeInt, ite_eq_right (by omega), bignum]
+      simp only [List.append_assoc]
+    · refine ⟨?_, by simpa [← rat_neg_one_sub] using wf_int (i := Int.negSucc n) hi, rfl⟩
+      have := encodeNum_int (Int.negSucc n)
+      rw [← rat_neg_one_sub] at this
+      simp only [encode]
+      rw [ite_eq_right (by omega), this, encodeInt, ite_eq_right (by omega), bignum]
+      simp only [List.append_assoc]
+  split at h
+  · subst tag
+    replace h := bindD_ok.1 h
+    obtain ⟨⟨major, n, afterPair⟩, h1, h⟩ := h
+    obtain ⟨rfl, _⟩ := readHead_ok (liftD_ok.1 h1)
+    dsimp only at h
+    split at h
+    · cases h
+    rename_i hpair
+    obtain ⟨rfl, rfl⟩ := Decidable.not_not.1 hpair
+    replace h := bindD_ok.1 h
+    obtain ⟨⟨nu, nl, afterNum⟩, h2, h⟩ := h
+    obtain ⟨rfl, hn⟩ := readPart_ok (liftD_ok.1 h2)
+    replace h := bindD_ok.1 h
+    obtain ⟨⟨den, dl, afterDen⟩, h3, h⟩ := h
+    obtain ⟨rfl, hd⟩ := readPart_ok (liftD_ok.1 h3)
+    dsimp only at h
+    split at h
+    · cases h
+    replace h := bindD_ok.1 h
+    obtain ⟨_, _, h⟩ := h
+    split at h
+    · cases pureD h
+      obtain ⟨d, rfl⟩ := Int.eq_ofNat_of_zero_le (by omega : 0 ≤ den)
+      refine ⟨?_, .num _ hn hd, rfl⟩
+      have : ¬ d = 1 := by omega
+      simp only [encode, encodeNum, Int.toNat_natCast, this, ite_false, List.append_assoc]
+    · cases h
+  · cases h
+
+mutual
+/-- Whatever the decoder reads as an item is that item's encoding, and the item is a canonical value within the
+depth. -/
+theorem item_ok (d : Nat) (bs : List UInt8) (v : Value) (r : List UInt8) (hd : d ≤ maxDepth)
+    (h : item free d bs = pure (v, r)) : bs = encode v ++ r ∧ WF v ∧ v.depth + d ≤ maxDepth := by
+  have small {n : Nat} (h : n < 2 ^ 64) : natBits n ≤ maxIntegerBits := by
+    have := natBits_le h; unfold maxIntegerBits; omega
+  rw [item] at h
+  replace h := bindD_ok.1 h
+  obtain ⟨⟨major, arg, rest⟩, h1, h⟩ := h
+  obtain ⟨rfl, hm, ha, h7⟩ := readHead_ok (liftD_ok.1 h1)
+  dsimp only at h
+  split at h
+  · subst major; cases pureD h
+    refine ⟨?_, wf_int (i := (arg : Int)) (small ha), by simpa [Value.depth] using hd⟩
+    rw [encode, encodeNum_int, show ((arg : Int)) = Int.ofNat arg from rfl, encodeInt, ite_eq_left ha]
+  split at h
+  · subst major; cases pureD h
+    rw [rat_neg_one_sub]
+    refine ⟨?_, wf_int (i := Int.negSucc arg) (small ha), by simpa [Value.depth] using hd⟩
+    rw [encode, encodeNum_int, encodeInt, ite_eq_left ha]
+  split at h
+  · subst major
+    replace h := bindD_ok.1 h
+    obtain ⟨⟨b, after⟩, h2, h⟩ := h
+    obtain ⟨rfl, rfl⟩ := span_ok (liftD_ok.1 h2)
+    cases pureD h
+    exact ⟨by rw [encode, List.append_assoc], .bytes b, by simpa [Value.depth] using hd⟩
+  split at h
+  · subst major
+    replace h := bindD_ok.1 h
+    obtain ⟨⟨s, after⟩, h2, h⟩ := h
+    cases pureD h
+    exact ⟨by rw [encode, readText_ok (liftD_ok.1 h2)], .text s, by simpa [Value.depth] using hd⟩
+  split at h
+  · subst major
+    split at h
+    · cases h
+    split at h
+    · cases h
+    obtain ⟨xs, rfl, rfl, rfl, hw, hdep⟩ := items_ok (d + 1) arg rest [] v r (by omega) h
+    exact ⟨by rw [List.reverse_nil, List.nil_append, encode, List.append_assoc], .arr _ hw,
+      by simp only [List.reverse_nil, List.nil_append, Value.depth]; omega⟩
+  split at h
+  · subst major
+    split at h
+    · cases h
+    split at h
+    · cases h
+    obtain ⟨es, rfl, rfl, rfl, hw, hnull, ho, _, hdep⟩ := entries_ok (d + 1) arg rest none [] v r (by omega) h
+    exact ⟨by rw [List.reverse_nil, List.nil_append, encode, List.append_assoc], .map _ hw hnull ho,
+      by simp only [List.reverse_nil, List.nil_append, Value.depth]; omega⟩
+  split at h
+  · subst major
+    obtain ⟨h2, h3, h4⟩ := readTagged_ok h
+    exact ⟨h2, h3, by omega⟩
+  obtain rfl : major = 7 := by omega
+  split at h
+  · subst arg; cases pureD h; exact ⟨rfl, .bool _, by simpa [Value.depth] using hd⟩
+  split at h
+  · subst arg; cases pureD h; exact ⟨rfl, .bool _, by simpa [Value.depth] using hd⟩
+  split at h
+  · subst arg; cases pureD h; exact ⟨rfl, .null, by simpa [Value.depth] using hd⟩
+  · cases h
+termination_by (maxDepth + 1 - d, 0, 0)
+theorem items_ok (d n : Nat) (bs : List UInt8) (acc : List Value) (v : Value) (r : List UInt8) (hd : d ≤ maxDepth)
+    (h : items free d n bs acc = pure (v, r)) :
+    ∃ xs, v = .arr (acc.reverse ++ xs) ∧ n = xs.length ∧ bs = encodeList xs ++ r ∧ (∀ x ∈ xs, WF x) ∧
+      Value.depth.depthList xs + d ≤ maxDepth := by
+  cases n with
+  | zero =>
+    rw [items] at h; cases pureD h
+    exact ⟨[], by simp, rfl, rfl, by simp, by simpa [Value.depth.depthList] using hd⟩
+  | succ n =>
+    rw [items] at h
+    replace h := bindD_ok.1 h
+    obtain ⟨⟨x, after⟩, h1, h⟩ := h
+    obtain ⟨rfl, hx, hxd⟩ := item_ok d bs x after hd h1
+    obtain ⟨xs, rfl, rfl, rfl, hw, hdep⟩ := items_ok d n after (x :: acc) v r hd h
+    refine ⟨x :: xs, by simp, rfl, by rw [encodeList, List.append_assoc], ?_, ?_⟩
+    · intro y hy
+      cases hy with
+      | head => exact hx
+      | tail _ hy => exact hw y hy
+    · rw [Value.depth.depthList]; omega
+termination_by (maxDepth + 1 - d, 1, n)
+theorem entries_ok (d n : Nat) (bs : List UInt8) (last : Option String) (acc : List (String × Value)) (v : Value)
+    (r : List UInt8) (hd : d ≤ maxDepth) (h : entries free d n bs last acc = pure (v, r)) :
+    ∃ es, v = .map (acc.reverse ++ es) ∧ n = es.length ∧ bs = encodeEntries es ++ r ∧ (∀ e ∈ es, WF e.2) ∧
+      (∀ e ∈ es, e.2 ≠ .null) ∧ List.Pairwise (fun a b => lexLt (keyBytes a.1) (keyBytes b.1) = true) es ∧
+      (∀ l ∈ last, ∀ e ∈ es, lexLt (keyBytes l) (keyBytes e.1) = true) ∧
+      Value.depth.depthEntries es + d ≤ maxDepth := by
+  cases n with
+  | zero =>
+    rw [entries] at h; cases pureD h
+    exact ⟨[], by simp, rfl, rfl, by simp, by simp, .nil, by simp, by simpa [Value.depth.depthEntries] using hd⟩
+  | succ n =>
+    rw [entries] at h
+    replace h := bindD_ok.1 h
+    obtain ⟨⟨k, afterKey⟩, h1, h⟩ := h
+    obtain ⟨rfl, _, _⟩ := item_ok d bs k afterKey hd h1
+    dsimp only at h
+    split at h
+    · rename_i key _ _
+      split at h
+      · cases h
+      rename_i hlast
+      replace h := bindD_ok.1 h
+      obtain ⟨⟨x, after⟩, h2, h⟩ := h
+      obtain ⟨rfl, hx, hxd⟩ := item_ok d afterKey x after hd h2
+      dsimp only at h
+      split at h
+      · cases h
+      rename_i hnn
+      obtain ⟨es, rfl, rfl, rfl, hw, hnull, ho, hl, hdep⟩ :=
+        entries_ok d n after (some key) ((key, x) :: acc) v r hd h
+      have hk := hl key rfl
+      have hlk : ∀ l ∈ last, lexLt (keyBytes l) (keyBytes key) = true := by
+        intro l hl'; cases hl'; simpa using hlast
+      refine ⟨(key, x) :: es, by simp, rfl, by simp only [encodeEntries, encode, List.append_assoc], ?_, ?_, ?_, ?_, ?_⟩
+      · intro e he
+        cases he with
+        | head => exact hx
+        | tail _ he => exact hw e he
+      · intro e he
+        cases he with
+        | head => exact hnn
+        | tail _ he => exact hnull e he
+      · exact List.pairwise_cons.2 ⟨hk, ho⟩
+      · intro l hl' e he
+        cases he with
+        | head => exact hlk l hl'
+        | tail _ he => exact lexLt_trans (hlk l hl') (hk e he)
+      · rw [Value.depth.depthEntries]; omega
+    · cases h
+termination_by (maxDepth + 1 - d, 1, n)
+end
+
+/-! ### Canonicity -/
+
+/-- **Canonicity.** Whatever bytes the decoder accepts are the encoding of the value it reads, which the data model
+allows and which is at most 256 deep. No bound on the bytes is needed. -/
+theorem encode_decode {bs : List UInt8} {v : Value} (h : decode bs = .ok v) :
+    encode v = bs ∧ WF v ∧ v.depth ≤ maxDepth := by
+  replace h := bindD_ok.1 (show decodePaying free bs = pure v from h)
+  obtain ⟨⟨x, rest⟩, h1, h⟩ := h
+  obtain ⟨rfl, hw, hd⟩ := item_ok 0 bs x rest (by decide) h1
+  dsimp only at h
+  split at h
+  · cases pureD h
+    exact ⟨by simp_all, hw, hd⟩
+  · cases h
+
+/-- Two canonical values with one encoding are one value. -/
+theorem encode_injective {v w : Value} (hv : WF v) (hw : WF w) (dv : v.depth ≤ maxDepth) (dw : w.depth ≤ maxDepth)
+    (hl : (encode v).length ≤ maxEncodedBytes) (h : encode v = encode w) : v = w := by
+  have h1 := decode_encode v hv dv hl
+  rw [h, decode_encode w hw dw (h ▸ hl)] at h1
+  cases h1; rfl
+
+/-- No two byte strings decode to one value. -/
+theorem decode_injective {a b : List UInt8} {v : Value} (ha : decode a = .ok v) (hb : decode b = .ok v) : a = b :=
+  (encode_decode ha).1.symm.trans (encode_decode hb).1
+
 end Jlvm.Cbor
 
 #print axioms Jlvm.Cbor.decode_encode
+#print axioms Jlvm.Cbor.encode_decode
+#print axioms Jlvm.Cbor.encode_injective
+#print axioms Jlvm.Cbor.decode_injective
