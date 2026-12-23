@@ -623,8 +623,9 @@ array argument; only the syntax spreads (§1).
 | `unset [o, k]` | `o` without `k`. |
 | `typeof` | §2. |
 
-`get` reads an array as a path does: an index that is negative or not below the length names nothing, however large it
-is, and a default replaces a null element as it replaces an absent one. Its first argument is checked first: neither an
+`get` reads an array as a path does: an index that is negative or not below the length names nothing, and a default
+replaces a null element as it replaces an absent one. Only the index is freer: a path's has at most 9 digits, and a
+computed path's must fit in 64 bits (§4.1), while `get` takes any integer. Its first argument is checked first: neither an
 object nor an array is `Type`, `Expected` `["map", "array"]`. Then the second is, against the first: `["text"]` for an
 object, `["int"]` for an array, so a rational or a text of digits is no index.
 
@@ -1001,7 +1002,8 @@ an array).
 
 `get` of an array searches nothing. With an integer index, inside the array or not, it pays `perPathSegment` once
 besides its base, as a path pays for the step into an array; with any other index it pays the base alone and fails with
-`Type`.
+`Type`. Like a map's search, the charge goes by the first two arguments alone, so a call with too many arguments pays it
+before its `Arity` error.
 
 A path, written or computed, and a `missing` or `missing_some` key, pay `get`'s search,
 `levels × (perLevel(get) + perBlock(get) × ⌊length/128⌋)`, for each map they are looked up in, `length` being the
