@@ -42,6 +42,7 @@ The main theorems of Jlvm/Crypto, with the axioms each rests on. CI compares wha
 #print axioms Jlvm.Crypto.Trie.bits_prefix
 #print axioms Jlvm.Crypto.Trie.prefixHolds_sound
 #print axioms Jlvm.Crypto.Trie.rangeHolds_sound
+#print axioms Jlvm.Crypto.committable_iff
 #print axioms Jlvm.Crypto.commit_injective
 #print axioms Jlvm.Crypto.Merkle.inclusionHolds_values
 #print axioms Jlvm.Crypto.Merkle.consistencyHolds_values

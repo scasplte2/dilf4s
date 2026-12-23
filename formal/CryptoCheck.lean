@@ -22,6 +22,8 @@ inductive Failure where
   | json (cause : Json.Error)
   | digest (cause : InvalidLength)
   | tag (cause : InvalidDomainTag)
+  /-- A fixture's Merkle proof that its decoder refuses. -/
+  | merkle (cause : MerkleError)
   /-- A fixture's proof that its own mode and root refuse, or its key that its mode does. -/
   | trie (cause : TrieError)
   | trieKey (cause : TrieKeyReason)
@@ -129,6 +131,7 @@ def Failure.render : Failure → String
   | .json cause => s!"not JSON: {cause.name}"
   | .digest cause => s!"{cause.actual} bytes for a digest"
   | .tag cause => s!"no domain tag: {repr cause}"
+  | .merkle cause => s!"a refused Merkle proof: {repr cause}"
   | .trie cause => s!"a refused trie proof: {repr cause}"
   | .trieKey cause => s!"a refused trie key: {repr cause}"
   | .unequal got want => s!"got {Wire.hex (Cbor.encode got)}, want {Wire.hex (Cbor.encode want)}"
@@ -475,12 +478,12 @@ def checkMerkle (dir : String) : Run Bool := do
   let digests (ds : List Digest) : Value := .arr (ds.map Wire.digest)
   let built ← report "merkle_v3.json paths, as built" 162 <|
     (each fun (p, _, inclusion, _) t => ((rows t inclusion).getD []).zipIdx.map fun (proof, i) => compare inclusion do
-      let path := (Merkle.decodeInclusion (.of (← cbor (← hexOf proof)))).toOption.map (·.path)
-      pure (digests (Merkle.inclusionPath p (hashes p (← nat t "size")) i), digests (← path))) ++
+      let proof ← (Merkle.decodeInclusion (.of (← cbor (← hexOf proof)))).mapError .merkle
+      pure (digests (Merkle.inclusionPath p (hashes p (← nat t "size")) i), digests proof.path)) ++
     (each fun (p, _, _, consistency) t => ((rows t consistency).getD []).zipIdx.map fun (proof, m) =>
       compare consistency do
-        let path := (Merkle.decodeConsistency (.of (← cbor (← hexOf proof)))).toOption.map (·.path)
-        pure (digests (Merkle.consistencyPath p m (hashes p (← nat t "size"))), digests (← path)))
+        let proof ← (Merkle.decodeConsistency (.of (← cbor (← hexOf proof)))).mapError .merkle
+        pure (digests (Merkle.consistencyPath p m (hashes p (← nat t "size"))), digests proof.path))
   let e ← report "merkle_v3.json valueCommitments" 24 <| ((rows file "valueCommitments").getD []).flatMap fun r =>
     [compare "commitment" do
       pure (.bytes (commit (← cbor (← bytes r "cbor"))), .bytes (← bytes r "commitment")),

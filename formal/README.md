@@ -213,11 +213,12 @@ so a theorem ending in that would say nothing; here a search of the two named li
   one key starts with another, or sorts before it bytewise, exactly when their paths do. The theorems over values below
   speak of keys as bytes.
 - **A commitment is of one value** (`commit_injective`, `Commitment.lean`, from theorem 6). Two values with one
-  commitment are the same value. The first must be one a tree can hold (`Encodable`: allowed by the data model, at most
-  256 deep, its encoding within the ceiling), the second allowed by the data model and at most 256 deep (`Canonical`).
-  With it the theorems above speak of values, for trees and tries built from values: `inclusionHolds_values`,
-  `consistencyHolds_values`, `keyHolds_values`, `prefixHolds_values` and `rangeHolds_values`. A claimed value must be
-  `Canonical`; that every value an evaluation makes is so is not proved.
+  commitment are the same value. The first must be one a tree can hold (`Committable`: allowed by the data model, at
+  most 256 deep, its commitment within the ceiling, the tag byte counted), the second allowed by the data model and at
+  most 256 deep (`Canonical`). Of the canonical values, `Committable` ones are exactly those that `commitWithin` commits
+  at the ceiling (`committable_iff`). With it the theorems above speak of values, for trees and tries built from values:
+  `inclusionHolds_values`, `consistencyHolds_values`, `keyHolds_values`, `prefixHolds_values` and `rangeHolds_values`. A
+  claimed value must be `Canonical`; that every value an evaluation makes is so is not proved.
 - **A trie built from its entries meets the hypothesis** (`build_holds`; `build_values` over keys and values,
   `TrieBuild.lean`). For keys the mode takes, distinct and in bytewise order, and values a trie can hold, `Trie.build`
   gives a whole trie of the mode that holds exactly them. So the hypothesis `Holds` can be met for any such data. That
@@ -225,13 +226,14 @@ so a theorem ending in that would say nothing; here a search of the two named li
   fixture's.
 - **The whole operations are sound** (`OpsTheorems.lean`), the reading of their arguments included, over trees and tries
   of values. When the operation answers `true`, what its arguments claim is true, or there is a collision:
-  `merkleVerify_sound` (the leaf argument is the tree's value at the proof's index), `merkleConsistencyVerify_sound` (the
-  old tree's values are the first of the new one's), `trieVerify_sound` (the key has the value, or none when the value is
-  null), `triePrefixVerify_sound` and `trieRangeVerify_sound` (the entries argument is exactly the array of the trie's
-  entries that the query asks for). `merkleVerify_rfc6962_sound` and `merkleConsistencyVerify_rfc6962_sound` are the forms
-  that name RFC 6962's profile, over trees of byte strings. The hypotheses are on the trusted arguments: a head argument
-  is the root and the size of one tree, a root argument is that of a trie of these keys and values in the mode given
-  (`HoldsValues`). The claimed value or entries must be `Canonical`.
+  `merkleVerify_sound` (the leaf argument is the tree's value at the proof's index), `merkleConsistencyVerify_sound`
+  (the old tree's values are the first of the new one's), `trieVerify_sound` (the key has the value, or none when the
+  value is null), `triePrefixVerify_sound` and `trieRangeVerify_sound` (the entries argument is exactly the array of the
+  trie's entries that the query asks for). `merkleVerify_rfc6962_sound` and `merkleConsistencyVerify_rfc6962_sound` are
+  the forms that name RFC 6962's profile, over trees of byte strings. The hypotheses are on the trusted arguments: a
+  head argument reads as the root and the size of one tree (its two entries in either order, `head_reads`), a root
+  argument is that of a trie of these keys and values in the mode given (`HoldsValues`). The claimed value or entries
+  must be `Canonical`.
 
 ## How it is checked against the vectors
 

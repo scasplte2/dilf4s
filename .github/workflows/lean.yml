@@ -97,6 +97,7 @@ jobs:
           'Jlvm.Crypto.Trie.verify_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Crypto.commit_bytes_ne' depends on axioms: [propext, Quot.sound]
           'Jlvm.Crypto.commit_injective' depends on axioms: [propext, Classical.choice, Quot.sound]
+          'Jlvm.Crypto.committable_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Crypto.length_beBytes' depends on axioms: [propext]
           'Jlvm.Crypto.merkleConsistencyVerify_rfc6962_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Crypto.merkleConsistencyVerify_sound' depends on axioms: [propext, Classical.choice, Quot.sound]

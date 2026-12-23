@@ -12,27 +12,22 @@ open Args
 
 /-! ### Arguments -/
 
-/-- A trusted head: the root and the size of one tree. -/
-def headOf (root : Digest) (size : Nat) : Value := .map [("root", .bytes root.val), ("size", .int size)]
-
 theorem digest_bytes {role : Role} {d e : Digest} (h : digest role (.bytes d.val) = .ok e) : e = d := by
   have hd : digestOf d.val = .ok d := by simp [digestOf, d.property]
   simp only [digest, bytes, bind, Except.bind, hd] at h
   cases h; rfl
 
-theorem head_headOf {which : TreeHead} {root r : Digest} {size n : Nat} (h : head which (headOf root size) = .ok (r, n)) :
-    r = root ∧ n = size := by
-  unfold head headOf at h
-  obtain ⟨_, h3, h⟩ := bind_ok h
-  cases h3
-  obtain ⟨d, hd, h⟩ := bind_ok h
-  dsimp only [Value.int] at h
-  by_cases hc : ((size : Int) : Rat).den = 1 ∧ 0 ≤ ((size : Int) : Rat).num ∧ ((size : Int) : Rat).num ≤ Merkle.maxTreeIndex
-  · rw [ite_eq_left hc] at h
-    cases h
-    exact ⟨digest_bytes hd, by simp⟩
-  · rw [ite_eq_right hc] at h
-    cases h
+/-- What a trusted head reads as: its two entries, in either order. -/
+theorem head_reads (which : TreeHead) {es : List (String × Value)} {root : Digest} {size : Nat} (hl : es.length = 2)
+    (hr : Value.lookup es "root" = some (.bytes root.val)) (hs : Value.lookup es "size" = some (.int size))
+    (hn : size ≤ Merkle.maxTreeIndex) : head which (.map es) = .ok (root, size) := by
+  have hd : digestOf root.val = .ok root := by simp [digestOf, root.property]
+  have hc : ((size : Int) : Rat).den = 1 ∧ 0 ≤ ((size : Int) : Rat).num ∧
+      ((size : Int) : Rat).num ≤ Merkle.maxTreeIndex := by simp; omega
+  unfold head
+  simp only [hl, hr, hs, digest, bytes, hd, bind, Except.bind, pure, Except.pure, Value.int]
+  rw [ite_eq_left hc]
+  simp
 
 theorem boolean_true {r : Checked Bool} (h : boolean r = .ok (.bool true)) : r = .ok true := by
   cases r with
@@ -130,26 +125,26 @@ theorem profile_ok {v : Weighed} {p : Merkle.Profile} (h : profile (some v) = .o
 
 /-- **`merkle_verify` is sound**, over a tree of values. When it answers `true` for the tree's head, the claimed value is
 the tree's at the index the proof names, or there is a collision. -/
-theorem merkleVerify_sound (vs : List Value) (hv : ∀ v ∈ vs, Encodable v) (h leaf proof : Weighed)
-    (hh : h.value = headOf (Merkle.rootOf .tagged (Merkle.leavesOf vs)) vs.length) (hl : Canonical leaf.value)
+theorem merkleVerify_sound (vs : List Value) (hv : ∀ v ∈ vs, Committable v) (h leaf proof : Weighed)
+    (hh : head .head h.value = .ok (Merkle.rootOf .tagged (Merkle.leavesOf vs), vs.length)) (hl : Canonical leaf.value)
     (ht : HashOp.merkleVerify.run [h, leaf, proof] = .ok (.bool true)) :
     ∃ p, Merkle.decodeInclusion proof = .ok p ∧ (vs[p.index]? = some leaf.value ∨
       Collides Algorithm.sha256.hash (Merkle.dataInputs .tagged (Merkle.leavesOf vs))
         (p.inputs .tagged (commit leaf.value))) := by
   obtain ⟨⟨r, n⟩, h1, ht⟩ := bind_ok (boolean_true ht)
   rw [hh] at h1
-  obtain ⟨rfl, rfl⟩ := head_headOf h1
+  cases h1
   exact Merkle.inclusionHolds_values vs hv leaf hl proof (mapError_ok ht)
 
 /-- The same of the form that names a profile, which can only be RFC 6962's: over a tree of byte strings. -/
 theorem merkleVerify_rfc6962_sound (data : List (List UInt8)) (h leaf proof p : Weighed)
-    (hh : h.value = headOf (Merkle.rootOf .rfc6962 data) data.length)
+    (hh : head .head h.value = .ok (Merkle.rootOf .rfc6962 data, data.length))
     (ht : HashOp.merkleVerify.run [h, leaf, proof, p] = .ok (.bool true)) :
     ∃ b pr, p.value = .text "rfc6962" ∧ leaf.value = .bytes b ∧ Merkle.decodeInclusion proof = .ok pr ∧ (data[pr.index]? = some b ∨
       Collides Algorithm.sha256.hash (Merkle.dataInputs .rfc6962 data) (pr.inputs .rfc6962 b)) := by
   obtain ⟨⟨r, n⟩, h1, ht⟩ := bind_ok (boolean_true ht)
   rw [hh] at h1
-  obtain ⟨rfl, rfl⟩ := head_headOf h1
+  cases h1
   obtain ⟨prof, hp, ht⟩ := bind_ok ht
   obtain ⟨hname, rfl⟩ := profile_ok hp
   obtain ⟨c, hc, ht⟩ := bind_ok ht
@@ -163,10 +158,10 @@ theorem merkleVerify_rfc6962_sound (data : List (List UInt8)) (h leaf proof p : 
 
 /-- **`merkle_consistency_verify` is sound**, over trees of values. When it answers `true` for two trees' heads, the first
 tree's values are the first of the second's, or there is a collision. -/
-theorem merkleConsistencyVerify_sound (old new : List Value) (hold : ∀ v ∈ old, Encodable v)
-    (hnew : ∀ v ∈ new, Encodable v) (o n proof : Weighed)
-    (ho : o.value = headOf (Merkle.rootOf .tagged (Merkle.leavesOf old)) old.length)
-    (hn : n.value = headOf (Merkle.rootOf .tagged (Merkle.leavesOf new)) new.length)
+theorem merkleConsistencyVerify_sound (old new : List Value) (hold : ∀ v ∈ old, Committable v)
+    (hnew : ∀ v ∈ new, Committable v) (o n proof : Weighed)
+    (ho : head .oldHead o.value = .ok (Merkle.rootOf .tagged (Merkle.leavesOf old), old.length))
+    (hn : head .newHead n.value = .ok (Merkle.rootOf .tagged (Merkle.leavesOf new), new.length))
     (ht : HashOp.merkleConsistencyVerify.run [o, n, proof] = .ok (.bool true)) :
     ∃ p, Merkle.decodeConsistency proof = .ok p ∧ (old = new.take old.length ∨
       Collides Algorithm.sha256.hash (Merkle.dataInputs .tagged (Merkle.leavesOf new))
@@ -175,16 +170,16 @@ theorem merkleConsistencyVerify_sound (old new : List Value) (hold : ∀ v ∈ o
         (Merkle.dataInputs .tagged (Merkle.leavesOf (new.take old.length)))) := by
   obtain ⟨⟨r, k⟩, h1, ht⟩ := bind_ok (boolean_true ht)
   rw [ho] at h1
-  obtain ⟨rfl, rfl⟩ := head_headOf h1
+  cases h1
   obtain ⟨⟨r, k⟩, h2, ht⟩ := bind_ok ht
   rw [hn] at h2
-  obtain ⟨rfl, rfl⟩ := head_headOf h2
+  cases h2
   exact Merkle.consistencyHolds_values old new hold hnew proof (mapError_ok ht)
 
 /-- The same of the form that names RFC 6962's profile: over trees of byte strings. -/
 theorem merkleConsistencyVerify_rfc6962_sound (old new : List (List UInt8)) (o n proof p : Weighed)
-    (ho : o.value = headOf (Merkle.rootOf .rfc6962 old) old.length)
-    (hn : n.value = headOf (Merkle.rootOf .rfc6962 new) new.length)
+    (ho : head .oldHead o.value = .ok (Merkle.rootOf .rfc6962 old, old.length))
+    (hn : head .newHead n.value = .ok (Merkle.rootOf .rfc6962 new, new.length))
     (ht : HashOp.merkleConsistencyVerify.run [o, n, proof, p] = .ok (.bool true)) :
     ∃ pr, p.value = .text "rfc6962" ∧ Merkle.decodeConsistency proof = .ok pr ∧ (old = new.take old.length ∨
       Collides Algorithm.sha256.hash (Merkle.dataInputs .rfc6962 new) (pr.inputs .rfc6962 (Merkle.rootOf .rfc6962 old)) ∨
@@ -192,10 +187,10 @@ theorem merkleConsistencyVerify_rfc6962_sound (old new : List (List UInt8)) (o n
         (Merkle.dataInputs .rfc6962 (new.take old.length))) := by
   obtain ⟨⟨r, k⟩, h1, ht⟩ := bind_ok (boolean_true ht)
   rw [ho] at h1
-  obtain ⟨rfl, rfl⟩ := head_headOf h1
+  cases h1
   obtain ⟨⟨r, k⟩, h2, ht⟩ := bind_ok ht
   rw [hn] at h2
-  obtain ⟨rfl, rfl⟩ := head_headOf h2
+  cases h2
   obtain ⟨prof, hp, ht⟩ := bind_ok ht
   obtain ⟨hname, rfl⟩ := profile_ok hp
   obtain ⟨pr, hd, h⟩ := Merkle.consistencyHolds_sound .rfc6962 old new proof (mapError_ok ht)

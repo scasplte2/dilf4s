@@ -363,7 +363,7 @@ def Takes (mode : KeyMode) (key : List UInt8) : Prop := keyPath mode key = .ok (
 
 /-- `build_holds` over keys and values: any values a trie can hold, at distinct keys of the mode, in bytewise order. -/
 theorem build_values {mode : KeyMode} (hm : maxBits mode < 2 ^ 64) (data : List (List UInt8 × Value))
-    (hk : ∀ e ∈ data, Takes mode e.1) (hv : ∀ e ∈ data, Encodable e.2)
+    (hk : ∀ e ∈ data, Takes mode e.1) (hv : ∀ e ∈ data, Committable e.2)
     (ho : data.Pairwise fun a b => Value.lexLt a.1 b.1 = true) :
     HoldsValues mode (build (data.map fun (k, v) => (bits k, valueHash (commit v)))) data := by
   refine ⟨?_, hv⟩

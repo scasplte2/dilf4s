@@ -14,12 +14,48 @@ structure Canonical (v : Value) : Prop where
   wf : WF v
   depth : v.depth ≤ Cbor.maxDepth
 
-/-- A canonical value whose encoding is within the ceiling, past which nothing is encoded: one a tree can hold. -/
-structure Encodable (v : Value) : Prop extends Canonical v where
-  length : (Cbor.encode v).length ≤ Cbor.maxEncodedBytes
+/-- A canonical value whose commitment is within the ceiling, its tag byte counted, past which none is hashed (section 2):
+one a tree can hold. -/
+structure Committable (v : Value) : Prop extends Canonical v where
+  length : (commit v).length ≤ maxEncodedBytes
 
-/-- **A commitment is of one value.** The second need not be within the ceiling: it is, as its encoding is the first's. -/
-theorem commit_injective {v w : Value} (hv : Encodable v) (hw : Canonical w) (h : commit v = commit w) : v = w := by
+theorem commit_other {v : Value} (h : ¬∃ b, v = .bytes b) : commit v = 0x01 :: Cbor.encode v := by
+  cases v <;> first | rfl | exact absurd ⟨_, rfl⟩ h
+
+theorem weight_le_commit (v : Value) : v.weight ≤ (commit v).length := by
+  by_cases h : ∃ b, v = .bytes b
+  · obtain ⟨b, rfl⟩ := h
+    simp only [Value.weight, Value.rawWeight, commit, List.length_cons]
+    omega
+  · rw [commit_other h, List.length_cons]
+    have := Cbor.rawWeight_le_encodedLength v
+    rw [Cbor.encodedLength_eq] at this
+    unfold Value.weight
+    omega
+
+/-- **The values a tree can hold are exactly those `commitWithin` commits at the ceiling.** -/
+theorem committable_iff {v : Weighed} (h : Canonical v.value) :
+    Committable v.value ↔ commitWithin v maxEncodedBytes = .ok (commit v.value) := by
+  have hw := weight_le_commit v.value
+  have hl : min (maxEncodedBytes : Int).toNat maxEncodedBytes = maxEncodedBytes := by simp
+  rw [← v.exact] at hw
+  unfold commitWithin within
+  simp only [hl]
+  constructor
+  · intro c
+    have := c.length
+    rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+  · intro e
+    refine ⟨h, ?_⟩
+    by_cases a : v.weight > maxEncodedBytes
+    · rw [ite_eq_left a] at e; cases e
+    · rw [ite_eq_right a] at e
+      by_cases b : (commit v.value).length > maxEncodedBytes
+      · rw [ite_eq_left b] at e; cases e
+      · omega
+
+/-- **A commitment is of one value.** The second need not be within the ceiling: it is, as its commitment is the first's. -/
+theorem commit_injective {v w : Value} (hv : Committable v) (hw : Canonical w) (h : commit v = commit w) : v = w := by
   by_cases bv : ∃ b, v = .bytes b
   · obtain ⟨b, rfl⟩ := bv
     by_cases bw : ∃ c, w = .bytes c
@@ -29,12 +65,13 @@ theorem commit_injective {v w : Value} (hv : Encodable v) (hw : Canonical w) (h 
   · by_cases bw : ∃ c, w = .bytes c
     · obtain ⟨c, rfl⟩ := bw
       exact absurd h.symm (commit_bytes_ne c v fun b e => bv ⟨b, e⟩)
-    · have other (v : Value) (h : ¬∃ b, v = .bytes b) : commit v = 0x01 :: Cbor.encode v := by
-        cases v <;> first | rfl | exact absurd ⟨_, rfl⟩ h
-      rw [other v bv, other w bw, List.cons.injEq] at h
-      exact Cbor.encode_injective hv.wf hw.wf hv.depth hw.depth hv.length h.2
+    · have hl := hv.length
+      rw [commit_other bv, List.length_cons] at hl
+      rw [commit_other bv, commit_other bw, List.cons.injEq] at h
+      refine Cbor.encode_injective hv.wf hw.wf hv.depth hw.depth ?_ h.2
+      unfold maxEncodedBytes at hl; unfold Cbor.maxEncodedBytes; omega
 
-theorem map_commit_injective : (vs ws : List Value) → (∀ v ∈ vs, Encodable v) → (∀ w ∈ ws, Canonical w) →
+theorem map_commit_injective : (vs ws : List Value) → (∀ v ∈ vs, Committable v) → (∀ w ∈ ws, Canonical w) →
     vs.map commit = ws.map commit → vs = ws
   | [], [], _, _, _ => rfl
   | [], _ :: _, _, _, h => by simp at h
@@ -53,7 +90,7 @@ namespace Merkle
 abbrev leavesOf (vs : List Value) : List (List UInt8) := vs.map commit
 
 /-- `inclusionHolds_sound` over values: the claimed value is the tree's at the proof's index, or there is a collision. -/
-theorem inclusionHolds_values (vs : List Value) (hv : ∀ v ∈ vs, Encodable v) (leaf : Weighed)
+theorem inclusionHolds_values (vs : List Value) (hv : ∀ v ∈ vs, Committable v) (leaf : Weighed)
     (hl : Canonical leaf.value) (w : Weighed)
     (h : inclusionHolds (rootOf .tagged (leavesOf vs)) vs.length (.value leaf) w = .ok true) :
     ∃ proof, decodeInclusion w = .ok proof ∧ (vs[proof.index]? = some leaf.value ∨
@@ -66,7 +103,7 @@ theorem inclusionHolds_values (vs : List Value) (hv : ∀ v ∈ vs, Encodable v)
 
 /-- `consistencyHolds_sound` over values: the old tree's values are the first of the new tree's, or there is a
 collision. -/
-theorem consistencyHolds_values (old new : List Value) (ho : ∀ v ∈ old, Encodable v) (hn : ∀ v ∈ new, Encodable v)
+theorem consistencyHolds_values (old new : List Value) (ho : ∀ v ∈ old, Committable v) (hn : ∀ v ∈ new, Committable v)
     (w : Weighed) (h : consistencyHolds .tagged (rootOf .tagged (leavesOf old)) old.length
       (rootOf .tagged (leavesOf new)) new.length w = .ok true) :
     ∃ proof, decodeConsistency w = .ok proof ∧ (old = new.take old.length ∨
@@ -89,7 +126,7 @@ namespace Trie
 /-- `t` is a whole trie of a mode that holds exactly these keys and values. -/
 structure HoldsValues (mode : KeyMode) (t : Proof) (data : List (List UInt8 × Value)) : Prop where
   holds : Holds mode t (data.map fun (k, v) => (bits k, commit v))
-  encodable : ∀ e ∈ data, Encodable e.2
+  committable : ∀ e ∈ data, Committable e.2
 
 /-- The keys are in bytewise order, and so no key has two values. -/
 theorem HoldsValues.sorted {mode : KeyMode} {t : Proof} {data : List (List UInt8 × Value)}
@@ -121,11 +158,11 @@ theorem keyHolds_values {mode : KeyMode} {t : Proof} {data : List (List UInt8 ×
     obtain ⟨⟨k, v⟩, hm, he⟩ := List.mem_map.mp h
     simp only [Prod.mk.injEq] at he
     show (key, c.value) ∈ data
-    rw [← bits_inj he.1, ← commit_injective (d.encodable _ hm) (hc c rfl) he.2]
+    rw [← bits_inj he.1, ← commit_injective (d.committable _ hm) (hc c rfl) he.2]
     exact hm
 
 /-- Keys and values are read back from their paths and commitments. -/
-theorem entries_injective : (xs ys : List (List UInt8 × Value)) → (∀ e ∈ xs, Encodable e.2) →
+theorem entries_injective : (xs ys : List (List UInt8 × Value)) → (∀ e ∈ xs, Committable e.2) →
     (∀ e ∈ ys, Canonical e.2) → xs.map (fun (k, v) => (bits k, commit v)) = ys.map (fun (k, v) => (bits k, commit v)) →
     xs = ys
   | [], [], _, _, _ => rfl
@@ -149,7 +186,7 @@ theorem listingHolds_values {mode : KeyMode} {t : Proof} {data : List (List UInt
   rw [List.map_map] at h
   refine ⟨p, hd, h.imp (fun h => ?_) fun c => by rwa [List.map_map] at c⟩
   rw [List.filter_map] at h
-  refine (entries_injective _ _ (fun e h => d.encodable e (List.mem_filter.mp h).1) (fun e h => ?_) ?_).symm
+  refine (entries_injective _ _ (fun e h => d.committable e (List.mem_filter.mp h).1) (fun e h => ?_) ?_).symm
   · obtain ⟨c, hm, rfl⟩ := List.mem_map.mp h
     exact hc c hm
   · rw [List.map_map]; exact h.symm
