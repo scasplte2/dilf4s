@@ -134,8 +134,8 @@ theorem mixed_le (rn rw : Nat) (v : Value) :
 
 /-- The equality family's size charge on one argument, as `sized` takes it, is at most 15 per unit of weight, the sum
 of its two rates, saturation included. -/
-theorem eq_size_le (v : Value) :
-    (rates .eq).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) 0 ≤ gasMul 15 v.weight := by
+theorem eq_size_le (v : Value) (argument : Nat) :
+    (rates .eq argument).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) 0 ≤ gasMul 15 v.weight := by
   have := Value.nodes_le_weight v
   simp only [rates, units, List.foldl, gasAdd, gasMul, satMax]
   omega
@@ -159,3 +159,4 @@ end Jlvm
 #print axioms Jlvm.mixed_le
 #print axioms Jlvm.eq_size_le
 #print axioms Jlvm.encoded_length
+#print axioms Jlvm.cryptoOp_form

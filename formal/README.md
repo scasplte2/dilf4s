@@ -1,14 +1,18 @@
-# formal: a Lean 4 model of a JLVM slice
+# formal: a Lean 4 model of the JLVM
 
 A Lean 4 executable model of the JLVM (docs/specs/jlvm.md): the semantics and proofs in Lean, with the model as an oracle
-for the production implementations. Its evaluator covers every operation that needs no cryptography (69 of the 94), with
-five theorems about it; beside it, `Jlvm/Crypto` defines 11 of the 25 that hash or verify. The pinned vectors run through
-both. Lean core only (no Batteries, no Mathlib), toolchain pinned in `lean-toolchain`.
+for the production implementations. It evaluates all 94 operations with their gas, proves five theorems, and runs every
+case of the pinned JLVM vectors. Lean core only (no Batteries, no Mathlib), toolchain pinned in `lean-toolchain`.
+
+What is proved is about the evaluator: that it ends, what its gas bounds, and how values are measured. The
+cryptography is defined and tested, not proved sound. No theorem says that a hash resists collisions, that a curve's
+points form a group, that a pairing is bilinear, or that a proof or signature that verifies could not be forged. It is
+checked by running it on the shared vectors and on published values.
 
 ```
 lake build                              # builds the model and checks every proof
 lake exe vectorcheck ../shared/vectors  # runs the vectors (exit code 1 on any mismatch)
-lake exe cryptocheck ../shared/vectors  # the same for the hashes, the verifiers and the curves
+lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its own
 ```
 
 ## What is modelled
@@ -18,28 +22,27 @@ lake exe cryptocheck ../shared/vectors  # the same for the hashes, the verifiers
 | `Jlvm/Value.lean` | The canonical value model (canonical-encoding.md section 1): null, booleans, one exact number kind (`Rat`), text, bytes, arrays, maps in canonical key order. Weight (saturating), the node count and payload units that split it (saturating), depth, elements, truthiness, kinds, and the data model's invariants (`WF`). |
 | `Jlvm/Cbor.lean` | The canonical CBOR encoder (section 2), and the strict decoder with the normative refusal order. The decoder recurses on the depth it still allows, so it needs no fuel; it runs in its caller's monad, where each rational pays for its units before its gcd. The length of an encoding, measured without writing it, and its proof. |
 | `Jlvm/Json.lean` | The strict JSON parser (section 3), refusal order included: digit, exponent and scale bounds counted on the text, a repeated member name refused as it is read, unpaired surrogates refused (a member name's when its object closes), depth 256. A parse reports the exponent units its literals spent, a refusal's included (each literal's charge comes after its budget check and before its width check).  Then the JLVM's surface values (`0x`-hex strings are bytes). `Lean.Json` is not used: it keeps the last of repeated names, bounds neither depth nor digits, and loses member order. |
-| `Jlvm/Program.lean` | The operations as a closed type (`Op`, the rules of `jlvm-op` in `shared/schemas/jlvm.cddl`, in its order), read from text only at the surface: a name or an alias becomes an `Op` there, and `Op.ofWire_wire` proves each wire name reads back as its own operation. The slice is defined once, by an exhaustive match (`Op.form`), with its own closed types for the strict, logic, callback and lookup operations; an error names its site as the schema does (`Site`: an operation, or `var`). The program surface (jlvm.md section 1) for every operation name, keyword, alias and removed name; the bounds on size, nesting, and the depths of the surface and canonical forms; which literals have a surface form; a program's canonical form, written and read; compilation, with `let`'s scope and the shapes of `if`, `let` and the callbacks. |
+| `Jlvm/Op.lean` | The operations as a closed type (`Op`, the rules of `jlvm-op` in `shared/schemas/jlvm.cddl`, in its order), and their wire names, each of which `Op.ofWire_wire` proves reads back as its own operation. |
+| `Jlvm/Program.lean` | Operations are read from text only here, at the surface, where a name or an alias becomes an `Op`. How each is evaluated is one exhaustive match (`Op.form`), with closed types for the strict (the cryptographic ones among them), logic, callback and lookup operations; an error names its site as the schema does (`Site`: an operation, or `var`). The program surface (jlvm.md section 1) for every operation name, keyword, alias and removed name; the bounds on size, nesting, and the depths of the surface and canonical forms; which literals have a surface form; a program's canonical form, written and read; compilation, with `let`'s scope and the shapes of `if`, `let` and the callbacks. |
+| `Jlvm/Identity.lean` | A program's identity (section 1): the tagged hash of its canonical CBOR, under any of the four 32-byte hashes modelled. |
 | `Jlvm/Ops.lean` | What each strict operation and lookup computes on evaluated arguments, with its bounds and the order of its refusals (sections 2, 3 and 5). Nothing here is metered. |
-| `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7) of the slice: literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), control flow and `let`, the callbacks (`map`, `filter`, `reduce`, `all`, `some`, `none`, `find`, `count`), `missing` and `missing_some`, and every comparison, arithmetic, array, map, text and byte operation. Gas schedule v4 for these, and an evaluation of a program and data, each given as text or as canonical CBOR (`evaluateInputs`), in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent or encoded rational charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
+| `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7): literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), control flow and `let`, the callbacks (`map`, `filter`, `reduce`, `all`, `some`, `none`, `find`, `count`), `missing` and `missing_some`, every comparison, arithmetic, array, map, text and byte operation, and the cryptographic operations of `Jlvm/Crypto`. Gas schedule v4 for these, and an evaluation of a program and data, each given as text or as canonical CBOR (`evaluateInputs`), in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent or encoded rational charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
+| `Jlvm/Statement.lean` | What a proved call commits (zk-jlvm.md section 2): the digests of the program, data, bindings and result, the gas, and of an error its kind, `op` and cause. |
 | `Jlvm/Theorems.lean` | The theorems. |
 | `VectorCheck.lean` | The vector run. |
-| `Jlvm/Crypto/*.lean` | SHA-256, SHA-512, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; and the JLVM operations over them (`Ops.lean`), with typed refusals in order. |
+| `Jlvm/Crypto/*.lean` | SHA-256, SHA-512, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; the JLVM operations over them (`Ops.lean`), with typed refusals in order; and the families of operations the evaluator runs (`Family.lean`). |
 | `Jlvm/Crypto/Field.lean`, `Weierstrass.lean`, `Pairing.lean` | Prime fields, short Weierstrass curves by one complete addition formula, and the ate pairing. |
 | `Jlvm/Crypto/Secp256k1.lean`, `Sigma.lean`, `Edwards25519.lean`, `Ecvrf.lean`, `Bn254.lean`, `Groth16.lean`, `Bls.lean` | ECDSA, BIP-340, tagged Schnorr and signer recovery; sigma protocols; Ed25519 under its three rules; the VRF's try-and-increment suite; the EVM's BN254 operations; Groth16 and SP1's wrapper; BLS signatures and RFC 9380's hash to G2. |
 | `Jlvm/Crypto/CurveOps.lean` | The JLVM's 14 signature and curve operations over them. |
-| `CryptoCheck.lean` | Their vector run. |
-
-The evaluator does not call the operations of `Jlvm/Crypto` yet, so their gas is not modelled.
+| `Jlvm/VectorFile.lean` | Reading a vector file, for both runs. |
+| `CryptoCheck.lean` | The cryptography's own run. |
 
 `Jlvm/Crypto` gives results and refusals exactly, in the order the specs state, by the plainest definitions. The bounds
 the specs put on an implementation's work do not apply to it, since it never runs on a node: it lists a trie before it
-compares a claim, walks a trie by recursion, and writes an encoding before it measures it. The curve formulas are
-checked by running them, not proved: no theorem says that a point's operations form a group or that the pairing is
-bilinear.
+compares a claim, walks a trie by recursion, and writes an encoding before it measures it.
 
-Not modelled by the evaluator: the 25 operations that hash or verify, the text of a rendered program (its depth is),
-program identity (a hash), the checks of host binding names (section 7, step 2), inputs given as values, and an error's
-typed reason. `Jlvm/Crypto` does not define the 14 of those operations that verify signatures or compute on curves.
+Not modelled: the text of a rendered program (its depth is), the checks of host binding names (section 7, step 2),
+inputs given as values, and an error's typed reason, except a cryptographic operation's, which is modelled whole.
 
 One order of work is not modelled either, though its outcome and gas are exact: a text's exponents are charged together
 once it is parsed, where section 7 charges each before its literal is converted. (A rational in canonical CBOR is charged
@@ -49,11 +52,25 @@ To add a strict operation, give it a `StrictOp` constructor and an `Op.form` cas
 arguments to a value or an `Err`, and its `StrictOp.base`, `rates` and `operate` cases in `Eval.lean`. The compiler
 points at each missing case, and the theorems cover it as soon as it compiles.
 
+To add a family of cryptographic operations, define it in `Jlvm/Crypto` as `Ops.lean` does the hash operations: a closed
+type of operations with its `op`, a typed refusal, a `run` from weighed arguments (`Weighed`) to a value or that refusal,
+and the refusal's `wire`. Then:
+1. in `Crypto/Family.lean`, give `CryptoOp` and `CryptoRefusal` a constructor each for it, and `op` and `run` their cases;
+2. give `CryptoRefusal.wire` (`Crypto/FamilyWire.lean`) and `CryptoRefusal.committed` (`Statement.lean`) their cases;
+3. in `Eval.lean`, give `cryptoBase` and `cryptoRates` its rows of the gas table (jlvm.md section 7). "Other rates" there
+   may replace an argument's rate or, after "plus", add to every argument's;
+4. in `Program.lean`, give its operations `.strict (.crypto ...)` in `Op.form`, and add the family to the proof of
+   `cryptoOp_form`, which fails for an operation crossed with another;
+5. in `VectorCheck.lean`, update the counts.
+
+Steps 1 to 4 do not compile until each case is there. Nothing else changes: the metering, the theorems and the
+comparison of whole refusals go by `CryptoOp`.
+
 ## Theorems
 
 No `sorry`, and no axiom beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`). `lake build`
-prints the axioms of each theorem below and of each theorem of `Jlvm/Crypto` (`Axioms.lean`), and CI compares the
-whole of what it prints with an exact list.
+prints the axioms of each theorem below, of `cryptoOp_form` and of each theorem of `Jlvm/Crypto` (`Axioms.lean`), and
+CI compares the whole of what it prints with an exact list.
 
 - **Termination.** The evaluator is defined by well-founded recursion on the program, with no `partial` and no fuel.
   The measure is the size of the node, then the elements a callback has left: a callback runs its body, a subterm,
@@ -112,18 +129,22 @@ sharing at all. The definitions are the specification; the production implementa
 
 ## How it is checked against the vectors
 
-`vectorcheck` reads the vector files with the model's own strict JSON parser, then checks two files.
+`vectorcheck` reads the vector files with the model's own strict JSON parser, then checks three files. A file with a null
+member is refused, here and in `cryptocheck`: none has one, and comparing records as canonical values would drop it.
 
 **`canonical_encoding_v4.json`:**
 - every `json` row: parse, then encode to canonical CBOR, or refuse with the kind of the error the row holds whole;
 - every accepted row's encoding, decoded back to the value;
 - every `cborRejections` row, refused with its error's kind.
 
-**`jlvm_v6.json`**, every case in scope, run as every harness runs it: each binding's text first, the first refusal
+**`jlvm_v6.json`**, every case, run as every harness runs it: each binding's text first, the first refusal
 the outcome with no gas, then one evaluation of the program and the data as given (`evaluateInputs`):
 - the outcome: the result's canonical CBOR, or the error's kind and `op` and an `Arity`'s expected and actual counts
-  (a typed reason is not modelled), the row's kind, `op` and counts read into the model's closed types, so an unknown
-  kind or site is a failure; an `OutOfGas`'s `available`;
+  (its typed reason is not modelled), the row's kind, `op` and counts read into the model's closed types, so an unknown
+  kind or site is a failure; a cryptographic operation's error whole, its typed reason and cause included; an
+  `OutOfGas`'s `available`;
+- for the 22 programs the JSON parser refuses, the whole error too. The model gives the refusal's kind; the rest of each
+  cause (an offset, a bound) is stated by name in the check, not computed;
 - the gas used and every warning’s kind, preview text and full UTF-8 length, in order.
 
 The gas an `OutOfGas` would have needed is not compared: it is informative (jlvm.md section 3), so the schema has no
@@ -131,30 +152,31 @@ field for it and no row records it. Guards in `Jlvm/Eval.lean` pin the model's w
 unpayable part: the result's bytes, a computed array path's segments and a spread's elements.
 
 Every `decodings` row is read as a program from its canonical form, and gives the row's canonical CBOR or the kind of its
-refusal. Every `aliases` row's two programs have the row's canonical form; its identity, a hash, is not checked. And
-every program of the file that reads from text, those with operations outside the model included, is written as its
-canonical form and read back.
+refusal. Every `aliases` row's two programs have the row's canonical form and its identity. And every program of the
+file that reads from text is written as its canonical form and read back.
 
-A case is in scope when the program it runs, its canonical CBOR where the row gives that, calls only the operations
-modelled, aliases included. Every place an expression stands is looked at, the fields of an `object` included, and no
-literal, default or result key. The test reads the program, never its expected outcome. An `object` or a `var` refused
-for its shape calls nothing. A program that is not JSON, or not CBOR, is in scope, since its outcome is its reader's
-alone.
+**`zk_jlvm_v6.json`**, every call, its program and data given as canonical CBOR, as the guest reads them: the whole
+statement (the language and schedule, the digests of the program, the data and the bindings, the gas limit, the gas
+used, and the result's digest or the error's kind, `op` and cause), and its canonical CBOR, the public values. An error's
+typed reason and the warnings are not in a statement, so these rows do not check them.
 
 Current shared-corpus checks:
 - encoding: all 138 JSON rows, the 71 accepted encodings decoded back and all 87 CBOR refusals pass;
-- `jlvm_v6.json`: 3615 cases, 2675 in scope and 940 excluded for an operation that hashes or verifies. Of those in
-  scope, 1051 expect a value and 1624 an error, 784 of them `Arity` and 35 `OutOfGas`; 22 give an input as canonical
-  CBOR and 25 have `built` bindings. All 2675 pass;
-- its 37 `decodings` and 4 `aliases` pass, and all 3538 programs that read from text read back from their canonical form.
+- `jlvm_v6.json`: all 3615 cases pass, with none left out: 1223 expect a value and 2392 an error, 1210 of them `Arity`
+  and 38 `OutOfGas`; 765 are a cryptographic operation's error, compared whole; 22 give an input as canonical CBOR and 33
+  have `built` bindings. The number of cases that call each of the 25 cryptographic operations is pinned
+  too, and so are every case's name, by a digest of them all, and what six cases record, by name;
+- its 37 `decodings` and 4 `aliases` pass, with 8 identities compared (both programs of each
+  alias), and all 3538 programs that read from text read back from their canonical form;
+- `zk_jlvm_v6.json`: all 10 calls pass.
 
-The run takes 10 to 15 seconds and 300 MB.
+The run takes 15 to 20 seconds and 300 MB.
 
-### The hashes, the verifiers and the curves
+### The cryptography on its own
 
-`cryptocheck` runs `Jlvm/Crypto` against published digests, against cases for rules no vector pins, and against every
-row whose arguments can be read without evaluating a program. It compares each value and each whole refusal, typed
-reason included.
+`cryptocheck` runs `Jlvm/Crypto` against published digests, against cases for rules no vector pins, and against the
+vectors that call it outside a program. It compares each value and each whole refusal, typed reason included.
+`vectorcheck` alone runs `jlvm_v6.json`.
 
 - `canonical_encoding_v4.json`: the 32-byte digests, tagged hashes and content hashes, the domain tags, and the
   encodings and content hashes within a limit. The 64-byte functions' rows and the JSON renderings within a limit are
@@ -171,9 +193,6 @@ reason included.
 - `zk_v3.json`: every row (115).
 - `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v3.json`: every verification, with Ergo's verdict where it
   must agree.
-- `jlvm_v6.json`: 912 of the 940 cases that name one of the 25 operations. Left out by exact name are 25 inside
-  contracts and 3 that run out of gas, whose limit is all available and all used. The 3 refusals among the 25 are
-  compared as recorded, and so are those of the 22 programs that the JSON parser refuses, each of the parser's kind.
 - `zk_jlvm_v6.json`: the guest's pinned proof verifies through `groth16_verify`, and does not for other public values or
   another key. The other nine calls have no proof.
 

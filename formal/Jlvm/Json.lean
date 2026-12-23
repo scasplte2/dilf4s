@@ -300,4 +300,22 @@ def toCanonicalFields : List (String × Json) → List (String × Value)
   | (k, x) :: fs => (k, toCanonical x) :: toCanonicalFields fs
 end
 
+mutual
+/-- Whether a member of an object, at any depth, is null: `toCanonical` drops it, as the canonical model does. -/
+def hasNullMember : Json → Bool
+  | .null | .bool _ | .num _ | .str _ => false
+  | .arr xs => anyNullMember xs
+  | .obj fs => fieldsHaveNull fs
+def anyNullMember : List Json → Bool
+  | [] => false
+  | x :: xs => hasNullMember x || anyNullMember xs
+def fieldsHaveNull : List (String × Json) → Bool
+  | [] => false
+  | (_, .null) :: _ => true
+  | (_, x) :: fs => hasNullMember x || fieldsHaveNull fs
+end
+
+#guard (parse "[null,{\"a\":[1,{\"b\":2}]}]").toOption.map hasNullMember == some false
+#guard (parse "{\"a\":[1,{\"b\":null}]}").toOption.map hasNullMember == some true
+
 end Jlvm.Json

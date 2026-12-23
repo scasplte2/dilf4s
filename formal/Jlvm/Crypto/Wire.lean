@@ -169,9 +169,10 @@ def PoseidonMerkleError.wire : PoseidonMerkleError → Value
   | .encoding cause => kind "Encoding" [("reason", kind "Value" [("cause", cause.wire)])]
   | .depthMismatch expected actual => kind "DepthMismatch" [("expected", nat expected), ("actual", nat actual)]
 
-def ArgumentCount.wire : ArgumentCount → Value
+def _root_.Jlvm.ArgumentCount.wire : ArgumentCount → Value
   | .exactly n => kind "Exactly" [("count", nat n)]
   | .between lo hi => kind "Between" [("min", nat lo), ("max", nat hi)]
+  | .atLeast lo => kind "AtLeast" [("min", nat lo)]
 
 def Role.wire : Role → Value
   | .argument => kind "Argument"

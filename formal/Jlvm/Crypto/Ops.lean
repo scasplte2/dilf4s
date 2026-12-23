@@ -1,7 +1,7 @@
 import Jlvm.Crypto.Merkle
 import Jlvm.Crypto.PoseidonMerkle
 import Jlvm.Crypto.Trie
-import Jlvm.Program
+import Jlvm.Op
 
 /-
 The JLVM's hash and hash-based proof operations (docs/specs/jlvm.md sections 5.5 and 6) over evaluated arguments: each
@@ -22,15 +22,6 @@ inductive HashOp where
   | trieRangeVerify
   deriving DecidableEq, Repr
 
-def HashOp.every : List HashOp :=
-  [.digest .sha256, .digest .sha3_256, .digest .keccak256, .digest .blake2b256, .poseidon, .pmtVerify, .merkleVerify,
-   .merkleConsistencyVerify, .trieVerify, .triePrefixVerify, .trieRangeVerify]
-
-theorem HashOp.mem_every (o : HashOp) : o ∈ HashOp.every := by
-  cases o with
-  | digest a => cases a <;> decide
-  | _ => decide
-
 /-- The language's operation. -/
 def HashOp.op : HashOp → Op
   | .digest .sha256 => .sha256
@@ -45,20 +36,7 @@ def HashOp.op : HashOp → Op
   | .triePrefixVerify => .triePrefixVerify
   | .trieRangeVerify => .trieRangeVerify
 
-def HashOp.ofOp (o : Op) : Option HashOp := HashOp.every.find? (·.op = o)
-
-theorem HashOp.ofOp_op (o : HashOp) : HashOp.ofOp o.op = some o := by
-  cases o with
-  | digest a => cases a <;> decide
-  | _ => decide
-
 /-! ### Refusals (shared/schemas/jlvm-errors.cddl) -/
-
-/-- `jlvm-argument-count`. -/
-inductive ArgumentCount where
-  | exactly (count : Nat)
-  | between (min max : Nat)
-  deriving DecidableEq, Repr
 
 /-- `jlvm-role`, the roles of these operations' arguments. -/
 inductive Role where
