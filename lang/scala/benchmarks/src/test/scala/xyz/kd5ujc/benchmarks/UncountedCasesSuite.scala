@@ -143,12 +143,12 @@ object UncountedCasesSuite extends SimpleIOSuite {
    */
   private val expected: List[(String, String, Long, Long, Value, Value)] = {
     val nothing = array(Vector.empty)
-    // each `missing` read: 65 + 20, 6 a unit of the text's weight, and 69 for the frame at the whole text's count (16);
-    // each `var` read: 70, the same split, and 69 for the frame; then both pay 69 a segment and 17 a level searched. The
-    // 1024 cold texts' indices are 1 to 4 digits long, 2,986 in all, so their weights sum to 1024 × 483 + 2,986
+    // each `missing` read: 65 + 20 and 6 a unit of the text's weight; each `var` read: 70 and the same split; then both
+    // pay 69 a segment and 17 a level searched. The 1024 cold texts' indices are 1 to 4 digits long, 2,986 in all, so
+    // their weights sum to 1024 × 483 + 2,986
     val (hot, cold) = (1024L * 482, 1024L * 483 + 2986)
-    def missing(weight: Long, segments: Long, levels: Long): Long = 6 * weight + 1024 * (85 + 69 * 16 + 69 * segments + 17 * levels)
-    def written(weight: Long, segments: Long, levels: Long): Long = 6 * weight + 1024 * (70 + 69 + 69 * segments + 17 * levels)
+    def missing(weight: Long, segments: Long, levels: Long): Long = 6 * weight + 1024 * (85 + 69 * segments + 17 * levels)
+    def written(weight: Long, segments: Long, levels: Long): Long = 6 * weight + 1024 * (70 + 69 * segments + 17 * levels)
     // the data's own search: 3 entries are 3 levels, 2 are 3; and 2 for each of 240 one-key maps
     val textPaths = List(
       ("missing: a 241-segment text key down a chain of 240 nested arrays, 1024 times", missing(hot, 241, 3), false, nothing),
@@ -172,27 +172,27 @@ object UncountedCasesSuite extends SimpleIOSuite {
       ),
       (
         "var: a computed 241-segment path of integer indexes down a chain of 240 nested arrays, 1024 times",
-        17222656L,
+        17152000L,
         fill(1024, CInt(1)),
         readEach(1024, "p")
       ),
       (
         "var: a computed 241-segment path of text indexes down a chain of 240 nested arrays, 1024 times",
-        17222656L,
+        17152000L,
         fill(1024, CInt(1)),
         readEach(1024, "p")
       ),
       (
         "var: a computed 241-segment path of text keys down a chain of 240 nested one-key maps, 1024 times",
-        25578496L,
+        25507840L,
         fill(1024, CInt(1)),
         readEach(1024, "p")
       ),
-      ("var: a computed 241-segment path whose first key is absent, 1024 times", 17222656L, fill(1024, CNull), readEach(1024, "p")),
-      ("var: a computed 10,000-segment path whose first key is absent, 64 times", 44172160L, fill(64, CNull), readEach(64, "p")),
-      ("var: 1024 computed 242-segment paths into 8 chains of 240 nested arrays", 17293312L, visits(8, 128), read("p")),
-      ("var: 1024 computed 242-segment paths into 1024 chains of 240 nested arrays", 17293312L, visits(1024, 1), read("p")),
-      ("var: 1024 computed 242-segment paths into 1024 chains of 240 nested one-key maps", 25649152L, visits(1024, 1), read("p")),
+      ("var: a computed 241-segment path whose first key is absent, 1024 times", 17152000L, fill(1024, CNull), readEach(1024, "p")),
+      ("var: a computed 10,000-segment path whose first key is absent, 64 times", 44167744L, fill(64, CNull), readEach(64, "p")),
+      ("var: 1024 computed 242-segment paths into 8 chains of 240 nested arrays", 17222656L, visits(8, 128), read("p")),
+      ("var: 1024 computed 242-segment paths into 1024 chains of 240 nested arrays", 17222656L, visits(1024, 1), read("p")),
+      ("var: 1024 computed 242-segment paths into 1024 chains of 240 nested one-key maps", 25578496L, visits(1024, 1), read("p")),
       (
         "var: a static 65-segment path down 64 nested maps of 1024 keys, by the last key of each, 1024 times",
         17891328L,
@@ -209,7 +209,7 @@ object UncountedCasesSuite extends SimpleIOSuite {
     // each map's size, the charge of 65,536 `get`s or `has`s in it (a search pays by the map's levels) and of as many
     // computed paths into it (each its access, its segments and the searches of the data and of the map), and how many
     // different keys the 65,536 drawn are
-    val lookups = List((65536, 22675456L, 41549824L, 41432), (1 << 20, 27131904L, 46006272L, 63573)).flatMap {
+    val lookups = List((65536, 22675456L, 37027840L, 41432), (1 << 20, 27131904L, 41484288L, 63573)).flatMap {
       (n, searched, read, distinct) =>
         List(
           (

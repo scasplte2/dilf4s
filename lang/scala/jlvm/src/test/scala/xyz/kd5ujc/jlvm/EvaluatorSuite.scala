@@ -898,7 +898,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
           .map { case (o, a) => Expr.Spread(o, a) },
         1 -> sub.map(i => Expr.VarAt(Expr.Arr(Vector(Expr.Lit(CanonicalValue.text("xs").fixture), i)), scala.None)),
         // the charge points of the metering fixes: folds of three or more operands, rendering and separators, paths
-        // parsed at run time (inside callbacks too, where they search the frames)
+        // parsed at run time (inside callbacks too)
         1 -> Gen.zip(Gen.oneOf(Op.Add, Op.Mul), sub, sub, sub).map { case (o, a, b, c) => ap(o, a, b, c) },
         1 -> Gen.zip(sub, sub).map { case (a, b) => ap(Op.Length, ap(Op.Join, Expr.Arr(Vector(a, b, Expr.Lit(CNull))), text(", "))) },
         1 -> Gen

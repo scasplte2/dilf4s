@@ -214,7 +214,7 @@ object UncountedCases {
         pair(
           s"${o.wire}: $Reads ${Depth + 2}-segment text ${o.text}s into $Reads chains of $Depth nested ${chain.what}",
           "perPathSegment",
-          each("p", o.read("")),
+          each("p", o.read("$current")),
           each("p", v("$current")),
           m(
             "c" -> a(Vector.fill(Reads)(chain.value(Depth))),

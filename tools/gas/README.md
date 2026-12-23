@@ -63,6 +63,11 @@ tree for its spread between processes), and its copying collector re-lays the tr
 which survives from its one evaluation to its encodings, so it never encodes a shuffled layout. In that run, the
 highest reading of any process stayed under the charge on both backends: on Rust 0.83 of it for the level-built
 chains and 0.61 for the shuffled tree, on the JVM 0.96 for the chains and 0.20 for the tree.
+Under schedule 5 a computed path reads the data alone, so the programs that build a tree a level at a time take each
+child from the level below as a slice of one, where they read it by a path before, and those that gather an array read
+its source from the data. Their baselines do the same, and each row's value and charge are unchanged. But the memory
+around the timed operation is not what it was: new readings of these rows (`walk-order`, `layout`, `layout-result`,
+`layout-proofs`, `gathered`) are not comparable with those recorded before.
 `layout-proofs` times `merkle_verify`, `trie_verify`, `trie_prefix_verify` and `trie_range_verify` committing a
 binary tree of depth 16 built a level at a time, shuffled and in order, under proofs of it that verify (`true`), 192
 times each after the two flat rows: each streams the claim's encoding into its hash, the walk the result encoding
