@@ -1000,18 +1000,20 @@ object DiffFuzzSuite extends IOSuite {
       // every refusal, counted by the source that made it and its kind: none is dropped unseen
       val refused = read.collect { case (source, Left(e)) => (source, e.kind) }.groupMapReduce(identity)(_ => 1)(_ + _)
       val expected = Map(
-        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 56,
-        (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 2,
-        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 7,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 143,
-        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
-        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 1,
-        (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
-        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 212,
+        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 57,
+        (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 1,
+        (CaseSource.Rules, JlvmErrorKind.Malformed)        -> 6,
+        (CaseSource.Rules, JlvmErrorKind.Limit)            -> 1,
+        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 13,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 148,
+        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 5,
+        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 5,
+        (CaseSource.Deep, JlvmErrorKind.Limit)             -> 17,
+        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 157,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        // 32 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
-        (CaseSource.Form, JlvmErrorKind.Malformed) -> 355,
-        (CaseSource.Form, JlvmErrorKind.Limit)     -> 26
+        // 35 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
+        (CaseSource.Form, JlvmErrorKind.Malformed) -> 278,
+        (CaseSource.Form, JlvmErrorKind.Limit)     -> 32
       )
       // each refusal for a literal with no surface form, by the index of its case and its whole reason: the generator
       // places rationals at the digit and scale bounds and with no terminating decimal, and hex text, in literals,
@@ -1037,44 +1039,61 @@ object DiffFuzzSuite extends IOSuite {
         .and(
           expect.same(
             List(
-              280  -> overLong,
-              336  -> overLong,
-              545  -> hexText,
-              618  -> overLong,
-              701  -> overLong,
-              777  -> overLong,
-              796  -> nonTerminating,
-              881  -> overLong,
-              947  -> overLong,
-              1067 -> overLong,
-              1172 -> hexText,
-              1201 -> overLong,
-              1217 -> overLong,
-              1287 -> hexText,
-              1329 -> hexText,
-              1600 -> overLong,
-              1664 -> overLong,
-              1847 -> overLong,
-              1981 -> hexText,
-              2179 -> overLong,
-              2343 -> overLong,
-              2534 -> overLong,
-              2617 -> nonTerminating,
-              2648 -> overLong,
+              277  -> hexText,
+              281  -> overLong,
+              343  -> overLong,
+              693  -> overLong,
+              868  -> overLong,
+              1132 -> overLong,
+              1329 -> overLong,
+              1360 -> hexText,
+              1363 -> hexText,
+              1391 -> overLong,
+              1911 -> overLong,
+              1962 -> overLong,
+              2040 -> overLong,
+              2055 -> overLong,
+              2204 -> overLong,
+              2355 -> overLong,
+              2591 -> hexText,
+              2614 -> nonTerminating,
               2713 -> overLong,
-              3318 -> overLong,
-              3438 -> nonTerminating,
-              3459 -> hexText,
-              3505 -> overLong,
+              2717 -> overLong,
+              2736 -> overLong,
+              3020 -> overLong,
+              3063 -> overLong,
+              3230 -> overLong,
+              3242 -> nonTerminating,
+              3316 -> hexText,
+              3397 -> hexText,
+              3453 -> overLong,
+              3482 -> overLong,
               3517 -> overLong,
-              3745 -> hexText,
-              3895 -> overLong
+              3578 -> overLong,
+              3589 -> overLong,
+              3683 -> nonTerminating,
+              3761 -> overLong,
+              3818 -> overLong
             ),
             unwritable.toList
           )
         )
         // the same counts, each named, so a moved count says which source and kind moved
         .and(expected.toList.foldMap { case (key, n) => expect(refused.get(key).contains(n), s"$key: $n, got ${refused.get(key)}") })
+    }
+  }
+
+  test("the rules source meets the naming rules' refusals, and those of get") { res =>
+    IO {
+      val gen = new Generator(res.corpus, res.attempt, Some(CaseSource.Rules))
+      val outcomes = (0L until 2000L).map(gen(seed, _)).toVector.map(g => res.reference(g.c.copy(gasLimit = None)).outcome)
+      def refused(reason: PartialFunction[views.JlvmError, Unit]): Int =
+        outcomes.count { case Record.Outcome.Error(e) => reason.isDefinedAt(e); case _: Record.Outcome.Value => false }
+      expect
+        .same(107, refused { case views.JlvmError.Malformed(_: views.JlvmMalformedReason.BindingShadow) => () })
+        .and(expect.same(18, refused { case views.JlvmError.Malformed(_: views.JlvmMalformedReason.UnboundBinding) => () }))
+        .and(expect.same(185, refused { case views.JlvmError.Domain(_, _: views.JlvmDomainReason.ComputedPath) => () }))
+        .and(expect.same(18, refused { case views.JlvmError.Type(Op.Get, _) => () }))
     }
   }
 

@@ -12,6 +12,7 @@ import Sj._
 /** Where a fuzz case came from: one of the generator's sources, a vector of the shared files, or a replayed finding. */
 enum CaseSource(val wire: String) {
   case Grammar extends CaseSource("grammar")
+  case Rules extends CaseSource("rules")
   case Crypto extends CaseSource("crypto")
   case FromCorpus extends CaseSource("corpus")
   case SharedVector extends CaseSource("vector")
@@ -42,6 +43,8 @@ final case class Generated(c: FuzzCase, source: CaseSource, boundary: Boolean, r
  * reproduced by its seed and one case by `--seed s --case i`. It mixes:
  *
  *   - grammar programs over the closed operation list, rooted at each operation alike, with edge values;
+ *   - programs at the naming rules and at an array's ends: names in nested callbacks, plain paths that a name shadows,
+ *     computed paths, the aliases, and `get` of an array;
  *   - cryptographic calls on the vector rows' arguments, as they are and mutated;
  *   - mutations of the `jlvm_v7.json` programs (operations swapped within their arity group, literals perturbed and
  *     respelled, arguments dropped or duplicated, the data and gas changed), and the rows unchanged;
@@ -72,6 +75,8 @@ final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Recor
 
   private val grammarCase: G[FuzzCase] =
     (pick(ops), depth, chance(0.25)).tupled.flatMap { case (op, d, ascii) => grammar.invoke(op, d, root).flatMap(printed(_, ascii)) }
+
+  private val rulesCase: G[FuzzCase] = grammar.ruled.flatMap(printed(_, false))
 
   private val cryptoCase: G[FuzzCase] = pick(cryptoOps).flatMap(grammar.crypto).flatMap(printed(_, false))
 
@@ -145,7 +150,9 @@ final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Recor
             data = text,
             // data given as its encoding stays so while its text is the one the encoding's value prints as
             dataCbor = base.dataCbor.filter(_ => text == base.data),
-            env = base.env ++ extra.env.filterNot(e => base.env.exists(_._1 == e._1)).map { case (k, v) => k -> Sj.print(v) }
+            env = base.env ++ extra.env.filterNot(e => base.env.exists(_._1 == e._1) || base.built.exists(_._1 == e._1)).map {
+              case (k, v) => k -> Sj.print(v)
+            }
           )
         }
     }
@@ -176,7 +183,7 @@ final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Recor
     }
 
   private val formCase: G[FuzzCase] =
-    weighted(3 -> grammarCase, 2 -> vectorCase, 1 -> cryptoCase).flatMap { c =>
+    weighted(3 -> grammarCase, 2 -> vectorCase, 1 -> cryptoCase, 1 -> rulesCase).flatMap { c =>
       c.source match {
         case FuzzCase.Source.Surface(t) =>
           Parser.parse(t) match {
@@ -189,9 +196,10 @@ final class Generator(corpus: Corpus, reference: FuzzCase => Either[Fault, Recor
       }
     }
 
-  // in parts per thousand; a bulk case builds about 2^24 bytes in every runner
+  // in parts of 1,110; a bulk case builds about 2^24 bytes in every runner
   private val all: Vector[(Int, CaseSource, G[FuzzCase])] = Vector(
     (300, CaseSource.Grammar, grammarCase),
+    (100, CaseSource.Rules, rulesCase),
     (140, CaseSource.Crypto, cryptoCase),
     (275, CaseSource.FromCorpus, corpusCase),
     (50, CaseSource.SharedVector, vectorCase),

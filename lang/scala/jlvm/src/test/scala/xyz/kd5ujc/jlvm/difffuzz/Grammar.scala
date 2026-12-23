@@ -3,7 +3,7 @@ package xyz.kd5ujc.jlvm.difffuzz
 import cats.data.{NonEmptyVector, State}
 import cats.syntax.all._
 
-import xyz.kd5ujc.jlvm.Op
+import xyz.kd5ujc.jlvm.{Op, Ops}
 
 import Gen._
 import Sj._
@@ -619,6 +619,179 @@ final class Grammar(seeds: Map[Op, Vector[CryptoSeed]]) {
     )
 
   private def args(ks: Vector[K], d: Int, ctx: Ctx): G[Vector[Sj]] = ks.traverse(arg(_, d, ctx))
+
+  // ─── the naming rules, and an array's elements (jlvm.md sections 4.1 to 4.3 and 5.4) ───
+
+  /** A callback's body reading by every name it can and cannot, on its own and compared with another read. */
+  private def reads(names: NonEmptyVector[String]): G[Sj] = {
+    val one = weighted(
+      8 -> pick(names).map(n => obj("var", Str(n))),
+      1 -> (pick(names), Edge.scalar).mapN((n, d) => obj("var", Arr(Vector(Str(n), d)))),
+      1 -> pick(names).map(n => obj("var", Arr(Vector(Arr(Vector(Str(n)))))))
+    )
+    weighted(3 -> one, 2 -> (one, one).mapN((a, b) => Sj.call("==", a, b)), 1 -> (one, one, one).mapN((a, b, c) => Arr(Vector(a, b, c))))
+  }
+
+  /** A callback in a callback, whose bodies read the data, both elements, both indices and the accumulator. */
+  private val nested: G[Sj] = {
+    val rows = lit(
+      Arr(
+        Vector(
+          Obj(Vector("x" -> Num("5"), "xs" -> Arr(Vector(Obj(Vector("x" -> Num("6"))), Num("7"))))),
+          Obj(Vector("y" -> Num("8"), "xs" -> Arr(Vector(Null, Num("5"))))),
+          Obj(Vector.empty)
+        )
+      )
+    )
+    val shared = NonEmptyVector.of("$current", "$current.x", "$current.xs.0", "$index", "x", "xs.0.x", "", "a.b")
+    val calls = NonEmptyVector.of(Op.Map, Op.Filter, Op.Reduce, Op.All, Op.Some, Op.None, Op.Find, Op.Count)
+    def call(op: Op, over: Sj, body: Sj, initial: Sj): Sj =
+      Sj.call(op.wire, (if (op == Op.Reduce) Vector(over, body, initial) else Vector(over, body))*)
+    for {
+      (outer, inner) <- (pick(calls), pick(calls)).tupled
+      over           <- oneOf(rows, obj("var", Str("xs")))
+      within  <- oneOf(obj("var", Str("$current.xs")), obj("var", Str("xs")), lit(Arr(Vector(Num("1"), Obj(Vector("x" -> Num("5")))))))
+      unbound <- chance(0.05)
+      accumulator = Option.when(unbound || outer == Op.Reduce || inner == Op.Reduce)("$accumulator")
+      a       <- reads(shared.appendVector(accumulator.toVector))
+      b       <- reads(NonEmptyVector.of("$current", "$index", "x").appendVector(Option.when(outer == Op.Reduce)("$accumulator").toVector))
+      initial <- Edge.scalar
+      deep = call(inner, within, a, initial)
+      body <- oneOf(deep, Sj.call("==", deep, b), Arr(Vector(b, deep)))
+      kept <- chance(0.3)
+    } yield
+      call(
+        outer,
+        over,
+        if (kept)
+          Sj.call("let", Arr(Vector(Arr(Vector(Str("o"), obj("var", Str("$current")))))), Arr(Vector(obj("var", Str("$o.x")), body)))
+        else body,
+        initial
+      )
+  }
+
+  /** A plain path that a name in scope refuses (`BindingShadow`), or a near one that reads the data. */
+  private val shadowed: G[Sj] = {
+    val suffix = weighted(5 -> oneOf("", ".x", ".0"), 1 -> oneOf("s", "$"))
+    def read(names: G[String]): G[Sj] = (names, suffix)
+      .mapN(_ + _)
+      .flatMap(p =>
+        weighted(
+          6 -> pure(obj("var", Str(p))),
+          1 -> pure(obj("var", Arr(Vector(Str(p), Num("1"))))),
+          1 -> pure(obj("var", Arr(Vector(Arr(Vector(Str(p))))))),
+          1 -> pure(obj("var", Sj.call("cat", Str(p)))),
+          1 -> pure(Sj.call("missing", Str(p)))
+        )
+      )
+    val xs = obj("var", Str("xs"))
+    val callback = weighted(4 -> oneOf("current", "index"), 1 -> pure("accumulator"))
+    val any = oneOf("current", "index", "accumulator", "v", "x")
+    val within = weighted(
+      2 -> read(callback).map(r => Sj.call("map", xs, r)),
+      2 -> read(callback).map(r => Sj.call("map", xs, Sj.call("filter", xs, r))),
+      // the inner callback's collection is outside its own body and inside the outer one's
+      1 -> read(callback).map(r => Sj.call("map", xs, Sj.call("filter", r, Num("1")))),
+      1 -> read(oneOf("current", "index", "accumulator")).map(r => Sj.call("reduce", xs, r, Num("0"))),
+      2 -> read(pure("v")).map(r => Sj.call("let", Arr(Vector(Arr(Vector(Str("v"), Num("1"))))), r)),
+      1 -> read(pure("v")).map(r =>
+        Sj.call("let", Arr(Vector(Arr(Vector(Str("v"), Num("1"))), Arr(Vector(Str("x"), r)))), obj("var", Str("$x")))
+      )
+    )
+    val outside = read(any).flatMap(r =>
+      oneOf(
+        r,
+        Sj.call("map", r, Num("1")),
+        Sj.call("reduce", xs, Num("1"), r),
+        Sj.call("some", xs, Bool(true), r),
+        Sj.call("let", Arr(Vector(Arr(Vector(Str("v"), r)))), Num("1"))
+      )
+    )
+    weighted(3 -> within, 2 -> outside)
+  }
+
+  /** A path computed as text or as exact segments, most of the texts starting with `$`: only a written path names a binding. */
+  private val computed: G[Sj] =
+    for {
+      p <- oneOf("$", "$current", "$current.x", "$index", "$accumulator", "$v", "$h0", "$a..b", "$.", "$$", "a..b", "x", "xs.0.x", "x$", "")
+      e <- oneOf(
+        Sj.call("cat", Str(p.take(1)), Str(p.drop(1))),
+        lit(Str(p)),
+        Arr(Vector(Str(p))),
+        Sj.call("let", Arr(Vector(Arr(Vector(Str("v"), Str(p))))), obj("var", Str("$v")))
+      )
+      withDefault <- chance(0.3)
+      read = obj("var", if (withDefault) Arr(Vector(e, Str("d"))) else e)
+      shown <- oneOf(
+        read,
+        Sj.call("map", obj("var", Str("xs")), read),
+        Sj.call("reduce", obj("var", Str("xs")), read, Num("0")),
+        Sj.call("let", Arr(Vector(Arr(Vector(Str("v"), Num("1"))))), read)
+      )
+    } yield shown
+
+  /** `===` and `!==`, which are `==` and `!=` from the text on, over like and unlike values, and at every argument count. */
+  private val aliased: Option[G[Sj]] =
+    NonEmptyVector
+      .fromVector(Ops.Aliases.toVector.filter { case (_, op) => op == Op.Eq || op == Op.Ne }.sortBy(_._2.ordinal))
+      .map(pick(_).flatMap { case (alias, op) => aliased(alias, op) })
+
+  private def aliased(alias: String, named: Op): G[Sj] =
+    for {
+      a  <- arg(K.AnyV, 1, Ctx(0, false, Vector.empty))
+      b  <- weighted(1 -> pure(a), 2 -> arg(K.AnyV, 1, Ctx(0, false, Vector.empty)))
+      xs <- weighted(8 -> pure(Vector(a, b)), 1 -> pure(Vector.empty), 1 -> pure(Vector(a)), 1 -> pure(Vector(a, b, a)))
+      x  <- weighted(8 -> pure(obj(alias, Arr(xs))), 1 -> pure(obj(alias, a)))
+      y <- oneOf(
+        x,
+        Sj.call("!", x),
+        Sj.call("filter", obj("var", Str("xs")), Sj.call(alias, obj("var", Str("$current.x")), Num("1"))),
+        Sj.call("==", x, Sj.call(named.wire, a, b))
+      )
+    } yield y
+
+  /** An index of an array of `n`: at, inside and past each end, and wide ones, those among them that a cut to 32 or 64 bits brings back inside. */
+  private def index(n: Int): G[Sj] = {
+    val near = between(-n - 1, n + 1).map(i => Num(i.toString))
+    val ends = oneOf(-n - 1, -n, -1, 0, n - 1, n, n + 1).map(i => Num(i.toString))
+    val wide = (oneOf(31, 32, 53, 63, 64, 127, 256, 4095), oneOf(-1, 1), between(-2, n + 1)).mapN((bits, sign, i) =>
+      Sj.int((BigInt(1) << bits) * sign + i)
+    )
+    weighted(
+      4 -> ends,
+      2 -> near,
+      4 -> wide,
+      1 -> oneOf(Num("0.5"), Num("1e0"), Num("1.0"), Num("-0"), Str("0"), Str("length"), Null, Bool(true), Arr(Vector(Num("0"))))
+    )
+  }
+
+  /** `get` of an array: written, quoted, in the data, bound, or computed, its index written or computed, alone or in a callback. */
+  private val element: G[Sj] =
+    for {
+      n     <- between(0, 5)
+      items <- vectorOf(n, weighted(3 -> Edge.scalar, 1 -> Edge.obj(1), 1 -> pure(Null)))
+      over  <- weighted(4 -> place(Arr(items)), 1 -> pure(Sj.call("reverse", lit(Arr(items)))), 1 -> pure(Arr(items.map(lit))))
+      i     <- index(n)
+      at <- weighted(
+        5 -> pure(i),
+        1 -> place(i),
+        1 -> pure(Sj.call("+", i, Num("0"))),
+        1 -> pure(Sj.call("-", Sj.call("length", over), Num("1")))
+      )
+      fallback <- weighted(3 -> pure(Vector.empty[Sj]), 2 -> Edge.scalar.map(Vector(_)), 1 -> pure(Vector(Null)))
+      shown <- weighted(
+        6 -> pure(Sj.call("get", (Vector(over, at) ++ fallback)*)),
+        1 -> pure(Sj.call("getKey", over, at)),
+        1 -> index(n).map(j =>
+          Sj.call("map", lit(Arr(Vector(i, j, Num("0")))), Sj.call("get", (Vector(over, obj("var", Str("$current"))) ++ fallback)*))
+        ),
+        1 -> pure(Sj.call("map", over, Sj.call("get", over, Sj.call("-", obj("var", Str("$index")), Num("1"))))),
+        1 -> pure(Sj.call("get", Sj.call("get", Arr(Vector(over)), Num("0")), at))
+      )
+    } yield shown
+
+  /** A program at one of the naming rules or an array's ends, which the operation-rooted programs seldom reach. */
+  val ruled: G[Sj] = weighted(5 -> element, (Vector(4 -> nested, 3 -> shadowed, 3 -> computed) ++ aliased.map(2 -> _))*)
 
   /** Sometimes one argument too few or too many. */
   private def misArity(xs: Vector[Sj], d: Int, ctx: Ctx): G[Vector[Sj]] =
