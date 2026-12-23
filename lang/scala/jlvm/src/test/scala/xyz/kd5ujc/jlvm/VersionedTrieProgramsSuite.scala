@@ -93,7 +93,7 @@ object VersionedTrieProgramsSuite extends IOSuite {
     s"""{"and": [${slot(
         "0x02",
         "h"
-      )}, {"trie_range_verify": [{"object": {"fixed": 8}}, {"var": "h"}, {"int_to_bytes": [{"var": "from"}, 8]}, $until, {"map": [{"var": "vs"}, [{"int_to_bytes": [{"var": "v"}, 8]}, {"var": "s"}]]}, {"var": "history"}]}]}"""
+      )}, {"trie_range_verify": [{"object": {"fixed": 8}}, {"var": "h"}, {"int_to_bytes": [{"var": "from"}, 8]}, $until, {"map": [{"var": "vs"}, [{"int_to_bytes": [{"var": "$$current.v"}, 8]}, {"var": "$$current.s"}]]}, {"var": "history"}]}]}"""
 
   private val versionsBounded = versionsIn("""{"int_to_bytes": [{"var": "until"}, 8]}""")
   private val versionsFrom = versionsIn("null")

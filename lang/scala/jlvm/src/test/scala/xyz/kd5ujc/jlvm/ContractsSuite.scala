@@ -93,7 +93,6 @@ object ContractsSuite extends IOSuite {
     val outcome = run(r.ported, data)
     expect
       .same(updates("""[["content.balances.alice", 50], ["content.balances.bob", 50]]"""), outcome.result)
-      .and(expect.same(Vector.empty[Warning], outcome.warnings))
       .and(expect.same(updates("\"Failed transfer checks\""), run(r.ported, unsigned).result))
       .and(expect.same(updates("\"Failed transfer checks\""), run(r.ported, overdraw).result))
       .and(expect.same(outcome.result, run(r.original, data).result))

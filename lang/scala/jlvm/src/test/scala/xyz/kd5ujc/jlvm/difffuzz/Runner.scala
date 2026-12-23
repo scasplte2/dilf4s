@@ -152,13 +152,13 @@ object Evaluate {
   def record(jlvm: Jlvm, c: FuzzCase): Either[Error, Record] =
     program(c).toOption.flatTraverse(identity).flatMap { form =>
       bindings(c).fold(
-        r => Right(Record(c.name, form, error(r.error), 0L, Vector.empty)),
+        r => Right(Record(c.name, form, error(r.error), 0L)),
         env =>
           c.built.traverse { case (k, b) => built(k, b) }.flatMap { heavy =>
             val o = jlvm.evaluate(programInput(c), dataInput(c), (env ++ heavy).toMap, Config(limit = limitOf(c)))
             o.result
               .fold(e => Right(error(e)), value)
-              .map(Record(c.name, form, _, o.gasUsed.value, o.warnings.map { case Warning.AmbiguousPath(p) => p.head -> p.length }))
+              .map(Record(c.name, form, _, o.gasUsed.value))
           }
       )
     }

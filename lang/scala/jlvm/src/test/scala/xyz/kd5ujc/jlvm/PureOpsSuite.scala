@@ -79,7 +79,6 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
         expect
           .same(ok(CBool(x == y)), eq)
           .and(expect.same(eq, run(Op.Eq, y, x)))
-          .and(expect.same(eq, run(Op.StrictEq, x, y)))
           .and(expect.same(ok(CBool(x != y)), run(Op.Ne, x, y)))
     }
   }
@@ -88,7 +87,7 @@ object PureOpsSuite extends SimpleIOSuite with Checkers {
     expect
       .same(ok(False), run(Op.Eq, t("1"), i(1)))
       .and(expect.same(ok(False), run(Op.Eq, CNull, False)))
-      .and(expect.same(ok(False), run(Op.StrictNe, CNull, CNull)))
+      .and(expect.same(ok(False), run(Op.Ne, CNull, CNull)))
       .and(expect.same(ok(True), run(Op.Eq, q(4, 2), i(2))))
       .and(expect.same(ok(True), run(Op.Eq, a(i(1), t("x")), a(i(1), t("x")))))
   }

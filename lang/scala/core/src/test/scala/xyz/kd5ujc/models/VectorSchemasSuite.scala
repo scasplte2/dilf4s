@@ -27,7 +27,7 @@ object VectorSchemasSuite extends SimpleIOSuite {
     "trie_v4.json"               -> trie_vectors.TrieVectors.codec,
     "poseidon_v1.json"           -> poseidon_vectors.PoseidonVectors.codec,
     "refusals_v3.json"           -> refusal_vectors.RefusalVectors.codec,
-    "jlvm_v6.json"               -> jlvm_vectors.JlvmVectors.codec,
+    "jlvm_v7.json"               -> jlvm_vectors.JlvmVectors.codec,
     "signing_v3.json"            -> signing_vectors.SigningVectors.codec,
     "vrf_v3.json"                -> vrf_vectors.VrfVectors.codec,
     "kes_v2.json"                -> kes_vectors.KesVectors.codec,

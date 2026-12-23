@@ -394,8 +394,8 @@ object Edge {
   }
 }
 
-/** What an expression can see: the callback frames around it (a reduce among them binds `$accumulator`) and the `let` names in scope. */
-final case class Ctx(frames: Int, accumulator: Boolean, lets: Vector[String])
+/** What an expression can see: how many callbacks are around it (a reduce among them binds `$accumulator`) and the `let` names in scope. */
+final case class Ctx(callbacks: Int, accumulator: Boolean, lets: Vector[String])
 
 /**
  * The grammar over the closed operation list (`JlvmOp`): each operation's argument lists and kinds, the kinds its result
@@ -413,7 +413,7 @@ object Grammar {
     case Op.Map | Op.Filter | Op.Reduce | Op.All | Op.Some | Op.None | Op.Find | Op.Count => Sig.Form
     case Op.Missing | Op.MissingSome                                                      => Sig.Form
     case Op.Not | Op.Truthy | Op.TypeOf                                                   => fixed(v(K.AnyV))
-    case Op.Eq | Op.Ne | Op.StrictEq | Op.StrictNe                                        => fixed(v(K.AnyV, K.AnyV))
+    case Op.Eq | Op.Ne                                                                    => fixed(v(K.AnyV, K.AnyV))
     case Op.Lt | Op.Le   => fixed(v(K.Num, K.Num), v(K.Text, K.Text), v(K.Num, K.Num, K.Num), v(K.Text, K.Text, K.Text))
     case Op.Gt | Op.Ge   => fixed(v(K.Num, K.Num), v(K.Text, K.Text))
     case Op.Add | Op.Mul => Sig.Variadic(K.Num, 5)
@@ -454,7 +454,7 @@ object Grammar {
     case Op.Add | Op.Sub | Op.Mul | Op.Div | Op.Mod | Op.Min | Op.Max | Op.Abs | Op.Pow | Op.RoundHalfUp => K.Num
     case Op.Round | Op.Floor | Op.Ceil | Op.Length | Op.Count | Op.HexToInt | Op.BytesToInt              => K.Int
     case Op.Cat | Op.Substr | Op.Lower | Op.Upper | Op.Trim | Op.Join | Op.Hex | Op.TypeOf               => K.Text
-    case Op.Eq | Op.Ne | Op.StrictEq | Op.StrictNe | Op.Lt | Op.Le | Op.Gt | Op.Ge | Op.Not | Op.Truthy  => K.Bool
+    case Op.Eq | Op.Ne | Op.Lt | Op.Le | Op.Gt | Op.Ge | Op.Not | Op.Truthy                              => K.Bool
     case Op.In | Op.Intersect | Op.Has | Op.StartsWith | Op.EndsWith | Op.Exists | Op.All | Op.Some      => K.Bool
     case Op.None                                                                                         => K.Bool
     case Op.Map | Op.Filter | Op.Merge | Op.Split | Op.Keys | Op.Values | Op.Entries | Op.Unique         => K.Arr
@@ -570,7 +570,7 @@ final class Grammar(seeds: Map[Op, Vector[CryptoSeed]]) {
     case _      => weighted(6 -> pure(value), 2 -> inData(value), 1 -> inEnv(value), 1 -> pure(lit(value)))
   }
 
-  /** A read: of the data (by text, by default, computed as text or as exact segments), of a binding, or of a frame. */
+  /** A read: of the data (by text, by default, computed as text or as exact segments), of a binding, or, in a callback, of its names. */
   def read(ctx: Ctx): G[Sj] = {
     val data = weighted(
       6 -> worldPath.map(p => obj("var", Str(p))),
@@ -580,6 +580,7 @@ final class Grammar(seeds: Map[Op, Vector[CryptoSeed]]) {
       1 -> (worldPath, Edge.array(1)).mapN((p, d) => obj("var", Arr(Vector(Str(p), d)))),
       1 -> worldPath.map(p => obj("var", call("cat", Str(p), Str(""), Str("")))),
       1 -> worldPath.map(p => obj("var", lit(Str(p)))),
+      1 -> oneOf("$", "$x", "$current.x", "$a..b", "a..b").map(p => obj("var", call("cat", Str(p), Str("")))),
       2 -> (oneOf("a", "xs", "deep", "a.b"), Edge.of(K.Index, 0)).mapN((k, i) => obj("var", Arr(Vector(Arr(Vector(Str(k), i)))))),
       1 -> oneOf(Num("0"), Num("1.5"), Num("-1"), Num("1e2"), Bool(true), Null).map(p => obj("var", p)),
       1 -> pure(obj("var", Arr(Vector.empty))),
@@ -596,15 +597,15 @@ final class Grammar(seeds: Map[Op, Vector[CryptoSeed]]) {
       1 -> pure(obj("var", Str("$h0.x"))),
       1 -> pure(obj("var", Str("$")))
     )
-    val frame = weighted(
+    val named = weighted(
       3 -> pure(obj("var", Str("$current"))),
       2 -> pure(obj("var", Str("$index"))),
-      2 -> oneOf("x", "y", "z", "").map(p => obj("var", Str(p))),
-      1 -> pure(obj("var", Str("$current.x"))),
+      1 -> oneOf("x", "y", "z", "").map(p => obj("var", Str(p))),
+      2 -> oneOf("$current.x", "$current.y", "$current.z").map(p => obj("var", Str(p))),
       1 -> pure(obj("var", Str(if (ctx.accumulator) "$accumulator" else "$current")))
     )
     val lets = NonEmptyVector.fromVector(ctx.lets).map(ns => pick(ns).map(n => obj("var", Str("$" + n))))
-    weighted(5 -> data, (List(2 -> bound) ++ Option.when(ctx.frames > 0)(4 -> frame) ++ lets.map(3 -> _))*)
+    weighted(5 -> data, (List(2 -> bound) ++ Option.when(ctx.callbacks > 0)(4 -> named) ++ lets.map(3 -> _))*)
   }
 
   /** An argument of the kind: a value (placed), a read, or a nested expression; sometimes a value of another kind. */
@@ -641,40 +642,40 @@ final class Grammar(seeds: Map[Op, Vector[CryptoSeed]]) {
   )
 
   private def callback(op: Op, d: Int, ctx: Ctx): G[Sj] = {
-    val inner = Ctx(ctx.frames + 1, ctx.accumulator || op == Op.Reduce, ctx.lets)
-    // reads of the element (and of the data or an outer element that binds the same key, which warns), on their own
-    // and in small expressions
-    val frame: G[Sj] = oneOf(
-      "x",
-      "x",
-      "y",
-      "y",
-      "z",
-      "",
-      "$current",
-      "$current.x",
-      "$index",
-      "current",
-      "accumulator",
-      if (inner.accumulator) "$accumulator" else "x"
-    )
-      .map(p => obj("var", Str(p)))
-    val framed: G[Sj] = weighted(
-      4                     -> frame,
-      2                     -> (frame, frame).mapN((a, b) => Sj.call("==", a, b)),
-      2                     -> frame.map(a => Sj.call("+", a, Num("1"))),
-      1                     -> frame.map(a => Sj.call("cat", a, Str("-"))),
+    val inner = Ctx(ctx.callbacks + 1, ctx.accumulator || op == Op.Reduce, ctx.lets)
+    // reads of the element, and of the data where the element may hold the same key, on their own and in small
+    // expressions; rarely a callback's name without its `$`, which does not compile
+    val read: G[Sj] = weighted(
+      24 -> oneOf(
+        "$current.x",
+        "$current.x",
+        "$current.y",
+        "$current.z",
+        "x",
+        "y",
+        "",
+        "$current",
+        "$index",
+        if (inner.accumulator) "$accumulator" else "$current.x"
+      ),
+      1 -> oneOf("current", "index", "accumulator")
+    ).map(p => obj("var", Str(p)))
+    val reading: G[Sj] = weighted(
+      4                     -> read,
+      2                     -> (read, read).mapN((a, b) => Sj.call("==", a, b)),
+      2                     -> read.map(a => Sj.call("+", a, Num("1"))),
+      1                     -> read.map(a => Sj.call("cat", a, Str("-"))),
       (if (d > 0) 2 else 0) -> defer(oneOf(Op.Map, Op.Filter, Op.Some, Op.Reduce).flatMap(o => callback(o, d - 1, inner)))
     )
     val body = op match {
       case Op.Reduce =>
         weighted(
           3 -> pure(call("+", obj("var", Str("$accumulator")), obj("var", Str("$current")))),
-          1 -> pure(call("cat", obj("var", Str("$accumulator")), obj("var", Str("x")))),
+          1 -> pure(call("cat", obj("var", Str("$accumulator")), obj("var", Str("$current.x")))),
           2 -> arg(K.AnyV, d, inner)
         )
-      case Op.Map => weighted(3 -> framed, 2 -> arg(K.AnyV, d, inner))
-      case _      => weighted(3 -> framed, 3 -> arg(K.Bool, d, inner), 1 -> arg(K.AnyV, d, inner))
+      case Op.Map => weighted(3 -> reading, 2 -> arg(K.AnyV, d, inner))
+      case _      => weighted(3 -> reading, 3 -> arg(K.Bool, d, inner), 1 -> arg(K.AnyV, d, inner))
     }
     for {
       coll <- collection(d, ctx)

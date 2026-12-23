@@ -1,0 +1,216 @@
+{
+  "source": "Purpose-built cases of names: what a plain, a $, an exact and a computed path read, the callbacks' scopes and the equality aliases.",
+  "cases": [
+    {
+      "name": "names: a plain path reads the data's key, which an element also has",
+      "program": "{\"filter\":[{\"var\":\"orders\"},{\"<=\":[{\"var\":\"$current.amount\"},{\"var\":\"limit\"}]}]}",
+      "data": "{\"limit\":10,\"orders\":[{\"amount\":5},{\"amount\":50,\"limit\":100}]}"
+    },
+    {
+      "name": "names: a plain path reads the data's key, which no element has",
+      "program": "{\"map\":[{\"var\":\"xs\"},{\"var\":\"x\"}]}",
+      "data": "{\"x\":0,\"xs\":[{\"y\":1},2]}"
+    },
+    {
+      "name": "names: a plain path reads null for a key only an element has",
+      "program": "{\"map\":[{\"var\":\"xs\"},{\"var\":\"x\"}]}",
+      "data": "{\"xs\":[{\"x\":1}]}"
+    },
+    {
+      "name": "names: a default replaces the data's null, whatever the element has",
+      "program": "{\"map\":[{\"var\":\"xs\"},{\"var\":[\"x\",7]}]}",
+      "data": "{\"xs\":[{\"x\":1},{}]}"
+    },
+    {
+      "name": "names: $current reads the element's key, which the data also has",
+      "program": "{\"map\":[{\"var\":\"xs\"},{\"var\":\"$current.x\"}]}",
+      "data": "{\"x\":0,\"xs\":[{\"x\":1},{\"y\":1}]}"
+    },
+    {
+      "name": "names: the empty path is the whole data inside a callback",
+      "program": "{\"map\":[{\"var\":\"xs\"},{\"var\":\"\"}]}",
+      "data": "{\"xs\":[1,2]}"
+    },
+    {
+      "name": "names: the empty path of null data takes its default inside a callback",
+      "program": "{\"map\":[[1,2],{\"var\":[\"\",7]}]}",
+      "data": "null"
+    },
+    {
+      "name": "names: nested callbacks: the outer element is read through a let, $current is the inner one, and a plain path the data",
+      "program": "{\"map\":[{\"var\":\"rows\"},{\"let\":[[[\"row\",{\"var\":\"$current\"}]],{\"map\":[{\"var\":\"$row.cells\"},{\"+\":[{\"var\":\"$row.a\"},{\"var\":\"$current.b\"},{\"var\":\"b\"}]}]}]}]}",
+      "data": "{\"b\":100,\"rows\":[{\"a\":1,\"cells\":[{\"a\":5,\"b\":10},{\"b\":20}]}]}"
+    },
+    {
+      "name": "names: $index is the inner callback's",
+      "program": "{\"map\":[{\"var\":\"xs\"},{\"map\":[{\"var\":\"$current\"},{\"var\":\"$index\"}]}]}",
+      "data": "{\"index\":9,\"xs\":[[5],[6,7]]}"
+    },
+    {
+      "name": "names: $accumulator is read in a callback nested in reduce's body",
+      "program": "{\"reduce\":[[1,2],{\"map\":[{\"var\":\"$accumulator\"},{\"+\":[{\"var\":\"$current\"},1]}]},[0]]}",
+      "data": "null"
+    },
+    {
+      "name": "names: missing looks its keys up in the data inside a callback",
+      "program": "{\"map\":[{\"var\":\"xs\"},{\"missing\":[\"a\",\"top\",\"\"]}]}",
+      "data": "{\"top\":1,\"xs\":[{\"a\":1},{}]}"
+    },
+    {
+      "name": "names: missing_some looks its keys up in the data inside a callback",
+      "program": "{\"map\":[{\"var\":\"xs\"},{\"missing_some\":[2,[\"a\",\"top\"]]}]}",
+      "data": "{\"top\":1,\"xs\":[{\"a\":1},{}]}"
+    },
+    {
+      "name": "names: a plain path headed by current in map's body is BindingShadow",
+      "program": "{\"map\":[[],{\"var\":\"current.x\"}]}",
+      "data": "{\"current\":{\"x\":1}}"
+    },
+    {
+      "name": "names: a plain path headed by current in filter's body is BindingShadow",
+      "program": "{\"filter\":[[],{\"var\":\"current.x\"}]}",
+      "data": "{\"current\":{\"x\":1}}"
+    },
+    {
+      "name": "names: a plain path headed by current in all's body is BindingShadow",
+      "program": "{\"all\":[[],{\"var\":\"current.x\"}]}",
+      "data": "{\"current\":{\"x\":1}}"
+    },
+    {
+      "name": "names: a plain path headed by current in some's body is BindingShadow",
+      "program": "{\"some\":[[],{\"var\":\"current.x\"}]}",
+      "data": "{\"current\":{\"x\":1}}"
+    },
+    {
+      "name": "names: a plain path headed by current in none's body is BindingShadow",
+      "program": "{\"none\":[[],{\"var\":\"current.x\"}]}",
+      "data": "{\"current\":{\"x\":1}}"
+    },
+    {
+      "name": "names: a plain path headed by current in find's body is BindingShadow",
+      "program": "{\"find\":[[],{\"var\":\"current.x\"}]}",
+      "data": "{\"current\":{\"x\":1}}"
+    },
+    {
+      "name": "names: a plain path headed by current in count's body is BindingShadow",
+      "program": "{\"count\":[[],{\"var\":\"current.x\"}]}",
+      "data": "{\"current\":{\"x\":1}}"
+    },
+    {
+      "name": "names: a plain path headed by current in reduce's body is BindingShadow",
+      "program": "{\"reduce\":[[],{\"var\":\"current.x\"},0]}",
+      "data": "{\"current\":{\"x\":1}}"
+    },
+    {
+      "name": "names: a plain path headed by index in a callback's body is BindingShadow",
+      "program": "{\"map\":[[],{\"var\":\"index\"}]}",
+      "data": "{\"index\":1}"
+    },
+    {
+      "name": "names: a plain path headed by accumulator in reduce's body is BindingShadow",
+      "program": "{\"reduce\":[[],{\"var\":\"accumulator\"},0]}",
+      "data": "{\"accumulator\":1}"
+    },
+    {
+      "name": "names: a plain path headed by accumulator in a callback nested in reduce's body is BindingShadow",
+      "program": "{\"reduce\":[[],{\"map\":[[],{\"var\":\"accumulator\"}]},0]}",
+      "data": "{\"accumulator\":1}"
+    },
+    {
+      "name": "names: a plain path headed by accumulator reads the data in a callback outside reduce",
+      "program": "{\"map\":[[1],{\"var\":\"accumulator\"}]}",
+      "data": "{\"accumulator\":1}"
+    },
+    {
+      "name": "names: a nested callback's collection is inside the outer body: BindingShadow",
+      "program": "{\"map\":[[],{\"map\":[{\"var\":\"current\"},1]}]}",
+      "data": "{\"current\":[1]}"
+    },
+    {
+      "name": "names: a collection is outside its callback's body: a plain path headed by current reads the data",
+      "program": "{\"map\":[{\"var\":\"current\"},{\"var\":\"$current\"}]}",
+      "data": "{\"current\":[1,2]}"
+    },
+    {
+      "name": "names: reduce's initial value is outside its body: a plain path headed by accumulator reads the data",
+      "program": "{\"reduce\":[[1],{\"+\":[{\"var\":\"$accumulator\"},{\"var\":\"$current\"}]},{\"var\":\"accumulator\"}]}",
+      "data": "{\"accumulator\":5}"
+    },
+    {
+      "name": "names: some's minimum is outside its body: a plain path headed by current reads the data",
+      "program": "{\"some\":[[7],true,{\"var\":\"current\"}]}",
+      "data": "{\"current\":1}"
+    },
+    {
+      "name": "names: a key that only starts with a callback's name is no shadow",
+      "program": "{\"map\":[[1],{\"var\":\"currents\"}]}",
+      "data": "{\"currents\":3}"
+    },
+    {
+      "name": "names: the exact segments read the data's current inside a callback",
+      "program": "{\"map\":[[1],{\"var\":[[\"current\"]]}]}",
+      "data": "{\"current\":2}"
+    },
+    {
+      "name": "names: missing keys named as a callback's names are looked up in the data",
+      "program": "{\"map\":[[1],{\"missing\":[\"current\",\"index\"]}]}",
+      "data": "{\"current\":2}"
+    },
+    {
+      "name": "names: === is an alias of ==",
+      "program": "{\"===\":[{\"var\":\"a\"},1]}",
+      "data": "{\"a\":1}"
+    },
+    {
+      "name": "names: !== is an alias of !=",
+      "program": "{\"!==\":[{\"var\":\"a\"},1]}",
+      "data": "{\"a\":1}"
+    },
+    {
+      "name": "names: computed text an element holds may not name a binding: ComputedBinding",
+      "program": "{\"let\":[[[\"limit\",10]],{\"map\":[{\"var\":\"xs\"},{\"var\":{\"var\":\"$current.key\"}}]}]}",
+      "data": "{\"xs\":[{\"key\":\"$limit\"}]}"
+    },
+    {
+      "name": "names: a computed $ alone is ComputedBinding, not EmptyBindingName",
+      "program": "{\"var\":{\"cat\":[\"$\"]}}",
+      "data": "null"
+    },
+    {
+      "name": "names: a computed path naming an unbound name is ComputedBinding, whatever its default",
+      "program": "{\"var\":[{\"cat\":[\"$\",\"nope\"]},5]}",
+      "data": "null"
+    },
+    {
+      "name": "names: a computed path naming a binding is ComputedBinding before its empty segment",
+      "program": "{\"var\":{\"cat\":[\"$a..b\"]}}",
+      "data": "null"
+    },
+    {
+      "name": "names: a computed path with an empty segment is EmptyPathSegment",
+      "program": "{\"var\":{\"cat\":[\"a..b\"]}}",
+      "data": "null"
+    },
+    {
+      "name": "names: a computed path headed by a callback's name reads the data",
+      "program": "{\"map\":[[1],{\"var\":{\"cat\":[\"cur\",\"rent\"]}}]}",
+      "data": "{\"current\":2}"
+    },
+    {
+      "name": "names: exact segments read a data key that starts with $",
+      "program": "{\"var\":[[\"$limit\"]]}",
+      "data": "{\"$limit\":3}"
+    },
+    {
+      "name": "names: a missing key that starts with $ is looked up in the data",
+      "program": "{\"missing\":[\"$limit\",\"$other\"]}",
+      "data": "{\"$limit\":3}"
+    },
+    {
+      "name": "names: a computed path's text is paid for before it is refused: one gas short is OutOfGas",
+      "program": "{\"var\":{\"cat\":[\"$\"]}}",
+      "data": "null",
+      "gasLimit": 4686
+    }
+  ]
+}

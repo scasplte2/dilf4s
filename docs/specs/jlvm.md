@@ -1241,7 +1241,7 @@ Xeon Platinum 8370C, on code whose Rust arrays did not yet keep their node count
 same model, the JVM's other Xeon Platinum 8573C VM read the level-built chains at 0.91 and 0.37. `resultNode` stays 25,
 by the exception to "Changing a rate", rule 1, for this case.
 
-<!-- io-charges: generated from IoCharges.V4 by IoChargesGen; do not edit -->
+<!-- io-charges: generated from IoCharges.V5 by IoChargesGen; do not edit -->
 
 Schedule v4, inputs and results: `programByte` 208, `dataByte` 53, `inputRationalLimbs2` 5, `literalExponent` 6, `resultNode` 25, `resultByte` 2.
 
@@ -1423,9 +1423,9 @@ two arrays of 8000 integers, which lie in memory in the order a walk visits them
 at 1 per unit of weight (13,130 gas, run 49000598006, at 12 GiB; `==` 0.70 at 4 GiB, run 48983300312), about 0.05 at
 14 and 1.
 
-<!-- gas-table: generated from GasSchedule.V4 by GasTableGen; do not edit -->
+<!-- gas-table: generated from GasSchedule.V5 by GasTableGen; do not edit -->
 
-Schedule v4. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPathSegment` 69, `callbackRun` 18, `rendering` 2.
+Schedule v5. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPathSegment` 69, `callbackRun` 18, `rendering` 2.
 
 | Operation | Base | Per unit | Other rates |
 |---|---|---|---|
@@ -1438,8 +1438,6 @@ Schedule v4. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `let` | 30 |  |  |
 | `==` | 50 | 14 per `Nodes` | plus 1 per `Weight` |
 | `!=` | 50 | 14 per `Nodes` | plus 1 per `Weight` |
-| `===` | 50 | 14 per `Nodes` | plus 1 per `Weight` |
-| `!==` | 50 | 14 per `Nodes` | plus 1 per `Weight` |
 | `<` | 65 | 1 per `Weight` | plus 14 per `RationalWeight` |
 | `<=` | 65 | 1 per `Weight` | plus 14 per `RationalWeight` |
 | `>` | 65 | 1 per `Weight` | plus 14 per `RationalWeight` |
