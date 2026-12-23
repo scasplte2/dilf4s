@@ -55,7 +55,8 @@ counterpart, since nothing the model reads can reach them (jlvm.md section 3): `
 `UnsupportedOperation`, `IndexFault` and `ObjectKey` (`Malformed`), `Render` holding `TooLarge`, `ResultText` (`Type`),
 `NegativeGas` and `ProgramEncoding` (`Limit`), and `Unavailable` (`Crypto`). Neither has `canonical-error`'s
 `TypeMismatch`, a caller's typed accessor's. `NullDefault`, `UnspellablePath` and `ProgramDepth` are modelled, though only
-a program built by hand reaches them. Offsets into JSON text count UTF-16 code units, as Scala's and TypeScript's do.
+a program built by hand reaches them; the model bounds such a program's size before its depth, where the reference takes
+both in one walk. Offsets into JSON text count UTF-16 code units, as Scala's and TypeScript's do.
 
 One order of work is not modelled either, though its outcome and gas are exact: a text's exponents are charged together
 once it is parsed, where section 7 charges each before its literal is converted. (A rational in canonical CBOR is charged
