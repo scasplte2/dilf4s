@@ -265,8 +265,8 @@ theorem upper_ok {v : Value} {u : Option (List UInt8)} (h : upper v = .ok u) : v
   unfold upper at h; split at h <;> cases h <;> rfl
 
 /-- **`trie_range_verify` is sound.** When it answers `true` for the root of a trie of these keys and values, the claimed
-entries are exactly those whose keys are at or after `from` and before `until`, null being no bound, in order; or there is
-a collision. -/
+entries are exactly those whose keys are at or after `from` and before `until` in bytewise order, null being no bound, in
+that order; or there is a collision. -/
 theorem trieRangeVerify_sound {md : KeyMode} {t : Trie.Proof} {data : List (List UInt8 × Value)}
     (d : HoldsValues md t data) (m root lower until_ es proof : Weighed) (hm : mode m.value = .ok md)
     (hr : root.value = .bytes (Trie.rootOf t).val) (hc : Canonical es.value)
@@ -274,8 +274,7 @@ theorem trieRangeVerify_sound {md : KeyMode} {t : Trie.Proof} {data : List (List
     ∃ (lo : List UInt8) (up : Option (List UInt8)) (claim : List (List UInt8 × Weighed)) (pr : Trie.Proof),
       lower.value = .bytes lo ∧ until_.value = up.elim .null .bytes ∧
       es.value = .arr (claim.map fun e => entryOf (e.1, e.2.value)) ∧ Trie.decodeProof proof = .ok pr ∧
-      (es.value = .arr ((data.filter fun e => !Trie.pathLt (Trie.bits e.1) (Trie.bits lo) &&
-          (up.map Trie.bits).all (Trie.pathLt (Trie.bits e.1) ·)).map entryOf) ∨
+      (es.value = .arr ((data.filter fun e => !Value.lexLt e.1 lo && up.all (Value.lexLt e.1 ·)).map entryOf) ∨
       Collides Algorithm.sha256.hash (valueInputs t data) (checkInputs pr (claim.map (·.2)))) := by
   obtain ⟨_, h1, ht⟩ := bind_ok (boolean_true ht)
   rw [hm] at h1; cases h1

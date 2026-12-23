@@ -7,7 +7,7 @@ import Jlvm.Crypto.PoseidonMerkleTheorems
 import Jlvm.Crypto.TrieListingTheorems
 
 /-
-The main theorems of Jlvm/Crypto, with the axioms it rests on. CI compares what the build prints here with the exact list.
+The main theorems of Jlvm/Crypto, with the axioms each rests on. CI compares what the build prints here with the exact list.
 -/
 
 #print axioms Jlvm.Crypto.length_beBytes
@@ -54,3 +54,5 @@ The main theorems of Jlvm/Crypto, with the axioms it rests on. CI compares what 
 #print axioms Jlvm.Crypto.trieVerify_sound
 #print axioms Jlvm.Crypto.triePrefixVerify_sound
 #print axioms Jlvm.Crypto.trieRangeVerify_sound
+#print axioms Jlvm.Crypto.Trie.pathLt_bits
+#print axioms Jlvm.Crypto.Trie.HoldsValues.sorted

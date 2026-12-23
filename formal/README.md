@@ -207,8 +207,9 @@ so a theorem ending in that would say nothing; here a search of the two named li
   `trie_prefix_verify` and `trie_range_verify` run). Under the same hypothesis, when a check answers `true` the claimed
   entries are exactly those the trie was made with whose keys start with the prefix, or lie in `[from, until)`: none
   added, none missing, each with its own value; or there is a collision. They are in key order, and no key has two
-  (`Holds.sorted`). Keys are paths of bits here, and `bits_prefix` carries prefixes back to bytes: one key starts with
-  another exactly when their paths do.
+  (`Holds.sorted`). Keys are paths of bits here. `bits_prefix` and `pathLt_bits` carry prefixes and order back to bytes:
+  one key starts with another, or sorts before it bytewise, exactly when their paths do. The theorems over values below
+  speak of keys as bytes.
 - **A commitment is of one value** (`commit_injective`, `Commitment.lean`, from theorem 6). Two values with one
   commitment are the same value. The first must be one a tree can hold (`Encodable`: allowed by the data model, at most
   256 deep, its encoding within the ceiling), the second allowed by the data model and at most 256 deep (`Canonical`).

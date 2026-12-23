@@ -91,6 +91,13 @@ structure HoldsValues (mode : KeyMode) (t : Proof) (data : List (List UInt8 × V
   holds : Holds mode t (data.map fun (k, v) => (bits k, commit v))
   encodable : ∀ e ∈ data, Encodable e.2
 
+/-- The keys are in bytewise order, and so no key has two values. -/
+theorem HoldsValues.sorted {mode : KeyMode} {t : Proof} {data : List (List UInt8 × Value)}
+    (d : HoldsValues mode t data) : data.Pairwise fun a b => Value.lexLt a.1 b.1 = true := by
+  have h := d.holds.sorted
+  rw [List.pairwise_map] at h
+  exact h.imp fun h => by rwa [← pathLt_bits]
+
 /-- What the trie over these keys and values hashes. -/
 def valueInputs (t : Proof) (data : List (List UInt8 × Value)) : List (List UInt8) :=
   dataInputs t (data.map fun (k, v) => (bits k, commit v))
@@ -160,16 +167,18 @@ theorem prefixHolds_values {mode : KeyMode} {t : Proof} {data : List (List UInt8
   rw [Bool.eq_iff_iff]
   simp only [prefixQuery, List.isPrefixOf_iff_prefix, bits_prefix]
 
-/-- `rangeHolds_sound` over keys and values. -/
+/-- `rangeHolds_sound` over keys and values, the keys in bytewise order. -/
 theorem rangeHolds_values {mode : KeyMode} {t : Proof} {data : List (List UInt8 × Value)}
     (d : HoldsValues mode t data) (lower : List UInt8) (upper : Option (List UInt8))
     (claim : List (List UInt8 × Weighed)) (hc : ∀ e ∈ claim, Canonical e.2.value) (w : Weighed)
     (h : rangeHolds mode (rootOf t) lower upper (claim.map fun (k, v) => (bits k, v)) w = .ok true) :
     ∃ proof, decodeProof w = .ok proof ∧
       (claim.map (fun (k, v) => (k, v.value)) =
-        data.filter (fun e => !pathLt (bits e.1) (bits lower) && (upper.map bits).all (pathLt (bits e.1) ·)) ∨
-      Collides Algorithm.sha256.hash (valueInputs t data) (checkInputs proof (claim.map (·.2)))) :=
-  listingHolds_values d _ (rangeQuery_sound _ _) claim hc w h
+        data.filter (fun e => !Value.lexLt e.1 lower && upper.all (Value.lexLt e.1 ·)) ∨
+      Collides Algorithm.sha256.hash (valueInputs t data) (checkInputs proof (claim.map (·.2)))) := by
+  obtain ⟨proof, hd, h⟩ := listingHolds_values d _ (rangeQuery_sound _ _) claim hc w h
+  refine ⟨proof, hd, h.imp_left fun h => h.trans (List.filter_congr fun e _ => ?_)⟩
+  cases upper <;> simp [rangeQuery, pathLt_bits]
 
 end Trie
 

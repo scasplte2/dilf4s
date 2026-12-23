@@ -218,6 +218,47 @@ theorem bits_inj {a b : List UInt8} (h : bits a = bits b) : a = b :=
     (Nat.le_antisymm ((bits_prefix a b).mp (h ▸ List.prefix_rfl)).length_le
       ((bits_prefix b a).mp (h ▸ List.prefix_rfl)).length_le)
 
+/-- The low `n` bits of a number, most significant first. -/
+def lowBits : Nat → Nat → List Bool
+  | 0, _ => []
+  | n + 1, x => x.testBit n :: lowBits n x
+
+theorem mod_two_pow_succ (x n : Nat) : x % 2 ^ (n + 1) = x % 2 ^ n + 2 ^ n * (x.testBit n).toNat := by
+  rw [Nat.pow_succ, Nat.mod_mul, Nat.testBit_eq_decide_div_mod_eq]
+  rcases Nat.mod_two_eq_zero_or_one (x / 2 ^ n) with h | h <;> simp [h]
+
+/-- Numbers' bits, most significant first, sort as the numbers do, and equal ones leave the order to what follows. -/
+theorem pathLt_lowBits (x y : Nat) (u v : List Bool) : (n : Nat) →
+    pathLt (lowBits n x ++ u) (lowBits n y ++ v) =
+      if x % 2 ^ n < y % 2 ^ n then true else if x % 2 ^ n = y % 2 ^ n then pathLt u v else false
+  | 0 => by simp [lowBits, Nat.mod_one]
+  | n + 1 => by
+    have hx := Nat.mod_lt x (Nat.two_pow_pos n)
+    have hy := Nat.mod_lt y (Nat.two_pow_pos n)
+    have ex : x % 2 ^ (n + 1) = x % 2 ^ n + 2 ^ n * (x.testBit n).toNat := mod_two_pow_succ ..
+    have ey : y % 2 ^ (n + 1) = y % 2 ^ n + 2 ^ n * (y.testBit n).toNat := mod_two_pow_succ ..
+    rw [ex, ey]
+    simp only [lowBits, List.cons_append, pathLt, pathLt_lowBits x y u v n]
+    generalize x % 2 ^ n = a at *
+    generalize y % 2 ^ n = b at *
+    generalize 2 ^ n = k at *
+    cases x.testBit n <;> cases y.testBit n <;>
+      simp only [Bool.toNat_true, Bool.toNat_false, Nat.mul_one, Nat.mul_zero, Nat.add_zero, ite_true,
+        Nat.add_lt_add_iff_right, Nat.add_right_cancel_iff, Bool.false_eq_true, Bool.true_eq_false, ite_false]
+    · rw [ite_eq_left (by omega)]
+    · rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+
+/-- **Keys sort as their paths do.** The bitwise order of trie.md section 4 is the bytewise one, a proper prefix before
+its extensions in both. -/
+theorem pathLt_bits : (a b : List UInt8) → pathLt (bits a) (bits b) = Value.lexLt a b
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+  | x :: a, y :: b => by
+    have e (x : UInt8) (xs : List UInt8) : bits (x :: xs) = lowBits 8 x.toNat ++ bits xs := rfl
+    rw [e, e, pathLt_lowBits, pathLt_bits a b, Value.lexLt, Nat.mod_eq_of_lt x.toNat_lt, Nat.mod_eq_of_lt y.toNat_lt]
+    simp only [UInt8.lt_iff_toNat_lt, ← UInt8.toNat_inj]
+
 /-! ### The operations' checks -/
 
 /-- Two lists of keys and values that agree once the values are hashed agree, or there is a collision. -/
