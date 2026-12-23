@@ -338,10 +338,6 @@ def intersect (a b : Value) : Except Err Value :=
     ys.forM keyable
     pure (.bool (← allIn ys xs))
 
-/-- A map's entries in code-point order of their keys: canonical order puts the shorter key first. -/
-def codePointOrder (es : List (String × Value)) : List (String × Value) :=
-  es.mergeSort (fun a b => !decide (b.1 < a.1))
-
 /-- `keys`, `values` and `entries`: `item` of each entry; of null, null. -/
 def listing (op : Op) (item : String × Value → Value) : Value → Except Err Value
   | .null => .ok .null

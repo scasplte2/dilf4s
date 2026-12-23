@@ -179,12 +179,17 @@ def sortFields {α : Type} (fs : List (String × α)) : List (String × α) :=
 /-- A scalar, literal or default: its JSON value, with `0x`-hex strings as bytes. -/
 def literal (j : Json) : Value := Json.toValue j
 
-/-- A default is a literal value: an object or array default is quoted. -/
-def defaultValue : Json → Except Err Value
-  | .obj [("literal", x)] => .ok (literal x)
-  | .obj _ => .error .malformed
-  | .arr _ => .error .malformed
-  | j => .ok (literal j)
+/-- What a default is written as: a scalar as it stands, and an object or array only quoted. `none` for an unquoted one. -/
+def defaultJson : Json → Option Json
+  | .obj [("literal", x)] => some x
+  | .obj _ | .arr _ => none
+  | j => some j
+
+/-- A default is a literal value. -/
+def defaultValue (j : Json) : Except Err Value :=
+  match defaultJson j with
+  | some x => .ok (literal x)
+  | none => .error .malformed
 
 mutual
 /-- One JSON value of the surface as an expression (`Parser.expression`). -/
@@ -409,28 +414,22 @@ def numberRefusal (q : Rat) : Option LiteralRefusal :=
   | some (scale, _, _) =>
     if scale ≤ Json.maxDigits ∧ q.num.natAbs * 10 ^ scale < q.den * 10 ^ Json.maxDigits then none else some .overLong
 
-mutual
-/-- The first of a value's numbers that JSON cannot write, in the order its rendering writes them: a map's values by the
-code-point order of their keys, not the canonical order they are held in. -/
+/-- A map's entries in code-point order of their keys: canonical order puts the shorter key first. -/
+def codePointOrder (es : List (String × Value)) : List (String × Value) :=
+  es.mergeSort (fun a b => !decide (b.1 < a.1))
+
+/-- The first of a value's numbers that JSON cannot write, in the order its rendering writes them: a map's entries are put
+in the code-point order of their keys, not the canonical order they are held in, and nothing after the first is read. -/
 def firstNumber : Value → Option LiteralRefusal
   | .null | .bool _ | .bytes _ | .text _ => none
   | .num q => numberRefusal q
-  | .arr xs => firstNumberList xs
-  | .map es => firstNumberEntries none es
-def firstNumberList : List Value → Option LiteralRefusal
-  | [] => none
-  | x :: xs =>
-    match firstNumber x with
-    | some r => some r
-    | none => firstNumberList xs
-/-- The refusal at the least key, `least` the one found so far. -/
-def firstNumberEntries (least : Option (String × LiteralRefusal)) : List (String × Value) → Option LiteralRefusal
-  | [] => least.map Prod.snd
-  | (k, v) :: es =>
-    match firstNumber v with
-    | none => firstNumberEntries least es
-    | some r => firstNumberEntries (if least.any (fun l => l.1 < k) then least else some (k, r)) es
-end
+  | .arr xs => xs.attach.findSome? (fun ⟨x, _⟩ => firstNumber x)
+  | .map es => (codePointOrder es).attach.findSome? (fun ⟨(_, v), _⟩ => firstNumber v)
+termination_by v => sizeOf v
+decreasing_by
+  · rename_i h; have := List.sizeOf_lt_of_mem h; simp only [Value.arr.sizeOf_spec]; omega
+  · rename_i h; have := List.sizeOf_lt_of_mem (List.mem_mergeSort.mp h)
+    simp only [Prod.mk.sizeOf_spec] at this; simp only [Value.map.sizeOf_spec]; omega
 
 mutual
 /-- Whether a text in a value would read back as bytes. A map key never does. -/
@@ -455,7 +454,8 @@ def surfaceRefusal (v : Value) : Option LiteralRefusal :=
   | none => if holdsHex v then some .hexText else none
 
 /- Hex text before 1/3 in an array is refused for 1/3, and alone for itself. In a map, "aa" comes before "b" in code
-points, and after it in the canonical order. -/
+points, and after it in the canonical order, so of two refusals the one at "aa" is given. -/
+#guard (codePointOrder [("b", .null), ("aa", .null)]).map Prod.fst == ["aa", "b"]
 #guard surfaceRefusal (.arr [.text "0xab", .num (1 / 3)]) == some .nonTerminating
 #guard surfaceRefusal (.arr [.text "0xab", .num (1 / 2)]) == some .hexText
 #guard surfaceRefusal (.map [("b", .num (1 / 3)), ("aa", .num (1 / 2 ^ 10001))]) == some .overLong

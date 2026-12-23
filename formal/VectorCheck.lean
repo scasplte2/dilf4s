@@ -54,7 +54,7 @@ def opsIn : Json → List Op
   | .obj [("object", .obj fs)] => opsInFields fs
   | .obj [("object", _)] => []
   | .obj [("var", .arr [p])] => opsIn p
-  | .obj [("var", .arr [p, d])] => if (defaultValue d).isOk then opsIn p else []
+  | .obj [("var", .arr [p, d])] => if (defaultJson d).isSome then opsIn p else []
   | .obj [("var", .arr _)] => []
   | .obj [(k, a)] => (opNamed k).toList ++ opsIn a
   | .obj fs => opsInFields fs
