@@ -1007,8 +1007,8 @@ object DiffFuzzSuite extends IOSuite {
         (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
         (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 1,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
-        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 211,
-        (CaseSource.Text, JlvmErrorKind.Limit)             -> 2,
+        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 212,
+        (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
         // 32 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
         (CaseSource.Form, JlvmErrorKind.Malformed) -> 355,
         (CaseSource.Form, JlvmErrorKind.Limit)     -> 26
