@@ -1001,7 +1001,8 @@ func (c *JlvmVarCodec) IsNil() bool { return c == nil }
 
 // JlvmVarAt is `jlvm-var-at` (shared/schemas/jlvm.cddl).
 //
-// A path computed at run time: text is read as a var path, an array as the exact segments of a data path.
+// A path computed at run time: text is read as a data path, refused if it starts with "$"; an array as the exact
+// segments of one.
 type JlvmVarAt struct {
 	// Path is the `path` entry.
 	Path JlvmExpr

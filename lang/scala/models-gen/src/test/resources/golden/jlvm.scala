@@ -571,7 +571,10 @@ object JlvmVar {
   given CanonicalDecoder[JlvmVar] = codec.decoder
 }
 
-/** A path computed at run time: text is read as a var path, an array as the exact segments of a data path. */
+/**
+ * A path computed at run time: text is read as a data path, refused if it starts with "$"; an array as the exact
+ * segments of one.
+ */
 final case class JlvmVarAt(path: JlvmExpr, default: Option[CanonicalValue]) {
 
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */

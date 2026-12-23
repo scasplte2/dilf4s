@@ -1045,7 +1045,8 @@ impl c::Model for JlvmVar {
 
 /// `jlvm-var-at` (`shared/schemas/jlvm.cddl`).
 ///
-/// A path computed at run time: text is read as a var path, an array as the exact segments of a data path.
+/// A path computed at run time: text is read as a data path, refused if it starts with "$"; an array as the exact
+/// segments of one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JlvmVarAt {
     /// The `path` entry.

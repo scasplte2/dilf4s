@@ -18,7 +18,8 @@ jlvm-lit = { "lit": any }
 ; "$name.path" reads a binding (host, let or callback); any other path reads the input data, inside a callback too.
 jlvm-var = { "var": text, ? "default": any }
 
-; A path computed at run time: text is read as a var path, an array as the exact segments of a data path.
+; A path computed at run time: text is read as a data path, refused if it starts with "$"; an array as the exact
+; segments of one.
 jlvm-var-at = { "path": jlvm-expr, ? "default": any }
 
 jlvm-apply = { "op": jlvm-op, "args": [* jlvm-expr] }
