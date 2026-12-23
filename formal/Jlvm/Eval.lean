@@ -316,7 +316,7 @@ def charge (g : Nat) : Ev Unit :=
       exact ⟨⟨ht, Nat.le_trans hs hle⟩, rfl, hle, fun r a m' h => by cases h⟩
     · exact ⟨⟨Nat.le_refl _, Nat.le_trans hs hu⟩, rfl, hu, fun r a m' h => by cases h; rfl⟩⟩
 
-/-- `charge`, counting one evaluation step: every node pays at least 10 when it starts. -/
+/-- `charge`, counting one evaluation step: a node's own charge, at least 10. -/
 def chargeStep (g : Nat) (hg : 10 ≤ g) : Ev Unit :=
   ⟨fun m =>
     if gasAdd m.used g ≤ m.limit then .ok () { m with used := gasAdd m.used g, steps := m.steps + 1 }
@@ -586,7 +586,7 @@ def choose (op : StrictOp) (keeps : Rat → Rat → Bool) (vs : List Value) : Ev
   let qs ← liftE (vs.mapM (fun v => do pure (← numeric op.op v, v)))
   match qs with
   | first :: rest => extremum keeps rest 0 first
-  | [] => fail (.arity (.op op.op))
+  | [] => fail (.arity (.op op.op) (.atLeast 1) 0)
 
 /-- An operation after its size charge. -/
 def operate (op : StrictOp) (vs : List Value) : Ev Value :=
@@ -891,18 +891,35 @@ def resultBytesCharge (len left : Nat) : Nat :=
   let p := left / resultByte
   if len ≤ p ∧ len ≤ Cbor.maxEncodedBytes then gasMul resultByte len else gasMul resultByte (p + 1)
 
-/-- What an input's units are charged each: exponents in text, a rational's limbs in CBOR. -/
-def Input.unitGas : Input → Nat
-  | .text _ => literalExponent
-  | .cbor _ => inputRationalLimbs2
-
-/-- A read with the units it spent, at `rate` each: their charge, then the read's value or its refusal. One charge of
-the units together, where the reader charges each number as it reaches it, has the same outcome and gas: the charges
+/-- A read of text with the exponent units it spent: their charge, then the read's value or its refusal. One charge of
+the units together, where the parser charges each literal as it reaches it, has the same outcome and gas: the charges
 only add up, so the sum is over the limit exactly when one of them crosses it, and `OutOfGas` uses the whole limit. -/
-def readCharged {α : Type} (rate : Nat) (r : Except (Err × Nat) (α × Nat)) : Ev α :=
+def readCharged {α : Type} (r : Except (Err × Nat) (α × Nat)) : Ev α :=
   match r with
-  | .ok (a, units) => do charge (gasMul rate units); Ev.pure a
-  | .error (e, units) => do charge (gasMul rate units); fail e
+  | .ok (a, units) => do charge (gasMul literalExponent units); Ev.pure a
+  | .error (e, units) => do charge (gasMul literalExponent units); fail e
+
+/-- Canonical CBOR decoded, each rational charged as the decoder reaches it, before its gcd. -/
+def decodeCharged (bytes : List UInt8) : Ev (Except Cbor.Error Value) :=
+  (Cbor.decodePaying (fun units => charge (gasMul inputRationalLimbs2 units)) bytes).run
+
+/-- A program read as it is given. A canonical form nested too deep is `Limit`, as text is; anything else its decoding
+refuses is `Malformed`. -/
+def Input.program : Input → Ev Expr
+  | .text s => readCharged (readProgramSpent s)
+  | .cbor b => do
+    match ← decodeCharged b with
+    | .ok v => liftE (ofCanonical v)
+    | .error .depthExceeded => fail .limit
+    | .error _ => fail .malformed
+
+/-- Data read as they are given: any refusal is `Malformed`, its depth included. -/
+def Input.data : Input → Ev Value
+  | .text s => readCharged (readDataSpent s)
+  | .cbor b => do
+    match ← decodeCharged b with
+    | .ok v => Ev.pure v
+    | .error _ => fail .malformed
 
 /-- An evaluation of a program and data as they are given, the bindings read, after the limit's range: in jlvm.md section
 7's order ("The order of an evaluation"), `programByte` per byte of the program, then `dataByte` per byte of the
@@ -913,8 +930,8 @@ its first byte unpaid, which is the `required` of its `OutOfGas` (jlvm.md sectio
 def inputEv (program data : Input) (env : List (String × Value)) : Ev Value := do
   charge (gasMul programByte program.size)
   charge (gasMul dataByte data.size)
-  let e ← readCharged program.unitGas program.program
-  let d ← readCharged data.unitGas data.data
+  let e ← program.program
+  let d ← data.data
   let root ← liftE (compile [] e)
   let v ← eval root ⟨d, env, []⟩
   charge (gasMul resultNode v.nodes)
@@ -949,6 +966,19 @@ one byte short requires the whole encoding; the whole encoding paid is the value
 #guard (evaluateText "\"abc\"" "null" [] 1294).outOfGas? == some (1295, 1294, 1294)
 #guard (evaluateText "\"abc\"" "null" [] 1295).outOfGas? == none
 #guard (evaluateText "\"abc\"" "null" [] 1295).gasUsed == 1295
+/- 2/4 in CBOR, not in lowest terms: its 64 units are paid before its gcd is taken, so a gas short is `OutOfGas`, and
+`Malformed` only at the whole charge. -/
+#guard 4 * programByte + 5 * dataByte + 64 * inputRationalLimbs2 == 1417
+#guard
+  let unreduced : Input := .cbor [0xd8, 0x1e, 0x82, 0x02, 0x04]
+  (evaluateInputs (.text "true") unreduced [] 1416).outOfGas? == some (1417, 1416, 1416) &&
+    (evaluateInputs (.text "true") unreduced [] 1417).result matches .error (.err .malformed)
+/- Two rationals: each is paid as it is reached, the first's 64 units and then the second's. -/
+#guard 4 * programByte + 11 * dataByte + 64 * inputRationalLimbs2 == 1735
+#guard
+  let halves : Input := .cbor [0x82, 0xd8, 0x1e, 0x82, 0x01, 0x02, 0xd8, 0x1e, 0x82, 0x01, 0x02]
+  (evaluateInputs (.text "true") halves [] 1734).outOfGas? == some (1735, 1734, 1734) &&
+    (evaluateInputs (.text "true") halves [] 1735).outOfGas? == some (1735 + 320, 1735, 1735)
 /- A computed array path of three segments, after the inputs' bytes, the array expression and its literals: the access and
 each segment, summed only until the gas left cannot pay. One gas short of the first requires the first alone, 5208, not all
 three; and at it, the second. -/

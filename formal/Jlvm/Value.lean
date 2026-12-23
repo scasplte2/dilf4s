@@ -112,6 +112,9 @@ end
 
 instance : DecidableEq Value := decEqValue
 
+/-- Whether two values are equal, answered at once when they are one object: the walk decides otherwise. -/
+def sameValue (a b : Value) : Decidable (a = b) := withPtrEqDecEq a b (fun _ => decEqValue a b)
+
 
 def int (n : Int) : Value := .num n
 
@@ -161,18 +164,22 @@ where
 
 mutual
 /-- `rawWeight`, added to a total: a loop over a list's elements, so a list of any length is measured in constant
-stack. The compiler runs it for `rawWeight`, which `rawWeight_eq_loop` proves equal; `rawNodes` has the like. -/
+stack. An element equal to the one before it is not measured again (`last`, and what it `measured`), so a value built
+with shared parts costs what it occupies, not what it writes out to. The compiler runs it for `rawWeight`, which `rawWeight_eq_loop` proves equal; `rawNodes` has the like. -/
 def addWeight (n : Nat) : Value → Nat
-  | .arr xs => addWeightList (n + 1) xs
+  | .arr xs => addWeightList (n + 1) .null 1 xs
   | .map es => addWeightEntries (n + 1) es
   | .null => n + 1
   | .bool _ => n + 1
   | .num q => if q.den = 1 then n + (1 + bitLength q.num / 64) else n + (2 + bitLength q.num / 64 + natBits q.den / 64)
   | .text s => n + (1 + s.utf8ByteSize)
   | .bytes b => n + (1 + b.length)
-def addWeightList (n : Nat) : List Value → Nat
+def addWeightList (n : Nat) (last : Value) (measured : Nat) : List Value → Nat
   | [] => n
-  | x :: xs => addWeightList (addWeight n x) xs
+  | x :: xs =>
+    match sameValue x last with
+    | isTrue _ => addWeightList (n + measured) last measured xs
+    | isFalse _ => addWeightList (n + addWeight 0 x) x (addWeight 0 x) xs
 def addWeightEntries (n : Nat) : List (String × Value) → Nat
   | [] => n
   | (k, v) :: es => addWeightEntries (addWeight (n + (1 + k.utf8ByteSize)) v) es
@@ -180,16 +187,23 @@ end
 
 mutual
 theorem addWeight_eq : ∀ (v : Value) (n : Nat), addWeight n v = n + rawWeight v
-  | .arr xs, n => by simp only [addWeight, rawWeight, addWeightList_eq xs]; omega
+  | .arr xs, n => by simp only [addWeight, rawWeight, addWeightList_eq xs _ .null 1 rfl]; omega
   | .map es, n => by simp only [addWeight, rawWeight, addWeightEntries_eq es]; omega
   | .null, n => by simp only [addWeight, rawWeight]
   | .bool _, n => by simp only [addWeight, rawWeight]
   | .num q, n => by by_cases h : q.den = 1 <;> simp only [addWeight, rawWeight, h, ite_true, ite_false]
   | .text _, n => by simp only [addWeight, rawWeight]
   | .bytes _, n => by simp only [addWeight, rawWeight]
-theorem addWeightList_eq : ∀ (xs : List Value) (n : Nat), addWeightList n xs = n + rawWeight.rawWeightList xs
-  | [], n => by simp only [addWeightList, rawWeight.rawWeightList, Nat.add_zero]
-  | x :: xs, n => by simp only [addWeightList, rawWeight.rawWeightList, addWeight_eq x, addWeightList_eq xs]; omega
+theorem addWeightList_eq : ∀ (xs : List Value) (n : Nat) (last : Value) (measured : Nat), measured = rawWeight last →
+    addWeightList n last measured xs = n + rawWeight.rawWeightList xs
+  | [], n, _, _, _ => by simp only [addWeightList, rawWeight.rawWeightList, Nat.add_zero]
+  | x :: xs, n, last, measured, h => by
+    unfold addWeightList
+    split
+    · rename_i same _
+      rw [addWeightList_eq xs _ last measured h, h, same]; simp only [rawWeight.rawWeightList]; omega
+    · rw [addWeightList_eq xs _ x (addWeight 0 x) (by rw [addWeight_eq x, Nat.zero_add]), addWeight_eq x]
+      simp only [rawWeight.rawWeightList]; omega
 theorem addWeightEntries_eq : ∀ (es : List (String × Value)) (n : Nat),
     addWeightEntries n es = n + rawWeight.rawWeightEntries es
   | [], n => by simp only [addWeightEntries, rawWeight.rawWeightEntries, Nat.add_zero]
@@ -228,16 +242,19 @@ where
 mutual
 /-- `rawNodes`, added to a total, as `addWeight` is `rawWeight`. -/
 def addNodes (n : Nat) : Value → Nat
-  | .arr xs => addNodesList (n + 1) xs
+  | .arr xs => addNodesList (n + 1) .null 1 xs
   | .map es => addNodesEntries (n + 1) es
   | .null => n + 1
   | .bool _ => n + 1
   | .num q => if q.den = 1 then n + 1 else n + 2
   | .text _ => n + 1
   | .bytes _ => n + 1
-def addNodesList (n : Nat) : List Value → Nat
+def addNodesList (n : Nat) (last : Value) (measured : Nat) : List Value → Nat
   | [] => n
-  | x :: xs => addNodesList (addNodes n x) xs
+  | x :: xs =>
+    match sameValue x last with
+    | isTrue _ => addNodesList (n + measured) last measured xs
+    | isFalse _ => addNodesList (n + addNodes 0 x) x (addNodes 0 x) xs
 def addNodesEntries (n : Nat) : List (String × Value) → Nat
   | [] => n
   | (_, v) :: es => addNodesEntries (addNodes (n + 1) v) es
@@ -245,16 +262,23 @@ end
 
 mutual
 theorem addNodes_eq : ∀ (v : Value) (n : Nat), addNodes n v = n + rawNodes v
-  | .arr xs, n => by simp only [addNodes, rawNodes, addNodesList_eq xs]; omega
+  | .arr xs, n => by simp only [addNodes, rawNodes, addNodesList_eq xs _ .null 1 rfl]; omega
   | .map es, n => by simp only [addNodes, rawNodes, addNodesEntries_eq es]; omega
   | .null, n => by simp only [addNodes, rawNodes]
   | .bool _, n => by simp only [addNodes, rawNodes]
   | .num q, n => by by_cases h : q.den = 1 <;> simp only [addNodes, rawNodes, h, ite_true, ite_false]
   | .text _, n => by simp only [addNodes, rawNodes]
   | .bytes _, n => by simp only [addNodes, rawNodes]
-theorem addNodesList_eq : ∀ (xs : List Value) (n : Nat), addNodesList n xs = n + rawNodes.rawNodesList xs
-  | [], n => by simp only [addNodesList, rawNodes.rawNodesList, Nat.add_zero]
-  | x :: xs, n => by simp only [addNodesList, rawNodes.rawNodesList, addNodes_eq x, addNodesList_eq xs]; omega
+theorem addNodesList_eq : ∀ (xs : List Value) (n : Nat) (last : Value) (measured : Nat), measured = rawNodes last →
+    addNodesList n last measured xs = n + rawNodes.rawNodesList xs
+  | [], n, _, _, _ => by simp only [addNodesList, rawNodes.rawNodesList, Nat.add_zero]
+  | x :: xs, n, last, measured, h => by
+    unfold addNodesList
+    split
+    · rename_i same _
+      rw [addNodesList_eq xs _ last measured h, h, same]; simp only [rawNodes.rawNodesList]; omega
+    · rw [addNodesList_eq xs _ x (addNodes 0 x) (by rw [addNodes_eq x, Nat.zero_add]), addNodes_eq x]
+      simp only [rawNodes.rawNodesList]; omega
 theorem addNodesEntries_eq : ∀ (es : List (String × Value)) (n : Nat),
     addNodesEntries n es = n + rawNodes.rawNodesEntries es
   | [], n => by simp only [addNodesEntries, rawNodes.rawNodesEntries, Nat.add_zero]

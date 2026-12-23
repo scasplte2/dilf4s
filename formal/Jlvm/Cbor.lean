@@ -76,16 +76,19 @@ end
 mutual
 /-- `encodedLength`, added to a total: a loop over a list's elements, as `Value.addWeight` is. -/
 def addLength (n : Nat) : Value → Nat
-  | .arr xs => addLengthList (n + headLength xs.length) xs
+  | .arr xs => addLengthList (n + headLength xs.length) .null 1 xs
   | .map es => addLengthEntries (n + headLength es.length) es
   | .null => n + 1
   | .bool _ => n + 1
   | .num q => n + (if q.den = 1 then intLength q.num else 3 + intLength q.num + intLength q.den)
   | .text s => n + (headLength s.utf8ByteSize + s.utf8ByteSize)
   | .bytes b => n + (headLength b.length + b.length)
-def addLengthList (n : Nat) : List Value → Nat
+def addLengthList (n : Nat) (last : Value) (measured : Nat) : List Value → Nat
   | [] => n
-  | x :: xs => addLengthList (addLength n x) xs
+  | x :: xs =>
+    match sameValue x last with
+    | isTrue _ => addLengthList (n + measured) last measured xs
+    | isFalse _ => addLengthList (n + addLength 0 x) x (addLength 0 x) xs
 def addLengthEntries (n : Nat) : List (String × Value) → Nat
   | [] => n
   | (k, v) :: es => addLengthEntries (addLength (n + (headLength k.utf8ByteSize + k.utf8ByteSize)) v) es
@@ -93,16 +96,23 @@ end
 
 mutual
 theorem addLength_eq : ∀ (v : Value) (n : Nat), addLength n v = n + encodedLength v
-  | .arr xs, n => by simp only [addLength, encodedLength, addLengthList_eq xs]; omega
+  | .arr xs, n => by simp only [addLength, encodedLength, addLengthList_eq xs _ .null 1 rfl]; omega
   | .map es, n => by simp only [addLength, encodedLength, addLengthEntries_eq es]; omega
   | .null, n => by simp only [addLength, encodedLength]
   | .bool _, n => by simp only [addLength, encodedLength]
   | .num _, n => by simp only [addLength, encodedLength]
   | .text _, n => by simp only [addLength, encodedLength]
   | .bytes _, n => by simp only [addLength, encodedLength]
-theorem addLengthList_eq : ∀ (xs : List Value) (n : Nat), addLengthList n xs = n + encodedLengthList xs
-  | [], n => by simp only [addLengthList, encodedLengthList, Nat.add_zero]
-  | x :: xs, n => by simp only [addLengthList, encodedLengthList, addLength_eq x, addLengthList_eq xs]; omega
+theorem addLengthList_eq : ∀ (xs : List Value) (n : Nat) (last : Value) (measured : Nat), measured = encodedLength last →
+    addLengthList n last measured xs = n + encodedLengthList xs
+  | [], n, _, _, _ => by simp only [addLengthList, encodedLengthList, Nat.add_zero]
+  | x :: xs, n, last, measured, h => by
+    unfold addLengthList
+    split
+    · rename_i same _
+      rw [addLengthList_eq xs _ last measured h, h, same]; simp only [encodedLengthList]; omega
+    · rw [addLengthList_eq xs _ x (addLength 0 x) (by rw [addLength_eq x, Nat.zero_add]), addLength_eq x]
+      simp only [encodedLengthList]; omega
 theorem addLengthEntries_eq : ∀ (es : List (String × Value)) (n : Nat),
     addLengthEntries n es = n + encodedLengthEntries es
   | [], n => by simp only [addLengthEntries, encodedLengthEntries, Nat.add_zero]
@@ -137,9 +147,9 @@ def Error.name : Error → String
 /-- The default and only decoding depth bound: 256 containers. -/
 def maxDepth : Nat := 256
 
-/-- The decoder's steps: a refusal, and either way the units of `inputRationalLimbs2` the rationals reached so far count
-(jlvm.md section 7, "Rationals"). A refusal keeps them, since a rational is charged as it is reached. -/
-abbrev Decoder := ExceptT Error (StateM Nat)
+/-- The decoder's steps, in the monad `m` of its caller: each non-integer rational's units are paid there (`pay`), before
+its gcd (jlvm.md section 7, "Rationals"). An evaluation pays gas; `decode` pays nothing. -/
+abbrev Decoder (m : Type → Type) := ExceptT Error m
 
 /-- A non-integer rational's units, from its parts' limbs, 8 being the fixed cost of a gcd. -/
 def rationalUnits (n d : Nat) : Nat := (8 + n + d) * (8 + n + d)
@@ -199,8 +209,8 @@ def readPart (bs : List UInt8) : Except Error (Int × Nat × List UInt8) := do
   else throw .nonCanonical
 
 /-- A tagged item: a bignum (tags 2 and 3) or a rational (tag 30), in the orders of canonical-encoding.md section 2.
-A rational counts its units once its shape is checked, before its lowest terms are. -/
-def readTagged (tag : Nat) (bs : List UInt8) : Decoder (Value × List UInt8) :=
+A rational pays for its units once its shape is checked, before its lowest terms are. -/
+def readTagged {m : Type → Type} [Monad m] (pay : Nat → m Unit) (tag : Nat) (bs : List UInt8) : Decoder m (Value × List UInt8) :=
   if tag = 2 ∨ tag = 3 then do
     let (m, _, after) ← readBignum .integerTooWide bs
     pure (.num (if tag = 2 then (m : Int) else -1 - (m : Int)), after)
@@ -210,7 +220,7 @@ def readTagged (tag : Nat) (bs : List UInt8) : Decoder (Value × List UInt8) :=
     let (nu, nuLimbs, afterNum) ← readPart afterPair
     let (den, denLimbs, afterDen) ← readPart afterNum
     if den < 2 then throw .nonCanonical
-    modify (· + rationalUnits nuLimbs denLimbs)
+    pay (rationalUnits nuLimbs denLimbs)
     if h : nu.natAbs.Coprime den.toNat ∧ den.toNat ≠ 0 then
       pure (.num ⟨nu, den.toNat, h.2, h.1⟩, afterDen)
     else throw .nonCanonical
@@ -223,9 +233,12 @@ def readText (len : Nat) (bs : List UInt8) : Except Error (String × List UInt8)
   | some s => pure (s, after)
   | none => throw .invalidUtf8
 
+section
+variable {m : Type → Type} [Monad m] (pay : Nat → m Unit)
+
 mutual
 /-- One item at `depth` containers deep. -/
-def item (depth : Nat) (bs : List UInt8) : Decoder (Value × List UInt8) := do
+def item (depth : Nat) (bs : List UInt8) : Decoder m (Value × List UInt8) := do
   let (major, arg, rest) ← readHead bs
   if major = 0 then pure (.num (arg : Int), rest)
   else if major = 1 then pure (.num (-1 - (arg : Int)), rest)
@@ -243,14 +256,14 @@ def item (depth : Nat) (bs : List UInt8) : Decoder (Value × List UInt8) := do
     if 2 * arg > rest.length then throw .unexpectedEnd
     else if h : depth ≥ maxDepth then throw .depthExceeded
     else entries (depth + 1) arg rest none []
-  else if major = 6 then readTagged arg rest
+  else if major = 6 then readTagged pay arg rest
   else if arg = 20 then pure (.bool false, rest)
   else if arg = 21 then pure (.bool true, rest)
   else if arg = 22 then pure (.null, rest)
   else throw .unsupported
 termination_by (maxDepth + 1 - depth, 0, 0)
 /-- The `n` elements still to read of an array whose elements are at `depth`. -/
-def items (depth n : Nat) (bs : List UInt8) (acc : List Value) : Decoder (Value × List UInt8) :=
+def items (depth n : Nat) (bs : List UInt8) (acc : List Value) : Decoder m (Value × List UInt8) :=
   match n with
   | 0 => pure (.arr acc.reverse, bs)
   | n + 1 => do
@@ -261,7 +274,7 @@ termination_by (maxDepth + 1 - depth, 1, n)
 (`Unsupported`) after the previous key in encoded order (`NonCanonical`), then each value is not null
 (`NonCanonical`). -/
 def entries (depth n : Nat) (bs : List UInt8) (last : Option String) (acc : List (String × Value)) :
-    Decoder (Value × List UInt8) :=
+    Decoder m (Value × List UInt8) :=
   match n with
   | 0 => pure (.map acc.reverse, bs)
   | n + 1 => do
@@ -276,19 +289,16 @@ def entries (depth n : Nat) (bs : List UInt8) (last : Option String) (acc : List
 termination_by (maxDepth + 1 - depth, 1, n)
 end
 
-/-- The whole input as one value: anything left after it is `TrailingBytes`. With it, or with the refusal, the units its
-rationals count. -/
-def decodeSpent (bs : List UInt8) : Except (Error × Nat) (Value × Nat) :=
-  let whole : Decoder Value := do
-    let (v, rest) ← item 0 bs
-    if rest.isEmpty then pure v else throw .trailingBytes
-  match whole.run.run 0 with
-  | (.ok v, units) => .ok (v, units)
-  | (.error e, units) => .error (e, units)
+/-- The whole input as one value: anything left after it is `TrailingBytes`. Its rationals are paid for as they are
+reached. -/
+def decodePaying (bs : List UInt8) : Decoder m Value := do
+  let (v, rest) ← item pay 0 bs
+  if rest.isEmpty then pure v else throw .trailingBytes
+end
 
-/-- The whole input as one value: `decodeSpent`'s, without the units. -/
+/-- The whole input as one value, with nothing paid. -/
 def decode (bs : List UInt8) : Except Error Value :=
-  ((decodeSpent bs).map Prod.fst).mapError Prod.fst
+  Id.run (decodePaying (fun _ => pure ()) bs).run
 
 /-! ### The encoded length -/
 

@@ -39,12 +39,12 @@ def bounded (v : Value) : Except Err Value :=
 def unary (op : Op) (vs : List Value) (f : Value → Except Err Value) : Except Err Value :=
   match vs with
   | [a] => f a
-  | _ => .error (.arity (.op op))
+  | _ => .error (.arity (.op op) (.exactly 1) vs.length)
 
 def binary (op : Op) (vs : List Value) (f : Value → Value → Except Err Value) : Except Err Value :=
   match vs with
   | [a, b] => f a b
-  | _ => .error (.arity (.op op))
+  | _ => .error (.arity (.op op) (.exactly 2) vs.length)
 
 /-- Text by code point (the order of UTF-8 bytes), numbers exactly; anything else cannot be ordered. -/
 def compareValues (op : Op) (a b : Value) : Except Err Ordering :=
@@ -77,8 +77,8 @@ def ordering (op : Op) (vs : List Value) (holds : Ordering → Bool) (between : 
       let x ← compareValues op a b
       let y ← compareValues op b c
       pure (.bool (holds x && holds y))
-    else .error (.arity (.op op))
-  | _ => .error (.arity (.op op))
+    else .error (.arity (.op op) (.exactly 2) 3)
+  | _ => .error (.arity (.op op) (if between then .between 2 3 else .exactly 2) vs.length)
 
 /-- An exact decimal, when the rational terminates (`Ratio.toDecimalString`). -/
 def decimal (q : Rat) : Option String :=
@@ -139,18 +139,18 @@ def spreadOne : Value → List Value
 def catRendered (vs : List Value) : List Value :=
   if !vs.isEmpty ∧ (vs.all isArr ∨ vs.all isBytes) then [] else vs.filter (fun | .num _ => true | _ => false)
 
-/-- `cat`: text, numbers and booleans, null as empty; arrays when every argument is one, bytes likewise. -/
+/-- `cat`: text, numbers and booleans, null as empty; arrays when every argument is one, bytes likewise. A
+text's or a byte string's size is checked before it is built (jlvm.md section 5.5). -/
 def cat (vs : List Value) : Except Err Value :=
   if !vs.isEmpty ∧ vs.all isArr then bounded (.arr (vs.flatMap spreadOne))
   else if !vs.isEmpty ∧ vs.all isBytes then
-    let bs := vs.flatMap (fun | .bytes b => b | _ => [])
-    if 1 + bs.length > maxWeight then .error .limit else bounded (.bytes bs)
+    let length := (vs.map (fun | .bytes b => b.length | _ => 0)).sum
+    if maxWeight < 1 + length then .error .limit else bounded (.bytes (vs.flatMap (fun | .bytes b => b | _ => [])))
   else do
-    let _ ← vs.mapM (renderable .cat)
+    vs.forM (renderable .cat)
     let ps ← vs.mapM (piece .cat)
-    let s := String.join ps
-    if 1 + s.utf8ByteSize > maxWeight then throw .limit
-    bounded (.text s)
+    if maxWeight < 1 + (ps.map String.utf8ByteSize).sum then throw .limit
+    bounded (.text (String.join ps))
 
 /-- The refusal an evaluation ends with, for the examples below. -/
 private def refusalOf : Except Err Value → Option Err
@@ -162,6 +162,13 @@ private def refusalOf : Except Err Value → Option Err
 example : refusalOf (cat [.num (1 / 3), .map []]) = some (.type (.op .cat)) := by decide +kernel
 example : refusalOf (cat [.num (1 / 3), .num (2 ^ 4096)]) = some .limit := by decide +kernel
 example : refusalOf (cat [.num (1 / 3)]) = some (.arithmetic (.op .cat)) := by decide +kernel
+
+/- The bound is on the text's weight, 1 and its bytes: 2^24 - 1 bytes are built, and one more is `Limit`, as it is of byte
+strings, here one string sixteen times over. -/
+#guard
+  let half := "".pushn 'a' (2 ^ 23)
+  (cat [.text half, .text ("".pushn 'a' (2 ^ 23 - 1))]).isOk && refusalOf (cat [.text half, .text half]) == some .limit
+#guard refusalOf (cat (List.replicate 16 (.bytes (List.replicate (2 ^ 20) 0)))) == some .limit
 
 /-- `merge`: maps left to right, the last key winning; otherwise arrays concatenated and other values appended. -/
 def merge (vs : List Value) : Except Err Value :=
@@ -177,7 +184,7 @@ def subtract (vs : List Value) : Except Err Value := do
   match qs with
   | [a] => numResult (-a)
   | [a, b] => numResult (a - b)
-  | _ => throw (.arity (.op .sub))
+  | _ => throw (.arity (.op .sub) (.between 1 2) vs.length)
 
 def numUnary (op : Op) (vs : List Value) (f : Rat → Rat) : Except Err Value :=
   unary op vs (fun v => do numResult (f (← numeric op v)))
@@ -265,7 +272,7 @@ def slice (vs : List Value) : Except Err Value :=
   match vs with
   | [a, start] => cut a start none
   | [a, start, stop] => cut a start (some stop)
-  | _ => .error (.arity (.op .slice))
+  | _ => .error (.arity (.op .slice) (.between 2 3) vs.length)
 
 def lengthOf : Value → Except Err Value
   | .text s => .ok (.num (s.length : Int))
@@ -349,7 +356,7 @@ def get (vs : List Value) : Except Err Value :=
   match vs with
   | [m, k] => read m k .null
   | [m, k, dflt] => read m k dflt
-  | _ => .error (.arity (.op .get))
+  | _ => .error (.arity (.op .get) (.between 2 3) vs.length)
 
 def has (m k : Value) : Except Err Value := do
   let es ← entriesOf .has m
@@ -365,7 +372,7 @@ def update (op : Op) (m k v : Value) : Except Err Value := do
 def set (vs : List Value) : Except Err Value :=
   match vs with
   | [m, k, v] => update .set m k v
-  | _ => .error (.arity (.op .set))
+  | _ => .error (.arity (.op .set) (.exactly 3) vs.length)
 
 /-! ### Text (jlvm.md section 2) -/
 
@@ -384,7 +391,7 @@ def substr (vs : List Value) : Except Err Value :=
   match vs with
   | [s, start] => cut s start none
   | [s, start, length] => cut s start (some length)
-  | _ => .error (.arity (.op .substr))
+  | _ => .error (.arity (.op .substr) (.between 2 3) vs.length)
 
 /-- The `White_Space` code points, as jlvm.md section 2 lists them. -/
 def whiteSpace (c : Char) : Bool :=
@@ -444,7 +451,7 @@ def joining (vs : List Value) : Except Err Joining :=
     let j : Joining := ⟨← xs.mapM (piece .join), separator⟩
     if maxWeight < 1 + (j.pieces.map String.utf8ByteSize).sum + j.separatorBytes then throw .limit
     pure j
-  | _ => .error (.arity (.op .join))
+  | _ => .error (.arity (.op .join) (.exactly 2) vs.length)
 
 def Joining.text (j : Joining) : String := j.separator.intercalate j.pieces
 
@@ -501,7 +508,7 @@ def intToBytes (vs : List Value) : Except Err Value :=
     if w.toNat < (natBits n + 7) / 8 then throw (.domain (.op .intToBytes))
     let b := Cbor.magnitude n
     bounded (.bytes (List.replicate (w.toNat - b.length) 0 ++ b))
-  | _ => .error (.arity (.op .intToBytes))
+  | _ => .error (.arity (.op .intToBytes) (.between 1 2) vs.length)
 
 /-! ### Lookups (jlvm.md section 4.4) -/
 
@@ -526,7 +533,7 @@ def LookupOp.requested (op : LookupOp) (vs : List Value) : Except Err Lookup :=
   | .missingSome, [least, .arr ks] => do
     let n ← integral .missingSome least
     pure ⟨some n, ← ks.mapM (textOf .missingSome)⟩
-  | .missingSome, _ => .error (.arity (.op .missingSome))
+  | .missingSome, vs => .error (.arity (.op .missingSome) (.exactly 2) vs.length)
 
 /-- What a lookup returns once the keys absent are known: those, or none when enough are present. -/
 def Lookup.result (l : Lookup) (gone : List String) : Except Err Value :=

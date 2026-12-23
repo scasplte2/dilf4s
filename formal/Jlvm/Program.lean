@@ -139,11 +139,19 @@ def Site.ofWire : String → Option Site
   | "var" => some .var
   | s => (Op.ofWire s).map .op
 
-/-- Parse and run-time errors (jlvm.md section 3), each operation-level one with its site (the error's `op`). -/
+/-- How many arguments an operation takes (`jlvm-argument-count`). -/
+inductive ArgumentCount where
+  | exactly (count : Nat)
+  | between (min max : Nat)
+  | atLeast (min : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Parse and run-time errors (jlvm.md section 3), each operation-level one with its site (the error's `op`),
+and an `Arity` with the counts it takes and the one it got. -/
 inductive Err where
   | malformed
   | type (site : Site)
-  | arity (site : Site)
+  | arity (site : Site) (expected : ArgumentCount) (actual : Nat)
   | arithmetic (site : Site)
   | domain (site : Site)
   | limit
@@ -349,7 +357,7 @@ def Expr.surfaceDepth : Expr → Nat
   | .var _ (some d) => 2 + quotedDepth d
   | .varAt (.lit v) none => 2 + v.depth
   | .varAt (.lit v) (some d) => max (3 + v.depth) (2 + quotedDepth d)
-  | .varAt (.arr xs) none => 3 + Expr.surfaceDepthList xs
+  | .varAt (.arr xs) none => 2 + (Expr.arr xs).surfaceDepth
   | .varAt x none => 1 + x.surfaceDepth
   | .varAt x (some d) => 2 + max x.surfaceDepth (quotedDepth d)
   | .apply .«let» [.arr pairs, body] => max (3 + Expr.surfaceDepthPairs pairs) (2 + body.surfaceDepth)
@@ -694,6 +702,33 @@ def spreadNode (op : Op) (arg : Node) : Node :=
 /-- Whether a `let` may bind a name: not empty, without `.`, and without a leading `$` (jlvm.md section 4.2). -/
 def bindable (name : String) : Bool := !name.isEmpty && !name.contains '.' && !name.startsWith "$"
 
+/-- Why a `let`'s bindings are refused, before anything in them is compiled. Each is a `Malformed` of the program. -/
+inductive BindingRefusal where
+  | bindingsShape | bindingShape | bindingName | duplicateBinding
+  deriving DecidableEq, Repr
+
+/-- The names a `let` binds, in order: each binding's shape and then its name, and once all are read, no name twice
+(jlvm.md section 4.2). -/
+def letNames (bindings : Expr) : Except BindingRefusal (List String) := do
+  let named (name : String) : Except BindingRefusal String :=
+    if bindable name then .ok name else .error .bindingName
+  let names ← match bindings with
+    | .arr pairs => pairs.mapM (fun
+      | .arr [.lit (.text name), _] => named name
+      | _ => .error .bindingShape)
+    | .obj fields => fields.mapM (fun f => named f.1)
+    | _ => .error .bindingsShape
+  let sorted := names.mergeSort
+  if (sorted.zip sorted.tail).any (fun (a, b) => a == b) then throw .duplicateBinding
+  pure names
+
+/- A name bound twice is found before any binding's expression is compiled, whatever that would refuse; a later binding's
+shape or name is found first. -/
+#guard letNames (.arr [.arr [.lit (.text "a"), .apply .«if» []], .arr [.lit (.text "a"), .lit .null]]) matches
+  .error .duplicateBinding
+#guard letNames (.arr [.arr [.lit (.text "a"), .lit .null], .arr [.lit (.text "a"), .lit .null],
+  .arr [.lit (.text "$b"), .lit .null]]) matches .error .bindingName
+
 /-- Whether a plain path's first segment names one of `lets`: a binding is read only as `$name`. -/
 def VarRef.shadowed (lets : List String) : VarRef → Bool
   | .data (first :: _) => lets.contains first
@@ -701,7 +736,8 @@ def VarRef.shadowed (lets : List String) : VarRef → Bool
 
 mutual
 /-- An expression's evaluation form, `lets` the names `let` binds around it. Every refusal here is `Malformed`, and the
-model does not say which rule was broken, so the order of jlvm.md section 4.2's checks of a `let` cannot be seen. -/
+model does not say which rule was broken. A `let`'s names are all checked first (`letNames`), then each binding's
+expression is compiled, then the body. -/
 def compile (lets : List String) : Expr → Except Err Node
   | .lit v => .ok (.const v)
   | .var r d => if r.shadowed lets then .error .malformed else .ok (.read r d)
@@ -724,12 +760,13 @@ def compile (lets : List String) : Expr → Except Err Node
       else throw .malformed
     | .bind =>
       match args with
-      | [.arr pairs, body] => do
-        let bs ← compilePairs lets [] pairs
-        pure (.bind bs (← compile (bs.map (·.1) ++ lets) body))
-      | [.obj fields, body] => do
-        let bs ← compileBindings lets [] fields
-        pure (.bind bs (← compile (bs.map (·.1) ++ lets) body))
+      | [bindings, body] => do
+        let names ← (letNames bindings).mapError (fun _ => .malformed)
+        let nodes ← match bindings with
+          | .arr pairs => compilePairs lets names pairs
+          | .obj fields => compileBindings lets names fields
+          | _ => throw .malformed
+        pure (.bind nodes (← compile (names ++ lets) body))
       | _ => throw .malformed
     | .logic l => .logic l <$> compileList lets args
     | .each e =>
@@ -760,21 +797,24 @@ def compileFields (lets : List String) : List (String × Expr) → Except Err (L
   | [] => .ok []
   | (k, x) :: fs => do pure ((k, ← compile lets x) :: (← compileFields lets fs))
 termination_by fs => sizeOf fs
-/-- A `let`'s `[name, expression]` pairs, `bound` the names of the pairs before: a name is bound once, and each
-expression sees the names before it. -/
-def compilePairs (lets bound : List String) : List Expr → Except Err (List (String × Node))
+/-- A `let`'s `[name, expression]` pairs, `later` the names still to bind: each expression sees the names before it. -/
+def compilePairs (scope later : List String) : List Expr → Except Err (List (String × Node))
   | [] => .ok []
-  | .arr [.lit (.text name), x] :: rest => do
-    if !bindable name || bound.contains name then throw .malformed
-    pure ((name, ← compile (bound ++ lets) x) :: (← compilePairs lets (name :: bound) rest))
+  | .arr [_, x] :: rest => do
+    let node ← compile scope x
+    match later with
+    | name :: later => pure ((name, node) :: (← compilePairs (name :: scope) later rest))
+    | [] => throw .malformed
   | _ :: _ => .error .malformed
 termination_by ps => sizeOf ps
 /-- `compilePairs`, for bindings written as an object: its fields, in code-point order of their names. -/
-def compileBindings (lets bound : List String) : List (String × Expr) → Except Err (List (String × Node))
+def compileBindings (scope later : List String) : List (String × Expr) → Except Err (List (String × Node))
   | [] => .ok []
-  | (name, x) :: rest => do
-    if !bindable name || bound.contains name then throw .malformed
-    pure ((name, ← compile (bound ++ lets) x) :: (← compileBindings lets (name :: bound) rest))
+  | (_, x) :: rest => do
+    let node ← compile scope x
+    match later with
+    | name :: later => pure ((name, node) :: (← compileBindings (name :: scope) later rest))
+    | [] => throw .malformed
 termination_by fs => sizeOf fs
 end
 
@@ -811,23 +851,18 @@ def Input.size : Input → Nat
   | .text s => s.utf8ByteSize
   | .cbor b => b.length
 
-/-- A program as given, with the units its read spent: a literal's exponents in text, or a rational's limbs in CBOR. A
-canonical form nested too deep is `Limit`, as text is; anything else its decoding refuses is `Malformed`. -/
-def Input.program : Input → Except (Err × Nat) (Expr × Nat)
-  | .text s => readProgramSpent s
-  | .cbor b =>
-    match Cbor.decodeSpent b with
-    | .ok (v, units) => ((ofCanonical v).map (·, units)).mapError (·, units)
-    | .error (.depthExceeded, units) => .error (.limit, units)
-    | .error (_, units) => .error (.malformed, units)
-
-/-- Data as given, with the units its read spent: any refusal is `Malformed`, its depth included. -/
-def Input.data : Input → Except (Err × Nat) (Value × Nat)
-  | .text s => readDataSpent s
-  | .cbor b => (Cbor.decodeSpent b).mapError (fun (_, units) => (.malformed, units))
-
 /-- Program text to its evaluation form: `readProgram`, then compilation. -/
 def parseProgram (text : String) : Except Err Node := do
   compile [] (← readProgram text)
+
+/-- `{"var": [["+"]]}`, wrapped `n` times as `{"var": [e, 0]}`. Its text nests `3 + 2n` deep, and its surface a level more,
+where the path's first segment, naming a call, is quoted. -/
+private def quotedPath (n : Nat) : String :=
+  String.join (List.replicate n "{\"var\":[") ++ "{\"var\":[[\"+\"]]}" ++ String.join (List.replicate n ",0]}")
+
+/- The bound on the surface's depth: 256 is a program, and 257 is `Limit`, though the text it was read from is 256 deep. -/
+#guard (readProgram (quotedPath 126)).toOption.map Expr.surfaceDepth == some 256
+#guard readProgram ("{\"var\":" ++ quotedPath 126 ++ "}") matches .error .limit
+#guard (Json.parse ("{\"var\":" ++ quotedPath 126 ++ "}")).isOk
 
 end Jlvm
