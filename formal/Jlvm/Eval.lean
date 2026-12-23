@@ -1,5 +1,4 @@
-import Jlvm.Cbor
-import Jlvm.Program
+import Jlvm.Ops
 
 /-
 Metered evaluation of the slice (docs/specs/jlvm.md sections 2, 4, 5 and 7; the reference is `Machine.scala`'s
@@ -24,8 +23,6 @@ def renderingGas : Nat := 2
 /-- `perUnit(split)`, the rate a path parsed at run time pays per unit of its weight. -/
 def splitPerUnit : Nat := 6
 
-def maxNumberBits : Nat := 4096
-def maxWeight : Nat := 2 ^ 24
 def maxWarnings : Nat := 64
 
 /-- Saturating gas arithmetic (`Gas.scala`). -/
@@ -49,6 +46,11 @@ def StrictOp.base : StrictOp → Nat
   | .eq | .ne | .strictEq | .strictNe => 50
   | .lt | .le | .gt | .ge => 65
   | .add | .sub | .mul => 40
+  | .div | .mod => 340
+  | .min | .max => 30
+  | .abs | .round | .floor | .ceil => 60
+  | .roundHalfUp => 140
+  | .pow => 20000
   | .cat => 65
   | .merge => 210
 
@@ -58,15 +60,22 @@ theorem EachOp.base_ge (op : EachOp) : 10 ≤ op.base := by cases op <;> decide
 theorem StrictOp.base_ge (op : StrictOp) : 10 ≤ op.base := by cases op <;> decide
 
 inductive SizeUnit where
-  | elements | weight | nodes | rationalLimbs2 | rationalWeight | arguments
+  | elements | weight | nodes | limbs2 | rationalLimbs2 | rationalWeight | arguments
+
+/-- `(8 + L)^2` for a rational whose two parts have `L` whole 64-bit limbs together: what its gcd costs. -/
+def gcdUnits (q : Rat) : Nat :=
+  let limbs := 8 + bitLength q.num / 64 + natBits q.den / 64
+  limbs * limbs
 
 /-- One argument's size in a unit (jlvm.md section 7, "Size units"). -/
 def units : SizeUnit → Value → Nat
   | .elements, v => v.elements
   | .weight, v => v.weight
   | .nodes, v => v.nodes
-  | .rationalLimbs2, .num q =>
-    if q.den = 1 then 0 else (8 + bitLength q.num / 64 + natBits q.den / 64) * (8 + bitLength q.num / 64 + natBits q.den / 64)
+  | .limbs2, .num q =>
+    if q.den = 1 then (bitLength q.num / 64) * (bitLength q.num / 64) else gcdUnits q
+  | .limbs2, _ => 0
+  | .rationalLimbs2, .num q => if q.den = 1 then 0 else gcdUnits q
   | .rationalLimbs2, _ => 0
   | .rationalWeight, .num q => if q.den = 1 then 0 else (Value.num q).weight
   | .rationalWeight, _ => 0
@@ -80,6 +89,12 @@ def rates : StrictOp → List (Nat × SizeUnit)
   | .add => [(4, .weight), (7, .rationalLimbs2), (40, .elements)]
   | .sub => [(3, .weight), (7, .rationalLimbs2), (60, .elements)]
   | .mul => [(10, .weight), (7, .rationalLimbs2), (40, .elements)]
+  | .div => [(2, .weight), (9, .limbs2)]
+  | .mod => [(2, .weight), (9, .limbs2), (8, .rationalLimbs2)]
+  | .min | .max => [(1, .weight), (14, .rationalWeight), (40, .elements)]
+  | .abs => [(2, .rationalLimbs2)]
+  | .round | .roundHalfUp | .floor | .ceil => [(19, .weight)]
+  | .pow => []
   | .cat => [(1, .weight), (4, .elements), (14, .arguments)]
   | .merge => [(8, .weight)]
 
@@ -109,7 +124,8 @@ def withSize (op : StrictOp) (total : Nat) (v : Value) : Nat :=
 def withMerging (op : StrictOp) (vs : List Value) (each : Nat) : Nat :=
   match op with
   | .merge => gasAdd each (merging vs)
-  | .not | .truthy | .eq | .ne | .strictEq | .strictNe | .lt | .le | .gt | .ge | .add | .sub | .mul | .cat => each
+  | .not | .truthy | .eq | .ne | .strictEq | .strictNe | .lt | .le | .gt | .ge | .add | .sub | .mul | .div | .mod | .min
+  | .max | .abs | .round | .roundHalfUp | .floor | .ceil | .pow | .cat => each
 
 /-- The size charge of `op` on its evaluated arguments. -/
 def sized (op : StrictOp) (vs : List Value) : Nat := withMerging op vs (vs.foldl (withSize op) 0)
@@ -261,20 +277,7 @@ def liftE {α : Type} : Except Err α → Ev α
   | .ok a => Ev.pure a
   | .error e => fail e
 
-/-! ### Values (`Values.scala`) -/
-
-/-- A number operand within the number bound: not a number is `Type`, too wide `Limit`. -/
-def numeric (op : Op) : Value → Except Err Rat
-  | .num q => if bitLength q.num ≤ maxNumberBits ∧ natBits q.den ≤ maxNumberBits then .ok q else .error .limit
-  | _ => .error (.type (.op op))
-
-/-- A number result within the number bound. -/
-def numResult (q : Rat) : Except Err Value :=
-  if bitLength q.num ≤ maxNumberBits ∧ natBits q.den ≤ maxNumberBits then .ok (.num q) else .error .limit
-
-/-- A built value within the depth and weight bounds (`CanonicalValue.array` and `Values.bounded`). -/
-def bounded (v : Value) : Except Err Value :=
-  if v.depth > 256 then .error .limit else if v.weight > maxWeight then .error .limit else .ok v
+/-! ### Paths -/
 
 /-- An index segment: `0` or a decimal of at most 9 digits without a leading zero (`Values.index`). -/
 def indexOf (seg : String) : Option Nat :=
@@ -426,159 +429,7 @@ theorem segmentsWithin_ge (left : Nat) (ss : List Value) (total : Nat) (h : 10 �
     · exact ih _ hs
     · exact hs
 
-/-! ### Strict operations (`PureOps.scala`) -/
-
-def unary (op : Op) (vs : List Value) (f : Value → Except Err Value) : Except Err Value :=
-  match vs with
-  | [a] => f a
-  | _ => .error (.arity (.op op))
-
-def binary (op : Op) (vs : List Value) (f : Value → Value → Except Err Value) : Except Err Value :=
-  match vs with
-  | [a, b] => f a b
-  | _ => .error (.arity (.op op))
-
-/-- Text by code point (the order of UTF-8 bytes), numbers exactly; anything else cannot be ordered. -/
-def compareValues (op : Op) (a b : Value) : Except Err Ordering :=
-  match a, b with
-  | .text x, .text y => .ok (compare x y)
-  | .num _, .num _ => do
-    let x ← numeric op a
-    let y ← numeric op b
-    pure (if x < y then .lt else if x = y then .eq else .gt)
-  | _, _ => .error (.type (.op op))
-
-/-- What `compareValues` checks before it compares: both text, or both numbers within the bound, first then second. -/
-def comparable (op : Op) (a b : Value) : Except Err Unit :=
-  match a, b with
-  | .text _, .text _ => .ok ()
-  | .num _, .num _ => do
-    let _ ← numeric op a
-    let _ ← numeric op b
-    pure ()
-  | _, _ => .error (.type (.op op))
-
-def ordering (op : Op) (vs : List Value) (holds : Ordering → Bool) (between : Bool) : Except Err Value :=
-  match vs with
-  | [a, b] => do pure (.bool (holds (← compareValues op a b)))
-  | [a, b, c] =>
-    if between then do
-      -- cheap checks first: both pairs' kinds and widths before either comparison (conformance.md section 5)
-      comparable op a b
-      comparable op b c
-      let x ← compareValues op a b
-      let y ← compareValues op b c
-      pure (.bool (holds x && holds y))
-    else .error (.arity (.op op))
-  | _ => .error (.arity (.op op))
-
-/-- An exact decimal, when the rational terminates (`Ratio.toDecimalString`). -/
-def decimal (q : Rat) : Option String :=
-  if q.den = 1 then some (toString q.num) else
-    let rec twos (d k : Nat) (fuel : Nat) : Nat × Nat :=
-      match fuel with
-      | 0 => (d, k)
-      | f + 1 => if d % 2 = 0 ∧ d > 0 then twos (d / 2) (k + 1) f else (d, k)
-    let rec fives (d k : Nat) (fuel : Nat) : Nat × Nat :=
-      match fuel with
-      | 0 => (d, k)
-      | f + 1 => if d % 5 = 0 ∧ d > 0 then fives (d / 5) (k + 1) f else (d, k)
-    let (d1, a) := twos q.den 0 (natBits q.den)
-    let (d2, c) := fives d1 0 (natBits q.den)
-    if d2 ≠ 1 then none else
-      let s := max a c
-      let scaled := q.num.natAbs * 5 ^ (s - c) * 2 ^ (s - a)
-      let digits := (toString scaled).toList
-      let padded := List.replicate (s + 1 - digits.length) '0' ++ digits
-      let intPart := padded.take (padded.length - s)
-      let frac := padded.drop (padded.length - s)
-      some ((if q.num < 0 then "-" else "") ++ String.ofList intPart ++ "." ++ String.ofList frac)
-
-/-- A piece's kind and, when it is a number, its bound: checked for every piece of `cat` before any is rendered (cheap
-checks first, conformance.md section 5), so a later piece's kind or width is refused before an earlier number's
-decimal is written (jlvm.md section 3, "Which refusal comes first"). -/
-def renderable (op : Op) : Value → Except Err Unit
-  | .text _ | .null | .bool _ => .ok ()
-  | .num q => do
-    let _ ← numeric op (.num q)
-    pure ()
-  | _ => .error (.type (.op op))
-
-/-- A piece of `cat`: text, a number (exact decimal) or a boolean; null is empty. Every piece is `renderable` first. -/
-def piece (op : Op) : Value → Except Err String
-  | .text s => .ok s
-  | .null => .ok ""
-  | .bool b => .ok (if b then "true" else "false")
-  | .num q =>
-    if q.den = 1 then
-      if bitLength q.num ≤ maxNumberBits then .ok (toString q.num) else .error .limit
-    else do
-      let r ← numeric op (.num q)
-      match decimal r with
-      | some s => pure s
-      | none => throw (.arithmetic (.op op))
-  | _ => .error (.type (.op op))
-
-def isArr : Value → Bool
-  | .arr _ => true
-  | _ => false
-
-def isBytes : Value → Bool
-  | .bytes _ => true
-  | _ => false
-
-def isMap : Value → Bool
-  | .map _ => true
-  | _ => false
-
-/-- An array argument's elements, any other argument itself (`merge` and `cat` of arrays). -/
-def spreadOne : Value → List Value
-  | .arr xs => xs
-  | v => [v]
-
-/-- The numbers `cat` renders, priced before rendering. -/
-def catRendered (vs : List Value) : List Value :=
-  if !vs.isEmpty ∧ (vs.all isArr ∨ vs.all isBytes) then [] else vs.filter (fun | .num _ => true | _ => false)
-
-/-- `cat`: text, numbers and booleans, null as empty; arrays when every argument is one, bytes likewise. -/
-def cat (vs : List Value) : Except Err Value :=
-  if !vs.isEmpty ∧ vs.all isArr then bounded (.arr (vs.flatMap spreadOne))
-  else if !vs.isEmpty ∧ vs.all isBytes then
-    let bs := vs.flatMap (fun | .bytes b => b | _ => [])
-    if 1 + bs.length > maxWeight then .error .limit else bounded (.bytes bs)
-  else do
-    let _ ← vs.mapM (renderable .cat)
-    let ps ← vs.mapM (piece .cat)
-    let s := String.join ps
-    if 1 + s.utf8ByteSize > maxWeight then throw .limit
-    bounded (.text s)
-
-/-- The refusal an evaluation ends with, for the examples below. -/
-private def refusalOf : Except Err Value → Option Err
-  | .error e => some e
-  | .ok _ => none
-
-/- Every piece's kind and width before any is rendered: 1/3 beside a map is `Type`, and beside a number past the bound
-`Limit`, not `Arithmetic` (1/3 has no terminating decimal); 1/3 alone is `Arithmetic`. -/
-example : refusalOf (cat [.num (1 / 3), .map []]) = some (.type (.op .cat)) := by decide +kernel
-example : refusalOf (cat [.num (1 / 3), .num (2 ^ 4096)]) = some .limit := by decide +kernel
-example : refusalOf (cat [.num (1 / 3)]) = some (.arithmetic (.op .cat)) := by decide +kernel
-
-/-- `merge`: maps left to right, the last key winning; otherwise arrays concatenated and other values appended. -/
-def merge (vs : List Value) : Except Err Value :=
-  if vs.all isMap then
-    let es := vs.foldl (fun acc v => match v with
-      | .map es => es.foldl (fun acc (k, x) => Value.insertEntry k x acc) acc
-      | _ => acc) []
-    bounded (.map es)
-  else bounded (.arr (vs.flatMap spreadOne))
-
-def subtract (vs : List Value) : Except Err Value := do
-  let qs ← vs.mapM (numeric .sub)
-  match qs with
-  | [a] => numResult (-a)
-  | [a, b] => numResult (a - b)
-  | _ => throw (.arity (.op .sub))
+/-! ### Strict operations, metered -/
 
 /-- `+` or `*` (`op`, whose step is `step`), left to right: every intermediate within the number bound, and each step
 after the first paying the size charge of its accumulator. -/
@@ -599,11 +450,30 @@ def fold (op : StrictOp) (step : Rat → Rat → Rat) (unit : Rat) (vs : List Va
   | first :: rest => accumulate op step rest 0 first
   | [] => Ev.pure (.num unit)
 
+/-- `min` or `max` (`keeps` tells whether the accumulator stays), left to right, keeping the first of equal operands. Each
+comparison after the first pays the operation's own rate on the accumulator again: 1 per unit of its weight (jlvm.md
+section 7, "Comparisons"). -/
+def extremum (keeps : Rat → Rat → Bool) : List (Rat × Value) → Nat → Rat × Value → Ev Value
+  | [], _, acc => Ev.pure acc.2
+  | x :: xs, i, acc => do
+    if i ≠ 0 then charge acc.2.weight
+    extremum keeps xs (i + 1) (if keeps acc.1 x.1 then acc else x)
+
+/-- `min` or `max` of at least one operand, each read as a number before any comparison; the operand chosen is returned
+as it is. -/
+def choose (op : StrictOp) (keeps : Rat → Rat → Bool) (vs : List Value) : Ev Value := do
+  let qs ← liftE (vs.mapM (fun v => do pure (← numeric op.op v, v)))
+  match qs with
+  | first :: rest => extremum keeps rest 0 first
+  | [] => fail (.arity (.op op.op))
+
 /-- An operation after its size charge. -/
 def operate (op : StrictOp) (vs : List Value) : Ev Value :=
   match op with
   | .add => fold op (· + ·) 0 vs
   | .mul => fold op (· * ·) 1 vs
+  | .min => choose op (· ≤ ·) vs
+  | .max => choose op (· ≥ ·) vs
   | .cat => do
     charge (renderCharge (catRendered vs))
     liftE (cat vs)
@@ -616,6 +486,14 @@ def operate (op : StrictOp) (vs : List Value) : Ev Value :=
   | .gt => liftE (ordering op.op vs (· == .gt) false)
   | .ge => liftE (ordering op.op vs (· != .lt) false)
   | .sub => liftE (subtract vs)
+  | .div => liftE (numBinary op.op vs divide)
+  | .mod => liftE (numBinary op.op vs remainder)
+  | .pow => liftE (numBinary op.op vs power)
+  | .abs => liftE (numUnary op.op vs (fun q => if q < 0 then -q else q))
+  | .round => liftE (numUnary op.op vs (roundHalfEven ·))
+  | .roundHalfUp => liftE (numUnary op.op vs (roundHalfUp ·))
+  | .floor => liftE (numUnary op.op vs (floorOf ·))
+  | .ceil => liftE (numUnary op.op vs (ceilOf ·))
   | .merge => liftE (merge vs)
 
 /-! ### Evaluation -/

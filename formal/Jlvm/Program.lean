@@ -322,7 +322,8 @@ def checkProgram (e : Expr) : Except Err Unit :=
 
 /-- The strict operations of the slice: every argument is evaluated, left to right, before the operation runs. -/
 inductive StrictOp where
-  | not | truthy | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub | mul | cat | merge
+  | not | truthy | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub | mul | div | mod | min | max | abs
+  | round | roundHalfUp | floor | ceil | pow | cat | merge
   deriving DecidableEq, Repr, Inhabited
 
 /-- The lazy logic operations of the slice. -/
@@ -337,8 +338,9 @@ inductive EachOp where
 
 def StrictOp.op : StrictOp → Op
   | .not => .not | .truthy => .truthy | .eq => .eq | .ne => .ne | .strictEq => .strictEq | .strictNe => .strictNe
-  | .lt => .lt | .le => .le | .gt => .gt | .ge => .ge | .add => .add | .sub => .sub | .mul => .mul | .cat => .cat
-  | .merge => .merge
+  | .lt => .lt | .le => .le | .gt => .gt | .ge => .ge | .add => .add | .sub => .sub | .mul => .mul | .div => .div
+  | .mod => .mod | .min => .min | .max => .max | .abs => .abs | .round => .round | .roundHalfUp => .roundHalfUp
+  | .floor => .floor | .ceil => .ceil | .pow => .pow | .cat => .cat | .merge => .merge
 
 def LogicOp.op : LogicOp → Op
   | .and => .and | .or => .or | .«default» => .«default»
@@ -363,8 +365,10 @@ def Op.form : Op → SliceForm
   | .not => .strict .not | .truthy => .strict .truthy | .eq => .strict .eq | .ne => .strict .ne
   | .strictEq => .strict .strictEq | .strictNe => .strict .strictNe | .lt => .strict .lt | .le => .strict .le
   | .gt => .strict .gt | .ge => .strict .ge | .add => .strict .add | .sub => .strict .sub | .mul => .strict .mul
-  | .cat => .strict .cat | .merge => .strict .merge
-  | .«let» | .div | .mod | .min | .max | .abs | .round | .roundHalfUp | .floor | .ceil | .pow | .filter | .reduce
+  | .div => .strict .div | .mod => .strict .mod | .min => .strict .min | .max => .strict .max | .abs => .strict .abs
+  | .round => .strict .round | .roundHalfUp => .strict .roundHalfUp | .floor => .strict .floor
+  | .ceil => .strict .ceil | .pow => .strict .pow | .cat => .strict .cat | .merge => .strict .merge
+  | .«let» | .filter | .reduce
   | .«some» | .«none» | .find | .count | .«in» | .intersect | .unique | .slice | .reverse | .flatten | .length
   | .substr | .lower | .upper | .join | .split | .trim | .startsWith | .endsWith | .keys | .values | .entries | .get
   | .has | .set | .unset | .«exists» | .missing | .missingSome | .typeOf | .hex | .unhex | .hexToInt | .bytesToInt
@@ -386,8 +390,8 @@ def Op.inSlice (o : Op) : Bool :=
 
 /-- The slice, by wire name: `if`, the logic operations, the callbacks and the strict operations. -/
 example : (Op.every.filter Op.inSlice).map Op.wire =
-    ["if", "and", "or", "!", "!!", "default", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "map",
-     "all", "merge", "cat"] := by decide
+    ["if", "and", "or", "!", "!!", "default", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/",
+     "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "all", "merge", "cat"] := by decide
 
 /-- The evaluation form. `other` is an operation outside the modelled slice: no in-scope program has one. -/
 inductive Node where
