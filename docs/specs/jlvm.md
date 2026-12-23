@@ -272,7 +272,7 @@ including every non-integer rational.
 
 **Equality.**
 - `==` and `!=` are structural equality of canonical values.
-- There is no coercion: `"1" == 1` is false, and `null !== null` is false.
+- There is no coercion: `"1" == 1` is false, and `null != null` is false.
 
 **Ordering.**
 - `<`, `<=`, `>` and `>=` compare a number with a number exactly, and text with text by Unicode code point (which is
@@ -423,7 +423,7 @@ Arguments are evaluated left to right, depth first. Only the forms below are laz
 ### 4.1 Variables
 
 Every name is resolved by the program's text alone: a plain path reads the data, and a `$` path the innermost binding of
-that name.
+that name. A computed path chooses only where in the data to read.
 
 **Defaults.** A default is a literal value and is never evaluated. An object or array default must be quoted,
 `{"var": ["x", {"literal": {...}}]}`, because unquoted it could be mistaken for code.
@@ -446,8 +446,10 @@ text: no key of an element, present or absent, changes what a path reads.
 
 **Computed paths.** In `{"var": e}` and `{"var": [e, default]}`, an object or array `e` is an expression computing the
 path:
-- if it evaluates to text, that text is read as a `var` path, `$` included. A malformed path, such as an empty
-  segment, is a `Domain` error;
+- if it evaluates to text, that text is read as a data path. Text starting with `$` is a `Domain` error
+  (`ComputedPath`, its refusal `ComputedBinding`), found before any other fault of the path: only a written path names
+  a binding, so no value chooses which one is read. A malformed path, such as an empty segment, is a `Domain` error
+  too. A data key starting with `$` is read with the array form;
 - if it evaluates to an array, its items are the exact segments of a data path: text is a key and may contain `.`; an
   integer is an index (on an object, the key that is its decimal form, so `-1` reads `"-1"`). An integer segment must
   fit in 64 bits, or it is a `Domain` error: it is checked before it is rendered. A key can therefore never redirect
@@ -515,7 +517,7 @@ the names.
   - A plain path whose first segment names a binding in scope is a parse error (`BindingShadow`), so `{"var": "x"}` never reads the
     data where the binding `x` was meant.
   - The data's `x` is read with the exact-segment form `{"var": [["x"]]}`.
-  - A callback's names are bindings in scope of its body: a plain path starting with `current` or `index` there, or with
+  - A callback's names are bindings in scope of its body, the bodies of callbacks nested in it included: a plain path starting with `current` or `index` there, or with
     `accumulator` in a `reduce`'s, is the same error. So a name written without its `$` never reads the data.
 
 ### 4.3 Callbacks
