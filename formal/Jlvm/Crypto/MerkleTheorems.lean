@@ -442,7 +442,9 @@ theorem climb_complete (p : Profile) (sn : Nat) (xs : List Digest) (fn : Nat) (r
 termination_by sn
 decreasing_by all_goals omega
 
-/-- **Inclusion is complete.** The proof built for a leaf of any tree of at most `2^63 - 1` leaves is accepted. -/
+/-- **Inclusion is complete.** The proof built for a leaf of any tree of at most `2^63 - 1` leaves is accepted by
+`verifyInclusion`, from the leaf's digest. `merkle_verify` first bounds the leaf's weight, which this does not
+speak of. -/
 theorem inclusion_complete (p : Profile) (data : List (List UInt8)) (i : Nat) (d : List UInt8)
     (h : data[i]? = some d) (hb : data.length ≤ maxTreeIndex) :
     verifyInclusion p (rootOf p data) (p.leaf d)

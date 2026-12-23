@@ -156,7 +156,8 @@ theorem length_siblingsAt : (d : Nat) → (es : Entries d) → (i : Nat) → (si
   | 0, _, _ => rfl
   | d + 1, es, i => by unfold siblingsAt; split <;> simp [length_siblingsAt d]
 
-/-- **Every honest path is accepted**, an empty leaf's (0) included. -/
+/-- **Every honest path folds to the root**, an empty leaf's (0) included. `pmt_verify` also bounds the depth, which this
+does not speak of. -/
 theorem fold_complete : (d : Nat) → (es : Entries d) → (i : Nat) → i < 2 ^ d →
     fold i (leafAt es i) (siblingsAt d es i) = treeRoot d es
   | 0, es, i, hi => (treeRoot_zero es i hi).symm
@@ -192,19 +193,21 @@ theorem verify_sound (d : Nat) (es : Entries d) (leaf : Fr) (proof : Proof)
   · cases h
 
 /-- **`pmt_verify` is sound**: `fold_sound` for the operation the evaluator runs. When it answers `true` for a tree's root
-at the tree's own depth, the claimed leaf is the tree's at the index given, or there is a collision. -/
+at the tree's own depth, the claimed leaf is the tree's at the index given, or there is a collision between the tree and
+the fold of the siblings given. -/
 theorem runPmt_sound (d : Nat) (es : Entries d) (root leaf index siblings depth : Weighed)
     (hr : Args.element .root root.value = .ok (treeRoot d es)) (hd : Args.int .depth depth.value = .ok d)
     (h : runPmt [root, leaf, index, siblings, depth] = .ok (.bool true)) :
-    ∃ (x : Fr) (i : Nat) (path : List Fr), Args.element .leaf leaf.value = .ok x ∧
-      Args.int .index index.value = .ok i ∧ i < 2 ^ d ∧
+    ∃ (x : Fr) (i : Nat) (given : List Value) (path : List Fr), Args.element .leaf leaf.value = .ok x ∧
+      Args.int .index index.value = .ok i ∧ i < 2 ^ d ∧ Args.array .siblings siblings.value = .ok given ∧
+      Args.elements .sibling given = .ok path ∧ path.length = d ∧
       (leafAt es i = x ∨ Collides nodeHash (treePairs d es) (foldPairs i x path)) := by
   unfold runPmt at h
   simp only [hr, hd] at h
   obtain ⟨_, h1, h⟩ := bind_ok h; cases h1
   obtain ⟨x, hx, h⟩ := bind_ok h
   obtain ⟨n, hn, h⟩ := bind_ok h
-  obtain ⟨vs, _, h⟩ := bind_ok h
+  obtain ⟨vs, hv, h⟩ := bind_ok h
   obtain ⟨_, h1, h⟩ := bind_ok h; cases h1
   obtain ⟨d', hd', h⟩ := bind_ok h
   obtain ⟨_, hc, h⟩ := bind_ok h
@@ -227,8 +230,8 @@ theorem runPmt_sound (d : Nat) (es : Entries d) (root leaf index siblings depth 
       · cases hi; simp; omega
       · cases hi
     · cases hi
-  have hp : path.length = d := by rw [length_mapM _ _ hp, List.length_zipIdx, hl]
+  have hlen : path.length = d := by rw [length_mapM _ _ hp, List.length_zipIdx, hl]
   simp only [pure, Except.pure, Except.ok.injEq, Value.bool.injEq, decide_eq_true_eq] at h
-  exact ⟨x, i, path, hx, by rw [hn, hi], i.isLt, fold_sound d es i x path i.isLt hp h⟩
+  exact ⟨x, i, vs, path, hx, by rw [hn, hi], i.isLt, hv, hp, hlen, fold_sound d es i x path i.isLt hlen h⟩
 
 end Jlvm.Crypto.PoseidonMerkle

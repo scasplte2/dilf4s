@@ -264,7 +264,8 @@ theorem consistencyHolds_sound (p : Profile) (old new : List (List UInt8)) (w : 
       exact consistency_sound p old new proof (by omega) (by omega) (verdict_true h)
 
 /-- Why the size must come with the root. For any four leaves, the proof from size 2 to size 3 whose path is the last
-two leaves' parent is accepted against the root of all four: the root is not that of any three of them. -/
+two leaves' parent is accepted against the root of all four. So acceptance does not show that the new size is the
+root's. -/
 theorem consistency_needs_head (p : Profile) (a b c d : Digest) :
     verifyConsistency p (treeHash p [a, b]) (treeHash p [a, b, c, d])
       { oldSize := 2, newSize := 3, path := [p.node c d], inOrder := by decide, bounded := by decide } = .ok () := by

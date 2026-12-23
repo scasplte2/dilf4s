@@ -72,9 +72,9 @@ comparison of whole refusals go by `CryptoOp`.
 
 ## Theorems
 
-No `sorry`, and no axiom beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`). `lake build`
-prints the axioms of each theorem below, of `cryptoOp_form` and of each theorem of `Jlvm/Crypto` (`Axioms.lean`), and
-CI compares the whole of what it prints with an exact list.
+No `sorry`, and no axiom beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`). `lake build` prints
+the axioms of the main theorems below and of `cryptoOp_form` (those of `Jlvm/Crypto` from `Axioms.lean`), and CI
+compares the whole of what it prints with an exact list.
 
 - **Termination.** The evaluator is defined by well-founded recursion on the program, with no `partial` and no fuel.
   The measure is the size of the node, then the elements a callback has left: a callback runs its body, a subterm,
@@ -157,10 +157,11 @@ sharing at all. The definitions are the specification; the production implementa
 ### Proofs built on hashes
 
 These theorems (`Jlvm/Crypto/*Theorems.lean`) are about the verifiers the evaluator runs. None assumes that a hash
-resists collisions. Each says what an accepted proof means, **or else** gives a collision: two distinct inputs with equal
-hashes (`Collides`, `Collision.lean`), one from the list of inputs hashed for the honest tree, one from the list the
-verifier hashed. The lists are the point. Some collision always exists, so a theorem ending in that would say nothing;
-here a search of the two lists returns the pair (`Collides.found`), and whoever got a false claim accepted has found it.
+resists collisions. Each soundness theorem says what an accepted proof means, **or else** gives a collision: two
+distinct inputs with equal hashes (`Collides`, `Collision.lean`), one from each of two lists the theorem names. One list
+is the inputs hashed for the honest tree, the other those the verifier hashed. Two theorems compare two trees instead:
+`rootOf_binds`, and consistency in one of its two alternatives. The lists are the point. Some collision always exists,
+so a theorem ending in that would say nothing; here a search of the two named lists returns the pair (`Collides.found`).
 
 - **Leaves and nodes** (`Profile.leafInput_ne_nodeInput`). Under either Merkle profile, no leaf and inner node hash the
   same input, so a leaf cannot be passed off as a node, or a node as a leaf, without a collision.
@@ -169,28 +170,33 @@ here a search of the two lists returns the pair (`Collides.found`), and whoever 
   index, or there is a collision. That root and size belong together is a hypothesis: a proof cannot show it, and the
   caller has it from a trusted head (merkle.md section 3).
 - **Merkle inclusion is complete** (`inclusion_complete`). The RFC 9162 path of any leaf of any tree of at most
-  `2^63 - 1` leaves is accepted.
+  `2^63 - 1` leaves is accepted by the check of a decoded proof against a leaf's digest (`verifyInclusion`). `merkle_verify` can
+  still refuse the leaf for its weight, before that check.
 - **A Merkle root and size bind the leaves** (`rootOf_binds`). Two lists of leaves of one length with one root are the
   same list, or there is a collision.
 - **Merkle consistency is sound** (`consistency_sound`; `consistencyHolds_sound` for the check
   `merkle_consistency_verify` runs). If a proof is accepted between the root and size of one tree and those of another,
-  the first tree's leaves are the first leaves of the second, or there is a collision. An old size of 0 is covered: the
-  empty tree is the start of every tree, as merkle.md section 3 has it. `consistency_sound_hashes` assumes nothing of the
-  old root: it must be the root of the new tree's first leaves.
-  Here too each root and its size must be one tree's. `consistency_needs_head` shows the theorem fails without that: a
-  proof from size 2 to size 3 is accepted against the root of any four leaves. The caller has the pair from a trusted
-  head.
+  the first tree's leaves are the first leaves of the second, or there is a collision: between the second tree and what
+  the verifier hashed, or between the first tree and the tree over as many of the second's first leaves. The latter can
+  come with a proof that hashes nothing, as between equal sizes. An old size of 0 is covered: the empty tree is the
+  start of every tree, as merkle.md section 3 has it. `consistency_sound_hashes` assumes nothing of the old root: it is
+  the root of the new tree's first leaves, or there is a collision between the new tree and what the verifier hashed.
+  Each root and its size must be one tree's, which the caller has from a trusted head. Acceptance does not show it:
+  `consistency_needs_head` has a proof from size 2 to size 3 accepted against the root of any four leaves.
 - **A Poseidon Merkle path is sound** (`fold_sound`; `verify_sound` for a decoded proof, `runPmt_sound` for the whole
   `pmt_verify`). If a leaf folds to a tree's root along as many siblings as the tree is deep, it is the tree's leaf at
-  that position, or two distinct pairs of children have one Poseidon hash. The depth must be the tree's own, which the
-  caller knows: a leaf and an inner node are the same kind of value, so a shorter path would prove a node (zk.md
-  section 4). A position nothing was inserted at has the leaf 0, which is also how absence is proved.
-- **Every honest Poseidon path is accepted** (`fold_complete`), an empty leaf's included.
+  that position, or two distinct pairs of children, one of the tree's and one of the fold of the siblings given, have
+  one Poseidon hash. The depth must be the tree's own, which the caller knows: a leaf and an inner node are the same
+  kind of value, so a shorter path would prove a node (zk.md section 4). A position nothing was inserted at has the leaf
+  0, which is also how absence is proved.
+- **Every honest Poseidon path folds to the root** (`fold_complete`), an empty leaf's included, at any depth.
+  `pmt_verify` takes only the depths zk.md allows, so not a tree of depth 0.
 - **A trie's root binds its nodes** (`leafInput_inj`, `branchInput_inj`, `leafInput_ne_branchInput`). The canonical CBOR a
   node hashes determines its segment, its value and its children, and a leaf and a branch never hash the same input.
 - **An accepted trie proof is a part of the trie** (`verify_sound`). If a proof is accepted against the root of a whole
   trie (one with no stubs, keeping its mode's rules), it is that trie with some subtrees replaced by their hashes, or
-  there is a collision. Every such part is accepted (`verify_complete`).
+  there is a collision. Every such part is accepted against the root (`verify_complete`). Whether it answers a lookup is
+  another matter: a part whose stub hides the key is accepted, and the lookup says it is not covered.
 - **Trie lookups are sound, absence included** (`lookup_sound`; `keyHolds_sound` for the check `trie_verify` runs). When
   the check answers `true`, a claimed value is the one the trie was made with for that key, and a claimed absence means
   it was made with none; or there is a collision, among nodes or values. The hypothesis on the root (`Holds`) is that it

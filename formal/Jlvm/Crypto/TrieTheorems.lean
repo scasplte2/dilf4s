@@ -286,7 +286,8 @@ theorem Node.PartOf.checkMode {mode : KeyMode} : (n t : Node) → (start : Nat) 
     show (l.checkMode mode _ >>= fun _ => r.checkMode mode _) = _
     rw [PartOf.checkMode l l' _ hl h2]; exact PartOf.checkMode r r' _ hr h3
 
-/-- **Every part of a trie is accepted** against its root, as an honest proof is one. -/
+/-- **Every part of a trie is accepted** against its root, as an honest proof is one. Whether the part covers a key is the
+lookup's question. -/
 theorem verify_complete {mode : KeyMode} (t p : Proof) (ht : Admits mode t) (h : PartOf p t) :
     verify mode (rootOf t) p = .ok () := by
   have h1 : Admits mode p := by
