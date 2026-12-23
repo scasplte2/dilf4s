@@ -345,10 +345,11 @@ excused only by naming it (`--excuse job <run directory> <job> <missing>`, `--ex
 `nonpositive-round`; an `unread-job` gap's job is its directory, any other's its id), and an excuse that names no gap is
 refused. A local job's cases file holds the cases' texts: digest it first (`shape.py --digest`), as the workflow does.
 
-Then, case by case (one identity) and backend by backend, take the case's **reading** (rule 1) from the hosted rows
+Then, case by case (one `case` and `identity`: two cases of other names can share one) and backend by backend, take the case's **reading** (rule 1) from the hosted rows
 (`hosting` hosted) whose `cpu` is the reference model, AMD EPYC 7763, and whose `commit` holds the code in force:
 
-- take the median `gas` of each job's processes, converged or not, then the median over the jobs. Fewer than three jobs
+- take the median `gas` of each job's processes, converged or not, then the median over the jobs. A job is one `run`
+  and `job`: the same `job` in another run is another job. Fewer than three jobs
   give no reading: run more before deciding;
 - the case's reading is the higher backend's. The charge rises only if the reading is more than 1.25 times `charge`
   (strictly: 1.25 itself stays), and it rises to the reading, rounded up (rule 3).

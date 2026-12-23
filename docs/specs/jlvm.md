@@ -1219,7 +1219,7 @@ CPU models), and runs 48731309402 and 48756509543 timed the tree before that cha
 converged process is 199.8 a byte (EPYC 9V45). The highest of any, 202.2 (EPYC 9V74), did not converge: of its 61
 rounds, 34 were accepted, at 174.3, and 3 of the 26 rejected by their probes alone agreed within 5% at 202.2, a minority
 mode, which `ratios.py` prices and leaves unconverged; six more jobs on that model measured at most 183.5 and did not
-reproduce it. Priced as Calibration describes, from the highest process, the case gives 203. On the tree before, it
+reproduce it. Under the rule then in force, from the highest process, the case gives 203. On the tree before, it
 measures at most 379.2: on each of the six CPU models both trees drew, the highest converged process is 1.84 to 2.59
 times the new tree's and the median of its job medians 2.07 to 2.78 times, and over all models the highest converged
 process is 1.90 times. Job medians vary more on the new tree, 122 to 200 (a factor of 1.63) against 290 to 373 (1.28).
