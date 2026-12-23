@@ -3,7 +3,10 @@
   "expressions": [
     {
       "path": "$.transitions[0].guard",
-      "program": {"and": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {">=": [{"var": "event.amount"}, {"var": "state.requiredAmount"}]}]}
+      "program": {"and": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {">=": [{"var": "event.amount"}, {"var": "state.requiredAmount"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[0].effect",
@@ -14,7 +17,10 @@
     },
     {
       "path": "$.transitions[1].guard",
-      "program": {"or": [{"in": [{"var": "state.beneficiary"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"var": "state.autoActivate"}]}
+      "program": {"or": [{"in": [{"var": "state.beneficiary"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"var": "state.autoActivate"}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[1].effect",
@@ -26,7 +32,10 @@
     },
     {
       "path": "$.transitions[2].guard",
-      "program": {"in": [{"var": "state.beneficiary"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}
+      "program": {"in": [{"var": "state.beneficiary"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[2].effect",
@@ -39,7 +48,8 @@
       "path": "$.transitions[3].guard",
       "program": {"or": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {">=": [{"var": "$ordinal"}, {"var": "state.releaseDeadline"}]}]},
       "changes": [
-        "BND: $ordinal: a host binding"
+        "BND: $ordinal: a host binding",
+        "EL: a callback's element: \"address\" -> $current.address"
       ]
     },
     {
@@ -53,7 +63,8 @@
       "path": "$.transitions[4].guard",
       "program": {"and": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"<": [{"var": "$ordinal"}, {"var": "state.releaseDeadline"}]}]},
       "changes": [
-        "BND: $ordinal: a host binding"
+        "BND: $ordinal: a host binding",
+        "EL: a callback's element: \"address\" -> $current.address"
       ]
     },
     {
@@ -66,7 +77,10 @@
     },
     {
       "path": "$.transitions[5].guard",
-      "program": {"and": [{"in": [{"var": "state.arbiter"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"===": [{"reduce": [{"var": "event.splits"}, {"+": [{"var": "$accumulator"}, {"var": "$current.amount"}]}, 0]}, {"var": "state.balance"}]}]}
+      "program": {"and": [{"in": [{"var": "state.arbiter"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"===": [{"reduce": [{"var": "event.splits"}, {"+": [{"var": "$accumulator"}, {"var": "$current.amount"}]}, 0]}, {"var": "state.balance"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address, \"current.amount\" -> $current.amount; a reduce's accumulator: \"accumulator\" -> $accumulator"
+      ]
     },
     {
       "path": "$.transitions[5].effect",
@@ -76,7 +90,8 @@
       "path": "$.transitions[6].guard",
       "program": {"or": [{"and": [{"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.beneficiary"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}, {">=": [{"var": "$ordinal"}, {"var": "state.expiresAt"}]}]},
       "changes": [
-        "BND: $ordinal: a host binding"
+        "BND: $ordinal: a host binding",
+        "EL: a callback's element: \"address\" -> $current.address"
       ]
     },
     {
@@ -92,7 +107,10 @@
     },
     {
       "path": "$.transitions[7].guard",
-      "program": {"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}
+      "program": {"in": [{"var": "state.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     }
   ]
 }

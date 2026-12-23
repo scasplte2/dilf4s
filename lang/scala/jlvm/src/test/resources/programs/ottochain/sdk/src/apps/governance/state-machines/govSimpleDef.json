@@ -4,6 +4,9 @@
     {
       "path": "$.transitions[0].guard",
       "program": {"some": [{"map": [{"var": "proofs"}, {"var": "$current.address"}]}, {"in": [{"var": "$current"}, {"var": "state.admins"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address, \"\" -> $current"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/governance/state-machines/index.ts#govSimpleDef $.transitions[1].guard"
       ]
@@ -26,6 +29,9 @@
     {
       "path": "$.transitions[2].guard",
       "program": {"some": [{"map": [{"var": "proofs"}, {"var": "$current.address"}]}, {"has": [{"var": "state.members"}, {"var": "$current"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address, \"\" -> $current"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/governance/state-machines/index.ts#govSimpleDef $.transitions[6].guard"
       ]
@@ -39,7 +45,10 @@
     },
     {
       "path": "$.transitions[3].guard",
-      "program": {"and": [{"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"has": [{"var": "state.members"}, {"var": "event.agent"}]}]}, {"!": [{"has": [{"var": "state.votes"}, {"var": "event.agent"}]}]}]}
+      "program": {"and": [{"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"has": [{"var": "state.members"}, {"var": "event.agent"}]}]}, {"!": [{"has": [{"var": "state.votes"}, {"var": "event.agent"}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[3].effect",
@@ -51,7 +60,10 @@
     },
     {
       "path": "$.transitions[4].guard",
-      "program": {">=": [{"length": [{"filter": [{"values": [{"var": "state.votes"}]}, {"===": [{"var": "$current.vote"}, "for"]}]}]}, {"*": [{"length": [{"keys": [{"var": "state.members"}]}]}, {"var": "state.passingThreshold"}]}]}
+      "program": {">=": [{"length": [{"filter": [{"values": [{"var": "state.votes"}]}, {"===": [{"var": "$current.vote"}, "for"]}]}]}, {"*": [{"length": [{"keys": [{"var": "state.members"}]}]}, {"var": "state.passingThreshold"}]}]},
+      "changes": [
+        "EL: a callback's element: \"vote\" -> $current.vote"
+      ]
     },
     {
       "path": "$.transitions[4].effect",
@@ -62,7 +74,10 @@
     },
     {
       "path": "$.transitions[5].guard",
-      "program": {"<": [{"length": [{"filter": [{"values": [{"var": "state.votes"}]}, {"===": [{"var": "$current.vote"}, "for"]}]}]}, {"*": [{"length": [{"keys": [{"var": "state.members"}]}]}, {"var": "state.passingThreshold"}]}]}
+      "program": {"<": [{"length": [{"filter": [{"values": [{"var": "state.votes"}]}, {"===": [{"var": "$current.vote"}, "for"]}]}]}, {"*": [{"length": [{"keys": [{"var": "state.members"}]}]}, {"var": "state.passingThreshold"}]}]},
+      "changes": [
+        "EL: a callback's element: \"vote\" -> $current.vote"
+      ]
     },
     {
       "path": "$.transitions[5].effect",
@@ -80,7 +95,10 @@
     },
     {
       "path": "$.transitions[7].guard",
-      "program": {"or": [{"in": [{"var": "state.dispute.plaintiff"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.dispute.defendant"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}
+      "program": {"or": [{"in": [{"var": "state.dispute.plaintiff"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.dispute.defendant"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[7].effect",
@@ -93,7 +111,10 @@
     },
     {
       "path": "$.transitions[8].guard",
-      "program": {"and": [{"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"has": [{"var": "state.members"}, {"var": "event.agent"}]}]}, {"!": [{"in": [{"var": "state.dispute.plaintiff"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}, {"!": [{"in": [{"var": "state.dispute.defendant"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}, {"!": [{"has": [{"var": "state.votes"}, {"var": "event.agent"}]}]}]}
+      "program": {"and": [{"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"has": [{"var": "state.members"}, {"var": "event.agent"}]}]}, {"!": [{"in": [{"var": "state.dispute.plaintiff"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}, {"!": [{"in": [{"var": "state.dispute.defendant"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}, {"!": [{"has": [{"var": "state.votes"}, {"var": "event.agent"}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[8].effect",
@@ -116,7 +137,10 @@
     },
     {
       "path": "$.transitions[10].guard",
-      "program": {"and": [{">": [{"length": [{"keys": [{"var": "state.members"}]}]}, 0]}, {"all": [{"keys": [{"var": "state.members"}]}, {"in": [{"var": "$current"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}]}
+      "program": {"and": [{">": [{"length": [{"keys": [{"var": "state.members"}]}]}, 0]}, {"all": [{"keys": [{"var": "state.members"}]}, {"in": [{"var": "$current"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"\" -> $current, \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[10].effect",

@@ -4,6 +4,9 @@
     {
       "path": "$.transitions[0].guard",
       "program": {"in": [{"var": "state.authority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#makeOraclePoolDef $.transitions[3].guard",
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#makeOraclePoolDef $.transitions[4].guard",
@@ -49,6 +52,9 @@
     {
       "path": "$.transitions[1].guard",
       "program": {"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"===": [{"var": "event.stakeAmount"}, {"var": "state.stakeAmount"}]}, {"!": [{"has": [{"var": "state.participants"}, {"var": "event.agent"}]}]}, {"and": [{"has": [{"var": "heldAssets"}, {"var": "event.stakeAssetId"}]}, {">=": [{"get": [{"get": [{"var": "heldAssets"}, {"var": "event.stakeAssetId"}]}, "amount"]}, {"var": "state.stakeAmount"}]}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.registryId"}]}, {"some": [{"map": [{"var": "proofs"}, {"var": "$current.address"}]}, {">=": [{"get": [{"get": [{"get": [{"get": [{"var": "machines"}, {"var": "state.registryId"}]}, "state"]}, "reputations"]}, {"var": "$current"}]}, {"var": "state.minReputation"}]}]}, false]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address, \"\" -> $current"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#makeOraclePoolDef $.transitions[2].guard",
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#stakedPoolBaseDef $.transitions[1].guard",
@@ -98,7 +104,8 @@
       "path": "$.transitions[5].guard",
       "program": {"and": [{"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"has": [{"var": "state.participants"}, {"var": "event.agent"}]}]}, {"<=": [{"var": "$ordinal"}, {"+": [{"var": "state.epochStartedAt"}, {"var": "state.epochLength"}]}]}, {"none": [{"var": "state.submissions"}, {"===": [{"get": [{"var": "$current"}, "addr"]}, {"var": "event.agent"}]}]}]},
       "changes": [
-        "BND: $ordinal: a host binding"
+        "BND: $ordinal: a host binding",
+        "EL: a callback's element: \"address\" -> $current.address, \"\" -> $current"
       ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#stakedPoolBaseDef $.transitions[5].guard",
@@ -121,7 +128,8 @@
       "path": "$.transitions[6].guard",
       "program": {"and": [{"in": [{"var": "state.authority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {">=": [{"count": [{"var": "state.submissions"}]}, {"var": "state.quorum"}]}, {">=": [{"var": "$ordinal"}, {"+": [{"var": "state.epochStartedAt"}, {"var": "state.epochLength"}]}]}]},
       "changes": [
-        "BND: $ordinal: a host binding"
+        "BND: $ordinal: a host binding",
+        "EL: a callback's element: \"address\" -> $current.address"
       ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#stakedPoolOracleDef $.transitions[6].guard",
@@ -132,12 +140,16 @@
       "path": "$.transitions[6].effect",
       "program": {"merge": [{"var": "state"}, {"status": "SETTLED", "inConsensus": {"map": [{"filter": [{"var": "state.submissions"}, {"<=": [{"abs": [{"-": [{"get": [{"var": "$current"}, "value"]}, {"/": [{"reduce": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}, {"+": [{"var": "$accumulator"}, {"var": "$current"}]}, 0]}, {"count": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}]}]}]}]}, {"var": "state.outlierBound"}]}]}, {"get": [{"var": "$current"}, "addr"]}]}, "claimed": {}, "result": {"value": {"/": [{"reduce": [{"map": [{"filter": [{"var": "state.submissions"}, {"<=": [{"abs": [{"-": [{"get": [{"var": "$current"}, "value"]}, {"/": [{"reduce": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}, {"+": [{"var": "$accumulator"}, {"var": "$current"}]}, 0]}, {"count": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}]}]}]}]}, {"var": "state.outlierBound"}]}]}, {"get": [{"var": "$current"}, "value"]}]}, {"+": [{"var": "$accumulator"}, {"var": "$current"}]}, 0]}, {"count": [{"map": [{"filter": [{"var": "state.submissions"}, {"<=": [{"abs": [{"-": [{"get": [{"var": "$current"}, "value"]}, {"/": [{"reduce": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}, {"+": [{"var": "$accumulator"}, {"var": "$current"}]}, 0]}, {"count": [{"map": [{"var": "state.submissions"}, {"get": [{"var": "$current"}, "value"]}]}]}]}]}]}, {"var": "state.outlierBound"}]}]}, {"get": [{"var": "$current"}, "value"]}]}]}]}, "epoch": {"var": "state.epoch"}, "finalizedAt": {"var": "$ordinal"}}}]},
       "changes": [
-        "BND: $ordinal: a host binding"
+        "BND: $ordinal: a host binding",
+        "EL: a callback's element: \"\" -> $current, \"current\" -> $current; a reduce's accumulator: \"accumulator\" -> $accumulator"
       ]
     },
     {
       "path": "$.transitions[7].guard",
       "program": {"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"some": [{"var": "state.inConsensus"}, {"===": [{"var": "$current"}, {"var": "event.agent"}]}]}, {"!": [{"has": [{"var": "state.claimed"}, {"var": "event.agent"}]}]}, {"has": [{"var": "heldAssets"}, {"var": "event.rewardAssetId"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address, \"\" -> $current"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#makeOraclePoolDef $.transitions[8].guard",
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#stakedPoolBaseDef $.transitions[7].guard",
@@ -168,6 +180,9 @@
     {
       "path": "$.transitions[9].guard",
       "program": {"and": [{"in": [{"var": "event.agent"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"has": [{"var": "state.stakeAssetIds"}, {"var": "event.agent"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#makeOraclePoolDef $.transitions[10].guard",
         "ottochain-sdk@a53a6e0:src/apps/staked-pool/state-machines/index.ts#stakedPoolBaseDef $.transitions[9].guard",

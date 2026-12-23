@@ -3,7 +3,10 @@
   "expressions": [
     {
       "path": "$.transitions[0].guard",
-      "program": {"and": [{">": [{"var": "state.seats.vacant"}, 0]}, {"!=": [{"var": "event.electionResolutionRef"}, null]}, {"!": {"some": [{"var": "state.directors"}, {"and": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"==": [{"var": "$current.status"}, "ACTIVE"]}]}]}}]}
+      "program": {"and": [{">": [{"var": "state.seats.vacant"}, 0]}, {"!=": [{"var": "event.electionResolutionRef"}, null]}, {"!": {"some": [{"var": "state.directors"}, {"and": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"==": [{"var": "$current.status"}, "ACTIVE"]}]}]}}]},
+      "changes": [
+        "EL: a callback's element: \"directorId\" -> $current.directorId, \"status\" -> $current.status"
+      ]
     },
     {
       "path": "$.transitions[0].effect",
@@ -12,6 +15,9 @@
     {
       "path": "$.transitions[1].guard",
       "program": {"some": [{"var": "state.directors"}, {"and": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"==": [{"var": "$current.status"}, "ACTIVE"]}]}]},
+      "changes": [
+        "EL: a callback's element: \"directorId\" -> $current.directorId, \"status\" -> $current.status"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/corporate/state-machines/index.ts#corpBoardDef $.transitions[2].guard",
         "ottochain-sdk@a53a6e0:src/apps/corporate/state-machines/index.ts#corpBoardDef $.transitions[5].guard"
@@ -20,13 +26,19 @@
     {
       "path": "$.transitions[1].effect",
       "program": {"merge": [{"var": "state"}, {"directors": {"map": [{"var": "state.directors"}, {"if": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"merge": [{"var": "$current"}, {"status": "RESIGNED", "termEnd": {"var": "event.effectiveDate"}}]}, {"var": "$current"}]}]}, "seats": {"merge": [{"var": "state.seats"}, {"filled": {"-": [{"var": "state.seats.filled"}, 1]}, "vacant": {"+": [{"var": "state.seats.vacant"}, 1]}}]}}, {"_emit": [{"name": "DIRECTOR_RESIGNED", "data": {"var": "event"}, "destination": "external"}]}]},
+      "changes": [
+        "EL: a callback's element: \"directorId\" -> $current.directorId, \"\" -> $current"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/corporate/state-machines/index.ts#corpBoardDef $.transitions[2].effect"
       ]
     },
     {
       "path": "$.transitions[3].guard",
-      "program": {"and": [{"some": [{"map": [{"var": "proofs"}, {"var": "$current.address"}]}, {"in": [{"var": "$current"}, {"var": "state.authorizedRemovers"}]}]}, {"some": [{"var": "state.directors"}, {"and": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"==": [{"var": "$current.status"}, "ACTIVE"]}]}]}]}
+      "program": {"and": [{"some": [{"map": [{"var": "proofs"}, {"var": "$current.address"}]}, {"in": [{"var": "$current"}, {"var": "state.authorizedRemovers"}]}]}, {"some": [{"var": "state.directors"}, {"and": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"==": [{"var": "$current.status"}, "ACTIVE"]}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address, \"\" -> $current, \"directorId\" -> $current.directorId, \"status\" -> $current.status"
+      ]
     },
     {
       "path": "$.transitions[3].effect",
@@ -39,18 +51,25 @@
     },
     {
       "path": "$.transitions[4].guard",
-      "program": {"and": [{"some": [{"map": [{"var": "proofs"}, {"var": "$current.address"}]}, {"in": [{"var": "$current"}, {"var": "state.authorizedRemovers"}]}]}, {"==": [{"var": "state.pendingRemoval.directorId"}, {"var": "event.directorId"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingRemoval.resolutionRef"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingRemoval.resolutionRef"}]}, "currentStateId"]}, "EXECUTED"]}, false]}, {"some": [{"var": "state.directors"}, {"and": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"==": [{"var": "$current.status"}, "ACTIVE"]}]}]}]}
+      "program": {"and": [{"some": [{"map": [{"var": "proofs"}, {"var": "$current.address"}]}, {"in": [{"var": "$current"}, {"var": "state.authorizedRemovers"}]}]}, {"==": [{"var": "state.pendingRemoval.directorId"}, {"var": "event.directorId"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingRemoval.resolutionRef"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingRemoval.resolutionRef"}]}, "currentStateId"]}, "EXECUTED"]}, false]}, {"some": [{"var": "state.directors"}, {"and": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"==": [{"var": "$current.status"}, "ACTIVE"]}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address, \"\" -> $current, \"directorId\" -> $current.directorId, \"status\" -> $current.status"
+      ]
     },
     {
       "path": "$.transitions[4].effect",
-      "program": {"merge": [{"var": "state"}, {"directors": {"map": [{"var": "state.directors"}, {"if": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"merge": [{"var": "$current"}, {"status": "REMOVED", "termEnd": {"var": "event.effectiveDate"}}]}, {"var": "$current"}]}]}, "seats": {"merge": [{"var": "state.seats"}, {"filled": {"-": [{"var": "state.seats.filled"}, 1]}, "vacant": {"+": [{"var": "state.seats.vacant"}, 1]}}]}, "pendingRemoval": null}, {"_emit": [{"name": "DIRECTOR_REMOVED", "data": {"var": "event"}, "destination": "external"}]}]}
+      "program": {"merge": [{"var": "state"}, {"directors": {"map": [{"var": "state.directors"}, {"if": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"merge": [{"var": "$current"}, {"status": "REMOVED", "termEnd": {"var": "event.effectiveDate"}}]}, {"var": "$current"}]}]}, "seats": {"merge": [{"var": "state.seats"}, {"filled": {"-": [{"var": "state.seats.filled"}, 1]}, "vacant": {"+": [{"var": "state.seats.vacant"}, 1]}}]}, "pendingRemoval": null}, {"_emit": [{"name": "DIRECTOR_REMOVED", "data": {"var": "event"}, "destination": "external"}]}]},
+      "changes": [
+        "EL: a callback's element: \"directorId\" -> $current.directorId, \"\" -> $current"
+      ]
     },
     {
       "path": "$.transitions[5].effect",
       "program": {"merge": [{"var": "state"}, {"object": {"directors": {"map": [{"var": "state.directors"}, {"merge": [{"var": "$current"}, {"object": {"isChair": {"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}}}]}]}}}]},
       "changes": [
         "K: single-key map \"directors\" written as {\"object\": ...}",
-        "K: single-key map \"isChair\" written as {\"object\": ...}"
+        "K: single-key map \"isChair\" written as {\"object\": ...}",
+        "EL: a callback's element: \"\" -> $current, \"directorId\" -> $current.directorId"
       ]
     },
     {
@@ -66,7 +85,10 @@
     },
     {
       "path": "$.transitions[7].guard",
-      "program": {"and": [{"!=": [{"var": "state.currentMeeting"}, null]}, {"==": [{"var": "state.currentMeeting.openedAt"}, null]}, {"some": [{"var": "state.directors"}, {"and": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"==": [{"var": "$current.status"}, "ACTIVE"]}]}]}]}
+      "program": {"and": [{"!=": [{"var": "state.currentMeeting"}, null]}, {"==": [{"var": "state.currentMeeting.openedAt"}, null]}, {"some": [{"var": "state.directors"}, {"and": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"==": [{"var": "$current.status"}, "ACTIVE"]}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"directorId\" -> $current.directorId, \"status\" -> $current.status"
+      ]
     },
     {
       "path": "$.transitions[7].effect",
@@ -92,7 +114,8 @@
       "program": {"merge": [{"var": "state"}, {"object": {"currentMeeting": {"merge": [{"var": "state.currentMeeting"}, {"object": {"attendees": {"map": [{"var": "state.currentMeeting.attendees"}, {"if": [{"==": [{"var": "$current.directorId"}, {"var": "event.directorId"}]}, {"merge": [{"var": "$current"}, {"present": false, "departedAt": {"var": "event.departedAt"}}]}, {"var": "$current"}]}]}}}]}}}]},
       "changes": [
         "K: single-key map \"currentMeeting\" written as {\"object\": ...}",
-        "K: single-key map \"attendees\" written as {\"object\": ...}"
+        "K: single-key map \"attendees\" written as {\"object\": ...}",
+        "EL: a callback's element: \"directorId\" -> $current.directorId, \"\" -> $current"
       ]
     },
     {

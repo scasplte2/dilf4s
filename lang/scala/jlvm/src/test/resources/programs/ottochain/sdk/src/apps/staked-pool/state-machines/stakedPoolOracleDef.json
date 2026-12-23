@@ -8,7 +8,8 @@
         "NE: !==",
         "SP: min over one map written as a spread (metakit unwrapped the array)",
         "SP: max over one map written as a spread (metakit unwrapped the array)",
-        "BND: $ordinal: a host binding"
+        "BND: $ordinal: a host binding",
+        "EL: a callback's element: \"\" -> $current, \"current\" -> $current; a reduce's accumulator: \"accumulator\" -> $accumulator"
       ],
       "alsoAt": [
         "ottochain@7ada01f:e2e-test/examples/staked-oracle-pool/definition.json:631 $.transitions[6].effect"

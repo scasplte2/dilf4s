@@ -6,7 +6,8 @@
       "program": {"and": [{"groth16_verify": [{"var": "state.vkey"}, {"var": "event.publicValues"}, {"var": "event.proof"}]}, {"in": [{"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.publicValues"}}, 66, 64]}]}}, {"var": "state.knownRoots"}]}, {"none": [{"var": "state.nullifiers"}, {"===": [{"var": "$current"}, {"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.publicValues"}}, 450, 64]}]}}]}]}, {"===": [{"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.publicValues"}}, 322, 64]}]}}, {"var": "state.feeAsset"}]}, {"===": [{"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.publicValues"}}, 258, 64]}]}}, {"var": "state.feeWord"}]}, {"in": [{"var": "state.relayer"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]},
       "changes": [
         "HEXT: substr over 0x-hex data reads its hex text",
-        "HEXT: a 0x-prefixed word is rebuilt as bytes (unhex), or as text when it is a map key"
+        "HEXT: a 0x-prefixed word is rebuilt as bytes (unhex), or as text when it is a map key",
+        "EL: a callback's element: \"\" -> $current, \"address\" -> $current.address"
       ]
     },
     {
@@ -19,7 +20,10 @@
     },
     {
       "path": "$.transitions[1].guard",
-      "program": {"and": [{"in": [{"var": "event.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}
+      "program": {"and": [{"in": [{"var": "event.depositor"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[1].effect",
@@ -30,7 +34,8 @@
       "program": {"and": [{"groth16_verify": [{"var": "state.vkey"}, {"var": "event.publicValues"}, {"var": "event.proof"}]}, {"in": [{"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.publicValues"}}, 66, 64]}]}}, {"var": "state.knownRoots"}]}, {"none": [{"var": "state.nullifiers"}, {"===": [{"var": "$current"}, {"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.publicValues"}}, 450, 64]}]}}]}]}, {"===": [{"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.publicValues"}}, 322, 64]}]}}, {"var": "state.feeAsset"}]}, {"===": [{"unhex": {"cat": [{"hex": "0x"}, {"substr": [{"hex": {"var": "event.publicValues"}}, 258, 64]}]}}, {"var": "state.feeWord"}]}, {"in": [{"var": "event.recordId"}, {"var": "state.noteRecords"}]}]},
       "changes": [
         "HEXT: substr over 0x-hex data reads its hex text",
-        "HEXT: a 0x-prefixed word is rebuilt as bytes (unhex), or as text when it is a map key"
+        "HEXT: a 0x-prefixed word is rebuilt as bytes (unhex), or as text when it is a map key",
+        "EL: a callback's element: \"\" -> $current"
       ]
     },
     {
@@ -41,7 +46,8 @@
         "K: single-key map \"Wallet\" written as {\"object\": ...}",
         "K: single-key map \"address\" written as {\"object\": ...}",
         "HEXT: substr over 0x-hex data reads its hex text",
-        "HEXT: a 0x-prefixed word is rebuilt as bytes (unhex), or as text when it is a map key"
+        "HEXT: a 0x-prefixed word is rebuilt as bytes (unhex), or as text when it is a map key",
+        "EL: a callback's element: \"\" -> $current"
       ]
     }
   ]

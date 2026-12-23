@@ -4,6 +4,9 @@
     {
       "path": "$.transitions[0].guard",
       "program": {"and": [{"===": [{"+": [{"var": "state.depositCount"}, 1]}, {"var": "state.anonymityTarget"}]}, {"!!": [{"var": "event.point"}]}, {"none": [{"var": "state.points"}, {"===": [{"var": "$current"}, {"var": "event.point"}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"\" -> $current"
+      ],
       "alsoAt": [
         "ottochain@7ada01f:e2e-test/examples/sigma-mixer/definition.json:13 $.transitions[0].guard"
       ]
@@ -18,6 +21,9 @@
     {
       "path": "$.transitions[1].guard",
       "program": {"and": [{"<": [{"+": [{"var": "state.depositCount"}, 1]}, {"var": "state.anonymityTarget"}]}, {"!!": [{"var": "event.point"}]}, {"none": [{"var": "state.points"}, {"===": [{"var": "$current"}, {"var": "event.point"}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"\" -> $current"
+      ],
       "alsoAt": [
         "ottochain@7ada01f:e2e-test/examples/sigma-mixer/definition.json:36 $.transitions[1].guard"
       ]

@@ -12,7 +12,8 @@
       "path": "$.transitions[0].effect",
       "program": {"merge": [{"var": "state"}, {"tape": {"map": [{"var": "state.idx"}, {"if": [{"or": [{"==": [{"+": [{"*": [4, {"var": [{"cat": ["state.tape.", {"-": [{"var": "$current"}, 1]}]}, 0]}]}, {"*": [2, {"var": [{"cat": ["state.tape.", {"var": "$current"}]}, 0]}]}, {"var": [{"cat": ["state.tape.", {"+": [{"var": "$current"}, 1]}]}, 0]}]}, 1]}, {"==": [{"+": [{"*": [4, {"var": [{"cat": ["state.tape.", {"-": [{"var": "$current"}, 1]}]}, 0]}]}, {"*": [2, {"var": [{"cat": ["state.tape.", {"var": "$current"}]}, 0]}]}, {"var": [{"cat": ["state.tape.", {"+": [{"var": "$current"}, 1]}]}, 0]}]}, 2]}, {"==": [{"+": [{"*": [4, {"var": [{"cat": ["state.tape.", {"-": [{"var": "$current"}, 1]}]}, 0]}]}, {"*": [2, {"var": [{"cat": ["state.tape.", {"var": "$current"}]}, 0]}]}, {"var": [{"cat": ["state.tape.", {"+": [{"var": "$current"}, 1]}]}, 0]}]}, 3]}, {"==": [{"+": [{"*": [4, {"var": [{"cat": ["state.tape.", {"-": [{"var": "$current"}, 1]}]}, 0]}]}, {"*": [2, {"var": [{"cat": ["state.tape.", {"var": "$current"}]}, 0]}]}, {"var": [{"cat": ["state.tape.", {"+": [{"var": "$current"}, 1]}]}, 0]}]}, 5]}, {"==": [{"+": [{"*": [4, {"var": [{"cat": ["state.tape.", {"-": [{"var": "$current"}, 1]}]}, 0]}]}, {"*": [2, {"var": [{"cat": ["state.tape.", {"var": "$current"}]}, 0]}]}, {"var": [{"cat": ["state.tape.", {"+": [{"var": "$current"}, 1]}]}, 0]}]}, 6]}]}, 1, 0]}]}, "gen": {"+": [{"var": "state.gen"}, 1]}}]},
       "changes": [
-        "CP: computed var path"
+        "CP: computed var path",
+        "EL: a callback's element: \"\" -> $current"
       ],
       "alsoAt": [
         "ottochain@7ada01f:e2e-test/examples/rule110/definition.json:47 $.transitions[0].effect"

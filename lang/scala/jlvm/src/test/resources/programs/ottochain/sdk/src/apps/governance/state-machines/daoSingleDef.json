@@ -4,6 +4,9 @@
     {
       "path": "$.transitions[0].guard",
       "program": {"in": [{"var": "state.owner"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/governance/state-machines/index.ts#daoSingleDef $.transitions[1].guard",
         "ottochain-sdk@a53a6e0:src/apps/governance/state-machines/index.ts#daoSingleDef $.transitions[3].guard",
@@ -28,7 +31,10 @@
     },
     {
       "path": "$.transitions[2].guard",
-      "program": {"in": [{"var": "state.pendingOwner"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}
+      "program": {"in": [{"var": "state.pendingOwner"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[2].effect",

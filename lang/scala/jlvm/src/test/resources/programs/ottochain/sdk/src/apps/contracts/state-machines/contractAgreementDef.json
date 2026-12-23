@@ -4,6 +4,9 @@
     {
       "path": "$.transitions[0].guard",
       "program": {"in": [{"var": "state.counterparty"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/contracts/state-machines/index.ts#contractAgreementDef $.transitions[1].guard"
       ]
@@ -27,11 +30,17 @@
     },
     {
       "path": "$.transitions[2].guard",
-      "program": {"in": [{"var": "state.proposer"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}
+      "program": {"in": [{"var": "state.proposer"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[3].guard",
-      "program": {"and": [{"or": [{"in": [{"var": "state.proposer"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.counterparty"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}, {"!": [{"in": [{"var": "event.agent"}, {"map": [{"var": "state.completions"}, {"var": "$current.agent"}]}]}]}]}
+      "program": {"and": [{"or": [{"in": [{"var": "state.proposer"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.counterparty"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}, {"!": [{"in": [{"var": "event.agent"}, {"map": [{"var": "state.completions"}, {"var": "$current.agent"}]}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address, \"agent\" -> $current.agent"
+      ]
     },
     {
       "path": "$.transitions[3].effect",
@@ -58,6 +67,9 @@
     {
       "path": "$.transitions[5].guard",
       "program": {"or": [{"in": [{"var": "state.proposer"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.counterparty"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/contracts/state-machines/index.ts#contractAgreementDef $.transitions[7].guard"
       ]
@@ -71,13 +83,17 @@
     },
     {
       "path": "$.transitions[6].guard",
-      "program": {"or": [{"in": [{"var": "state.arbitrator"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"and": [{"in": [{"var": "state.proposer"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.counterparty"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}]}
+      "program": {"or": [{"in": [{"var": "state.arbitrator"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"and": [{"in": [{"var": "state.proposer"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.counterparty"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[6].effect",
       "program": {"merge": [{"var": "state"}, {"status": "COMPLETED", "resolvedAt": {"var": "$ordinal"}, "resolution": {"var": "event.resolution"}, "rulingId": {"if": [{"in": [{"var": "state.arbitrator"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"var": "event.rulingId"}, null]}}]},
       "changes": [
-        "BND: $ordinal: a host binding"
+        "BND: $ordinal: a host binding",
+        "EL: a callback's element: \"address\" -> $current.address"
       ]
     }
   ]

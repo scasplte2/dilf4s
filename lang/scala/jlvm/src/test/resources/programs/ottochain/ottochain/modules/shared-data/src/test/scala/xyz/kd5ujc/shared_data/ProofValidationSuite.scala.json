@@ -13,6 +13,9 @@
       "path": "$.transitions[0].guard",
       "line": 146,
       "program": {"in": ["INTERP", {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ],
       "placeholders": [
         "INTERP"
       ]
@@ -40,7 +43,8 @@
       "line": 334,
       "program": {"and": [{"exists": [{"var": "proofs.0"}]}, {"exists": [{"var": "proofs.1"}]}, {"or": [{"in": ["INTERP", {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": ["INTERP", {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}]},
       "changes": [
-        "SP?: exists with one computed argument: reviewed by hand"
+        "SP?: exists with one computed argument: reviewed by hand",
+        "EL: a callback's element: \"address\" -> $current.address"
       ],
       "placeholders": [
         "INTERP"
@@ -49,7 +53,10 @@
     {
       "path": "$.transitions[0].effect",
       "line": 346,
-      "program": {"status": "approved", "approvers": {"map": [{"var": "proofs"}, {"var": "$current.address"}]}}
+      "program": {"status": "approved", "approvers": {"map": [{"var": "proofs"}, {"var": "$current.address"}]}},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[0].effect",
