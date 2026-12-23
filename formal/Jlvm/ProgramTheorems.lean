@@ -1493,12 +1493,14 @@ theorem read_of_readProgram {text : String} {e : Expr} (h : readProgram text = .
 
 /-! ### The theorems -/
 
-/-- A program an evaluation can be given: one read from text, or from the canonical bytes of a canonical form. -/
+/-- A program an evaluation can be given: one read from text, or from any bytes that decode to a
+value that reads as a program. That those bytes are the program's canonical ones follows from `Cbor.encode_decode` and
+`canonicalForm_ofCanonical`. -/
 inductive IsProgram (e : Expr) : Prop where
   | text (s : String) : readProgram s = .ok e → IsProgram e
   | cbor (bs : List UInt8) (v : Value) : Cbor.decode bs = .ok v → ofCanonical v = .ok e → IsProgram e
 
-/-- **A program's canonical bytes give the program back**, whether it was read from text or from canonical bytes. -/
+/-- **A program's canonical bytes give the program back**, whether it was read from text or from bytes. -/
 theorem read_back {e : Expr} (h : IsProgram e) :
     Cbor.decode (Cbor.encode (canonicalForm e)) = .ok (canonicalForm e) ∧ ofCanonical (canonicalForm e) = .ok e := by
   cases h with

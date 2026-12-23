@@ -134,8 +134,8 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   `Cbor.decodePaying_encode` which payments a canonical encoding takes: one for each rational that is not an integer, in
   order.
 - **Theorem 9, programs read back** (`read_back`, `canonicalForm_ofCanonical`). Take a program read from text, or from
-  the canonical CBOR of its canonical form (`IsProgram`). The canonical CBOR of its canonical form decodes to that form,
-  and the form reads back as the same program. In particular every such form is within the decoder's limits and the
+  any bytes that decode to a value that reads as a program (`IsProgram`). The canonical CBOR of its canonical form
+  decodes to that form, and the form reads back as the same program; bytes it was read from are that CBOR. In particular every such form is within the decoder's limits and the
   heaviest form read, 2^24. And a canonical value that reads as a program is that program's own form, so no two canonical
   values read as one program.
 - **Theorem 10, identities** (`identity_program`). If two such programs have one identity, they are the same program,
