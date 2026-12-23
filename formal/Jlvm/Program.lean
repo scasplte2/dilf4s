@@ -21,6 +21,8 @@ def aliasOf : String → Option Op
   | "setKey" => some .set
   | "deleteKey" => some .unset
   | "size" => some .length
+  | "===" => some .eq
+  | "!==" => some .ne
   | _ => none
 
 /-- The operation a surface name denotes: by its wire name, or an alias. -/
@@ -590,7 +592,7 @@ def ofCanonical (v : Value) : Except Err Expr :=
 
 /-- The strict operations: every argument is evaluated, left to right, before the operation runs. -/
 inductive StrictOp where
-  | not | truthy | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub | mul | div | mod | min | max | abs
+  | not | truthy | eq | ne | lt | le | gt | ge | add | sub | mul | div | mod | min | max | abs
   | round | roundHalfUp | floor | ceil | pow | cat | merge | count | «in» | intersect | unique | slice | reverse | flatten
   | length | keys | values | entries | get | has | set | unset | «exists» | typeOf | substr | lower | upper | join | split | trim
   | startsWith | endsWith | hex | unhex | hexToInt | bytesToInt | intToBytes
@@ -614,7 +616,7 @@ inductive EachOp where
   deriving DecidableEq, Repr, Inhabited
 
 def StrictOp.op : StrictOp → Op
-  | .not => .not | .truthy => .truthy | .eq => .eq | .ne => .ne | .strictEq => .strictEq | .strictNe => .strictNe
+  | .not => .not | .truthy => .truthy | .eq => .eq | .ne => .ne
   | .lt => .lt | .le => .le | .gt => .gt | .ge => .ge | .add => .add | .sub => .sub | .mul => .mul | .div => .div
   | .mod => .mod | .min => .min | .max => .max | .abs => .abs | .round => .round | .roundHalfUp => .roundHalfUp
   | .floor => .floor | .ceil => .ceil | .pow => .pow | .cat => .cat | .merge => .merge
@@ -659,7 +661,7 @@ def Op.form (args : Nat) : Op → OpForm
   | .and => .logic .and | .or => .logic .or | .«default» => .logic .«default»
   | .map => .each .map | .all => .each .all
   | .not => .strict .not | .truthy => .strict .truthy | .eq => .strict .eq | .ne => .strict .ne
-  | .strictEq => .strict .strictEq | .strictNe => .strict .strictNe | .lt => .strict .lt | .le => .strict .le
+  | .lt => .strict .lt | .le => .strict .le
   | .gt => .strict .gt | .ge => .strict .ge | .add => .strict .add | .sub => .strict .sub | .mul => .strict .mul
   | .div => .strict .div | .mod => .strict .mod | .min => .strict .min | .max => .strict .max | .abs => .strict .abs
   | .round => .strict .round | .roundHalfUp => .strict .roundHalfUp | .floor => .strict .floor
@@ -764,14 +766,19 @@ def spreadNode (op : Op) (arg : Node) : Except MalformedReason Node :=
   | .strict s => .ok (.spread s arg)
   | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .lookup _ => .error (.spreadUnsupported op)
 
+/-- The names a callback binds in its body, and `reduce` in its. -/
+def callbackNames : List String := ["current", "index"]
+def reductionNames : List String := callbackNames ++ ["accumulator"]
+
 /-- A plain path's first segment, when it names one of `lets`: a binding is read only as `$name`. -/
 def VarRef.shadowed (lets : List String) : VarRef → Option String
   | .data (first :: _) => if lets.contains first then some first else none
   | .data [] | .bound _ _ => none
 
 mutual
-/-- An expression's evaluation form, or why it has none (`Malformed`), `lets` the names `let` binds around it. A `let`'s
-names are all checked first (`letNames`), then each binding's expression is compiled, then the body. -/
+/-- An expression's evaluation form, or why it has none (`Malformed`), `lets` the names bound around it: a `let`'s, and
+in a callback's body the callback's. A `let`'s names are all checked first (`letNames`), then each binding's expression is
+compiled, then the body. -/
 def compile (lets : List String) : Expr → Except MalformedReason Node
   | .lit v => .ok (.const v)
   | .var r d =>
@@ -808,19 +815,23 @@ def compile (lets : List String) : Expr → Except MalformedReason Node
     | .logic l => .logic l <$> compileList lets args
     | .each e =>
       match args with
-      | [over, body] => do pure (.each e (← compile lets over) (← compile lets body))
+      | [over, body] => do pure (.each e (← compile lets over) (← compile (callbackNames ++ lets) body))
       | _ => throw (.formArguments op (.exactly 2) args.length)
     | .quorum =>
       match args with
-      | [over, body] => do pure (.quorum (← compile lets over) (← compile lets body) none)
+      | [over, body] => do pure (.quorum (← compile lets over) (← compile (callbackNames ++ lets) body) none)
       | [over, body, least] => do
-        pure (.quorum (← compile lets over) (← compile lets body) (some (← compile lets least)))
+        let over ← compile lets over
+        let body ← compile (callbackNames ++ lets) body
+        pure (.quorum over body (some (← compile lets least)))
       | _ => throw (.formArguments op (.between 2 3) args.length)
     | .fold =>
       match args with
-      | [over, body] => do pure (.fold (← compile lets over) (← compile lets body) none)
+      | [over, body] => do pure (.fold (← compile lets over) (← compile (reductionNames ++ lets) body) none)
       | [over, body, init] => do
-        pure (.fold (← compile lets over) (← compile lets body) (some (← compile lets init)))
+        let over ← compile lets over
+        let body ← compile (reductionNames ++ lets) body
+        pure (.fold over body (some (← compile lets init)))
       | _ => throw (.formArguments op (.between 2 3) args.length)
     | .strict s => .strict s <$> compileList lets args
     | .lookup l => .lookup l <$> compileList lets args
@@ -868,6 +879,24 @@ which does not compile: a name bound twice is found first, and a bad name after 
     | .ok _ => none
   refusal ["a", "a"] == some .duplicateBinding && refusal ["a", "a", "$b"] == some (.bindingName (.of "$b")) &&
     refusal ["a"] == some (.formArguments .«if» (.atLeast 2) 0)
+
+/- A callback's names are bound in its body alone: a plain path headed by one is refused there, and reads the data in the
+collection, in `some`'s count and in `reduce`'s initial value. Only `reduce` binds `accumulator`, and for its whole body,
+the callbacks in it included. -/
+#guard
+  let plain (name : String) : Expr := .var (.data [name, "x"]) none
+  let refused (name : String) (e : Expr) : Bool :=
+    match compileProgram e with
+    | .error e => e == .malformed (.bindingShadow (.of (name ++ ".x")) (.of name))
+    | .ok _ => false
+  let one : Expr := .lit (.num 1)
+  [Op.map, .filter, .all, .«none», .find, .count, .«some»].all (fun op =>
+    callbackNames.all (fun n => refused n (.apply op [one, plain n]) && (compileProgram (.apply op [plain n, one])).isOk) &&
+      (compileProgram (.apply op [one, plain "accumulator"])).isOk) &&
+    reductionNames.all (fun n => refused n (.apply .reduce [one, plain n, one]) &&
+      refused n (.apply .reduce [one, .apply .map [plain n, one]]) &&
+      (compileProgram (.apply .reduce [plain n, one, plain n])).isOk) &&
+    callbackNames.all (fun n => (compileProgram (.apply .«some» [one, one, plain n])).isOk)
 
 /-- A program's text or encoding refused by its reader: a depth past the bound is `Limit`, and anything else
 `Malformed`. -/

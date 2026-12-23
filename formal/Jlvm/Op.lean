@@ -6,10 +6,10 @@ evaluator and each family of Jlvm/Crypto name them by this one type.
 namespace Jlvm
 
 /-- The operations of language version 1, by the rules of `jlvm-op` (shared/schemas/jlvm.cddl), in its order: a closed
-type, so a name that is not an identifier (`!`, `===`) is still a typed member (`not`, `strictEq`). Text names an
+type, so a name that is not an identifier (`!`, `==`) is still a typed member (`not`, `eq`). Text names an
 operation only at the surface, where `Op.ofWire` and `opNamed` read it. -/
 inductive Op where
-  | «if» | and | or | not | truthy | «default» | «let» | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub
+  | «if» | and | or | not | truthy | «default» | «let» | eq | ne | lt | le | gt | ge | add | sub
   | mul | div | mod | min | max | abs | round | roundHalfUp | floor | ceil | pow | map | filter | reduce | all | «some»
   | «none» | find | count | merge | «in» | intersect | unique | slice | reverse | flatten | length | cat | substr | lower
   | upper | join | split | trim | startsWith | endsWith | keys | values | entries | get | has | set | unset | «exists»
@@ -23,7 +23,7 @@ inductive Op where
 /-- An operation's wire name (`jlvm-op`). -/
 def Op.wire : Op → String
   | .«if» => "if" | .and => "and" | .or => "or" | .not => "!" | .truthy => "!!" | .«default» => "default"
-  | .«let» => "let" | .eq => "==" | .ne => "!=" | .strictEq => "===" | .strictNe => "!==" | .lt => "<" | .le => "<="
+  | .«let» => "let" | .eq => "==" | .ne => "!=" | .lt => "<" | .le => "<="
   | .gt => ">" | .ge => ">=" | .add => "+" | .sub => "-" | .mul => "*" | .div => "/" | .mod => "%" | .min => "min"
   | .max => "max" | .abs => "abs" | .round => "round" | .roundHalfUp => "round_half_up" | .floor => "floor"
   | .ceil => "ceil" | .pow => "pow" | .map => "map" | .filter => "filter" | .reduce => "reduce" | .all => "all"
@@ -47,7 +47,7 @@ def Op.wire : Op → String
 
 /-- Every operation, in `jlvm-op`'s order. -/
 def Op.every : List Op :=
-  [.«if», .and, .or, .not, .truthy, .«default», .«let», .eq, .ne, .strictEq, .strictNe, .lt, .le, .gt, .ge, .add, .sub,
+  [.«if», .and, .or, .not, .truthy, .«default», .«let», .eq, .ne, .lt, .le, .gt, .ge, .add, .sub,
    .mul, .div, .mod, .min, .max, .abs, .round, .roundHalfUp, .floor, .ceil, .pow, .map, .filter, .reduce, .all, .«some»,
    .«none», .find, .count, .merge, .«in», .intersect, .unique, .slice, .reverse, .flatten, .length, .cat, .substr,
    .lower, .upper, .join, .split, .trim, .startsWith, .endsWith, .keys, .values, .entries, .get, .has, .set, .unset,

@@ -6,9 +6,9 @@ Runs the Lean model against the pinned vectors, comparing every error whole, as 
 - shared/vectors/canonical_encoding_v4.json: every `json` row (strict parsing, then canonical CBOR, or the refusal), every
   `cborRejections` row through the decoder, every `renderRejections` row (why JSON cannot write its value), and each
   accepted encoding decoded back;
-- shared/vectors/jlvm_v6.json: every case, comparing the outcome (the value's canonical CBOR, or the error), the gas used
-  and the warning kinds and preview contents in order; every `decodings` row (a canonical form read as a program) and
-  every `aliases` row (its canonical form and its identity);
+- shared/vectors/jlvm_v6.json: every case, comparing the outcome (the value's canonical CBOR, or the error) and the gas
+  used; every `decodings` row (a canonical form read as a program) and every `aliases` row (its canonical form and its
+  identity);
 - shared/vectors/zk_jlvm_v6.json: every call run as the guest runs it, and all its statement commits.
 -/
 
@@ -182,35 +182,6 @@ def surface (text : String) : Except Err Value :=
   | .ok j => .ok (Json.toValue j)
   | .error e => .error (.malformed (.canonical e))
 
-/-- `jlvm-warning-kind` (jlvm-errors.cddl). -/
-inductive WarningKind where
-  | ambiguousPath
-  deriving DecidableEq, Repr
-
-/-- A row's warning kind, read from its text: `none` for text the schema does not name. -/
-def WarningKind.ofWire : String → Option WarningKind
-  | "AmbiguousPath" => some .ambiguousPath
-  | _ => none
-
-/-- A warning as `jlvm-errors.cddl`'s `jlvm-warning` has it: its kind, and its path's preview, head and length. -/
-structure WarningView where
-  kind : WarningKind
-  head : String
-  length : Nat
-  deriving DecidableEq, Repr
-
-/-- The model records one kind of warning, an ambiguous path's preview. -/
-def warningView (p : String × Nat) : WarningView := ⟨.ambiguousPath, p.1, p.2⟩
-
-def expectedWarnings (case : Json) : Option (List WarningView) := do
-  let some (.arr rows) := field case "warnings" | none
-  rows.mapM fun w => do
-    let kind ← (str? (field w "kind")).bind WarningKind.ofWire
-    let path ← field w "path"
-    let head ← str? (field path "head")
-    let length ← nat? (field path "length")
-    pure ⟨kind, head, length⟩
-
 /--
 A case's bindings in code-point order of their names, the order every harness reads them in (`jlvm-vectors.cddl`
 `env`): none when the row has no `env`; an `env` that is not an object, or a binding that is not text, is a malformed
@@ -340,7 +311,7 @@ def gasLimitOf (case : Json) (fileLimit : Nat) : Option Nat :=
 
 /-- A case run, its outcome read against what the row expects (`outcomeOf`). -/
 def runCase (case : Json) (program : Input) (fileLimit : Nat) (want : RowOutcome) :
-    Option (RowOutcome × Nat × List WarningView) := do
+    Option (RowOutcome × Nat) := do
   let data ← inputOf case "data" "dataCbor"
   let env ← bindingTexts case
   let built ← builtBindings case
@@ -348,14 +319,14 @@ def runCase (case : Json) (program : Input) (fileLimit : Nat) (want : RowOutcome
   -- as every harness does: each binding's text first, the first refusal the outcome, with no gas
   -- (jlvm-vectors.cddl); then one evaluation of the program and the data as given, in jlvm.md section 7's order
   match env.mapM (fun (k, v) => do pure (k, ← surface v)) with
-  | .error e => pure (.error e.wire, 0, [])
+  | .error e => pure (.error e.wire, 0)
   | .ok bs =>
     let o := evaluateInputs program data (bs ++ built) limit
-    pure (outcomeOf want o.result, o.gasUsed, o.warnings.map warningView)
+    pure (outcomeOf want o.result, o.gasUsed)
 
 /-- A run as text, for the report alone. -/
-def showRun (r : RowOutcome × Nat × List WarningView) : String :=
-  s!"{r.1.render}, gas {r.2.1}, warnings {repr r.2.2}"
+def showRun (r : RowOutcome × Nat) : String :=
+  s!"{r.1.render}, gas {r.2}"
 
 /-- A `decodings` row: its form read as a program, whose canonical CBOR, or whose refusal, is the row's outcome. -/
 def checkDecoding (r : Json) : Bool :=
@@ -482,11 +453,10 @@ def checkJlvm (path : String) : Run Bool := do
     | some input =>
       if givenAsCbor c then givenCbor := givenCbor + 1
       if hasBuilt c then givenBuilt := givenBuilt + 1
-      let want : Option (RowOutcome × Nat × List WarningView) := do
+      let want : Option (RowOutcome × Nat) := do
         let o ← (field c "outcome").bind expected
         let gas ← nat? (field c "gasUsed")
-        let warnings ← expectedWarnings c
-        pure (o, gas, warnings)
+        pure (o, gas)
       let outcome := (field c "outcome").getD .null
       let kind := expectedKind outcome
       if refusesCrypto outcome then refusals := refusals + 1
@@ -498,7 +468,7 @@ def checkJlvm (path : String) : Run Bool := do
           passed := passed + 1
           if got.1 matches .error _ then whole := whole + 1
         else failures := failures.push s!"{name}: got {showRun got}, want {showRun expected}"
-      | _, _ => failures := failures.push s!"{name}: unreadable case, outcome, gas or warnings"
+      | _, _ => failures := failures.push s!"{name}: unreadable case, outcome or gas"
   let rows (k : String) : List Json := match field file k with
     | some (.arr xs) => xs
     | _ => []
