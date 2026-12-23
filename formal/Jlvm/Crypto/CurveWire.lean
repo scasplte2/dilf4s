@@ -98,15 +98,110 @@ def Ecvrf.VrfError.wire : Ecvrf.VrfError → Value
   | .hashToCurveFailed => kind "HashToCurveFailed" [("reason", .text "countersExhausted")]
   | .challengeMismatch => kind "ChallengeMismatch"
 
+def Bn254.Encoding.wire : Bn254.Encoding → Value
+  | .g1Point => .text "g1Point"
+  | .g2Point => .text "g2Point"
+  | .scalar => .text "scalar"
+
+def Bn254.Coordinate.wire : Bn254.Coordinate → Value
+  | .g1X => .text "g1X"
+  | .g1Y => .text "g1Y"
+  | .g2XImag => .text "g2XImag"
+  | .g2XReal => .text "g2XReal"
+  | .g2YImag => .text "g2YImag"
+  | .g2YReal => .text "g2YReal"
+
+def Bn254.MalformedReason.wire : Bn254.MalformedReason → Value
+  | .width encoding expected actual =>
+    kind "Width" [("encoding", encoding.wire), ("expected", nat expected), ("actual", nat actual)]
+  | .nonCanonical coordinate => kind "NonCanonical" [("coordinate", coordinate.wire)]
+
+def Bn254.PointReason.wire : Bn254.PointReason → Value
+  | .notOnCurve group =>
+    let group := match group with
+      | .g1 => "g1"
+      | .g2 => "g2"
+    kind "NotOnCurve" [("group", .text group)]
+  | .notInSubgroup => kind "NotInSubgroup"
+
+def Bn254.ZkError.wire : Bn254.ZkError → Value
+  | .malformed reason => kind "Malformed" [("reason", reason.wire)]
+  | .invalidPoint reason => kind "InvalidPoint" [("reason", reason.wire)]
+
+/-- The point's name, and its position for an `IC` point alone. -/
+def Groth16.KeyPoint.wire : Groth16.KeyPoint → Value × List (String × Value)
+  | .alpha => (.text "alpha", [])
+  | .beta => (.text "beta", [])
+  | .gamma => (.text "gamma", [])
+  | .delta => (.text "delta", [])
+  | .ic i => (.text "ic", [("index", nat i)])
+
+def Groth16.Subject.wire : Groth16.Subject → Value × List (String × Value)
+  | .proof => (.text "proof", [])
+  | .programVKey => (.text "programVKey", [])
+  | .proofBytes => (.text "proofBytes", [])
+  | .key point => point.wire
+  | .input i => (.text "input", [("index", nat i)])
+
+def Groth16.MalformedReason.wire : Groth16.MalformedReason → Value
+  | .width subject expected actual =>
+    let (name, position) := subject.wire
+    kind "Width" (("subject", name) :: ("expected", nat expected) :: ("actual", nat actual) :: position)
+  | .emptyIc => kind "EmptyIc"
+  | .keyIdentity point =>
+    let (name, position) := point.wire
+    kind "KeyIdentity" (("point", name) :: position)
+  | .nonCanonical coordinate =>
+    let coordinate := match coordinate with
+      | .aX => "aX"
+      | .aY => "aY"
+    kind "NonCanonical" [("coordinate", .text coordinate)]
+  | .inputCount expected actual => kind "InputCount" [("expected", nat expected), ("actual", nat actual)]
+  | .curve reason => kind "Curve" [("reason", reason.wire)]
+
+def Groth16.InvalidReason.wire : Groth16.InvalidReason → Value
+  | .identity point =>
+    let point := match point with
+      | .a => "a"
+      | .b => "b"
+      | .c => "c"
+    kind "Identity" [("point", .text point)]
+  | .inputNotInField index => kind "InputNotInField" [("index", nat index)]
+  | .curve reason => kind "Curve" [("reason", reason.wire)]
+
+def Groth16.Framing.wire : Groth16.Framing → Value
+  | .selector => .text "selector"
+  | .exitCode => .text "exitCode"
+  | .vkRoot => .text "vkRoot"
+
+def Groth16.Groth16Error.wire : Groth16.Groth16Error → Value
+  | .malformed reason => kind "Malformed" [("reason", reason.wire)]
+  | .invalidProof reason => kind "InvalidProof" [("reason", reason.wire)]
+  | .pairingCheckFailed => kind "PairingCheckFailed"
+  | .rejected framing => kind "Rejected" [("framing", framing.wire)]
+
 def CurveRole.wire : CurveRole → Value
   | .argument => kind "Argument"
   | .publicKey => kind "PublicKey"
   | .alpha => kind "Alpha"
   | .proof => kind "Proof"
+  | .a => kind "A"
+  | .b => kind "B"
+  | .point => kind "Point"
+  | .scalar => kind "Scalar"
+  | .sum => kind "Sum"
+  | .pairing => kind "Pairing"
+  | .pair i => kind "Pair" [("index", nat i)]
+  | .pairG1 i => kind "PairG1" [("index", nat i)]
+  | .pairG2 i => kind "PairG2" [("index", nat i)]
+  | .vkey => kind "Vkey"
+  | .publicValues => kind "PublicValues"
 
 def CurveCause.wire : CurveCause → Value
   | .signing e => kind "Signing" [("error", e.wire)]
   | .sigma e => kind "Sigma" [("error", e.wire)]
+  | .zk e => kind "Zk" [("error", e.wire)]
+  | .groth16 e => kind "Groth16" [("error", e.wire)]
 
 /-- `jlvm-error`, whose `op` is the operation's wire name. -/
 def CurveRefusal.wire (op : CurveOp) (r : CurveRefusal) : Value :=
@@ -121,6 +216,10 @@ def CurveRefusal.wire (op : CurveOp) (r : CurveRefusal) : Value :=
     | .byteWidth role expected actual =>
       error "Crypto"
         [("reason", kind "ByteWidth" [("role", role.wire), ("expected", nat expected), ("actual", nat actual)])]
+    | .pairCount max actual =>
+      error "Crypto" [("reason", kind "PairCount" [("max", nat max), ("actual", nat actual)])]
+    | .pairWidth index actual =>
+      error "Crypto" [("reason", kind "PairWidth" [("index", nat index), ("actual", nat actual)])]
     | .noRecoveredKey => error "Crypto" [("reason", kind "NoRecoveredKey")]
 
 end Jlvm.Crypto

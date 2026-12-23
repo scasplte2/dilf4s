@@ -1040,11 +1040,64 @@ def edwardsRules : List Check :=
     states "ecvrf_verify: an integer for alpha and a short proof"
       (CurveOp.ecvrfVerify.run [bytes key, Weighed.of (.int 1), bytes []]) (.error (.type [.bytes] .int .alpha))]
 
+def bn254Rules : List Check :=
+  let p := Bn254.p
+  let g := word 1 ++ word 2
+  let offCurve := word 1 ++ word 3
+  let zeros (n : Nat) : List UInt8 := List.replicate n 0
+  -- EIP-197's generator of the second group
+  let q := word 0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2 ++
+    word 0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed ++
+    word 0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b ++
+    word 0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa
+  let malformed (r : Bn254.MalformedReason) := Bn254.ZkError.malformed r
+  let off (group : Bn254.Group) := Bn254.ZkError.invalidPoint (.notOnCurve group)
+  -- the key's `γ` and `δ` a byte short; else a key's encodings, whose points are not reached
+  let build (gamma delta : Nat) := (Groth16.Key.build (zeros 64) (zeros 128) (zeros gamma) (zeros delta) []).map fun _ => ()
+  let verify (proof : List UInt8) (inputs : List (List UInt8)) := Groth16.verify Groth16.sp1Key proof inputs
+  let refused (r : Groth16.MalformedReason) : Except Groth16.Groth16Error Unit := .error (.malformed r)
+  let int := Weighed.of (.int 1)
+  [ -- zk.md section 1: a point's coordinates in their order, and infinity is all zeros
+    states "G1: both coordinates p" (Bn254.add (word p ++ word p) g) (.error (malformed (.nonCanonical .g1X))),
+    states "G2: both parts of x are p" (Bn254.pairing [(g, word p ++ (word p ++ zeros 64))])
+      (.error (malformed (.nonCanonical .g2XImag))),
+    states "G2: both parts of y are p" (Bn254.pairing [(g, zeros 64 ++ (word p ++ word p))])
+      (.error (malformed (.nonCanonical .g2YImag))),
+    states "G1: x = 0 and y = 1" (Bn254.add (word 0 ++ word 1) g) (.error (off .g1)),
+    states "G2: x = 0 and y = 1" (Bn254.pairing [(g, zeros 96 ++ word 1)]) (.error (off .g2)),
+    -- each operation's widths, then its points, in argument order
+    states "a point and a scalar of the wrong widths" (Bn254.mul (zeros 63) (zeros 31))
+      (.error (malformed (.width .g1Point 64 63))),
+    states "a pair of the wrong widths" (Bn254.pairing [(zeros 63, zeros 127)])
+      (.error (malformed (.width .g1Point 64 63))),
+    states "a pair of points off their curves" (Bn254.pairing [(offCurve, zeros 96 ++ word 1)]) (.error (off .g1)),
+    states "a pair with the second group's infinity" (Bn254.pairing [(g, zeros 128)]) (.ok true),
+    states "the generators' pairing" (Bn254.pairing [(g, q)]) (.ok false),
+    -- zk.md section 2: a key's widths in field order, and a proof's checks
+    states "a key's gamma and delta of the wrong widths" (build 127 127) (refused (.width (.key .gamma) 128 127)),
+    states "B and C the identity" (verify (g ++ zeros 192) []) (.error (.invalidProof (.identity .b))),
+    states "A.y is p" (verify (word 1 ++ (word p ++ (q ++ g))) []) (refused (.nonCanonical .aY)),
+    states "four inputs, the first of 31 bytes" (verify (g ++ (q ++ g)) (zeros 31 :: List.replicate 3 (zeros 32)))
+      (refused (.inputCount 5 4)),
+    states "five inputs, the second not below r and the third of 31 bytes"
+      (verify (g ++ (q ++ g)) [zeros 32, word p, zeros 31, zeros 32, zeros 32]) (refused (.width (.input 2) 32 31)),
+    -- jlvm.md section 6: one array whose elements are not all arrays is itself a pair
+    states "bn254_pairing: a pair of an array and an integer" (CurveOp.bn254Pairing.run [Weighed.of (.arr [.arr [], .int 1])])
+      (.error (.type [.bytes] .array (.pairG1 0))),
+    states "bn254_pairing: a pair of integers" (CurveOp.bn254Pairing.run [Weighed.of (.arr [.int 1, .null])])
+      (.error (.type [.bytes] .int (.pairG1 0))),
+    states "bn254_pairing: 65 integers, the count first" (CurveOp.bn254Pairing.run (List.replicate 65 int))
+      (.error (.crypto (.pairCount 64 65))),
+    states "groth16_verify: a key, then an integer and text"
+      (CurveOp.groth16Verify.run [Weighed.of (.bytes (zeros 32)), int, Weighed.of (.text "x")])
+      (.error (.type [.bytes] .int .publicValues))]
+
 def checkCurveRules : Run Bool := do
   let a ← report "secp256k1 rules the vectors do not pin" 7 secp256k1Rules
   let b ← report "sigma rules the vectors do not pin" 12 sigmaRules
   let c ← report "Ed25519 and ECVRF rules the vectors do not pin" 11 edwardsRules
-  pure (a && b && c)
+  let d ← report "BN254 and Groth16 rules the vectors do not pin" 19 bn254Rules
+  pure (a && b && c && d)
 
 /-! ### signing_v3.json -/
 
@@ -1155,6 +1208,53 @@ def checkSigning (dir : String) : Run Bool := do
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
   pure (a && b && c && d && e && f && g)
+
+/-! ### zk_v3.json -/
+
+def checkZk (dir : String) : Run Bool := do
+  let file ← readFile s!"{dir}/zk_v3.json"
+  let each (key : String) (check : Json → Read (Value × Value)) : List Check :=
+    ((rows file key).getD []).map fun r => compare s!"{key}: {(text r "name").getD "(unnamed)"}" (check r)
+  -- a result is `{field: value}` or `{"error": refusal}`
+  let answered {α : Type} (field : String) (encode : α → Value) (r : Except Bn254.ZkError α) : Value :=
+    match r with
+    | .ok v => Value.mapOf [(field, encode v)]
+    | .error e => Value.mapOf [("error", e.wire)]
+  let recorded (r : Json) : Read Value := do pure (Json.toCanonical (← field r "result"))
+  let recordedPoint (r : Json) : Read Value := do
+    let result ← field r "result"
+    match ← fieldIf (m := Option) result "point" hexOf with
+    | some point => pure (Value.mapOf [("point", .bytes point)])
+    | none => recorded r
+  let a ← report "zk_v3.json add" 21 <| each "add" fun r => do
+    pure (answered "point" .bytes (Bn254.add (← bytes r "a") (← bytes r "b")), ← recordedPoint r)
+  let b ← report "zk_v3.json mul" 24 <| each "mul" fun r => do
+    pure (answered "point" .bytes (Bn254.mul (← bytes r "point") (← bytes r "scalar")), ← recordedPoint r)
+  let c ← report "zk_v3.json pairing" 22 <| each "pairing" fun r => do
+    let pairs ← (← rows r "pairs").mapM fun p => do pure (← bytes p "g1", ← bytes p "g2")
+    pure (answered "value" .bool (Bn254.pairing pairs), ← recorded r)
+  let verified (r : Except Groth16.Groth16Error Unit) : Value :=
+    match r with
+    | .ok () => .text "verified"
+    | .error e => Value.mapOf [("error", e.wire)]
+  let d ← report "zk_v3.json sp1Groth16" 31 <| each "sp1Groth16" fun r => do
+    let got := Groth16.verifySp1 (← bytes r "programVKey") (← bytes r "publicValues") (← bytes r "proofBytes")
+    pure (verified got, ← recorded r)
+  -- the one byte 8 has a digest whose low 254 bits are not below the group's order, and whose low 253 are
+  let masked ← report "zk_v3.json, the digest's low 253 bits alone" 1 [
+    compare "premium: other public values" do
+      let r ← (← rows file "sp1Groth16").head?
+      let got := Groth16.verifySp1 (← bytes r "programVKey") [8] (← bytes r "proofBytes")
+      pure (verified got, verified (.error .pairingCheckFailed))]
+  let e ← report "zk_v3.json groth16" 17 <| each "groth16" fun r => do
+    let key ← field r "key"
+    let ic ← (← rows key "ic").mapM fun b => do pure (← hexOf b)
+    let inputs ← (← rows r "inputs").mapM fun b => do pure (← hexOf b)
+    let proof ← bytes r "proof"
+    let built := Groth16.Key.build (← bytes key "alpha") (← bytes key "beta") (← bytes key "gamma")
+      (← bytes key "delta") ic
+    pure (verified (do Groth16.verify (← built) proof inputs), ← recorded r)
+  pure (a && b && c && d && masked && e)
 
 /-! ### vrf_v3.json -/
 
@@ -1393,7 +1493,8 @@ def operationCounts : List (Operation × Nat) := [
   (.hash .merkleConsistencyVerify, 29), (.hash .trieVerify, 69), (.hash .triePrefixVerify, 32),
   (.hash .trieRangeVerify, 36),
   (.curve .secp256k1Verify, 29), (.curve .bip340Verify, 30), (.curve .ecrecover, 27), (.curve .schnorrVerify, 36),
-  (.curve .sigmaVerify, 76), (.curve .ed25519Verify, 34), (.curve .ed25519VerifyStrict, 34), (.curve .ecvrfVerify, 33)]
+  (.curve .sigmaVerify, 76), (.curve .ed25519Verify, 34), (.curve .ed25519VerifyStrict, 34), (.curve .ecvrfVerify, 33),
+   (.curve .bn254Add, 31), (.curve .bn254Mul, 33), (.curve .bn254Pairing, 34), (.curve .groth16Verify, 37)]
 
 def checkJlvm (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/jlvm_v6.json"
@@ -1419,17 +1520,17 @@ def checkJlvm (dir : String) : Run Bool := do
     | .value b => pure (result op args, wanted "value" (.bytes b))
     | .refused e => pure (result op args, wanted "error" e)
     | .outOfGas _ _ _ => throw .otherOutcome
-  let a ← report "jlvm_v6.json operations" 708 (checks ++ unread)
+  let a ← report "jlvm_v6.json operations" 843 (checks ++ unread)
   let values := (run.filter fun (_, _, _, o) => match o with
     | .value _ => true
     | .refused _ | .outOfGas _ _ _ => false).length
   IO.println s!"  {values} values, {run.length - values} refusals; by operation:"
-  let mut ok ← exactly "values" values 118
+  let mut ok ← exactly "values" values 139
   for (op, want) in operationCounts do
     let got := (run.filter fun (_, o, _, _) => o = op).length
     IO.println s!"    {op.op.wire} {got}"
     ok := (← exactly op.op.wire got want) && ok
-  let b ← exactly "cases that name one of these operations" named.length 736
+  let b ← exactly "cases that name one of these operations" named.length 871
   let c ← exactNames "inside contracts, not run" inside insideContracts
   let d ← exactNames "out of gas, not run" exhausted outOfGas
   pure (a && ok && b && c && d)
@@ -1438,7 +1539,7 @@ def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
   let start ← IO.monoMsNow
   let results ← [checkPublished, checkRules, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir,
-    checkRefusals dir, checkBip340, checkEdwards, checkCurveRules, checkSigning dir, checkVrf dir, checkSigma dir, checkJlvm dir].mapM fun check => do
+    checkRefusals dir, checkBip340, checkEdwards, checkCurveRules, checkSigning dir, checkVrf dir, checkZk dir, checkSigma dir, checkJlvm dir].mapM fun check => do
       let ok ← match ← check.run with
         | .ok ok => pure ok
         | .error e => IO.println s!"  FAIL {e.render}"; pure false

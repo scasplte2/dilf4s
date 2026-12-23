@@ -1,5 +1,6 @@
 import Jlvm.Crypto.Ops
 import Jlvm.Crypto.Ecvrf
+import Jlvm.Crypto.Groth16
 import Jlvm.Crypto.Secp256k1
 import Jlvm.Crypto.Sigma
 
@@ -20,11 +21,15 @@ inductive CurveOp where
   | ed25519Verify
   | ed25519VerifyStrict
   | ecvrfVerify
+  | bn254Add
+  | bn254Mul
+  | bn254Pairing
+  | groth16Verify
   deriving DecidableEq, Repr
 
 def CurveOp.every : List CurveOp :=
   [.secp256k1Verify, .bip340Verify, .ecrecover, .schnorrVerify, .sigmaVerify, .ed25519Verify, .ed25519VerifyStrict,
-   .ecvrfVerify]
+   .ecvrfVerify, .bn254Add, .bn254Mul, .bn254Pairing, .groth16Verify]
 
 theorem CurveOp.mem_every (o : CurveOp) : o ∈ CurveOp.every := by cases o <;> decide
 
@@ -38,6 +43,10 @@ def CurveOp.op : CurveOp → Op
   | .ed25519Verify => .ed25519Verify
   | .ed25519VerifyStrict => .ed25519VerifyStrict
   | .ecvrfVerify => .ecvrfVerify
+  | .bn254Add => .bn254Add
+  | .bn254Mul => .bn254Mul
+  | .bn254Pairing => .bn254Pairing
+  | .groth16Verify => .groth16Verify
 
 def CurveOp.ofOp (o : Op) : Option CurveOp := CurveOp.every.find? (·.op = o)
 
@@ -51,12 +60,25 @@ inductive CurveRole where
   | publicKey
   | alpha
   | proof
+  | a
+  | b
+  | point
+  | scalar
+  | sum
+  | pairing
+  | pair (index : Nat)
+  | pairG1 (index : Nat)
+  | pairG2 (index : Nat)
+  | vkey
+  | publicValues
   deriving DecidableEq, Repr
 
 /-- `jlvm-crypto-cause`: the family that refused, and its error. -/
 inductive CurveCause where
   | signing (error : SigningError)
   | sigma (error : Sigma.SigmaError)
+  | zk (error : Bn254.ZkError)
+  | groth16 (error : Groth16.Groth16Error)
   deriving DecidableEq, Repr
 
 /-- `jlvm-crypto-reason`, a family's refusal with the cause the error holds beside it. -/
@@ -64,6 +86,8 @@ inductive CurveReason where
   | refused (role : CurveRole) (cause : CurveCause)
   | noRecoveredKey
   | byteWidth (role : CurveRole) (expected actual : Nat)
+  | pairCount (max actual : Nat)
+  | pairWidth (index actual : Nat)
   deriving DecidableEq, Repr
 
 /-- Why an operation refused its arguments. The error's `op` is the operation itself. -/
@@ -140,6 +164,50 @@ def runEcvrf : List Value → CurveChecked Value
       | .error _ => Value.mapOf [("valid", .bool false)]
   | args => .error (.arity (.exactly 3) args.length)
 
+def runAdd : List Value → CurveChecked Value
+  | [a, b] => do
+    let a ← fixed .a 64 a
+    let b ← fixed .b 64 b
+    .bytes <$> refusedBy .sum .zk (Bn254.add a b)
+  | args => .error (.arity (.exactly 2) args.length)
+
+def runMul : List Value → CurveChecked Value
+  | [point, scalar] => do
+    let point ← fixed .point 64 point
+    let scalar ← fixed .scalar 32 scalar
+    .bytes <$> refusedBy .point .zk (Bn254.mul point scalar)
+  | args => .error (.arity (.exactly 2) args.length)
+
+def maxPairs : Nat := 64
+
+/-- One argument that is an array of arrays is the list of pairs; else each argument is a pair. -/
+def pairsOf : List Value → List Value
+  | [.arr es] => if es.all (ValueKind.of · = .array) then es else [.arr es]
+  | args => args
+
+/-- The number of pairs, then each pair's shape in turn, then the points. -/
+def runPairing (args : List Value) : CurveChecked Value := do
+  let pairs := pairsOf args
+  if pairs.length > maxPairs then throw (.crypto (.pairCount maxPairs pairs.length))
+  let points ← pairs.zipIdx.mapM fun (pair, i) => match pair with
+    | .arr [g1, g2] => do pure (← fixed (.pairG1 i) 64 g1, ← fixed (.pairG2 i) 128 g2)
+    | .arr es => throw (.crypto (.pairWidth i es.length))
+    | v => mismatch .array (.pair i) v
+  .bool <$> refusedBy .pairing .zk (Bn254.pairing points)
+
+/-- `[vkey, publicValues, proof]`: a malformed proof is refused, and an invalid or rejected one is `false`. -/
+def runGroth16 : List Value → CurveChecked Value
+  | [vkey, publicValues, proof] => do
+    let vkey ← fixed .vkey 32 vkey
+    let publicValues ← bytes .publicValues publicValues
+    let proof ← bytes .proof proof
+    match Groth16.verifySp1 vkey publicValues proof with
+    | .ok () => pure (.bool true)
+    | .error e => match e with
+      | .malformed _ => throw (.crypto (.refused .argument (.groth16 e)))
+      | .invalidProof _ | .pairingCheckFailed | .rejected _ => pure (.bool false)
+  | args => .error (.arity (.exactly 3) args.length)
+
 /-- An operation applied to its evaluated arguments. -/
 def CurveOp.run (op : CurveOp) (args : List Weighed) : CurveChecked Value :=
   let values := args.map (·.value)
@@ -152,5 +220,9 @@ def CurveOp.run (op : CurveOp) (args : List Weighed) : CurveChecked Value :=
   | .ed25519Verify => runSignature (Edwards25519.verify .zip215) values
   | .ed25519VerifyStrict => runSignature (Edwards25519.verify .strict) values
   | .ecvrfVerify => runEcvrf values
+  | .bn254Add => runAdd values
+  | .bn254Mul => runMul values
+  | .bn254Pairing => runPairing values
+  | .groth16Verify => runGroth16 values
 
 end Jlvm.Crypto
