@@ -1939,7 +1939,8 @@ def checkJlvm (dir : String) : Run Bool := do
   let g ← report "jlvm_v6.json programs refused as text" 22 <| unparsed.map fun (name, c, parsed) => compare name do
     let cause ← refusedTexts.lookup name
     unless cause.kind = (← parsed) do throw .otherOutcome
-    pure (cause.wire, Json.toCanonical (← field (← field c "outcome") "error"))
+    let .refused recorded ← jlvmOutcome (nat file "gasLimit") c | throw .otherOutcome
+    pure (cause.wire, recorded)
   let d ← exactNames "out of gas, not run" exhausted outOfGas
   pure (a && ok && b && c && d && e && f && g)
 
