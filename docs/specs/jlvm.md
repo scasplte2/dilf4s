@@ -517,8 +517,11 @@ the names.
   - A plain path whose first segment names a binding in scope is a parse error (`BindingShadow`), so `{"var": "x"}` never reads the
     data where the binding `x` was meant.
   - The data's `x` is read with the exact-segment form `{"var": [["x"]]}`.
-  - A callback's names are bindings in scope of its body, the bodies of callbacks nested in it included: a plain path starting with `current` or `index` there, or with
-    `accumulator` in a `reduce`'s, is the same error. So a name written without its `$` never reads the data.
+  - A callback's names are bindings in scope of its body, the bodies of callbacks nested in it included: a written plain
+    path starting with `current` or `index` there, or with `accumulator` in a `reduce`'s, is the same error. So a path
+    written without its `$` never reads the data. As with a `let` name, a computed path and a `missing` key are not
+    checked: they read the data.
+  - The collection, `some`'s minimum and `reduce`'s initial value are outside the body.
 
 ### 4.3 Callbacks
 
