@@ -179,6 +179,12 @@ here a search of the two lists returns the pair (`Collides.found`), and whoever 
   Here too each root and its size must be one tree's. `consistency_needs_head` shows the theorem fails without that: a
   proof from size 2 to size 3 is accepted against the root of any four leaves. The caller has the pair from a trusted
   head.
+- **A Poseidon Merkle path is sound** (`fold_sound`; `verify_sound` for a decoded proof, `runPmt_sound` for the whole
+  `pmt_verify`). If a leaf folds to a tree's root along as many siblings as the tree is deep, it is the tree's leaf at
+  that position, or two distinct pairs of children have one Poseidon hash. The depth must be the tree's own, which the
+  caller knows: a leaf and an inner node are the same kind of value, so a shorter path would prove a node (zk.md
+  section 4). A position nothing was inserted at has the leaf 0, which is also how absence is proved.
+- **Every honest Poseidon path is accepted** (`fold_complete`), an empty leaf's included.
 
 ## How it is checked against the vectors
 

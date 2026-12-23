@@ -1,6 +1,7 @@
 import Jlvm.Crypto.ConsistencyTheorems
 import Jlvm.Crypto.CurveOps
 import Jlvm.Crypto.MerkleTheorems
+import Jlvm.Crypto.PoseidonMerkleTheorems
 
 /-
 Every theorem of Jlvm/Crypto, with the axioms it rests on. CI compares what the build prints here with the exact list.
@@ -21,3 +22,7 @@ Every theorem of Jlvm/Crypto, with the axioms it rests on. CI compares what the 
 #print axioms Jlvm.Crypto.Merkle.consistency_sound
 #print axioms Jlvm.Crypto.Merkle.consistencyHolds_sound
 #print axioms Jlvm.Crypto.Merkle.consistency_needs_head
+#print axioms Jlvm.Crypto.PoseidonMerkle.fold_sound
+#print axioms Jlvm.Crypto.PoseidonMerkle.fold_complete
+#print axioms Jlvm.Crypto.PoseidonMerkle.verify_sound
+#print axioms Jlvm.Crypto.PoseidonMerkle.runPmt_sound
