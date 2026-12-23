@@ -80,6 +80,8 @@ jobs:
           'Jlvm.Crypto.Trie.HoldsValues.sorted' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Crypto.Trie.bits_prefix' depends on axioms: [propext, Quot.sound]
           'Jlvm.Crypto.Trie.branchInput_inj' depends on axioms: [propext, Classical.choice, Quot.sound]
+          'Jlvm.Crypto.Trie.build_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+          'Jlvm.Crypto.Trie.build_values' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Crypto.Trie.keyHolds_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Crypto.Trie.keyHolds_values' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.Crypto.Trie.leafInput_inj' depends on axioms: [propext, Classical.choice, Quot.sound]

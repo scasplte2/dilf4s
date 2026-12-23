@@ -36,7 +36,7 @@ lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its o
 | `Jlvm/Crypto/*.lean` | SHA-256, SHA-512, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; the JLVM operations over them (`Ops.lean`), with typed refusals in order; and the families of operations the evaluator runs (`Family.lean`). |
 | `Jlvm/Crypto/Field.lean`, `Weierstrass.lean`, `Pairing.lean` | Prime fields, short Weierstrass curves by one complete addition formula, and the ate pairing. |
 | `Jlvm/Crypto/Secp256k1.lean`, `Sigma.lean`, `Edwards25519.lean`, `Ecvrf.lean`, `Bn254.lean`, `Groth16.lean`, `Bls.lean` | ECDSA, BIP-340, tagged Schnorr and signer recovery; sigma protocols; Ed25519 under its three rules; the VRF's try-and-increment suite; the EVM's BN254 operations; Groth16 and SP1's wrapper; BLS signatures and RFC 9380's hash to G2. |
-| `Jlvm/Crypto/*Theorems.lean`, `Commitment.lean`, `Collision.lean`, `Results.lean`, `TrieEncoding.lean` | The theorems about the proofs built on hashes, and what they rest on. |
+| `Jlvm/Crypto/*Theorems.lean`, `Commitment.lean`, `Collision.lean`, `Results.lean`, `TrieEncoding.lean`, `TrieBuild.lean` | The theorems about the proofs built on hashes, and what they rest on. |
 | `Jlvm/Crypto/CurveOps.lean` | The JLVM's 14 signature and curve operations over them. |
 | `Jlvm/VectorFile.lean` | Reading a vector file, for both runs. |
 | `CryptoCheck.lean` | The cryptography's own run. |
@@ -170,8 +170,8 @@ so a theorem ending in that would say nothing; here a search of the two named li
   index, or there is a collision. That root and size belong together is a hypothesis: a proof cannot show it, and the
   caller has it from a trusted head (merkle.md section 3).
 - **Merkle inclusion is complete** (`inclusion_complete`). The RFC 9162 path of any leaf of any tree of at most
-  `2^63 - 1` leaves is accepted by the check of a decoded proof against a leaf's digest (`verifyInclusion`). `merkle_verify` can
-  still refuse the leaf for its weight, before that check.
+  `2^63 - 1` leaves is accepted by the check of a decoded proof against a leaf's digest (`verifyInclusion`).
+  `merkle_verify` can still refuse the leaf for its weight, before that check.
 - **A Merkle root and size bind the leaves** (`rootOf_binds`). Two lists of leaves of one length with one root are the
   same list, or there is a collision.
 - **Merkle consistency is sound** (`consistency_sound`; `consistencyHolds_sound` for the check
@@ -204,8 +204,7 @@ so a theorem ending in that would say nothing; here a search of the two named li
   the check answers `true`, a claimed value is the one the trie was made with for that key, and a claimed absence means
   it was made with none; or there is a collision, among nodes or values. The hypothesis on the root (`Holds`) is that it
   is the root of a whole trie of the given mode whose entries are the given keys and values, the mode being one the
-  specification allows (`fixedMode_width`, `variableMode_width`). That a builder makes such a trie from them is not
-  modelled.
+  specification allows (`fixedMode_width`, `variableMode_width`). `build_holds` below gives such a trie.
 - **Trie listings leave nothing out** (`list_sound`; `prefixHolds_sound` and `rangeHolds_sound` for the checks
   `trie_prefix_verify` and `trie_range_verify` run). Under the same hypothesis, when a check answers `true` the claimed
   entries are exactly those the trie was made with whose keys start with the prefix, or lie in `[from, until)`: none
@@ -219,6 +218,11 @@ so a theorem ending in that would say nothing; here a search of the two named li
   With it the theorems above speak of values, for trees and tries built from values: `inclusionHolds_values`,
   `consistencyHolds_values`, `keyHolds_values`, `prefixHolds_values` and `rangeHolds_values`. A claimed value must be
   `Canonical`; that every value an evaluation makes is so is not proved.
+- **A trie built from its entries meets the hypothesis** (`build_holds`; `build_values` over keys and values,
+  `TrieBuild.lean`). For keys the mode takes, distinct and in bytewise order, and values a trie can hold, `Trie.build`
+  gives a whole trie of the mode that holds exactly them. So the hypothesis `Holds` can be met for any such data. That
+  this trie is the one an implementation builds is checked, not proved: `cryptocheck` compares its root with each
+  fixture's.
 - **The whole operations are sound** (`OpsTheorems.lean`), the reading of their arguments included, over trees and tries
   of values. When the operation answers `true`, what its arguments claim is true, or there is a collision:
   `merkleVerify_sound` (the leaf argument is the tree's value at the proof's index), `merkleConsistencyVerify_sound` (the
@@ -284,7 +288,9 @@ vectors that call it outside a program. It compares each value and each whole re
   encodings and content hashes within a limit. The 64-byte functions' rows and the JSON renderings within a limit are
   counted and left out.
 - `merkle_v3.json`, `trie_v4.json` and `poseidon_v1.json`. A Merkle proof's index and sizes are compared with its
-  tree's, and its path with the one the completeness theorems are about (`inclusionPath`, `consistencyPath`), and a trie proof answers every query it covers as its fixture's entries do.
+  tree's, and its path with the one the completeness theorems are about (`inclusionPath`, `consistencyPath`), and a trie
+  proof answers every query it covers as its fixture's entries do, whose root is that of the trie `Trie.build` makes of
+  them.
 - `refusals_v3.json`: 80 proof checks. The 43 rows of the versioned trie are counted and left out.
 - `signing_v3.json`: verification, signatures and verifying keys of the schemes defined here (683, 45 and 36 rows), the
   three signatures of the Ed25519-BIP32 key, the proofs of possession and the signer recoveries. P-256, ristretto255,

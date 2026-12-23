@@ -572,6 +572,12 @@ def checkTrie (dir : String) : Run Bool := do
   let b ← report "trie_v4.json value hashes" 50 <| fixtures.flatMap fun f =>
     ((rows f "entries").getD []).map fun e =>
       compareDigest "value hash" do pure (Trie.valueHash (← bytes e "value"), ← digest e "valueHash")
+  -- the trie the model builds, which its theorems are about, has the root the implementations' has
+  let roots ← report "trie_v4.json roots, as built" 8 <| fixtures.map fun f =>
+    compareDigest ((text f "name").getD "(unnamed)") do
+      let entries ← (← rows f "entries").mapM fun e => do pure (← bytes e "key", ← digest e "valueHash")
+      let sorted := entries.mergeSort fun a b => !keyLt b.1 a.1
+      pure (Trie.rootOf (Trie.build (sorted.map fun (k, h) => (Trie.bits k, h))), ← digest f "root")
   -- a fixture's proof, checked against its mode and root
   let proven (f : Json) : Read Trie.Proof := do
     let proof ← field f "proof"
@@ -644,7 +650,7 @@ def checkTrie (dir : String) : Run Bool := do
       let root ← digest r "root"
       let checked := do Trie.verify mode root (← Trie.decodeProof proof)
       pure (outcome TrieError.wire accepted checked, wanted "error" (Json.toCanonical (← field r "error")))
-  pure (a && b && named && declared && listedFirst && held && c && d && e && f)
+  pure (a && b && roots && named && declared && listedFirst && held && c && d && e && f)
 
 /-! ### poseidon_v1.json -/
 

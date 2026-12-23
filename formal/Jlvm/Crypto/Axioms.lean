@@ -4,6 +4,7 @@ import Jlvm.Crypto.CurveOps
 import Jlvm.Crypto.MerkleTheorems
 import Jlvm.Crypto.OpsTheorems
 import Jlvm.Crypto.PoseidonMerkleTheorems
+import Jlvm.Crypto.TrieBuild
 import Jlvm.Crypto.TrieListingTheorems
 
 /-
@@ -57,3 +58,5 @@ The main theorems of Jlvm/Crypto, with the axioms each rests on. CI compares wha
 #print axioms Jlvm.Crypto.Trie.pathLt_bits
 #print axioms Jlvm.Crypto.Trie.HoldsValues.sorted
 #print axioms Jlvm.Crypto.Merkle.consistency_complete
+#print axioms Jlvm.Crypto.Trie.build_holds
+#print axioms Jlvm.Crypto.Trie.build_values
