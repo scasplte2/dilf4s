@@ -185,6 +185,16 @@ here a search of the two lists returns the pair (`Collides.found`), and whoever 
   caller knows: a leaf and an inner node are the same kind of value, so a shorter path would prove a node (zk.md
   section 4). A position nothing was inserted at has the leaf 0, which is also how absence is proved.
 - **Every honest Poseidon path is accepted** (`fold_complete`), an empty leaf's included.
+- **A trie's root binds its nodes** (`leafInput_inj`, `branchInput_inj`, `leafInput_ne_branchInput`). The canonical CBOR a
+  node hashes determines its segment, its value and its children, and a leaf and a branch never hash the same input.
+- **An accepted trie proof is a part of the trie** (`verify_sound`). If a proof is accepted against the root of a whole
+  trie (one with no stubs, keeping its mode's rules), it is that trie with some subtrees replaced by their hashes, or
+  there is a collision. Every such part is accepted (`verify_complete`).
+- **Trie lookups are sound, absence included** (`lookup_sound`; `keyHolds_sound` for the check `trie_verify` runs). When
+  the check answers `true`, a claimed value is the one the trie was made with for that key, and a claimed absence means
+  it was made with none; or there is a collision, among nodes or values. The hypothesis on the root (`Holds`) is that it
+  is the root of a whole trie of the given mode whose entries are the given keys and values. That a builder makes such a
+  trie from them is not modelled.
 
 ## How it is checked against the vectors
 
