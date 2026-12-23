@@ -1,4 +1,5 @@
 import Jlvm.Crypto.CurveOps
+import Jlvm.Crypto.MerkleTheorems
 
 /-
 Every theorem of Jlvm/Crypto, with the axioms it rests on. CI compares what the build prints here with the exact list.
@@ -9,3 +10,8 @@ Every theorem of Jlvm/Crypto, with the axioms it rests on. CI compares what the 
 #print axioms Jlvm.Crypto.commit_bytes_ne
 #print axioms Jlvm.Crypto.HashOp.run_digest
 #print axioms Jlvm.Crypto.Sigma.sizeOf_lookup
+#print axioms Jlvm.Crypto.Collides.found
+#print axioms Jlvm.Crypto.Merkle.Profile.leafInput_ne_nodeInput
+#print axioms Jlvm.Crypto.Merkle.inclusion_sound
+#print axioms Jlvm.Crypto.Merkle.inclusionHolds_sound
+#print axioms Jlvm.Crypto.Merkle.inclusion_complete

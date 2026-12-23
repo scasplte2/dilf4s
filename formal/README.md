@@ -4,9 +4,10 @@ A Lean 4 executable model of the JLVM (docs/specs/jlvm.md): the semantics and pr
 for the production implementations. It evaluates all 94 operations with their gas, proves the theorems below, and runs every
 case of the pinned JLVM vectors. Lean core only (no Batteries, no Mathlib), toolchain pinned in `lean-toolchain`.
 
-What is proved is about the evaluator (that it ends, what its gas bounds, how values are measured) and the canonical
-encoding (that a value or a program has one encoding, which reads back). The
-cryptography is defined and tested, not proved sound. No theorem says that a hash resists collisions, that a curve's
+What is proved is about the evaluator (that it ends, what its gas bounds, how values are measured), the canonical encoding
+(that a value or a program has one encoding, which reads back) and the proof verifiers built on hashes
+([Proofs built on hashes](#proofs-built-on-hashes)). The rest of the cryptography is defined and tested, not proved
+sound. No theorem says that a hash resists collisions, that a curve's
 points form a group, that a pairing is bilinear, or that a proof or signature that verifies could not be forged. It is
 checked by running it on the shared vectors and on published values.
 
@@ -151,6 +152,23 @@ again (core's `withPtrEq`), so `[x, x]` nested to any depth takes one step a lev
 shared part reached any other way, from a map's values or from two neighbours that differ around it, is measured each
 time it is reached, and such parts nested in one another take time exponential in their depth. `Value.depth` sees no
 sharing at all. The definitions are the specification; the production implementations keep each value's measures with it.
+
+### Proofs built on hashes
+
+These theorems (`Jlvm/Crypto/*Theorems.lean`) are about the verifiers the evaluator runs. None assumes that a hash
+resists collisions. Each says what an accepted proof means, **or else** gives a collision: two distinct inputs with equal
+hashes (`Collides`, `Collision.lean`), one from the list of inputs hashed for the honest tree, one from the list the
+verifier hashed. The lists are the point. Some collision always exists, so a theorem ending in that would say nothing;
+here a search of the two lists returns the pair (`Collides.found`), and whoever got a false claim accepted has found it.
+
+- **Leaves and nodes** (`Profile.leafInput_ne_nodeInput`). Under either Merkle profile, no leaf and inner node hash the
+  same input, so a leaf cannot be passed off as a node, or a node as a leaf, without a collision.
+- **Merkle inclusion is sound** (`inclusion_sound`; `inclusionHolds_sound` for the check `merkle_verify` runs). If a
+  proof is accepted against the root **and the size** of one tree, the claimed bytes are that tree's leaf at the proof's
+  index, or there is a collision. That root and size belong together is a hypothesis: a proof cannot show it, and the
+  caller has it from a trusted head (merkle.md section 3).
+- **Merkle inclusion is complete** (`inclusion_complete`). The RFC 9162 path of any leaf of any tree of at most
+  `2^63 - 1` leaves is accepted.
 
 ## How it is checked against the vectors
 
