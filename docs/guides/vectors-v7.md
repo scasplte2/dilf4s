@@ -1,7 +1,7 @@
 # Shared vectors, version 7
 
-Version 7 of the shared vectors (`shared/vectors`) changes `jlvm` for the names rules of `jlvm.md` §4.1 and §4.2, and
-for gas schedule 5 (§7, "Schedules"):
+Version 7 of the shared vectors (`shared/vectors`) changes `jlvm` for the names rules of `jlvm.md` §4.1 and §4.2, for
+`get` of an array (§5.4), and for gas schedule 5 (§7, "Schedules"):
 - a plain path always reads the data, inside a callback too. An element is read as `$current`, its index as `$index`
   and `reduce`'s accumulator as `$accumulator`. Before, a plain path looked in the enclosing callbacks' elements first,
   so whoever supplied an element could change what a program's names meant;
@@ -9,6 +9,8 @@ for gas schedule 5 (§7, "Schedules"):
   `$` is a `Domain` error, `ComputedBinding`;
 - the JLVM gives no warnings: the only one recorded a path that an element and the data both bound;
 - `===` and `!==` are aliases of `==` and `!=`, so the language has 92 operations;
+- `get` also reads an array at an integer index. It pays `perPathSegment` for it, and refuses a first argument that is
+  neither a map nor an array with both kinds;
 - schedule 5 is schedule 4 without the charges for the enclosing callbacks and without the two operations' rows. Every
   rate stays.
 
@@ -29,7 +31,7 @@ The rule is the one in `vectors-v2.md`. A file whose rows changed takes the next
 
 | File | Version 7 | What changes |
 |---|---|---|
-| `jlvm_v6.json` → `jlvm_v7.json` | renamed | `"schedule"` 4 → 5, and no case has `warnings`. `cases` 3615 → 3599: 71 rows removed and 55 added (below). Of the 3544 rows in both, 3470 did not change, 64 have another program, and 10 have the same program with another gas or outcome. `aliases` 4 → 6: `===` and `!==`. `decodings` 37 → 38: `===` as an operation of a canonical form is `Malformed` `Decode`. |
+| `jlvm_v6.json` → `jlvm_v7.json` | renamed | `"schedule"` 4 → 5, and no case has `warnings`. `cases` 3615 → 3630: 71 rows removed and 86 added (below). Of the 3544 rows in both, 3454 did not change, 64 have another program, and 26 have the same program with another gas or outcome. `aliases` 4 → 6: `===` and `!==`. `decodings` 37 → 38: `===` as an operation of a canonical form is `Malformed` `Decode`. |
 | `jlvm_parse_refusals_v3.tsv` | unchanged | The parser refuses none of the added rows: `BindingShadow` is found when a program is compiled. Its 77 rows stay as they were. |
 | `zk_jlvm_v6.json` → `zk_jlvm_v7.json` | renamed, proved again | The same 10 calls. Every statement's `schedule` is 5; every `gasUsed` and outcome stays. The program key, the ELF digest and the proof are the new guest's (below). |
 | every other file | unchanged | No row changed. |
@@ -47,9 +49,14 @@ The rule is the one in `vectors-v2.md`. A file whose rows changed takes the next
   rows of the operation sweep, a callback over two or three arrays. The tenth, `dilf4s path search: a computed path in a
   callback pays as the written one does`, reads a key only the element has, so its value goes from `[1]` to `[null]`.
 
-Under these rules 127 of version 6's rows would give another outcome or gas if their programs had stayed as they were:
-65 because a plain path reads the data, 16 as `BindingShadow`, 34 because an `Arity` error names `==` or `!=`, and 12 by
-the charges alone.
+- **16 rows of `get`** keep their program and gas, and expect other kinds. 14 give it neither a map nor an array and now
+  expect `["map", "array"]`: `metakit AllOperatorsComparisonSuite: get: 3-arg default for missing key`, `metakit
+  AllOperatorsComparisonSuite: get: property from data`, and the sweep's rows of 2 and 3 nulls, booleans, integers,
+  rationals, strings and byte strings. The sweep's rows of 2 and 3 arrays now expect an index, `["int"]`.
+
+Under these rules 143 of version 6's rows would give another outcome or gas if their programs had stayed as they were:
+65 because a plain path reads the data, 16 as `BindingShadow`, 34 because an `Arity` error names `==` or `!=`, 16 by the
+kinds `get` expects, and 12 by the charges alone.
 
 ## `jlvm_v7.json`: 71 removed rows
 
@@ -61,7 +68,7 @@ the charges alone.
   search:`. A row under a new name replaces each: `dilf4s nested callbacks:`, `dilf4s callback reads:` and `dilf4s path
   search:`.
 
-## `jlvm_v7.json`: 55 added rows
+## `jlvm_v7.json`: 86 added rows
 
 | Row | Outcome | Gas |
 |---|---|---|
@@ -120,6 +127,37 @@ the charges alone.
 | `names: exact segments read a data key that starts with $` | `3` | 5027 |
 | `names: a missing key that starts with $ is looked up in the data` | `["$other"]` | 7565 |
 | `names: a computed path's text is paid for before it is refused: one gas short is OutOfGas` | `OutOfGas`, the whole limit | 4686 |
+| `names: get of an array: the first element` | `10` | 6212 |
+| `names: get of an array: the last element` | `30` | 6214 |
+| `names: get of an array: one past the end is null` | `null` | 6212 |
+| `names: get of an array: a negative index is null, it doesn't count from the end` | `null` | 6420 |
+| `names: get of an array: an index of 2^32 is null` | `null` | 8084 |
+| `names: get of an array: an index of 2^64 is null` | `null` | 10164 |
+| `names: get of an array: an index of 1 - 2^64 is null` | `null` | 10372 |
+| `names: get of an array: an index past the number bound is null, as nothing computes with it` | `null` | 74156 |
+| `names: get of an array: the widest integer, of 33219 bits, is an absent index: the default` | `"d"` | 539598 |
+| `names: get of an array: the lowest integer is an absent index: null` | `null` | 538807 |
+| `names: get of an empty array is null` | `null` | 5788 |
+| `names: get of an array: a null element is null` | `null` | 6212 |
+| `names: get of an array: a default replaces a null element` | `"d"` | 7056 |
+| `names: get of an array: a default replaces an absent element` | `"d"` | 7056 |
+| `names: get of an array: a default replaces a huge index's absent element` | `"d"` | 11008 |
+| `names: get of an array: a default leaves a false element` | `false` | 7107 |
+| `names: get of an array: a rational index is a type error` | `Type`, `Expected` `["int"]`, not `rational` | 8817 |
+| `names: get of an array: a quotient that is an integer is an index` | `30` | 8648 |
+| `names: get of an array: a text of digits is a type error` | `Type`, `Expected` `["int"]`, not `text` | 6532 |
+| `names: get of an array: a null index is a type error, with a default too` | `Type`, `Expected` `["int"]`, not `null` | 9201 |
+| `names: get of a map: an integer key is a type error` | `Type`, `Expected` `["text"]`, not `int` | 5749 |
+| `names: get of text: neither a map nor an array` | `Type`, `Expected` `["map", "array"]`, not `text` | 3808 |
+| `names: get of a number and a boolean: the first argument is refused` | `Type`, `Expected` `["map", "array"]`, not `int` | 3600 |
+| `names: get of an array and four arguments is an arity error, its index paid for` | `Arity`, 4 arguments of 2 to 3 | 7037 |
+| `names: get of an array and four arguments: one gas short of its index is OutOfGas, not Arity` | `OutOfGas`, the whole limit | 7036 |
+| `names: get of an array of arrays, twice` | `3` | 8986 |
+| `names: getKey of an array is get` | `20` | 6836 |
+| `names: get of a bound array at an index computed in a callback` | `[11,22,33]` | 29607 |
+| `names: get of $accumulator at an index computed in a callback` | `[1,2,4,7]` | 34135 |
+| `names: has of an array and an integer is a type error` | `Type`, `Expected` `["map"]`, not `array` | 6116 |
+| `names: get of an array pays for its index before it reads: one gas short is OutOfGas` | `OutOfGas`, the whole limit | 6184 |
 
 ## `zk_jlvm_v7.json`: the guest
 
