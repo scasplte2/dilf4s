@@ -355,7 +355,7 @@ jobs:
 
   # Kani, the Rust model checker (lang/rust/verify/src/proofs.rs): each harness proves its property on every input it
   # covers, with no panic, overflow or out-of-bounds access on the way. All of them, measured on euler one at a time:
-  # 12.5 minutes with the builds, under 4 GB each. They cover what Kani can take; proofs.rs says what it cannot
+  # 13.4 minutes with the builds, under 4 GB each. They cover what Kani can take; proofs.rs says what it cannot
   kani:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -383,15 +383,8 @@ jobs:
       # cargo kani takes no --locked: resolving the workspace --locked first refuses a stale Cargo.lock, and the check
       # after it refuses a lockfile the run changed
       - run: cargo metadata --locked --format-version 1 > /dev/null
-      # each package's harnesses, counted exactly: one that is removed, renamed out of the build or not run fails the job
-      - run: |
-          set -o pipefail
-          verify() {
-            cargo kani -p "$1" | tee "$RUNNER_TEMP/kani.log"
-            grep -Fx "Complete - $2 successfully verified harnesses, 0 failures, $2 total." "$RUNNER_TEMP/kani.log"
-          }
-          verify dilf4s-verify 6
-          verify dilf4s-core 9
+      # every harness, and no other than the script names
+      - run: ../verify/kani.sh
       - run: git diff --exit-code -- ':(top)*.lock'
 
   # The Python SDK (lang/python): PyO3 bindings over lang/rust, in their own cargo workspace and lockfile. One abi3 wheel
