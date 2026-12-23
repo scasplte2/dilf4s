@@ -5,8 +5,8 @@ and `zk_jlvm`, for schedule 4 (`jlvm.md` §7, "Schedules"). Schedule 4 raises se
 charges, the search of each map a path is looked up in and the segments of a `missing` or `missing_some` key. No
 operation's value or refusal changes. The previous version of each file is the file on `main` at f754419e (#324).
 
-Status: `jlvm_v6.json` is complete. `zk_jlvm_v6.json` waits for the guest's proof: it still holds version 5's
-statements and proof, computed under schedule 3 (below).
+Status: complete. Both files carry their new names and content, and the guest was proved again for `zk_jlvm_v6.json`
+(program key `0x00d201e7…`, below).
 
 This note says what changes from the previous version, file by file. The repository has no changelog, so this note is
 the record. `vectors-v5.md` records version 5.
@@ -23,7 +23,7 @@ files go from 5 to 6.
 |---|---|---|
 | `jlvm_v5.json` → `jlvm_v6.json` | renamed | `"schedule"` 3 → 4. `cases` 3577 → 3615: 39 rows added and 1 removed (below), and 3563 of the 3576 rows in both changed: 3520 in `gasUsed` alone, 20 also in `gasLimit`, and 23 in `gasLimit` and `outcome` too (an `OutOfGas`'s `available`). 13 did not change. `aliases` (4) and `decodings` (37) are unchanged. |
 | `jlvm_parse_refusals_v3.tsv` | unchanged | The parser refuses none of the 39 new rows, so its 77 rows stay as they were. |
-| `zk_jlvm_v5.json` → `zk_jlvm_v6.json` | renamed, to be proved again | The same 10 calls. Each statement's `schedule`, and each `gasUsed` and gas limit the new rates move, change with the new guest. |
+| `zk_jlvm_v5.json` → `zk_jlvm_v6.json` | renamed, proved again | The same 10 calls. Every statement's `schedule` is 4, nine `gasUsed` and one gas limit moved, and the proof is new (below). |
 | `bloom_v1.json`, `canonical_encoding_v4.json`, `diagnostics_v1.json`, `kes_v2.json`, `merkle_v3.json`, `poseidon_v1.json`, `refusals_v3.json`, `sigma_dilf4s_v2.json`, `sigma_refusals_v3.json`, `sigma_v1.json`, `signing_v3.json`, `trie_v4.json`, `versioned_trie_v3.json`, `vrf_v3.json`, `zk_v3.json` | unchanged | No row changed. |
 
 Two schemas change, in their literals alone: `jlvm-vectors.cddl` (`"version"` 6, `"schedule"` 4) and
@@ -96,5 +96,26 @@ The replaced row, and 38 rows for the new charges (`jlvm.md` §7, "Map searches"
 
 ## `zk_jlvm_v6.json`: the guest
 
-The guest links the evaluator, so schedule 4 moves its ELF and its key. The file's statements, `programVKey`,
-`elfSha256` and proof are written by the guest's proof, and are version 5's until it is made.
+The same 10 calls, each with the same result or refusal as in version 5. In every statement `schedule` goes from 3 to 4,
+and `gasUsed` moves in all but the one refused before any gas is used:
+
+| Call | `gasUsed`, version 5 | Version 6 |
+|---|---|---|
+| `contract multisig_wallet: 2 of 3 owners sign` | 390106 | 395883 |
+| `contract multisig_wallet: an unrecoverable signature is an error` | 349556 | 353239 |
+| `contract erc721: mint with too little gas` | 455573 | 455961 |
+| `contract threshold_treasury: 2 of 3 sign` | 327278 | 331806 |
+| `contract vesting: release at 1333` | 166063 | 169313 |
+| `metakit HexOpsSuite: hex_to_int rejects a non-string argument (integer 5)` | 8255 | 8259 |
+| `metakit JsonLogicSpec: division by zero should throw error for integer division` | 7901 | 7905 |
+| `dilf4s sigma_verify: a 64-byte key (metakit's encoding) is InvalidPoint, its proof and message bytes` | 115455 | 115459 |
+| `dilf4s gas limit: 2^53 is Limit, with no gas used` | 0 | 0 |
+| `dilf4s input charges: a program that does not compile uses its input charges` | 15857 | 15861 |
+
+`contract erc721: mint with too little gas` runs out of gas, so it uses its whole limit, and its gas limit moves with
+it, from 455573 to 455961. No other gas limit changes.
+
+The guest links the evaluator, so schedule 4 moves its ELF and its key. It was proved again on cavendish's CPU for
+`contract multisig_wallet: 2 of 3 owners sign` (6,497,254 cycles), under:
+- `programVKey` `0x00d201e7e2290eaab31ea32801e4afef6e7acf04184702808bcdac5a4a10b24f`;
+- `elfSha256` `f2a0a81be34c6d887eb2a18517a8fc41834e9d88fa7c3df0666cd86fcff3c090`.
