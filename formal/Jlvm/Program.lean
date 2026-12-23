@@ -50,15 +50,12 @@ def VarRef.render : VarRef → String
 parse. -/
 def VarRef.parse (s : String) : Option VarRef :=
   if s.isEmpty then some (.data []) else
-    let segs := s.splitOn "."
+    let segs := s.toList.splitOn '.'
     if segs.any (·.isEmpty) then none else
       match segs with
-      | h :: rest =>
-        if h.startsWith "$" then
-          let name := h.drop 1 |>.toString
-          if name.isEmpty then none else some (.bound name rest)
-        else some (.data segs)
-      | [] => some (.data [])
+      | ['$'] :: _ => none
+      | ('$' :: name) :: rest => some (.bound (String.ofList name) (rest.map String.ofList))
+      | _ => some (.data (segs.map String.ofList))
 
 /-- Where an operation-level error arose (`jlvm-site` in shared/schemas/jlvm-errors.cddl): an operation, or `var`, a
 computed path's read. -/
