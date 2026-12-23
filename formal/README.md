@@ -24,7 +24,9 @@ lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its o
 | `Jlvm/Value.lean` | The canonical value model (canonical-encoding.md section 1): null, booleans, one exact number kind (`Rat`), text, bytes, arrays, maps in canonical key order. Weight (saturating), the node count and payload units that split it (saturating), depth, elements, truthiness, kinds, and the data model's invariants (`WF`). |
 | `Jlvm/Cbor.lean` | The canonical CBOR encoder (section 2), and the strict decoder with the normative refusal order. The decoder recurses on the depth it still allows, so it needs no fuel; it runs in its caller's monad, where each rational pays for its units before its gcd. The length of an encoding, measured without writing it, and its proof. |
 | `Jlvm/Json.lean` | The strict JSON parser (section 3), refusal order included: digit, exponent and scale bounds counted on the text, a repeated member name refused as it is read, unpaired surrogates refused (a member name's when its object closes), depth 256. A parse reports the exponent units its literals spent, a refusal's included (each literal's charge comes after its budget check and before its width check).  Then the JLVM's surface values (`0x`-hex strings are bytes). `Lean.Json` is not used: it keeps the last of repeated names, bounds neither depth nor digits, and loses member order. |
+| `Jlvm/Refusal.lean` | Why a canonical value, encoding or JSON text is refused, whole (`canonical-error` in `shared/schemas/codec-errors.cddl`): the readers' offsets, bounds and previews included. |
 | `Jlvm/Op.lean` | The operations as a closed type (`Op`, the rules of `jlvm-op` in `shared/schemas/jlvm.cddl`, in its order), and their wire names, each of which `Op.ofWire_wire` proves reads back as its own operation. |
+| `Jlvm/Reason.lean`, `ErrorWire.lean` | The JLVM's errors, whole, as closed types (`Err`): each kind's typed reason, its payload and its retained cause (`shared/schemas/jlvm-errors.cddl`); and the one rendering of each to the schema's record. |
 | `Jlvm/Program.lean` | Operations are read from text only here, at the surface, where a name or an alias becomes an `Op`. How each is evaluated is one exhaustive match (`Op.form`), with closed types for the strict (the cryptographic ones among them), logic, callback and lookup operations; an error names its site as the schema does (`Site`: an operation, or `var`). The program surface (jlvm.md section 1) for every operation name, keyword, alias and removed name; the bounds on size, nesting, and the depths of the surface and canonical forms; which literals have a surface form; a program's canonical form, written and read; compilation, with `let`'s scope and the shapes of `if`, `let` and the callbacks. |
 | `Jlvm/Identity.lean` | A program's identity (section 1): the tagged hash of its canonical CBOR, under any of the four 32-byte hashes modelled. |
 | `Jlvm/Ops.lean` | What each strict operation and lookup computes on evaluated arguments, with its bounds and the order of its refusals (sections 2, 3 and 5). Nothing here is metered. |
@@ -45,8 +47,15 @@ lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its o
 the specs put on an implementation's work do not apply to it, since it never runs on a node: it lists a trie before it
 compares a claim, walks a trie by recursion, and writes an encoding before it measures it.
 
-Not modelled: the text of a rendered program (its depth is), the checks of host binding names (section 7, step 2),
-inputs given as values, and an error's typed reason, except a cryptographic operation's, which is modelled whole.
+Not modelled: the text of a rendered program (its depth is), the checks of host binding names (section 7, step 2), and
+inputs given as values.
+
+Every error is modelled whole: its kind, `op`, typed reason and retained cause. Ten of the schema's cases have no
+counterpart, since nothing the model reads can reach them (jlvm.md section 3): `NotJson`, `MissingSubexpression`,
+`UnsupportedOperation`, `IndexFault` and `ObjectKey` (`Malformed`), `Render` holding `TooLarge`, `ResultText` (`Type`),
+`NegativeGas` and `ProgramEncoding` (`Limit`), and `Unavailable` (`Crypto`). Neither has `canonical-error`'s
+`TypeMismatch`, a caller's typed accessor's. `NullDefault`, `UnspellablePath` and `ProgramDepth` are modelled, though only
+a program built by hand reaches them. Offsets into JSON text count UTF-16 code units, as Scala's and TypeScript's do.
 
 One order of work is not modelled either, though its outcome and gas are exact: a text's exponents are charged together
 once it is parsed, where section 7 charges each before its literal is converted. (A rational in canonical CBOR is charged
@@ -241,26 +250,22 @@ so a theorem ending in that would say nothing; here a search of the two named li
 member is refused, here and in `cryptocheck`: none has one, and comparing records as canonical values would drop it.
 
 **`canonical_encoding_v4.json`:**
-- every `json` row: parse, then encode to canonical CBOR, or refuse with the kind of the error the row holds whole;
+- every `json` row: parse, then encode to canonical CBOR, or refuse with the row's error, whole;
 - every accepted row's encoding, decoded back to the value;
-- every `cborRejections` row, refused with its error's kind.
+- every `cborRejections` row, refused with its error, whole.
 
 **`jlvm_v6.json`**, every case, run as every harness runs it: each binding's text first, the first refusal
 the outcome with no gas, then one evaluation of the program and the data as given (`evaluateInputs`):
-- the outcome: the result's canonical CBOR, or the error's kind and `op` and an `Arity`'s expected and actual counts
-  (its typed reason is not modelled), the row's kind, `op` and counts read into the model's closed types, so an unknown
-  kind or site is a failure; a cryptographic operation's error whole, its typed reason and cause included; an
-  `OutOfGas`'s `available`;
-- for the 22 programs the JSON parser refuses, the whole error too. The model gives the refusal's kind; the rest of each
-  cause (an offset, a bound) is stated by name in the check, not computed;
+- the outcome: the result's canonical CBOR, or the error whole, the model's rendered as the schema writes it and equal
+  to the row's record in every field: kind, `op`, typed reason, payload and cause, and an `OutOfGas`'s `available`;
 - the gas used and every warning’s kind, preview text and full UTF-8 length, in order.
 
 The gas an `OutOfGas` would have needed is not compared: it is informative (jlvm.md section 3), so the schema has no
 field for it and no row records it. Guards in `Jlvm/Eval.lean` pin the model's where a charge stops at its first
 unpayable part: the result's bytes, a computed array path's segments and a spread's elements.
 
-Every `decodings` row is read as a program from its canonical form, and gives the row's canonical CBOR or the kind of its
-refusal. Every `aliases` row's two programs have the row's canonical form and its identity. And every program of the
+Every `decodings` row is read as a program from its canonical form, and gives the row's canonical CBOR or its
+refusal, whole. Every `aliases` row's two programs have the row's canonical form and its identity. And every program of the
 file that reads from text is written as its canonical form and read back.
 
 **`zk_jlvm_v6.json`**, every call, its program and data given as canonical CBOR, as the guest reads them: the whole
@@ -269,12 +274,13 @@ used, and the result's digest or the error's kind, `op` and cause), and its cano
 typed reason and the warnings are not in a statement, so these rows do not check them.
 
 Current shared-corpus checks:
-- encoding: all 138 JSON rows, the 71 accepted encodings decoded back and all 87 CBOR refusals pass;
-- `jlvm_v6.json`: all 3615 cases pass, with none left out: 1223 expect a value and 2392 an error, 1210 of them `Arity`
-  and 38 `OutOfGas`; 765 are a cryptographic operation's error, compared whole; 22 give an input as canonical CBOR and 33
+- encoding: all 138 JSON rows, 67 of them refusals, the 71 accepted encodings decoded back and all 87 CBOR refusals pass;
+- `jlvm_v6.json`: all 3615 cases pass, with none left out: 1223 expect a value and 2392 an error, every
+  one compared whole: 236 `Malformed`, 728 `Type`, 1210 `Arity`, 17 `Arithmetic`, 19 `Domain`, 117 `Crypto`, 27 `Limit`
+  and 38 `OutOfGas`. 765 of them are a cryptographic operation's; 22 programs are refused as JSON text; 22 cases give an input as canonical CBOR and 33
   have `built` bindings. The number of cases that call each of the 25 cryptographic operations is pinned
   too, and so are every case's name, by a digest of them all, and what six cases record, by name;
-- its 37 `decodings` and 4 `aliases` pass, with 8 identities compared (both programs of each
+- its 37 `decodings`, 32 of them refusals, and 4 `aliases` pass, with 8 identities compared (both programs of each
   alias), and all 3538 programs that read from text read back from their canonical form;
 - `zk_jlvm_v6.json`: all 10 calls pass.
 
