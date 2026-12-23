@@ -49,7 +49,7 @@ const SCHEMAS: [(&str, Check); 17] = [
     ("bloom_v1.json", round_trip::<bloom_vectors::BloomVectors>),
     ("canonical_encoding_v4.json", round_trip::<canonical_vectors::CanonicalVectors>),
     ("diagnostics_v1.json", round_trip::<diagnostic_vectors::DiagnosticVectors>),
-    ("jlvm_v6.json", round_trip::<jlvm_vectors::JlvmVectors>),
+    ("jlvm_v7.json", round_trip::<jlvm_vectors::JlvmVectors>),
     ("kes_v2.json", round_trip::<kes_vectors::KesVectors>),
     ("merkle_v3.json", round_trip::<merkle_vectors::MerkleVectors>),
     ("poseidon_v1.json", round_trip::<poseidon_vectors::PoseidonVectors>),

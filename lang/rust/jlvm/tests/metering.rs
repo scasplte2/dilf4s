@@ -15,14 +15,13 @@ use dilf4s_core::cbor::TooLarge;
 use dilf4s_core::generated::proofs_errors::PoseidonMerkleError;
 use dilf4s_jlvm::{
     Compiled, Config, Construct, CryptoCause, CryptoReason, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, LimitReason,
-    MAX_DEDUP_ELEMENTS, MAX_WEIGHT, Native, Op, Outcome, Role, Site, TypeReason, Value, ValueKind, Warning, parse,
-    parse_value,
+    MAX_DEDUP_ELEMENTS, MAX_WEIGHT, Native, Op, Outcome, Role, Site, TypeReason, Value, ValueKind, parse, parse_value,
 };
 
-/// Schedule v4's operation costs without its input and result charges: these tests pin what the operations charge,
+/// Schedule v5's operation costs without its input and result charges: these tests pin what the operations charge,
 /// which the inputs' and the result's charges (`io_charges.rs` and the vectors) only add to.
 const S: GasSchedule = {
-    let mut s = GasSchedule::V4;
+    let mut s = GasSchedule::V5;
     s.io = None;
     s
 };
@@ -180,7 +179,7 @@ fn min_and_max_pay_one_per_unit_of_the_accumulators_weight_for_each_comparison_a
     assert_eq!(run("max", 1) - run("max", 0), S.literal.value() + S.sized(Op::Max, [&int(1)]).value());
 }
 
-/// Schedule v4's walks (jlvm.md section 7, "Walks"): each argument pays per node at the slowest layout and per unit of
+/// Schedule v5's walks (jlvm.md section 7, "Walks"): each argument pays per node at the slowest layout and per unit of
 /// weight for its payload, so a value without payload pays the sum of the two per node, and a text's bytes pay the weight rate alone. `merkle_verify` charges its claim (argument 1) so, and its head
 /// and proof at the sum per unit of weight.
 #[test]
@@ -196,7 +195,7 @@ fn walks_pay_per_node_and_per_unit_of_weight() {
     assert_eq!((texts.nodes(), texts.weight()), (17, 33));
     assert_eq!(record.nodes(), 5);
     let walk = |v: &Value, per_node: u64, per_weight: u64| per_node * v.nodes() + per_weight * v.weight();
-    for op in [Op::Eq, Op::Ne, Op::StrictEq, Op::StrictNe] {
+    for op in [Op::Eq, Op::Ne] {
         assert_eq!(S.sized(op, [&long, &long]).value(), 2 * (14 + 64_001), "{op:?}: a text's bytes pay 1 each");
         assert_eq!(S.sized(op, [&tree, &tree]).value(), 2 * 15 * 5, "{op:?}: without payload, 15 a node");
         assert_eq!(S.sized(op, [&record, &tree]).value(), walk(&record, 14, 1) + walk(&tree, 14, 1), "{op:?}");
@@ -308,40 +307,6 @@ fn lookups_pay_for_the_path_text_before_resolving_it() {
     for p in [r#"{"missing_some": [0, [{"var": "p"}]]}"#, r#"{"missing": [{"var": "p"}]}"#] {
         let gap = gas(&eval(p, &obj(vec![("p", long.clone())]))) - gas(&eval(p, &obj(vec![("p", t("a"))])));
         assert!(gap >= long.weight(), "{p}: {gap} more gas for weight {}", long.weight());
-    }
-}
-
-#[test]
-fn inside_callbacks_missing_pays_for_every_frame() {
-    let data = obj(vec![("ks", arr((0..50).map(|i| t(&format!("k{i}"))).collect()))]);
-    let one = gas(&eval(r#"{"map": [[1], {"missing": {"var": [["ks"]]}}]}"#, &data));
-    let two = gas(&eval(r#"{"map": [[1], {"map": [[1], {"missing": {"var": [["ks"]]}}]}]}"#, &data));
-    let one_var = gas(&eval(r#"{"map": [[1], {"var": "k0"}]}"#, &data));
-    let two_var = gas(&eval(r#"{"map": [[1], {"map": [[1], {"var": "k0"}]}]}"#, &data));
-    let (frames, var_frame) = (two - one, two_var - one_var);
-    let seg = S.per_path_segment.value();
-    assert!(frames - var_frame >= 50 * seg - seg, "{frames} vs {var_frame} for one more frame");
-}
-
-#[test]
-fn each_frame_a_read_searches_pays_for_its_first_keys_length() {
-    // every frame's element holds a 96-character key the query shares all but its last character with
-    let held = format!("{}b", "k".repeat(95));
-    let data = obj(vec![("xs", arr(vec![obj(vec![(held.as_str(), t("v"))])]))]);
-    let nested = |frames: usize, key: &str| {
-        (0..frames)
-            .fold(format!(r#"{{"var": "{key}"}}"#), |inner, _| format!(r#"{{"map": [{{"var": "xs"}}, {inner}]}}"#))
-    };
-    let long = format!("{}a", "k".repeat(95));
-    // a 96-character key counts 4 segments where a 1-character key counts 1: 3 more, once itself and once per frame
-    let extra = 3 * S.per_path_segment.value();
-    // and each frame's one-entry map is searched as `get` searches, over its 2 levels: `get`'s per-block rate for each
-    let per_block = S.cost(Op::Get).search.map_or(0, |s| s.per_block);
-    let searched = 3 * per_block * 2;
-    for frames in 1..=3u64 {
-        let n = usize::try_from(frames).unwrap_or_else(|e| panic!("{e}"));
-        let delta = gas(&eval(&nested(n, &long), &data)) - gas(&eval(&nested(n, "a"), &data));
-        assert_eq!(delta, extra * (1 + frames) + searched * frames, "{frames} frames");
     }
 }
 
@@ -499,16 +464,6 @@ fn deep_programs_and_data_run_on_the_explicit_stack() {
     let data = parse_value(&format!(r#"{{"d": {d}}}"#)).unwrap();
     let o = eval(r#"{"==": [{"var": "d"}, {"var": "d"}]}"#, &data);
     assert_eq!(o.result, Ok(Value::Bool(true)));
-}
-
-#[test]
-fn ambiguous_paths_warn_once_and_never_change_gas() {
-    let data = parse_value(r#"{"a": 1, "xs": [{"a": 2}]}"#).unwrap();
-    let plain = eval(r#"{"map": [{"var": "xs"}, {"var": "a"}]}"#, &data);
-    assert_eq!(plain.result, Ok(parse_value("[2]").unwrap()));
-    assert_eq!(plain.warnings.len(), 1);
-    let explicit = eval(r#"{"map": [{"var": "xs"}, {"var": "$current.a"}]}"#, &data);
-    assert_eq!(explicit.warnings, Vec::<Warning>::new());
 }
 
 #[test]
@@ -763,16 +718,6 @@ fn cat_and_join_name_a_non_terminating_rational_by_its_size() {
     }
 }
 
-/// conformance.md section 8: a long ambiguous path is held as a preview.
-#[test]
-fn an_ambiguous_long_path_warns_with_a_preview() {
-    let k = "x".repeat(4096);
-    let data = obj(vec![(k.as_str(), int(1)), ("items", arr(vec![obj(vec![(k.as_str(), int(2))])]))]);
-    let o = eval(&format!("{{\"map\": [{{\"var\": \"items\"}}, {{\"var\": \"{k}\"}}]}}"), &data);
-    assert_eq!(o.warnings, vec![Warning::AmbiguousPath { path: dilf4s_core::Preview::of(&k) }]);
-    assert!(format!("{:?}", o.warnings).len() <= 256, "{:?}", o.warnings);
-}
-
 /// conformance.md section 8: a refusal previews a 1 MiB name or path, never echoes it.
 #[test]
 fn refusals_preview_a_huge_name_or_path() {
@@ -810,7 +755,6 @@ fn the_largest_gas_limit_is_metered_and_a_larger_one_is_limit() {
         for o in [eval_limit(sum, &Value::Null, limit), twice, direct] {
             assert!(is_limit(&o), "a limit of {limit} is Limit, got {:?}", o.result);
             assert_eq!(gas(&o), 0, "a limit of {limit} uses no gas");
-            assert!(o.warnings.is_empty(), "a limit of {limit} warns nothing");
         }
     }
 }
@@ -978,7 +922,7 @@ fn a_path_pays_for_each_map_it_is_looked_up_in() {
 fn a_missing_key_pays_for_its_segments_before_its_searches() {
     const SEGMENT: u64 = 69;
     // the base, then per key a literal, its element, and a unit of split for each of its text's weight
-    let s = GasSchedule::V4;
+    let s = GasSchedule::V5;
     let split = s.cost(Op::Split).per_unit;
     let up_to = |keys: &[&str]| keys.iter().fold(65, |n, k| n + 10 + 20 + split * t(k).weight());
     let lookup = |keys: &[&str]| {
@@ -1002,7 +946,7 @@ fn a_missing_key_pays_for_its_segments_before_its_searches() {
     let long = format!("z.{}", "u".repeat(64));
     costs(&lookup(&[&long]), &data, up_to(&[&long]) + 4 * SEGMENT + 17 * 3);
     costs(&lookup(&["a.b", ""]), &data, up_to(&["a.b", ""]) + 2 * SEGMENT + 17 * (3 + 2));
-    // in a callback, once an element, besides the frame's charge, which counts the whole text: 1 either way
+    // in a callback, once an element
     let xs = obj(vec![("xs", arr(vec![int(1), int(2)]))]);
     let inside = |key: &str| gas(&eval(&format!(r#"{{"map": [{{"var": "xs"}}, {{"missing": ["{key}"]}}]}}"#), &xs));
     let text = split * (t("z.y.x").weight() - t("z").weight());
@@ -1066,7 +1010,7 @@ fn a_lookup_pays_for_the_maps_each_key_is_looked_up_in() {
         // every key is checked before any is read
         (r#"{"missing": ["a.b", 1]}"#, 0),
         (r#"{"missing_some": ["1", ["a.b"]]}"#, 0),
-        // the data's search, and not the element's, grows
+        // in a callback too, whatever the element holds
         (r#"{"map": [[{"object": {"a": 1}}], {"var": "a"}]}"#, 8),
     ] {
         assert_eq!(gas(&eval(p, &large)) - gas(&eval(p, &small)), 17 * levels, "{p}");

@@ -1,10 +1,10 @@
-//! The conformance vectors `shared/vectors/jlvm_v6.json`, run as the reference's `JlvmVectors.run` runs them: parse the
+//! The conformance vectors `shared/vectors/jlvm_v7.json`, run as the reference's `JlvmVectors.run` runs them: parse the
 //! host bindings (the first failure is the outcome, with no gas), add the bindings built with shared parts (`built`,
 //! which no JSON text could carry), then evaluate the program and the data as given (text, or the canonical CBOR of
 //! `programCbor` and `dataCbor`) with the case's gas limit (the file's when absent), the latest schedule and the native
 //! cryptographic backend. Every case must
 //! give the same value (canonical CBOR) or the same whole typed error (its view, every field of which is normative), the
-//! same gas and the same ordered warning kinds and preview contents.
+//! same gas.
 //!
 //! `JLVM_CASE=<substring>` runs only the matching cases and prints each outcome.
 
@@ -34,10 +34,10 @@ use dilf4s_jlvm::{
 };
 
 fn load() -> JlvmVectors {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v6.json");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v7.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v6.json is not canonical JSON: {e}"));
-    JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v6.json does not fit its schema: {e}"))
+    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v7.json is not canonical JSON: {e}"));
+    JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v7.json does not fit its schema: {e}"))
 }
 
 /// A `built-value` binding, built with sharing.
@@ -62,7 +62,7 @@ fn bytes_of(case: &JlvmCase, field: Option<&String>) -> Option<Vec<u8>> {
 /// `JlvmVectors.run`: the first binding's parse failure is the outcome, with no gas; then the program and the data are
 /// evaluated as given.
 fn run(jlvm: &Jlvm<Native>, case: &JlvmCase, default_limit: u64) -> Outcome {
-    let failed = |e: JlvmError| Outcome { gas_used: Gas::ZERO, result: Err(e), warnings: Vec::new() };
+    let failed = |e: JlvmError| Outcome { gas_used: Gas::ZERO, result: Err(e) };
     let (program_cbor, data_cbor) =
         (bytes_of(case, case.program_cbor.as_ref()), bytes_of(case, case.data_cbor.as_ref()));
     let program = program_cbor.as_deref().map_or(Input::Text(&case.program), Input::Cbor);
@@ -114,7 +114,7 @@ fn actual(o: &Outcome) -> Seen {
 #[test]
 fn aliases_parse_to_their_operations() {
     let vectors = load();
-    assert_eq!(vectors.aliases.len(), 4, "one row per alias");
+    assert_eq!(vectors.aliases.len(), 6, "one row per alias");
     for row in &vectors.aliases {
         let alias = parse(&row.program).unwrap_or_else(|e| panic!("{}: {e}", row.alias));
         let own = parse(&row.own).unwrap_or_else(|e| panic!("{}: {e}", row.op));
@@ -134,20 +134,16 @@ fn mismatch(case: &JlvmCase, o: &Outcome) -> Option<(&'static str, String)> {
         "outcome"
     } else if o.gas_used.value() != case.gas_used {
         "gas"
-    } else if o.warnings != case.warnings {
-        "warnings"
     } else {
         return None;
     };
     Some((
         bucket,
         format!(
-            "{}: want {want:?} gas {} warnings {:?}, got {got:?} gas {} warnings {:?} ({:?})",
+            "{}: want {want:?} gas {}, got {got:?} gas {} ({:?})",
             case.name,
             case.gas_used,
-            case.warnings,
             o.gas_used.value(),
-            o.warnings,
             o.result.as_ref().err()
         ),
     ))
@@ -156,12 +152,12 @@ fn mismatch(case: &JlvmCase, o: &Outcome) -> Option<(&'static str, String)> {
 #[test]
 fn conformance_vectors() {
     let vectors = load();
-    assert_eq!(vectors.cases.len(), 3615, "conformance corpus");
-    // the operation sweep, by its typed field: each of the 94 operations on no arguments, and on 1 to 3 copies of a
+    assert_eq!(vectors.cases.len(), 3599, "conformance corpus");
+    // the operation sweep, by its typed field: each of the 92 operations on no arguments, and on 1 to 3 copies of a
     // sample of each of the 8 kinds
     let sweeps: Vec<&JlvmSweep> = vectors.cases.iter().filter_map(|c| c.sweep.as_ref()).collect();
-    assert_eq!(sweeps.len(), 94 * 25, "sweep rows");
-    assert_eq!(sweeps.iter().filter(|s| matches!(s, JlvmSweep::JlvmSweepEmpty(_))).count(), 94, "sweeps on nothing");
+    assert_eq!(sweeps.len(), 92 * 25, "sweep rows");
+    assert_eq!(sweeps.iter().filter(|s| matches!(s, JlvmSweep::JlvmSweepEmpty(_))).count(), 92, "sweeps on nothing");
     let filter = std::env::var("JLVM_CASE").ok();
     let jlvm = Jlvm::new(Native::new().unwrap());
     let mut passed = 0usize;
@@ -231,10 +227,10 @@ fn error_rows(vectors: &JlvmVectors) -> (ErrorRows<'_>, ErrorRows<'_>) {
 fn every_jlvm_error_kind_has_a_row() {
     let vectors = load();
     let (cases, decodings) = error_rows(&vectors);
-    assert_eq!(cases.len(), 2392, "case error rows");
-    assert_eq!(decodings.len(), 32, "decoding error rows");
+    assert_eq!(cases.len(), 2375, "case error rows");
+    assert_eq!(decodings.len(), 33, "decoding error rows");
     for k in JlvmErrorKind::ALL {
-        assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v6.json row has error {k:?}");
+        assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v7.json row has error {k:?}");
     }
     for (name, e) in cases.iter().chain(&decodings) {
         assert_eq!(has_site(e.kind()), e.site().is_some(), "{name}: {:?} with op {:?}", e.kind(), e.site());
@@ -271,7 +267,7 @@ fn read_as(r: Result<dilf4s_jlvm::Program, JlvmError>) -> Seen {
 #[test]
 fn every_canonical_form_is_read_as_its_row_says() {
     let vectors = load();
-    assert_eq!(vectors.decodings.len(), 37, "decodings rows");
+    assert_eq!(vectors.decodings.len(), 38, "decodings rows");
     let mut unwritten = Vec::new();
     let mut written = 0usize;
     let mut rendered = Vec::new();
@@ -303,7 +299,7 @@ fn every_canonical_form_is_read_as_its_row_says() {
         ],
         "the forms too heavy to write out as CBOR, each refused from its weight"
     );
-    assert_eq!(written, 35, "decodings rows also read from their CBOR");
+    assert_eq!(written, 36, "decodings rows also read from their CBOR");
     assert_eq!(
         rendered,
         [
@@ -433,8 +429,7 @@ fn every_form_of_an_input_is_charged_as_given() {
             // a read's refusal is the evaluation's, with the charges before it: the limit, out of gas; else the
             // program's, which an evaluation on the one-byte data `0` adds that byte's charge to
             Err(r) => {
-                let refused =
-                    normative(Outcome { gas_used: r.gas_used, result: Err(r.error.clone()), warnings: Vec::new() });
+                let refused = normative(Outcome { gas_used: r.gas_used, result: Err(r.error.clone()) });
                 assert_eq!(
                     refused.result,
                     normative(as_text.clone()).result,
@@ -474,7 +469,7 @@ fn every_form_of_an_input_is_charged_as_given() {
         ]),
         "the cases not compared, by why"
     );
-    assert_eq!(compared, 3500, "cases compared in every form");
+    assert_eq!(compared, 3484, "cases compared in every form");
 }
 
 /// Why a case is not compared in every form: it is given as CBOR, or its program, data, a binding or its limit is

@@ -1498,13 +1498,23 @@ fn a_computed_path_that_does_not_parse_is_its_path_refusal() {
             },
         }
     );
-    assert_eq!(
-        run(r#"{"var": {"cat": ["$.a"]}}"#),
-        JlvmError::Domain {
-            op: Site::Var,
-            reason: DomainReason::ComputedPath(PathRefusal::EmptyBindingName(Preview::of("$.a"))),
-        }
-    );
+    // `$` comes before any other fault of the path
+    let long = format!("$a..{}", "b".repeat(100));
+    for path in ["$", "$x", "$current.a", "$.a", "$a..b", long.as_str()] {
+        let e = run(&format!(r#"{{"var": {{"cat": ["{path}"]}}}}"#));
+        let refusal = PathRefusal::ComputedBinding(Preview::of(path));
+        assert_eq!(e, JlvmError::Domain { op: Site::Var, reason: DomainReason::ComputedPath(refusal) }, "{path}");
+        assert_eq!(
+            e.view(),
+            JlvmErrorView::Domain {
+                op: Site::Var,
+                reason: views::JlvmDomainReason::ComputedPath {
+                    refusal: views::JlvmPathRefusal::ComputedBinding { path: Preview::of(path) },
+                },
+            },
+            "{path}"
+        );
+    }
     // in a program's own text the same refusal is `Malformed`
     assert_eq!(
         parse(r#"{"var": "a..b"}"#).map(drop),

@@ -1,7 +1,7 @@
 //! The dilf4s JLVM: a strict, deterministic, gas-metered expression language for ledgers, written in `JsonLogic`
-//! syntax (language version 1, gas schedule version 4).
+//! syntax (language version 1, gas schedule version 5).
 //!
-//! The normative specification is `docs/specs/jlvm.md`; the conformance vectors `shared/vectors/jlvm_v6.json` are part
+//! The normative specification is `docs/specs/jlvm.md`; the conformance vectors `shared/vectors/jlvm_v7.json` are part
 //! of it, and the Scala implementation (`lang/scala/jlvm/`) is the reference. A result is a function of the program, the input
 //! data, the host bindings, the gas limit, the language version and the gas schedule; an evaluation reports the gas it
 //! used whether it succeeds or fails.
@@ -52,7 +52,6 @@ mod values;
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
-use alloc::vec::Vec;
 
 pub use ast::{MAX_CANONICAL_WEIGHT, MAX_DEPTH, MAX_SIZE, MAX_SURFACE_DEPTH, PROGRAM_TAG, Program, VERSION};
 pub use canonical::{decode, from_canonical};
@@ -68,7 +67,6 @@ pub use error::{
 };
 pub use gas::{GCD_LIMBS, Gas, GasLimit, GasSchedule, Merging, OpCost, RENDER_LIMBS, Rate, Search, SizeUnit};
 pub use io_charges::IoCharges;
-pub use machine::{MAX_WARNINGS, Warning};
 pub use native::Native;
 pub use op::{Op, OpClass};
 pub use radix::InvalidIndex;
@@ -92,16 +90,14 @@ impl Default for Config {
     }
 }
 
-/// The result of an evaluation: the gas it used, whether it succeeded or failed; the value or the error; and the
-/// warnings. Out of gas, the whole limit is used.
+/// The result of an evaluation: the gas it used, whether it succeeded or failed, and the value or the
+/// error. Out of gas, the whole limit is used.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outcome {
     /// The gas used.
     pub gas_used: Gas,
     /// The value, or the error.
     pub result: Result<Value, JlvmError>,
-    /// Lint warnings, distinct, at most [`MAX_WARNINGS`].
-    pub warnings: Vec<Warning>,
 }
 
 /// A program checked for evaluation: its special forms are well-formed. It keeps what its read was charged
@@ -281,11 +277,11 @@ impl<B: CryptoBackend> Jlvm<B> {
     ) -> Outcome {
         let ran = machine::Machine::run(config.schedule, &self.backend, program, data, env, config.limit.0, inputs);
         let (gas_used, result) = io_charges::charged(config.schedule.io, config.limit.0, ran.used, ran.result);
-        Outcome { gas_used, result, warnings: ran.warnings }
+        Outcome { gas_used, result }
     }
 }
 
 /// An evaluation refused before its run, with the gas the charges before the refusal took.
 fn refused(r: Refused) -> Outcome {
-    Outcome { gas_used: r.gas_used, result: Err(r.error), warnings: Vec::new() }
+    Outcome { gas_used: r.gas_used, result: Err(r.error) }
 }

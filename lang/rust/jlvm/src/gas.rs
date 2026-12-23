@@ -260,21 +260,21 @@ pub struct GasSchedule {
 }
 
 impl GasSchedule {
-    /// Version 4 (`GasSchedule.V4`): the operations' costs, and the charges for what an evaluation reads and returns.
-    pub const V4: Self = Self {
-        version: 4,
-        costs: v4,
+    /// Version 5 (`GasSchedule.V5`): the operations' costs, and the charges for what an evaluation reads and returns.
+    pub const V5: Self = Self {
+        version: 5,
+        costs: v5,
         literal: Gas::new(10),
         element: Gas::new(11),
         var_access: Gas::new(70),
         per_path_segment: Gas::new(69),
         callback_run: Gas::new(18),
         rendering: Gas::new(2),
-        io: Some(IoCharges::V4),
+        io: Some(IoCharges::V5),
     };
 
     /// The latest schedule.
-    pub const LATEST: Self = Self::V4;
+    pub const LATEST: Self = Self::V5;
 
     /// What `op` costs.
     pub fn cost(&self, op: Op) -> OpCost {
@@ -384,11 +384,11 @@ impl<'v> Sizing<'v> {
     }
 }
 
-/// Schedule version 4, operation by operation (`Gas.scala` `GasSchedule.V4`). An exhaustive match: every operation
+/// Schedule version 5, operation by operation (`Gas.scala` `GasSchedule.V5`). An exhaustive match: every operation
 /// has a cost, so the reference's fallback (`OpCost(1, 0, None)` for an operation missing from the table) is never
 /// used.
 #[allow(clippy::match_same_arms, reason = "one row per operation, as in the reference table")]
-const fn v4(op: Op) -> OpCost {
+const fn v5(op: Op) -> OpCost {
     use SizeUnit::{Arguments, Elements, Limbs2, Nodes, None, RationalLimbs2, RationalWeight, Weight};
     let c = OpCost::new;
     match op {
@@ -403,8 +403,6 @@ const fn v4(op: Op) -> OpCost {
         // of weight for the payload it compares (jlvm.md §7, "Walks")
         Op::Eq => c(50, 14, Nodes).plus(1, Weight),
         Op::Ne => c(50, 14, Nodes).plus(1, Weight),
-        Op::StrictEq => c(50, 14, Nodes).plus(1, Weight),
-        Op::StrictNe => c(50, 14, Nodes).plus(1, Weight),
         Op::Lt => c(65, 1, Weight).plus(14, RationalWeight),
         Op::Le => c(65, 1, Weight).plus(14, RationalWeight),
         Op::Gt => c(65, 1, Weight).plus(14, RationalWeight),
@@ -503,12 +501,12 @@ const fn v4(op: Op) -> OpCost {
     }
 }
 
-/// Every row of [`v4`], evaluated at compile time: a row that names more extra rates than [`OpCost`] holds fails the
+/// Every row of [`v5`], evaluated at compile time: a row that names more extra rates than [`OpCost`] holds fails the
 /// build here (`OpCost::plus`), instead of losing a rate at run time.
 const EVERY_ROW_FITS: () = {
     let mut ops: &[Op] = &Op::ALL;
     while let [op, rest @ ..] = ops {
-        let _ = v4(*op);
+        let _ = v5(*op);
         ops = rest;
     }
 };

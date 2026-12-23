@@ -1,4 +1,4 @@
-//! `shared/vectors/zk_jlvm_v6.json` (`shared/schemas/zk-jlvm-vectors.cddl`): the calls, each a row of `jlvm_v6.json`,
+//! `shared/vectors/zk_jlvm_v6.json` (`shared/schemas/zk-jlvm-vectors.cddl`): the calls, each a row of `jlvm_v7.json`,
 //! with its statement and public values computed natively; the guest's key; and a real SP1 Groth16 proof where one
 //! has been made (`README.md`, "Proving a JLVM call"). [`expected`] is what the file must hold, so a changed guest, a
 //! changed statement or a changed row makes the committed file stale.
@@ -49,7 +49,7 @@ pub enum VectorError {
         /// Why (boxed, as the next two: these refusals are large and rare).
         cause: Box<DecodeFailure>,
     },
-    /// `jlvm_v6.json` has no row of this name, one of [`CALLS`].
+    /// `jlvm_v7.json` has no row of this name, one of [`CALLS`].
     NoRow(&'static str),
     /// No call of [`CALLS`] has this name.
     NoCall(String),
@@ -168,7 +168,7 @@ impl fmt::Display for VectorError {
             Self::Read { path, cause } => write!(f, "{}: {cause}", path.display()),
             Self::Json { path, cause } => write!(f, "{} is not canonical JSON: {cause}", path.display()),
             Self::Schema { path, cause } => write!(f, "{} does not fit its schema: {cause}", path.display()),
-            Self::NoRow(name) => write!(f, "jlvm_v6.json has no row {name}"),
+            Self::NoRow(name) => write!(f, "jlvm_v7.json has no row {name}"),
             Self::NoCall(name) => write!(f, "no call {name}"),
             Self::Built { row } => write!(f, "{row}: a call has no built bindings"),
             Self::NotACall { row, cause } => write!(f, "{row}: not a call: {cause}"),
@@ -181,7 +181,7 @@ impl fmt::Display for VectorError {
             Self::ValueDigest { row, cause } => write!(f, "{row}: its value's digest: {cause}"),
             Self::Disagrees { row, statement, outcome, gas_used, row_gas, cbor_gas } => write!(
                 f,
-                "{row}: the statement {statement:?} disagrees with jlvm_v6.json's {outcome:?} (gas {gas_used}; the \
+                "{row}: the statement {statement:?} disagrees with jlvm_v7.json's {outcome:?} (gas {gas_used}; the \
                  row as it gives its inputs natively {row_gas}, the call's canonical CBOR natively {cbor_gas})"
             ),
             Self::PublicValues { row, cause } => write!(f, "{row}: the statement's public values: {cause}"),
@@ -387,7 +387,7 @@ pub enum Proof {
     Optional,
 }
 
-/// A `jlvm_v6.json` row the file covers: the row's name, its key in that file, and whether its proof is pinned.
+/// A `jlvm_v7.json` row the file covers: the row's name, its key in that file, and whether its proof is pinned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Covered {
     /// The row's name.
@@ -400,7 +400,7 @@ const fn optional(name: &'static str) -> Covered {
     Covered { name, proof: Proof::Optional }
 }
 
-/// The `jlvm_v6.json` rows the file covers: a success that calls `ecrecover` (the one proved), an error a cryptographic
+/// The `jlvm_v7.json` rows the file covers: a success that calls `ecrecover` (the one proved), an error a cryptographic
 /// operation raises, out of gas with a host binding, a sigma threshold, a host binding read, a `Type` and an
 /// `Arithmetic` error, a `Crypto` error with a cause, and the two calls whose `gasUsed` zk-jlvm.md section 2 sets apart:
 /// a gas limit over the maximum (`Limit`, no gas used) and a program that does not compile (its inputs' charges).
@@ -486,7 +486,7 @@ pub fn call_of(row: &JlvmCase, default_limit: u64) -> Result<Call, VectorError> 
 
 /// Each of [`CALLS`] as a call, with its row and what the file must hold of it.
 pub fn calls() -> Result<Vec<(Covered, JlvmCase, Call)>, VectorError> {
-    let v: JlvmVectors = load(vectors_dir().join("jlvm_v6.json"))?;
+    let v: JlvmVectors = load(vectors_dir().join("jlvm_v7.json"))?;
     CALLS
         .iter()
         .map(|covered| {
@@ -764,7 +764,7 @@ mod tests {
     /// otherwise: its native statement agrees with it, and a row whose gas is not its form's is refused.
     #[test]
     fn a_row_given_as_canonical_cbor_is_checked_as_it_gives_its_inputs() {
-        let v: JlvmVectors = load(vectors_dir().join("jlvm_v6.json")).unwrap();
+        let v: JlvmVectors = load(vectors_dir().join("jlvm_v7.json")).unwrap();
         let name = "dilf4s input charges: a program and data both given as encodings";
         let row = v.cases.iter().find(|c| c.name == name).unwrap().clone();
         assert!(row.program_cbor.is_some() && row.data_cbor.is_some(), "the row gives both as canonical CBOR");

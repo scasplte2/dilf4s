@@ -82,11 +82,6 @@ impl NameId {
     pub(crate) const fn position(self) -> usize {
         self.0
     }
-
-    /// Whether it is a callback's name, which a `let` may bind too; every other name only a `let` binds.
-    pub(crate) const fn is_callback_name(self) -> bool {
-        self.0 < CALLBACK_NAMES
-    }
 }
 
 /// The names a program binds, the callbacks' (`current`, `index`, `accumulator`) and every `let`'s, each numbered once.
@@ -94,7 +89,7 @@ impl NameId {
 /// step whatever the nesting, as the reference reads its one map of bindings (`Machine.scala` `Scope`). Names are
 /// chosen by the program, so they are kept sorted, never hashed.
 #[derive(Debug, Default)]
-pub(crate) struct Names {
+struct Names {
     /// The `let` names, numbered from [`CALLBACK_NAMES`] on.
     lets: BTreeMap<String, NameId>,
 }
@@ -112,24 +107,14 @@ impl Names {
         })
     }
 
-    /// The number of `name`, if the program binds it.
-    pub(crate) fn find(&self, name: &str) -> Option<NameId> {
-        Self::callback(name).or_else(|| self.let_name(name))
-    }
-
-    /// The number of a callback's name, the same in every program.
-    pub(crate) fn callback(name: &str) -> Option<NameId> {
+    /// The number of `name`, if the program binds it: a callback's name has the same in every program.
+    fn find(&self, name: &str) -> Option<NameId> {
         match name {
             "current" => Some(NameId::CURRENT),
             "index" => Some(NameId::INDEX),
             "accumulator" => Some(NameId::ACCUMULATOR),
-            _ => None,
+            _ => self.lets.get(name).copied(),
         }
-    }
-
-    /// The number of a name only a `let` binds, if a `let` of the program binds it.
-    pub(crate) fn let_name(&self, name: &str) -> Option<NameId> {
-        self.lets.get(name).copied()
     }
 
     /// How many names there are: every number is below it.
@@ -138,24 +123,15 @@ impl Names {
     }
 }
 
-/// A static path's segment counts, for pricing.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Segments {
-    /// Every segment's count.
-    pub(crate) all: u64,
-    /// A data path's first segment's count, which every enclosing frame pays to compare; 0 for a binding.
-    pub(crate) first: u64,
-}
-
 /// A node of the checked program.
 #[derive(Debug)]
 pub(crate) enum Node {
     Const(Value),
-    /// A static path, with its segment counts (each segment once, and once more per 32 UTF-16 units; a `$name` counts
+    /// A static path, with its segments' count (each segment once, and once more per 32 UTF-16 units; a `$name` counts
     /// as a segment), computed here once: a read never rescans its path to price it. A `$name`'s number, when the
     /// program binds the name ([`Names`]); without one, only the host can bind it. The default is boxed, so a node is
     /// no larger for the number.
-    Read(VarRef, Option<Box<Value>>, Segments, Option<NameId>),
+    Read(VarRef, Option<Box<Value>>, u64, Option<NameId>),
     /// `var` with a computed path.
     ReadAt(Box<Node>, Option<Value>),
     ArrayOf(Vec<Node>),
@@ -186,15 +162,15 @@ fn bindable(name: &str) -> bool {
     !name.is_empty() && !name.contains('.') && !name.starts_with('$')
 }
 
-/// The `let` names in scope, counted, so an inner `let` that rebinds a name leaves the outer one in scope when it ends;
-/// and every name bound so far, numbered ([`Names`]). Sorted, never hashed.
+/// The names in scope, of `let`s and callbacks, counted, so an inner form that rebinds a name leaves the outer one in
+/// scope when it ends; and every name bound so far, numbered ([`Names`]). Sorted, never hashed.
 #[derive(Default)]
-struct Lets<'e> {
+struct InScope<'e> {
     names: BTreeMap<&'e str, usize>,
     numbered: Names,
 }
 
-impl<'e> Lets<'e> {
+impl<'e> InScope<'e> {
     fn contains(&self, name: &str) -> bool {
         self.names.contains_key(name)
     }
@@ -214,20 +190,18 @@ impl<'e> Lets<'e> {
     }
 }
 
-/// A program checked for evaluation: its root, and the names it binds.
+/// A program checked for evaluation: its root, where each name it binds is numbered.
 #[derive(Debug)]
 pub(crate) struct Checked {
     pub(crate) root: Node,
-    pub(crate) names: Names,
 }
 
 /// Compiles a program. Recursion is bounded: the program's depth is bounded by [`crate::ast::MAX_DEPTH`] and its size
-/// by [`crate::ast::MAX_SIZE`], and the work is linear in the size (the `let` scope is one counted set, updated in
-/// place).
+/// by [`crate::ast::MAX_SIZE`], and the work is linear in the size (the scope is one counted set, updated in place).
 pub(crate) fn compile(program: &Program) -> Result<Checked, JlvmError> {
-    let mut lets = Lets::default();
-    let root = node(&program.expr, &mut lets)?;
-    Ok(Checked { root, names: lets.numbered })
+    let mut scope = InScope::default();
+    let root = node(&program.expr, &mut scope)?;
+    Ok(Checked { root })
 }
 
 fn malformed<A>(reason: M) -> Result<A, JlvmError> {
@@ -238,62 +212,77 @@ fn form_arguments<A>(op: Op, expected: ArgumentCount, actual: usize) -> Result<A
     malformed(M::FormArguments { op, expected, actual })
 }
 
-fn node<'e>(e: &'e Expr, lets: &mut Lets<'e>) -> Result<Node, JlvmError> {
+fn node<'e>(e: &'e Expr, scope: &mut InScope<'e>) -> Result<Node, JlvmError> {
     match e {
         Expr::Lit(v) => Ok(Node::Const(v.clone())),
-        Expr::Var(r @ VarRef::Data(path), _) if path.first().is_some_and(|h| lets.contains(h)) => {
+        Expr::Var(r @ VarRef::Data(path), _) if path.first().is_some_and(|h| scope.contains(h)) => {
             let name = Preview::of(path.first().map_or("", String::as_str));
             malformed(M::BindingShadow { path: Preview::of(&r.render()), name })
         }
         Expr::Var(r, d) => {
             let count = |p: &[String]| p.iter().fold(0u64, |n, s| n.saturating_add(segment_count(s)));
             let (segments, name) = match r {
-                VarRef::Data(p) => (Segments { all: count(p), first: p.first().map_or(0, |s| segment_count(s)) }, None),
+                VarRef::Data(p) => (count(p), None),
                 // a `let` around this read has numbered its names already: a name not numbered yet is no binding here
-                VarRef::Bound(n, p) => {
-                    (Segments { all: segment_count(n).saturating_add(count(p)), first: 0 }, lets.numbered.find(n))
-                }
+                VarRef::Bound(n, p) => (segment_count(n).saturating_add(count(p)), scope.numbered.find(n)),
             };
             Ok(Node::Read(r.clone(), d.clone().map(Box::new), segments, name))
         }
-        Expr::VarAt(p, d) => node(p, lets).map(|p| Node::ReadAt(Box::new(p), d.clone())),
+        Expr::VarAt(p, d) => node(p, scope).map(|p| Node::ReadAt(Box::new(p), d.clone())),
         Expr::Spread(op, a) => {
             let not_array = |actual: ValueKind| malformed(M::SpreadKind { op: *op, actual });
-            match node(a, lets)? {
+            match node(a, scope)? {
                 n @ Node::Const(Value::Array(_)) => Ok(Node::Spread(*op, Box::new(n))),
                 Node::Const(v) => not_array(kind_of(&v)),
                 Node::ObjectOf(..) => not_array(ValueKind::Map),
                 n => Ok(Node::Spread(*op, Box::new(n))),
             }
         }
-        Expr::Arr(items) => nodes(items, lets).map(Node::ArrayOf),
+        Expr::Arr(items) => nodes(items, scope).map(Node::ArrayOf),
         Expr::Obj(fields) => {
-            fields.iter().map(|(_, x)| node(x, lets)).collect::<Result<Vec<_>, _>>().and_then(|nodes| {
+            fields.iter().map(|(_, x)| node(x, scope)).collect::<Result<Vec<_>, _>>().and_then(|nodes| {
                 MapShape::new(fields.iter().map(|(k, _)| Text::from(k.as_str())).collect())
                     .map(|shape| Node::ObjectOf(shape, nodes))
                     .map_err(|e| JlvmError::malformed(M::ObjectKey(e)))
             })
         }
-        Expr::Apply(op, args) => apply(*op, args, lets),
+        Expr::Apply(op, args) => apply(*op, args, scope),
     }
 }
 
-fn nodes<'e>(es: &'e [Expr], lets: &mut Lets<'e>) -> Result<Vec<Node>, JlvmError> {
-    es.iter().map(|e| node(e, lets)).collect()
+fn nodes<'e>(es: &'e [Expr], scope: &mut InScope<'e>) -> Result<Vec<Node>, JlvmError> {
+    es.iter().map(|e| node(e, scope)).collect()
 }
 
-fn boxed<'e>(e: &'e Expr, lets: &mut Lets<'e>) -> Result<Box<Node>, JlvmError> {
-    node(e, lets).map(Box::new)
+fn boxed<'e>(e: &'e Expr, scope: &mut InScope<'e>) -> Result<Box<Node>, JlvmError> {
+    node(e, scope).map(Box::new)
 }
 
-fn apply<'e>(op: Op, args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, JlvmError> {
-    let each = |kind: Iteration, lets: &mut Lets<'e>| match args {
-        [over, body] => Ok(Node::Each(kind, boxed(over, lets)?, boxed(body, lets)?)),
+/// The names a callback binds in its body.
+const ELEMENT: &[&str] = &["current", "index"];
+/// The names `reduce` binds in its body.
+const ACCUMULATING: &[&str] = &["current", "index", "accumulator"];
+
+/// A callback's body, `names` in its scope.
+fn callback<'e>(names: &[&'static str], body: &'e Expr, scope: &mut InScope<'e>) -> Result<Box<Node>, JlvmError> {
+    for n in names {
+        scope.add(n);
+    }
+    let compiled = boxed(body, scope);
+    for n in names {
+        scope.remove(n);
+    }
+    compiled
+}
+
+fn apply<'e>(op: Op, args: &'e [Expr], scope: &mut InScope<'e>) -> Result<Node, JlvmError> {
+    let each = |kind: Iteration, scope: &mut InScope<'e>| match args {
+        [over, body] => Ok(Node::Each(kind, boxed(over, scope)?, callback(ELEMENT, body, scope)?)),
         _ => form_arguments(op, ArgumentCount::Exactly(2), args.len()),
     };
     match op {
         Op::If => {
-            let ns = nodes(args, lets)?;
+            let ns = nodes(args, scope)?;
             let n = ns.len();
             let mut it = ns.into_iter();
             let pairs = |count: usize, it: &mut alloc::vec::IntoIter<Node>| {
@@ -312,35 +301,39 @@ fn apply<'e>(op: Op, args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, Jlvm
                 form_arguments(op, ArgumentCount::AtLeast(2), n)
             }
         }
-        Op::And => nodes(args, lets).map(|ns| Node::Logic(Logical::And, ns)),
-        Op::Or => nodes(args, lets).map(|ns| Node::Logic(Logical::Or, ns)),
-        Op::Default => nodes(args, lets).map(|ns| Node::Logic(Logical::Default, ns)),
-        Op::Let => let_form(args, lets),
-        Op::Map => each(Iteration::Map, lets),
-        Op::Filter => each(Iteration::Filter, lets),
-        Op::All => each(Iteration::All, lets),
-        Op::None => each(Iteration::None, lets),
-        Op::Find => each(Iteration::Find, lets),
-        Op::Count if args.len() == 2 => each(Iteration::Count, lets),
+        Op::And => nodes(args, scope).map(|ns| Node::Logic(Logical::And, ns)),
+        Op::Or => nodes(args, scope).map(|ns| Node::Logic(Logical::Or, ns)),
+        Op::Default => nodes(args, scope).map(|ns| Node::Logic(Logical::Default, ns)),
+        Op::Let => let_form(args, scope),
+        Op::Map => each(Iteration::Map, scope),
+        Op::Filter => each(Iteration::Filter, scope),
+        Op::All => each(Iteration::All, scope),
+        Op::None => each(Iteration::None, scope),
+        Op::Find => each(Iteration::Find, scope),
+        Op::Count if args.len() == 2 => each(Iteration::Count, scope),
         Op::Some => match args {
-            [over, body] => Ok(Node::Quorum(boxed(over, lets)?, boxed(body, lets)?, None)),
-            [over, body, min] => Ok(Node::Quorum(boxed(over, lets)?, boxed(body, lets)?, Some(boxed(min, lets)?))),
+            [over, body] => Ok(Node::Quorum(boxed(over, scope)?, callback(ELEMENT, body, scope)?, None)),
+            [over, body, min] => {
+                Ok(Node::Quorum(boxed(over, scope)?, callback(ELEMENT, body, scope)?, Some(boxed(min, scope)?)))
+            }
             _ => form_arguments(op, ArgumentCount::Between(2, 3), args.len()),
         },
         Op::Reduce => match args {
-            [over, body] => Ok(Node::Fold(boxed(over, lets)?, boxed(body, lets)?, None)),
-            [over, body, init] => Ok(Node::Fold(boxed(over, lets)?, boxed(body, lets)?, Some(boxed(init, lets)?))),
+            [over, body] => Ok(Node::Fold(boxed(over, scope)?, callback(ACCUMULATING, body, scope)?, None)),
+            [over, body, init] => {
+                Ok(Node::Fold(boxed(over, scope)?, callback(ACCUMULATING, body, scope)?, Some(boxed(init, scope)?)))
+            }
             _ => form_arguments(op, ArgumentCount::Between(2, 3), args.len()),
         },
-        Op::Missing | Op::MissingSome => nodes(args, lets).map(|ns| Node::Lookup(op, ns)),
-        _ if op.is_strict() => nodes(args, lets).map(|ns| Node::Strict(op, ns)),
-        _ => nodes(args, lets).map(|ns| Node::Crypto(op, ns)),
+        Op::Missing | Op::MissingSome => nodes(args, scope).map(|ns| Node::Lookup(op, ns)),
+        _ if op.is_strict() => nodes(args, scope).map(|ns| Node::Strict(op, ns)),
+        _ => nodes(args, scope).map(|ns| Node::Crypto(op, ns)),
     }
 }
 
 /// `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with bindings in code-point order of the names. The
 /// arguments' shape is checked first, then each binding in order, its shape and then its name (jlvm.md section 4.2).
-fn let_form<'e>(args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, JlvmError> {
+fn let_form<'e>(args: &'e [Expr], scope: &mut InScope<'e>) -> Result<Node, JlvmError> {
     let [first, body] = args else {
         return malformed(M::BindingsShape);
     };
@@ -374,10 +367,10 @@ fn let_form<'e>(args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, JlvmError
     let mut added: Vec<&'e str> = Vec::with_capacity(bs.len());
     let mut outcome = Ok(());
     for (n, x) in bs {
-        match node(x, lets) {
+        match node(x, scope) {
             Ok(c) => {
-                compiled.push((lets.numbered.number(n), c));
-                lets.add(n);
+                compiled.push((scope.numbered.number(n), c));
+                scope.add(n);
                 added.push(n);
             }
             Err(e) => {
@@ -386,9 +379,9 @@ fn let_form<'e>(args: &'e [Expr], lets: &mut Lets<'e>) -> Result<Node, JlvmError
             }
         }
     }
-    let result = outcome.and_then(|()| node(body, lets));
+    let result = outcome.and_then(|()| node(body, scope));
     for n in &added {
-        lets.remove(n);
+        scope.remove(n);
     }
     result.map(|b| {
         let name_segments = added.iter().fold(0u64, |n, name| n.saturating_add(segment_count(name)));

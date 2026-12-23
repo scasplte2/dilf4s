@@ -8,7 +8,7 @@
 //! ```
 //!
 //! A call is a row of `zk_jlvm_v6.json` by name (`--case`), or a JSON file `{"program": text, "data": text, "env":
-//! {name: text}, "gasLimit": n}`, each text JLVM surface as `jlvm_v6.json` holds it; the host parses the texts and
+//! {name: text}, "gasLimit": n}`, each text JLVM surface as `jlvm_v7.json` holds it; the host parses the texts and
 //! writes the guest's stdin in canonical form (`Call::of_surface`). `prove` uses the CUDA prover when
 //! built with the `cuda` feature, unless `--cpu`; `vector` rewrites `shared/vectors/zk_jlvm_v6.json`, taking each
 //! `--proof` file (`proof-groth16.bin` from `prove`) for the call it names, or with `--check` only compares.

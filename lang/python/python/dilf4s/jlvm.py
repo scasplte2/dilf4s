@@ -1,6 +1,6 @@
 """The JLVM: a strict, deterministic, gas-metered expression language for ledgers, in JsonLogic syntax.
 
-Language version 1 on gas schedule version 4 (docs/specs/jlvm.md): the Rust SDK's evaluator, over its native
+Language version 1 on gas schedule version 5 (docs/specs/jlvm.md): the Rust SDK's evaluator, over its native
 cryptographic backend. A result is a function of the program, the data, the bindings, the gas limit, the language
 version and the gas schedule; an evaluation reports the gas it used whether it succeeded or failed. A program and data
 are given as text (`str`), canonical CBOR (`bytes`) or the SDK's own objects, and charged as given::
@@ -76,7 +76,6 @@ from dilf4s._proved_types import (
 )
 from dilf4s.errors.jlvm import JlvmError, JlvmErrorKind, JlvmSite
 from dilf4s.errors.jlvm_crypto_cause import JlvmCryptoCause
-from dilf4s.errors.jlvm_warning import AmbiguousPath, JlvmWarning, JlvmWarningKind
 
 VERSION: Final[int] = _native.JLVM_VERSION
 """The language version."""
@@ -86,8 +85,6 @@ DEFAULT_GAS_LIMIT: Final[int] = _native.JLVM_DEFAULT_GAS_LIMIT
 """The gas limit when none is given: 2**24."""
 MAX_GAS_LIMIT: Final[int] = _native.JLVM_MAX_GAS_LIMIT
 """The largest gas limit, 2**53 - 1: a limit outside 0 to it is the `Limit` outcome, with no gas used."""
-MAX_WARNINGS: Final[int] = _native.JLVM_MAX_WARNINGS
-"""At most this many distinct warnings are kept per evaluation."""
 PROGRAM_TAG: Final[str] = _native.JLVM_PROGRAM_TAG
 """The domain tag of a program's identity."""
 
@@ -114,11 +111,9 @@ __all__ = [
     "INPUT_TAG",
     "MAX_GAS_LIMIT",
     "MAX_PROVED_GAS_LIMIT",
-    "MAX_WARNINGS",
     "PROGRAM_TAG",
     "RESULT_TAG",
     "VERSION",
-    "AmbiguousPath",
     "BindingNameUnencodable",
     "BindingValueTooLarge",
     "BindingsMismatch",
@@ -136,8 +131,6 @@ __all__ = [
     "JlvmError",
     "JlvmErrorKind",
     "JlvmSite",
-    "JlvmWarning",
-    "JlvmWarningKind",
     "LanguageMismatch",
     "MerkleCause",
     "Mismatch",

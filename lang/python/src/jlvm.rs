@@ -13,8 +13,7 @@ use dilf4s_core::error::HostType;
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_jlvm::{
     Compiled, Config, CryptoFailure, Gas, GasLimit, GasSchedule, GivenData, GivenProgram, Input, Jlvm, JlvmError,
-    MalformedReason, Native, Outcome, Program, Refused, Value, Warning, decode, from_canonical, parse, parse_value,
-    render,
+    MalformedReason, Native, Outcome, Program, Refused, Value, decode, from_canonical, parse, parse_value, render,
 };
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
@@ -22,10 +21,10 @@ use pyo3::types::{PyByteArray, PyBytes, PyDict, PyMemoryView, PyString};
 
 use crate::boundary::{
     Answer, At, Fail, Fault, Module, at, bytes, bytes_len, call, distinct_names, first_not_text, gas_limit_arg,
-    instance, json_text, json_text_given, of_kind, py_bool, py_bytes, py_str, py_tuple, py_u64, value,
+    instance, json_text, json_text_given, py_bool, py_bytes, py_str, py_u64, value,
 };
 use crate::core_api::as_algorithm;
-use crate::errors::{Refusal, preview};
+use crate::errors::Refusal;
 use crate::value::{PyValue, py_value};
 
 static JLVM: OnceLock<Result<Jlvm<Native>, CryptoFailure>> = OnceLock::new();
@@ -327,25 +326,12 @@ fn result<'py>(py: Python<'py>, r: &Result<Value, JlvmError>) -> Result<Bound<'p
     })
 }
 
-/// A warning as its generated family's dataclass (`dilf4s.errors.jlvm_warning`), found by its kind's position.
-fn warning<'py>(py: Python<'py>, w: &Warning) -> PyResult<Bound<'py, PyAny>> {
-    let k = w.kind().index();
-    match w {
-        Warning::AmbiguousPath { path } => of_kind(py, Module::JlvmWarning, k, &[("path", preview(py, path)?)]),
-    }
-}
-
 fn outcome<'py>(py: Python<'py>, o: &Outcome) -> Result<Bound<'py, PyAny>, Fault> {
-    let warnings = o.warnings.iter().map(|w| warning(py, w)).collect::<PyResult<Vec<_>>>()?;
     Ok(instance(
         py,
         Module::JlvmTypes,
         "Outcome",
-        &[
-            ("gas_used", py_u64(py, o.gas_used.value())?),
-            ("result", result(py, &o.result)?),
-            ("warnings", py_tuple(py, warnings)?),
-        ],
+        &[("gas_used", py_u64(py, o.gas_used.value())?), ("result", result(py, &o.result)?)],
     )?)
 }
 
@@ -378,7 +364,7 @@ pub(crate) fn bindings_type<'py>(bindings: Option<&Bound<'py, PyAny>>, place: At
 
 /// An evaluation refused before it runs, with the gas it used.
 fn refused_outcome(e: JlvmError, gas_used: Gas) -> Outcome {
-    Outcome { gas_used, result: Err(e), warnings: Vec::new() }
+    Outcome { gas_used, result: Err(e) }
 }
 
 /// Why the bindings' names refuse an evaluation (jlvm.md section 4.1), after the limit and before the program is
@@ -409,7 +395,7 @@ pub(crate) fn program_arg<'a, 'py>(program: &'a Bound<'py, PyAny>, place: At) ->
 /// one, its text (a `str`) or its canonical CBOR (bytes); the data a `Value`, its text or its canonical CBOR; each is
 /// charged as given (jlvm.md section 7): text or CBOR per byte and per literal exponent or rational read, a `Program` or
 /// `Value` as its canonical encoding would be, a `Compiled` program as its read was. The outcome is the gas used,
-/// whether it succeeded or failed (the whole limit when out of gas), the value or the error, and the warnings. Every
+/// whether it succeeded or failed (the whole limit when out of gas), and the value or the error. Every
 /// argument's type is checked first, each in O(1) and in parameter order, then the limit, then the bindings' entries,
 /// each as the dict's iterator gives it, then their names. Refused before anything is read, with no gas used: a limit
 /// outside 0 to the maximum (`Limit`), then a name the bindings give twice (`Malformed` `DuplicateBinding`), then a
@@ -509,7 +495,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("JLVM_GAS_SCHEDULE", GasSchedule::LATEST.version)?;
     m.add("JLVM_DEFAULT_GAS_LIMIT", GasLimit::DEFAULT.0.value())?;
     m.add("JLVM_MAX_GAS_LIMIT", GasLimit::MAX.0.value())?;
-    m.add("JLVM_MAX_WARNINGS", dilf4s_jlvm::MAX_WARNINGS)?;
     m.add("JLVM_PROGRAM_TAG", dilf4s_jlvm::PROGRAM_TAG)?;
     Ok(())
 }

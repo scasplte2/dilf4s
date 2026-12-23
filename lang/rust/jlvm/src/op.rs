@@ -6,8 +6,8 @@ pub use dilf4s_core::generated::jlvm::JlvmOp as Op;
 
 /// What the evaluator knows of each operation beyond its name (`Op` in `Ast.scala`).
 pub trait OpClass: Copy {
-    /// The operation a surface name denotes: its own name, or one of the aliases `getKey`, `setKey`, `deleteKey` and
-    /// `size`, which the parser normalises so they never change a program's identity.
+    /// The operation a surface name denotes: its own name, or one of the aliases `getKey`, `setKey`, `deleteKey`,
+    /// `size`, `===` and `!==`, which the parser normalises so they never change a program's identity.
     fn from_name(name: &str) -> Option<Self>;
 
     /// The operations written with a single non-array argument to take that value's elements as their arguments
@@ -30,6 +30,8 @@ impl OpClass for Op {
             "setKey" => Some(Self::Set),
             "deleteKey" => Some(Self::Unset),
             "size" => Some(Self::Length),
+            "===" => Some(Self::Eq),
+            "!==" => Some(Self::Ne),
             other => Self::from_wire(other),
         }
     }

@@ -90,7 +90,7 @@ CI runs the same commands in the `sp1-guest` job of `.github/workflows/ci.yml`.
 | BN254 and Groth16 | Every add, mul, pairing, `sp1Groth16` and `groth16` case (a key built from its points) |
 | Poseidon | Hashes and Merkle roots |
 | VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v3.json`, one family per suite; also prints the guest's cycles and gas per verification |
-| JLVM | 791 of the 3615 rows of `jlvm_v6.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
+| JLVM | 770 of the 3599 rows of `jlvm_v7.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
 
 For each family the test asserts four things:
 
@@ -111,7 +111,7 @@ For each family the test asserts four things:
 
 ### The JLVM rows
 
-`vectors::jlvm` (in `cases/`) picks the `jlvm_v6.json` rows the guest runs. It picks them by operation, from the
+`vectors::jlvm` (in `cases/`) picks the `jlvm_v7.json` rows the guest runs. It picks them by operation, from the
 closed list `JlvmOp` (generated from `jlvm-op`), and never by matching names in a program's text.
 
 Each row shows something of at most one operation, and the pick reads it from typed data:
@@ -171,7 +171,7 @@ of it one bounds test that builds 508,399 digests.
 `host/tests/jlvm_call.rs` checks the JLVM call guest (`docs/specs/zk-jlvm.md`), in execute mode:
 
 - **Guest against native.** For each call of `shared/vectors/zk_jlvm_v6.json`, the guest exits 0 and commits exactly
-  the canonical CBOR of the statement native code computes, and that statement agrees with the call's `jlvm_v6.json`
+  the canonical CBOR of the statement native code computes, and that statement agrees with the call's `jlvm_v7.json`
   row: the same outcome, and the row's texts evaluated natively use the row's gas, while the statement uses the gas
   of the call's canonical CBOR evaluated natively (the inputs' charges differ, `docs/specs/zk-jlvm.md` section 1). The calls are a success that calls `ecrecover` twice (the one proved), a `Crypto` error from
   `ecrecover`, `OutOfGas` with a host binding, a sigma threshold, a binding read, a `Type` and an `Arithmetic` error,
@@ -558,7 +558,7 @@ diverged:
 
 The guest now equals native code on every row. The challenge still hashes `R` and `A` as given.
 
-`jlvm_v6.json` pins the same encodings through `ed25519_verify` ("non-canonical" cases), which the `jlvm ed25519_verify` family runs, every one.
+`jlvm_v7.json` pins the same encodings through `ed25519_verify` ("non-canonical" cases), which the `jlvm ed25519_verify` family runs, every one.
 
 ## Issue #33: one linear combination or two multiplications per sigma leaf
 

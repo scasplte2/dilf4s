@@ -47,8 +47,8 @@ pub(crate) fn apply(op: Op, args: Vec<Value>) -> Result<Value> {
     match op {
         Op::Not => unary(op, args, |v| Ok(Value::Bool(!truthy(&v)))),
         Op::Truthy => unary(op, args, |v| Ok(Value::Bool(truthy(&v)))),
-        Op::Eq | Op::StrictEq => binary(op, args, |a, b| Ok(Value::Bool(a == b))),
-        Op::Ne | Op::StrictNe => binary(op, args, |a, b| Ok(Value::Bool(a != b))),
+        Op::Eq => binary(op, args, |a, b| Ok(Value::Bool(a == b))),
+        Op::Ne => binary(op, args, |a, b| Ok(Value::Bool(a != b))),
         Op::Lt => ordering(op, &args, Ordering::is_lt, true),
         Op::Le => ordering(op, &args, Ordering::is_le, true),
         Op::Gt => ordering(op, &args, Ordering::is_gt, false),

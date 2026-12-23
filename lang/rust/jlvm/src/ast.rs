@@ -72,6 +72,23 @@ impl VarRef {
         }
     }
 
+    /// The data path a computed text gives (jlvm.md section 4.1), or why it gives none: only a written path names a
+    /// binding, so text starting with `$` is refused before any other fault.
+    pub(crate) fn computed(s: &str) -> Result<Vec<String>, PathRefusal> {
+        if s.starts_with('$') {
+            return Err(PathRefusal::ComputedBinding(Preview::of(s)));
+        }
+        if s.is_empty() {
+            return Ok(Vec::new());
+        }
+        let segments = Self::segments(s);
+        if segments.iter().any(String::is_empty) {
+            Err(PathRefusal::EmptyPathSegment(Preview::of(s)))
+        } else {
+            Ok(segments)
+        }
+    }
+
     /// [`VarRef::parse`] of a path a program spells: one that does not parse is `Malformed` (`VarRef.parsed`).
     pub(crate) fn parsed(s: &str) -> Result<Self, JlvmError> {
         Self::parse(s).map_err(|r| JlvmError::malformed(M::VarPath(r)))

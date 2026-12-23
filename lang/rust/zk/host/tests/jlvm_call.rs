@@ -1,6 +1,6 @@
 //! The JLVM call guest (docs/specs/zk-jlvm.md), executed (no proving):
 //! - for each call of `zk_jlvm_v6.json`, the guest commits exactly the statement native code computes, which agrees
-//!   with the call's `jlvm_v6.json` row; a success, refusals, out of gas and cryptographic operations among them;
+//!   with the call's `jlvm_v7.json` row; a success, refusals, out of gas and cryptographic operations among them;
 //! - a call with no statement halts non-zero and commits nothing;
 //! - the committed `zk_jlvm_v6.json` is what the guest's key and the native statements make it: a changed guest, call
 //!   or statement fails here until the file is regenerated, and a pinned proof that no longer verifies, until the call

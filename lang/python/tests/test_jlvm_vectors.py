@@ -1,10 +1,10 @@
-"""`shared/vectors/jlvm_v6.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
+"""`shared/vectors/jlvm_v7.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
 
 Each case: parse the host bindings (the first failure is the outcome, with no gas), add the bindings built with shared
 parts, then evaluate the program and the data as the case gives them (text, or `programCbor` and `dataCbor`), which the
 evaluation reads and charges (jlvm.md section 7), with the case's gas limit (the file's when absent). Every case must
 give the same value (canonical CBOR) or the same whole typed error (the row's error read into the generated
-dataclasses), the same gas and the same ordered warning kinds and preview contents.
+dataclasses) and the same gas.
 """
 
 from functools import cache
@@ -34,9 +34,7 @@ from dilf4s.errors import crypto as crypto_errors
 from dilf4s.errors import jlvm as jlvm_errors
 from dilf4s.errors import render as render_errors
 from dilf4s.jlvm import (
-    AmbiguousPath,
     JlvmError,
-    JlvmWarning,
     Outcome,
     Program,
     Refused,
@@ -51,22 +49,22 @@ from tests.support import VECTORS as VECTOR_DIR
 from tests.support import Json, Mismatch, argument, built, err, failures, load, ok, untyped, wire
 from tests.support import mismatch as type_mismatch
 
-VECTORS: Final = load("jlvm_v6.json")
+VECTORS: Final = load("jlvm_v7.json")
 
 PROGRAM_BYTE: Final = 208
-"""Schedule v4's charge per byte of a program (jlvm.md section 7)."""
+"""Schedule v5's charge per byte of a program (jlvm.md section 7)."""
 DATA_BYTE: Final = 53
-"""Schedule v4's charge per byte of data."""
+"""Schedule v5's charge per byte of data."""
 RESULT_NODE: Final = 25
-"""Schedule v4's charge per node of a result."""
+"""Schedule v5's charge per node of a result."""
 RESULT_BYTE: Final = 2
-"""Schedule v4's charge per byte of a result's encoding."""
+"""Schedule v5's charge per byte of a result's encoding."""
 
 
 def failed(error: JlvmError | TypeMismatch) -> Outcome:
-    """A parse failure as an outcome: no gas, no warnings."""
+    """A parse failure as an outcome: no gas."""
     assert not isinstance(error, TypeMismatch), f"a vector's text is a str: {error!r}"
-    return Outcome(gas_used=0, result=Err(error), warnings=())
+    return Outcome(gas_used=0, result=Err(error))
 
 
 def given(case: Json, text: str, cbor: str) -> str | bytes:
@@ -117,34 +115,22 @@ def recorded(outcome: Json) -> Recorded:
     return Err(row_error(outcome)) if "error" in outcome else Ok(outcome["cbor"])
 
 
-def warning(row: Json) -> JlvmWarning:
-    """A row's warning, read as the generated family's dataclass."""
-    w = wire(JlvmWarning, row)
-    assert isinstance(w, AmbiguousPath), f"{row!r} is a JLVM warning"
-    return w
-
-
-def warned(case: Json) -> tuple[JlvmWarning, ...]:
-    """A case's warnings, as the SDK's."""
-    return tuple(map(warning, case["warnings"]))
-
-
 def mismatch(case: Json) -> Mismatch | None:
-    """Where a case's result, gas and warnings differ from the vector's, if they do: the whole outcome kept."""
+    """Where a case's result and gas differ from the vector's, if they do: the whole outcome kept."""
     o = outcome_of(case)
-    want = (recorded(case["outcome"]), case["gasUsed"], warned(case))
-    if (recorded_as(o), o.gas_used, o.warnings) == want:
+    want = (recorded(case["outcome"]), case["gasUsed"])
+    if (recorded_as(o), o.gas_used) == want:
         return None
-    return Mismatch(case=case["name"], check="result, gas, warnings", expected=want, actual=o)
+    return Mismatch(case=case["name"], check="result, gas", expected=want, actual=o)
 
 
-def test_every_case_gives_its_outcome_gas_and_warnings() -> None:
+def test_every_case_gives_its_outcome_and_gas() -> None:
     n = failures(VECTORS["cases"], mismatch)
-    assert n == len(VECTORS["cases"]) == 3615
+    assert n == len(VECTORS["cases"]) == 3599
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
-    assert VECTORS["version"] == 6, "vector version"
+    assert VECTORS["version"] == 7, "vector version"
     assert VECTORS["language"] == jlvm.VERSION, "language version"
     assert VECTORS["schedule"] == jlvm.GAS_SCHEDULE, "gas schedule"
 
@@ -154,8 +140,8 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     error row (each case's and each decoding's) reads whole into the family's dataclasses."""
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
-    assert len(cases) == 2392, f"{len(cases)} case error rows"
-    assert len(decodings) == 32, f"{len(decodings)} decoding error rows"
+    assert len(cases) == 2375, f"{len(cases)} case error rows"
+    assert len(decodings) == 33, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
     families = {e.cause.kind for e in cases if isinstance(e, jlvm_errors.Crypto) and e.cause is not None}
@@ -163,7 +149,7 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
 
 
 def test_each_alias_parses_to_its_operation_with_the_rows_form_and_identity() -> None:
-    assert len(VECTORS["aliases"]) == 4, "one row per alias"
+    assert len(VECTORS["aliases"]) == 6, "one row per alias"
     for row in VECTORS["aliases"]:
         alias = ok(parse(row["program"]), row["alias"])
         own = ok(parse(row["own"]), row["op"])
@@ -194,7 +180,7 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
     weight, before anything reads them. Each form that reads as a program renders exactly, those at the depth bound
     included: its rendering parses back to it."""
     rows = VECTORS["decodings"]
-    assert len(rows) == 37, f"{len(rows)} decodings rows"
+    assert len(rows) == 38, f"{len(rows)} decodings rows"
     unwritten: list[tuple[str, Recorded]] = []
     written = 0
     rendered: list[str] = []
@@ -218,7 +204,7 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
         ("an overweight form that is not a map is Limit, before its shape is read", overweight),
         ("an overweight map with a wrong version is Limit, before its version is read", overweight),
     ], "the forms too heavy to write out as CBOR, each refused from its weight"
-    assert written == 35, f"{written} decodings rows also read from their CBOR"
+    assert written == 36, f"{written} decodings rows also read from their CBOR"
     assert rendered == [
         "a program of shared parts reads as itself",
         "a null var default reads as none: the canonical form drops null",
@@ -234,8 +220,8 @@ def vector_programs() -> tuple[Program, ...]:
     refused ones exactly `jlvm_parse_refusals_v3.tsv`'s (each its row's whole error), then each alias row's two texts."""
     expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v3.tsv").read_text().splitlines())
     assert len(expected) == 77, "expected program parse refusals"
-    assert len(VECTORS["cases"]) == 3615
-    assert len(VECTORS["aliases"]) == 4
+    assert len(VECTORS["cases"]) == 3599
+    assert len(VECTORS["aliases"]) == 6
     parsed_cases = [(c, parse(c["program"])) for c in VECTORS["cases"]]
     refused = {c["name"]: r.error.kind for c, r in parsed_cases if isinstance(r, Err)}
     assert refused == expected, "exact program parse refusals, by case name and error kind"
@@ -244,7 +230,7 @@ def vector_programs() -> tuple[Program, ...]:
             assert Err(r.error) == recorded(c["outcome"]), f"{c['name']}: the parse refusal is its row's whole error"
     accepted = [r.value for _, r in parsed_cases if isinstance(r, Ok)]
     accepted += [ok(parse(t), a["alias"]) for a in VECTORS["aliases"] for t in (a["program"], a["own"])]
-    assert len(accepted) == 3546, "programs including aliases"
+    assert len(accepted) == 3534, "programs including aliases"
     return tuple(accepted)
 
 
@@ -259,7 +245,7 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(back.id(), text) == ok(p.id(), text), f"{text}: identity"
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
-    assert programs == 3546, f"{programs} programs round-trip"
+    assert programs == 3534, f"{programs} programs round-trip"
 
 
 def test_every_vector_program_reads_back_from_its_rendering() -> None:
@@ -274,7 +260,7 @@ def test_every_vector_program_reads_back_from_its_rendering() -> None:
         assert ok(back.encode(), surface[:80]) == ok(p.encode(), repr(p)), f"{surface[:80]}: the same encoding"
         assert render(back) == Ok(surface), f"{surface[:80]}: rendering is a fixed point"
         rendered += 1
-    assert rendered == 3546, "programs rendered, aliases included"
+    assert rendered == 3534, "programs rendered, aliases included"
 
 
 RENDERINGS: Final = (
@@ -400,7 +386,7 @@ def test_every_form_of_an_input_is_charged_as_given() -> None:
                         # on the one-byte data `0`, the refusal has the read's charges and that byte's
                         on_zero = ok(evaluate(case["program"], "0", env, limit), name)
                         expected = limit if isinstance(error, jlvm_errors.OutOfGas) else gas_used + DATA_BYTE
-                        assert on_zero == Outcome(expected, Err(error), ()), f"{name}: the read's charges"
+                        assert on_zero == Outcome(expected, Err(error)), f"{name}: the read's charges"
                     case refused:
                         pytest.fail(f"{name}: compile gave {refused!r}")
                 match jlvm.compile(p):
@@ -410,7 +396,7 @@ def test_every_form_of_an_input_is_charged_as_given() -> None:
                         pass
                 compared += 1
     assert skipped == {"cbor": 22, "program": 77, "data": 9, "binding": 3, "limit": 4}, "the cases not compared"
-    assert compared == 3500, "cases compared in every form"
+    assert compared == 3484, "cases compared in every form"
 
 
 def test_compile_reads_text_and_encodings_within_its_limit() -> None:
@@ -458,7 +444,7 @@ def test_a_lone_surrogate_in_a_text_is_charged_as_wtf8_counts_it() -> None:
     data = jlvm_errors.Malformed(reason=jlvm_malformed_reason.Data(cause=surrogate))
 
     def refused(error: JlvmError, gas_used: int) -> Outcome:
-        return Outcome(gas_used, Err(error), ())
+        return Outcome(gas_used, Err(error))
 
     low = charged(6, 4)
     assert evaluate('"\udc00x"', "null", None, low) == Ok(refused(program, low)), "a low surrogate"
@@ -626,7 +612,7 @@ def test_the_host_bindings_are_never_merged_and_their_names_are_text() -> None:
 
     def refused(what: str, error: JlvmError, bindings: dict[str, Value]) -> None:
         for entry, target in (("program", read_a), ("compiled", compiled), ("uncompilable", uncompilable)):
-            assert evaluate(target, data, bindings) == Ok(Outcome(0, Err(error), ())), f"{what}, {entry}"
+            assert evaluate(target, data, bindings) == Ok(Outcome(0, Err(error))), f"{what}, {entry}"
 
     twice: dict[str, Value] = {Twin("a"): one, Twin("a"): two}
     assert len(twice) == 2, "two keys"
@@ -643,13 +629,13 @@ def test_the_host_bindings_are_never_merged_and_their_names_are_text() -> None:
     for names in (twice, {"\ud800": data}, cast("dict[str, Value]", {1: data}), cast("dict[str, Value]", {"a": 1})):
         for target in (read_a, compiled, uncompilable):
             o = ok(evaluate(target, data, names, -1), "a negative limit")
-            assert o == Outcome(0, Err(jlvm_errors.Limit(reason=jlvm_limit_reason.NegativeGas())), ()), repr(o)
+            assert o == Outcome(0, Err(jlvm_errors.Limit(reason=jlvm_limit_reason.NegativeGas()))), repr(o)
     # names given once evaluate; a program that does not compile is refused after them
     ran = ok(evaluate(read_a, data, {"a": one, "b": data}), "names given once")
     assert ran.result == Ok(one), repr(ran)
     let_name = not_text("a.b", 3)
     read = PROGRAM_BYTE * len(ok(uncompilable.encode(), "encode")) + DATA_BYTE * 1
-    assert evaluate(uncompilable, data, {"a": one}) == Ok(Outcome(read, Err(let_name), ())), "the let name"
+    assert evaluate(uncompilable, data, {"a": one}) == Ok(Outcome(read, Err(let_name))), "the let name"
 
 
 def preview(text: str) -> Preview:
