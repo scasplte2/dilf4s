@@ -20,6 +20,23 @@ exactly six things:
 - the language version;
 - the gas-schedule version.
 
+**Versions.** The language and the gas schedule are versioned apart, and a published version never changes.
+- A language version fixes the operations, their refusals and what every program means. Once a network runs a version,
+  a new operation, a removed one or a changed meaning is a new language version, however small.
+- A schedule version fixes every charge. Once a network runs it, a changed rate or unit is a new schedule version.
+- A program's canonical form holds its language version (`jlvm.cddl`). Text holds none: it is read as the version its
+  host names.
+- Until a network runs language version 1, it may still change, and its vectors with it.
+
+**What a host fixes.** Nodes agree on a result only if they agree on all six inputs above. So a host:
+- activates each language and schedule version at a point of its consensus (a height or an ordinal), the same on every
+  node, and evaluates each program under the versions active there. A node that already knows a later version refuses
+  its programs until then, as one that does not know it would: otherwise one node evaluates what another refuses;
+- keeps every version it ever activated, so that history replays to the same results;
+- has the signer commit to what an evaluation may cost and do: the signed payload covers the program's identity, the
+  input data, the gas limit, the language version and the schedule version, or a value that fixes them. A payload
+  signed for a schedule no longer active is refused, not run at other prices. `zk-jlvm.md`'s statement commits the same.
+
 ## 1. Programs
 
 **Surface.** Programs are written as JSON. The text must first pass `CanonicalJson.parse`
@@ -45,8 +62,8 @@ string's or a number's span is read, so reading costs at most twice the text how
     namespace of host triggers (`_result`, `_emit`, `_spawn`).
   - Any other single-key object is a parse error.
   - Any other object is a map expression, whose fields are evaluated.
-- **Aliases.** `getKey`, `setKey`, `deleteKey` and `size` are accepted for `get`, `set`, `unset` and `length`. The
-  canonical form records the operation's own name, so an alias never changes a program's identity. `jlvm_v6.json`'s
+- **Aliases.** `getKey`, `setKey`, `deleteKey`, `size`, `===` and `!==` are accepted for `get`, `set`, `unset`,
+  `length`, `==` and `!=`. There is one equality (§2), so it has one name. The canonical form records the operation's own name, so an alias never changes a program's identity. `jlvm_v6.json`'s
   `aliases` pin each one: the program it writes, the same program with the own name, their one canonical form and
   its identity.
 - **Arrays** are evaluated element-wise. There are no array-form operations.
@@ -254,7 +271,7 @@ including every non-integer rational.
 **Kinds** (`typeof`): `null`, `boolean`, `number`, `string`, `bytes`, `array`, `object`.
 
 **Equality.**
-- `==`, `===`, `!=` and `!==` are structural equality of canonical values.
+- `==` and `!=` are structural equality of canonical values.
 - There is no coercion: `"1" == 1` is false, and `null !== null` is false.
 
 **Ordering.**
@@ -405,6 +422,9 @@ Arguments are evaluated left to right, depth first. Only the forms below are laz
 
 ### 4.1 Variables
 
+Every name is resolved by the program's text alone: a plain path reads the data, and a `$` path the innermost binding of
+that name.
+
 **Defaults.** A default is a literal value and is never evaluated. An object or array default must be quoted,
 `{"var": ["x", {"literal": {...}}]}`, because unquoted it could be mistaken for code.
 
@@ -417,25 +437,12 @@ Arguments are evaluated left to right, depth first. Only the forms below are laz
 - `""` is the whole data.
 - An absent value is null, and then the default if one is given.
 
-**Inside a callback** (decision C1), a plain path first looks in the enclosing callbacks' frames, innermost first,
-then in the data:
-- each callback contributes a frame. In `reduce` the frame binds `current` and `accumulator`. In every other
-  callback, the frame is the element, and binds that element's keys when it is an object;
-- the path is read from the innermost frame that binds its first segment; otherwise from the data;
-- `""` is the innermost element (`current` in `reduce`);
-- arrays are never concatenated, and a primitive element is reachable only as `""` or `$current`.
-
-This is metakit's merged scope, without its silent collisions:
-- when the frame that resolved a path is not the only one that binds its first segment (an outer frame or the data
-  binds it too), the evaluation records an `AmbiguousPath` warning;
-- warnings never change the result or the gas. At most 64 distinct ones are kept, and two are the same when their
-  paths' previews are (the first 32 code points and the length in UTF-8 bytes);
-- conformance compares warnings in first-observed order, each whole as `jlvm-errors.cddl`'s `jlvm-warning` writes it:
-  its kind and its path's preview, the head and the full UTF-8 length (whether the path was truncated follows from
-  them);
-- finding ambiguity means every frame and the data are searched for the first segment, so a read pays that segment's
-  count once per enclosing frame, and the data's search even where a frame binds it (§7);
-- `$current`, `$index` and `$accumulator` read the same values with no ambiguity.
+**Inside a callback** a plain path reads the data, as it does outside one. What a name means is fixed by the program's
+text: no key of an element, present or absent, changes what a path reads.
+- An element is read as `$current` or `$current.x`, its index as `$index`, and `reduce`'s accumulator as `$accumulator`.
+- `""` is the whole data, inside a callback too.
+- A nested callback's `$current` and `$index` shadow the outer callback's. The outer element is read by binding it
+  first: `{"let": [[["order", {"var": "$current"}]], ...]}`.
 
 **Computed paths.** In `{"var": e}` and `{"var": [e, default]}`, an object or array `e` is an expression computing the
 path:
@@ -505,18 +512,19 @@ the names.
   3. a name bound twice (`DuplicateBinding`);
   4. then each binding's expression and the body, in order.
 - A binding is read only as `$name`.
-  - A plain path whose first segment names a binding in scope is a parse error, so `{"var": "x"}` never reads the
+  - A plain path whose first segment names a binding in scope is a parse error (`BindingShadow`), so `{"var": "x"}` never reads the
     data where the binding `x` was meant.
   - The data's `x` is read with the exact-segment form `{"var": [["x"]]}`.
-  - A callback element's `x` is read as `$current.x`.
+  - A callback's names are bindings in scope of its body: a plain path starting with `current` or `index` there, or with
+    `accumulator` in a `reduce`'s, is the same error. So a name written without its `$` never reads the data.
 
 ### 4.3 Callbacks
 
 **Collections.** The collection is evaluated first. An array iterates. Null is an empty collection (metakit). Anything
 else is a `Type` error.
 
-**Bindings.** The body runs once per element, with `$current` (the element) and `$index` bound. Plain paths also see the
-element (§4.1).
+**Bindings.** The body runs once per element, with `$current` (the element) and `$index` bound. Plain paths read the data
+(§4.1).
 
 **Forms.**
 - `map`: the bodies' values, in order. Each is added to the result's weight before it is kept; the first that takes it
@@ -541,8 +549,7 @@ element (§4.1).
 
 `missing_some [min, [keys]]` returns `[]` if at least `min` keys are present, and otherwise the missing keys.
 
-Their paths resolve as plain `var` paths do: inside a callback the element comes first (§4.1). They never read
-bindings.
+Their paths read the data, as plain `var` paths do, inside a callback too (§4.1). They never read bindings.
 
 ## 5. Strict operations
 
@@ -561,7 +568,7 @@ array argument; only the syntax spreads (§1).
 | Operation | Semantics |
 |---|---|
 | `!`, `!!` | Negated truthiness, truthiness. |
-| `==` `===` `!=` `!==` | Structural equality (§2). |
+| `==` `!=` | Structural equality (§2). |
 | `<` `<=` `>` `>=` | Ordering (§2). `<` and `<=` also take three arguments, `a < b < c` (between, as JsonLogic): both comparisons are made, so `{"<": [2, 1, "x"]}` is `Type`, not `false`. |
 | `+` `*` | Exact sum or product. Of no arguments, 0 or 1, so a spread over an empty array is defined. |
 | `min` `max` | Exact minimum or maximum, of at least 1 argument. |
@@ -973,14 +980,12 @@ A path, written or computed, and a `missing` or `missing_some` key, pay `get`'s 
 segment's in UTF-16 units and `n` that map's entries. An integer segment looked up in a map is its decimal form, at
 most 20 characters, so it has no block. A segment looked up in anything but a map (an array, a scalar) pays no search,
 and the walk ends at the first segment that names nothing, so the maps past it are neither searched nor paid for:
-- a data path always pays the data's search for its first segment, when the data is a map: a frame that binds the
-  segment is checked against the data for ambiguity (§4.1). It then pays for each map from its second segment on,
-  from the value the first one names in the frame or the data;
+- a data path pays for each map from the data on, one for each segment;
 - a `$name` path pays for each map from the bound value on, one for each segment after the name;
 - the empty path pays nothing.
 
-Each search is a charge of its own, taken before that map is searched and after the access's, the segments' and the
-frames' charges (which pay for the frames' own searches, below): a read the gas left cannot finish is `OutOfGas` at the
+Each search is a charge of its own, taken before that map is searched and after the access's and the segments'
+charges: a read the gas left cannot finish is `OutOfGas` at the
 first search it cannot pay for, with `required` the gas used up to and including that search. A lookup's keys are read in
 order, each paying its segments and then its searches before the next: a lookup the gas left cannot finish is `OutOfGas`
 at the first of these charges it cannot pay for, `required` counted the same way. Nothing after that charge is done: no
@@ -1057,10 +1062,10 @@ GasCalibration measures these with the argument `metering`.
 | Node | Charges, in order |
 |---|---|
 | Literal | `literal`. |
-| Variable | `varAccess + perPathSegment × segments`. A `$name` counts as one segment, and every segment counts once more per 32 UTF-16 units of its length (it is compared on a hit, and rendered in a warning). A non-empty plain path inside callbacks may consult every enclosing frame, and each compares the first segment with its element (work that grows with the length the keys share), so the first segment's count is added once more per enclosing frame. An enclosing frame whose element is a map is searched for the first segment as `get` searches: the path also pays `(perLevel(get) + perBlock(get) × c) × L`, where `c` is the first segment's count and `L` the sum of `levels` (Map searches) over the enclosing frames whose element is a map, `n` being its entries. Other frames (a scalar or array element, `reduce`'s) compare at most two names, constant work paid by the per-frame charge. `L` is kept as frames are entered, so the charge is O(1) in the frame count. A computed path is evaluated first. Text then pays `perUnit(split) × weight` before it is parsed, and then the access and the segments it gives; an array pays the access and its segments (counted the same way) before they are converted. Last, the read pays for each map it is looked up in, before that map is searched ("Map searches"). |
+| Variable | `varAccess + perPathSegment × segments`. A `$name` counts as one segment, and every segment counts once more per 32 UTF-16 units of its length (it is compared on a hit). A computed path is evaluated first. Text then pays `perUnit(split) × weight` before it is parsed, and then the access and the segments it gives; an array pays the access and its segments (counted the same way) before they are converted. Last, the read pays for each map it is looked up in, before that map is searched ("Map searches"). |
 | Array or map expression | `literal + element × n`, then each item. |
 | Strict operation | `base(op)`, then each argument, then `perUnit(op) × size(arguments)`, then the operation, with the charges above for `+`, `*`, `min`, `max`, `cat` and `join`. A spread first pays `element` per element of its array (each is an argument), then is charged the same way, on those elements. |
-| Lookup | `base(op)`, then each argument, then `perUnit(op) × size(arguments)` plus, for each key, `perUnit(split) × weight(key)` and, per enclosing frame, `perPathSegment` × the segment count of the whole key text, plus the map frames' search charge with that count (as `var` pays for its first segment; the whole text bounds the first segment, and prices the key without parsing it). A key of `""`, in `missing` and in `missing_some`, is the empty path: it reads the element itself, so it keeps the per-frame charge and pays no map search. Then the keys' kinds (and `missing_some`'s minimum) are checked, and the keys are read in order: each pays `perPathSegment × segments`, counted as a written `var` path of the same segments is (`""` has none), before any of its maps is searched, and then for each map it is looked up in as a `var` path does ("Map searches"). |
+| Lookup | `base(op)`, then each argument, then `perUnit(op) × size(arguments)` plus, for each key, `perUnit(split) × weight(key)`. A key of `""`, in `missing` and in `missing_some`, is the empty path: it reads the whole data and pays no map search. Then the keys' kinds (and `missing_some`'s minimum) are checked, and the keys are read in order: each pays `perPathSegment × segments`, counted as a written `var` path of the same segments is (`""` has none), before any of its maps is searched, and then for each map it is looked up in as a `var` path does ("Map searches"). |
 | `if` | `base(if)`, then for each condition tested `element` and the condition, then the branch taken. |
 | `and`, `or`, `default` | `base(op)`, then only the subexpressions actually evaluated. |
 | `let` | `base(let) + element × Σ (1 + ⌊len(name)/32⌋)` over the bindings (each binding is an insertion into the scope, and comparing names costs like a path segment), then the bindings and the body. |
@@ -1315,7 +1320,7 @@ arkworks. If one confirms them, the JVM is the higher backend for all four. It a
 `groth16_verify`, whose charges then lie further above it. A later schedule may lower them, from hosted runs of
 both backends ("Changing a rate", rule 4).
 
-Frame search keeps `get`'s rates: at schedule v3's, every frame shape measured at most 0.24 times its charge. The dedup
+The dedup
 rates cover only arrays within the bound: at 2^23 integers the same follow-up measured about 1,770 an element for
 `unique`, which is why the bound refuses such arrays instead of pricing them.
 
@@ -1523,7 +1528,7 @@ Schedule v4. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
   slower per step: each step passes through `EitherT` and `State`;
 - **recursive (reference):** nested computations that mirror the program.
 
-A property test checks that all three agree on value, error, gas and warnings, at random gas limits.
+A property test checks that all three agree on value, error and gas, at random gas limits.
 
 ## 8. Deliberate changes from metakit
 
@@ -1537,7 +1542,7 @@ The parser reads only the surface of §1. Programs written for metakit are porte
 | 3 | Ints and floats are distinct (`1.5 + 0.5` is a float `2`). | One exact number kind. | Exactness, and one equality. |
 | 4 | `round` rounds half away from zero. | `round` is half-even; `round_half_up` is explicit, and is what a ported metakit `round` becomes. | Unbiased rounding by default. |
 | 5 | `and`, `or` and `default` evaluate everything; `all`, `some` and `none` never stop early. | Lazy, and stop at the first decisive element. | Gas pays only for work done. |
-| 6 | Callback scope merges the element into the data; arrays are concatenated. | The element is a frame looked up before the data; arrays are not concatenated; collisions are warned about; `$current`, `$index` and `$accumulator` are unambiguous. | Silent collisions. |
+| 6 | Callback scope merges the element into the data; arrays are concatenated. | A plain path reads the data, everywhere. The element is `$current`, the index `$index`, the accumulator `$accumulator`. | Whoever supplies an element could change what the program's names mean, by adding a key or by leaving one out. |
 | 7 | `length` and `substr` count UTF-16 code units; `trim` uses Java's notion of whitespace; `lower` and `upper` use the JVM's default locale. | Code points; Unicode `White_Space`; ASCII-only case mapping. | Portability. |
 | 8 | Gas is unchecked `Long`, priced after the fact, and absent on failure. | Saturating, charged before the work, sized by weight, reported on failure. | Fairness, and DoS bounds. |
 | 9 | `cat` on arrays is an error. | Concatenates when every argument is an array. | Programs use it. |

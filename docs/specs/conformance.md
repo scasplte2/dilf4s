@@ -793,7 +793,6 @@ string) has none, and its encoder refuses it as every preview encoder refuses wh
 | key `InvalidWordList` | `separator` | a separator of one Unicode scalar value that parsing does not split on, previewed. Other text (none, several code points, a lone surrogate) is refused in O(1) with no preview: TypeScript reads its stored length and at most its first two UTF-16 units (a pair or not), Python its stored code-point count and then its one code point |
 | versioned trie `StateKeyError` | `key`, `namespace` | the key or namespace, previewed; none for `Empty`, for `TooLong` (refused by its length before it is read) or for `NotUtf8` |
 | JLVM `Malformed` | `name`, `path` (and a path refusal's `path`) | operation names, var paths and binding names, previewed |
-| JLVM warning `AmbiguousPath` | `path` | the path, previewed: long paths sharing a preview are one warning |
 | JLVM `Arithmetic` (`cat`, `join`) | `negative`, `numeratorBits`, `denominatorBits` | a rational with no decimal form by its sign and its numerator's and denominator's bit lengths |
 | JLVM `Limit` `GasRange` | `bits` | a caller's gas limit over the maximum, by its bit length |
 | Poseidon `NonCanonical`, `Position`, `OccupiedPosition`, `Depth` | `negative`, `bits`, `positionBits`, `depthBits` (Rust: `position_bits`, `depth_bits`) | the value's, position's or asked depth's sign and bit length (an occupied position, in range, by its bit length alone), never the number |

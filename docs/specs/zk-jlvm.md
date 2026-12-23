@@ -169,7 +169,6 @@ other value. Tagged hashing is `canonical-encoding.md` §4, over SHA-256.
   first (self-delimiting), so no two binding sets share a digest, and no binding value's depth limits the call.
 - **`gasLimit` is committed** although a value's outcome does not depend on it past `gasUsed`: with it the statement
   says exactly which call ran, and an `OutOfGas` outcome is checkable from the statement alone.
-- **Warnings** (`jlvm.md` §4.1) change neither the result nor the gas, and are not committed.
 
 ## 3. Proof and verification
 
