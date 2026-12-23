@@ -651,6 +651,52 @@ def collected (op : Op) (rate : Nat) : Value → Ev (List Value)
   | .null => Ev.pure []
   | v => liftE (wrongKind op [.array] v)
 
+/-- A callback's body, once per element, given the element and its index. `kept` holds what the result
+is made of, last first: `map`'s values, or the elements `filter` and `count` keep; `weight` is that of the array of
+`map`'s values so far. -/
+def iterate (op : EachOp) (body : Value → Nat → Ev Value) (vs : List Value) (i : Nat) (nonEmpty : Bool) (weight : Nat)
+    (kept : List Value) : Ev Value :=
+  match vs with
+  | [] =>
+    match op with
+    | .map | .filter => liftE (result op.op (.arr kept.reverse))
+    | .all => Ev.pure (.bool nonEmpty)
+    | .«none» => Ev.pure (.bool true)
+    | .find => Ev.pure .null
+    | .count => Ev.pure (.num (kept.length : Int))
+  | x :: rest => do
+    charge callbackRun
+    let r ← body x i
+    match op with
+    | .map =>
+      -- refused at the first value that takes the result past the bound
+      let grown := weight + r.weight
+      if maxWeight < grown then fail (tooHeavy (.operation op.op))
+      else iterate op body rest (i + 1) nonEmpty grown (r :: kept)
+    | .filter | .count => iterate op body rest (i + 1) nonEmpty weight (if r.truthy then x :: kept else kept)
+    | .all => if r.truthy then iterate op body rest (i + 1) nonEmpty weight kept else Ev.pure (.bool false)
+    | .«none» => if r.truthy then Ev.pure (.bool false) else iterate op body rest (i + 1) nonEmpty weight kept
+    | .find => if r.truthy then Ev.pure x else iterate op body rest (i + 1) nonEmpty weight kept
+
+/-- `some`: whether at least `least` elements satisfy the body, `held` so far, stopping as soon as they do. -/
+def quorum (body : Value → Nat → Ev Value) (vs : List Value) (i least held : Nat) : Ev Value :=
+  if least ≤ held then Ev.pure (.bool true) else
+    match vs with
+    | [] => Ev.pure (.bool false)
+    | x :: rest => do
+      charge callbackRun
+      let r ← body x i
+      quorum body rest (i + 1) least (if r.truthy then held + 1 else held)
+
+/-- `reduce`: the body is given the accumulator too, and its value is the next accumulator. -/
+def reduce (body : Value → Nat → Value → Ev Value) (vs : List Value) (i : Nat) (acc : Value) : Ev Value :=
+  match vs with
+  | [] => Ev.pure acc
+  | x :: rest => do
+    charge callbackRun
+    let next ← body x i acc
+    reduce body rest (i + 1) next
+
 mutual
 /-- Evaluates a node: every node charges first (a computed path once its path is evaluated), then its parts left to
 right, depth first. -/
@@ -665,8 +711,8 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
     match pv with
     | .text t => do
       charge (gasMul splitPerUnit (Value.text t).weight)
-      match VarRef.parse t with
-      | .ok r => read r d sc
+      match computedPath t with
+      | .ok p => read (.data p) d sc
       | .error e => fail (.domain .var (.computedPath e))
     | .arr ss => do
       let left ← gasLeft
@@ -710,7 +756,7 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
   | .each op over body => do
     chargeStep op.base op.base_ge
     let vs ← collected op.op (perElement op) (← eval over sc)
-    iterate op body sc vs 0 (!vs.isEmpty) 1 []
+    iterate op (fun x i => eval body (sc.onElement x i)) vs 0 (!vs.isEmpty) 1 []
   | .bind bindings body => do
     chargeStep (letCharge bindings) (le_gasAdd _ _ (by decide))
     bind bindings body sc
@@ -718,22 +764,22 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
     chargeStep someBase (by decide)
     let vs ← collected .«some» somePerElement (← eval over sc)
     match least with
-    | none => quorum body sc vs 0 1 0
+    | none => quorum (fun x i => eval body (sc.onElement x i)) vs 0 1 0
     | some m => do
       let n ← liftE (integral .«some» (← eval m sc))
-      quorum body sc vs 0 n.toNat 0
+      quorum (fun x i => eval body (sc.onElement x i)) vs 0 n.toNat 0
   | .fold over body init => do
     chargeStep reduceBase (by decide)
     let vs ← collected .reduce reducePerElement (← eval over sc)
     match init with
     | some i => do
       let acc ← eval i sc
-      reduce body sc vs 0 acc
+      reduce (fun x i acc => eval body (sc.onReduction x i acc)) vs 0 acc
     | none =>
       match vs with
       | [] => Ev.pure .null
-      | first :: rest => reduce body sc rest 1 first
-termination_by (sizeOf n, 0)
+      | first :: rest => reduce (fun x i acc => eval body (sc.onReduction x i acc)) rest 1 first
+termination_by sizeOf n
 /-- Arguments left to right. -/
 def evalAll (ns : List Node) (sc : Scope) : Ev (List Value) :=
   match ns with
@@ -742,7 +788,7 @@ def evalAll (ns : List Node) (sc : Scope) : Ev (List Value) :=
     let v ← eval x sc
     let vs ← evalAll xs sc
     Ev.pure (v :: vs)
-termination_by (sizeOf ns, 0)
+termination_by sizeOf ns
 def evalFields (fs : List (String × Node)) (sc : Scope) : Ev (List (String × Value)) :=
   match fs with
   | [] => Ev.pure []
@@ -750,7 +796,7 @@ def evalFields (fs : List (String × Node)) (sc : Scope) : Ev (List (String × V
     let v ← eval x sc
     let vs ← evalFields rest sc
     Ev.pure ((k, v) :: vs)
-termination_by (sizeOf fs, 0)
+termination_by sizeOf fs
 /-- `if`: each condition tested pays one element; only the branch taken is evaluated. -/
 def cond (bs : List (Node × Node)) (otherwise : Node) (sc : Scope) : Ev Value :=
   match bs with
@@ -759,7 +805,7 @@ def cond (bs : List (Node × Node)) (otherwise : Node) (sc : Scope) : Ev Value :
     let v ← eval c sc
     if v.truthy then eval t sc else cond rest otherwise sc
   | [] => eval otherwise sc
-termination_by (sizeOf bs + sizeOf otherwise, 0)
+termination_by sizeOf bs + sizeOf otherwise
 /-- `and` stops at the first falsy value, `or` and `default` at the first truthy one. -/
 def logic (op : LogicOp) (args : List Node) (sc : Scope) : Ev Value :=
   match args with
@@ -775,7 +821,7 @@ def logic (op : LogicOp) (args : List Node) (sc : Scope) : Ev Value :=
       | .or => (v.truthy, rest.isEmpty)
       | .«default» => (v.truthy, false)
     if decisive || last then Ev.pure v else logic op rest sc
-termination_by (sizeOf args, 0)
+termination_by sizeOf args
 /-- `let`: each binding sees those before it, and the body sees all. -/
 def bind (bs : List (String × Node)) (body : Node) (sc : Scope) : Ev Value :=
   match bs with
@@ -783,53 +829,7 @@ def bind (bs : List (String × Node)) (body : Node) (sc : Scope) : Ev Value :=
     let v ← eval x sc
     bind rest body { sc with bindings := (name, v) :: sc.bindings }
   | [] => eval body sc
-termination_by (sizeOf bs + sizeOf body, 0)
-/-- A callback's body, once per element, with `$current` and `$index` bound. `kept` holds what the result
-is made of, last first: `map`'s values, or the elements `filter` and `count` keep; `weight` is that of the array of
-`map`'s values so far. -/
-def iterate (op : EachOp) (body : Node) (sc : Scope) (vs : List Value) (i : Nat) (nonEmpty : Bool) (weight : Nat)
-    (kept : List Value) : Ev Value :=
-  match vs with
-  | [] =>
-    match op with
-    | .map | .filter => liftE (result op.op (.arr kept.reverse))
-    | .all => Ev.pure (.bool nonEmpty)
-    | .«none» => Ev.pure (.bool true)
-    | .find => Ev.pure .null
-    | .count => Ev.pure (.num (kept.length : Int))
-  | x :: rest => do
-    charge callbackRun
-    let r ← eval body (sc.onElement x i)
-    match op with
-    | .map =>
-      -- refused at the first value that takes the result past the bound
-      let grown := weight + r.weight
-      if maxWeight < grown then fail (tooHeavy (.operation op.op))
-      else iterate op body sc rest (i + 1) nonEmpty grown (r :: kept)
-    | .filter | .count => iterate op body sc rest (i + 1) nonEmpty weight (if r.truthy then x :: kept else kept)
-    | .all => if r.truthy then iterate op body sc rest (i + 1) nonEmpty weight kept else Ev.pure (.bool false)
-    | .«none» => if r.truthy then Ev.pure (.bool false) else iterate op body sc rest (i + 1) nonEmpty weight kept
-    | .find => if r.truthy then Ev.pure x else iterate op body sc rest (i + 1) nonEmpty weight kept
-termination_by (sizeOf body, vs.length + 1)
-/-- `some`: whether at least `least` elements satisfy the body, `held` so far, stopping as soon as they do. -/
-def quorum (body : Node) (sc : Scope) (vs : List Value) (i least held : Nat) : Ev Value :=
-  if least ≤ held then Ev.pure (.bool true) else
-    match vs with
-    | [] => Ev.pure (.bool false)
-    | x :: rest => do
-      charge callbackRun
-      let r ← eval body (sc.onElement x i)
-      quorum body sc rest (i + 1) least (if r.truthy then held + 1 else held)
-termination_by (sizeOf body, vs.length + 1)
-/-- `reduce`: the body's value is the next accumulator. -/
-def reduce (body : Node) (sc : Scope) (vs : List Value) (i : Nat) (acc : Value) : Ev Value :=
-  match vs with
-  | [] => Ev.pure acc
-  | x :: rest => do
-    charge callbackRun
-    let next ← eval body (sc.onReduction x i acc)
-    reduce body sc rest (i + 1) next
-termination_by (sizeOf body, vs.length + 1)
+termination_by sizeOf bs + sizeOf body
 end
 
 /-- The result of an evaluation: the gas used (whether it succeeded or failed) and the outcome. -/

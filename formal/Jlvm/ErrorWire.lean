@@ -78,6 +78,7 @@ def CallName.wire : CallName → Value
 def PathRefusal.wire : PathRefusal → Value
   | .emptyPathSegment path => kind "EmptyPathSegment" [("path", path.wire)]
   | .emptyBindingName path => kind "EmptyBindingName" [("path", path.wire)]
+  | .computedBinding path => kind "ComputedBinding" [("path", path.wire)]
 
 def MalformedReason.wire : MalformedReason → Value
   | .canonical cause => kind "Canonical" [("cause", cause.wire)]

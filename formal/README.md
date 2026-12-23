@@ -162,20 +162,19 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   differ and have one digest. It does not say that no collision exists. `identity_eq_or_collision` says the same of any
   two syntax trees, but only that their canonical bytes are equal, since one built by hand can hold a data path no
   program has, whose rendering another path shares.
-- **Theorem 11, names** (`NameTheorems.lean`). What a name means is fixed by the program, and no element of a collection
-  changes it (jlvm.md section 4.1). These theorems equate whole computations, so they hold of the value or the error, the
-  gas and the steps together, at every gas limit:
+- **Theorem 11, names** (`NameTheorems.lean`). What a name means is fixed by the program, and no
+  value changes it (jlvm.md section 4.1). These theorems equate whole computations, so they hold of the value or the
+  error, the gas and the steps together, at every gas limit:
   - a plain path is the same computation in every scope with the same data, a callback's body included
     (`plain_path_reads_data`);
   - a callback's body that reads neither `$current` nor `$index` is, on every element, the computation it is outside the
     callback (`body_ignores_element`), and so is `reduce`'s body when it does not read `$accumulator` either
     (`body_ignores_reduction`);
-  - both follow from one statement about every node: in two scopes with the same data, which bind alike every name the
-    node reads, it is one computation (`eval_agree`).
+  - both follow from one statement about every node: in two scopes with the same data, which bind alike every
+    name the node reads, it is one computation (`eval_agree`).
 
-  Whether a node reads a name (`Node.avoids`) is decided by its form. A `let` or a callback inside it binds its own
-  names. A path computed as an array only ever reads the data, but one computed as text may spell a `$name`, so a node
-  with one counts as reading them all, unless the text is a literal.
+  Whether a node reads a name (`Node.avoids`) is decided by the names written in it. A `let` or a callback inside it
+  binds its own names. A computed path reads the data only: text that starts with `$` is refused.
 
 Weight, node count and encoded length run as loops (`measureWeight`, `measureNodes`, `measureLength`), so that a list of
 millions of elements is measured in constant stack. Each is proved equal to the definition the theorems use, and the

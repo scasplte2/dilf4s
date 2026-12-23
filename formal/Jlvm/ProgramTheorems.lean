@@ -268,7 +268,7 @@ theorem VarRef.render_parse {s : String} {r : VarRef} (h : VarRef.parse s = .ok 
     congr 1
     exact (List.map_congr_left fun x _ => String.toList_ofList).trans (List.map_id _)
   have back : ['.'].intercalate (s.toList.splitOn '.') = s.toList := List.intercalate_splitOn '.'
-  unfold VarRef.parse at h
+  unfold VarRef.parse pathSegments at h
   split at h
   · rename_i he
     cases h
@@ -276,7 +276,8 @@ theorem VarRef.render_parse {s : String} {r : VarRef} (h : VarRef.parse s = .ok 
   · dsimp only at h
     split at h
     · cases h
-    · split at h
+    · dsimp only [bind, Except.bind] at h
+      split at h
       · cases h
       · rename_i name rest _ hs
         cases h

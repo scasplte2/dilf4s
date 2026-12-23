@@ -32,10 +32,11 @@ inductive CallName where
   | removed (op : RemovedOp)
   deriving DecidableEq, Repr
 
-/-- `jlvm-path-refusal`: why a `var` path does not parse. -/
+/-- `jlvm-path-refusal`: why a `var` path does not parse, or a computed one names a binding. -/
 inductive PathRefusal where
   | emptyPathSegment (path : Preview)
   | emptyBindingName (path : Preview)
+  | computedBinding (path : Preview)
   deriving DecidableEq, Repr
 
 /-- `jlvm-malformed-reason`. -/

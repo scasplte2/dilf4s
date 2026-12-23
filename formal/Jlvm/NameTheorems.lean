@@ -14,23 +14,13 @@ def VarRef.avoids (names : List String) : VarRef → Bool
   | .data _ => true
   | .bound n _ => !names.contains n
 
-/-- Whether what a computed path evaluates to reads none of `names`, by its form: an array gives a path of the data, and a
-literal text is the path it spells. Any other form may compute the text of a `$name`. -/
-def Node.pathAvoids (names : List String) : Node → Bool
-  | .arrayOf _ => true
-  | .const (.text t) => match VarRef.parse t with
-    | .ok r => r.avoids names
-    | .error _ => true
-  | .const _ => true
-  | _ => names.isEmpty
-
 mutual
 /-- Whether a node reads none of `names` as the scope around it binds them: a `let` and a callback inside it bind their
 own, which their bodies may read. -/
 def Node.avoids (names : List String) : Node → Bool
   | .const _ => true
   | .read ref _ => ref.avoids names
-  | .readAt p _ => p.pathAvoids names && p.avoids names
+  | .readAt p _ => p.avoids names
   | .arrayOf ns | .strict _ ns | .logic _ ns | .lookup _ ns => avoidsAll names ns
   | .objectOf fs => avoidsFields names fs
   | .spread _ a => a.avoids names
@@ -104,71 +94,7 @@ theorem read_agree {names : List String} {s t : Scope} (h : Agree names s t) {r 
 theorem bind_congr {α β : Type} (x : Ev α) {f g : α → Ev β} (h : ∀ a, f a = g a) : (x >>= f) = (x >>= g) :=
   congrArg _ (funext h)
 
-/-! ### Callbacks: the loops, given that the body evaluates alike -/
-
-theorem iterate_agree (op : EachOp) (body : Node) (s t : Scope)
-    (h : ∀ x i, eval body (s.onElement x i) = eval body (t.onElement x i)) (vs : List Value) :
-    ∀ i nonEmpty weight kept, iterate op body s vs i nonEmpty weight kept = iterate op body t vs i nonEmpty weight kept := by
-  induction vs with
-  | nil => intros; cases op <;> simp only [iterate]
-  | cons x vs ih => intros; cases op <;> simp only [iterate, h, ih]
-
-theorem quorum_agree (body : Node) (s t : Scope)
-    (h : ∀ x i, eval body (s.onElement x i) = eval body (t.onElement x i)) (vs : List Value) :
-    ∀ i least held, quorum body s vs i least held = quorum body t vs i least held := by
-  induction vs with
-  | nil => intros; rw [quorum, quorum]
-  | cons x vs ih => intros; rw [quorum, quorum]; simp only [h, ih]
-
-theorem reduce_agree (body : Node) (s t : Scope)
-    (h : ∀ x i acc, eval body (s.onReduction x i acc) = eval body (t.onReduction x i acc)) (vs : List Value) :
-    ∀ i acc, reduce body s vs i acc = reduce body t vs i acc := by
-  induction vs with
-  | nil => intros; rw [reduce, reduce]
-  | cons x vs ih => intros; rw [reduce, reduce]; simp only [h, ih]
-
 /-! ### The evaluator -/
-
-/-- A computed path, given that the path itself evaluates alike. -/
-theorem readAt_agree {names : List String} {s t : Scope} (h : Agree names s t) (p : Node) (d : Option Value)
-    (hp : p.pathAvoids names = true) (he : eval p s = eval p t) : eval (.readAt p d) s = eval (.readAt p d) t := by
-  rw [eval, eval, he]
-  unfold Node.pathAvoids at hp
-  split at hp
-  · rename_i items
-    rw [eval]
-    simp only [bind_assoc]
-    refine bind_congr _ fun _ => ?_
-    refine bind_congr _ fun vs => ?_
-    unfold bounded
-    split
-    · rfl
-    split
-    · rfl
-    · simp only [liftE, lookupRef_data _ d h.1]
-      rfl
-  · rename_i text
-    rw [eval]
-    simp only [bind_assoc]
-    refine bind_congr _ fun _ => ?_
-    show (do charge _; _) = (do charge _; _)
-    refine bind_congr _ fun _ => ?_
-    split at hp
-    · rename_i r hr
-      simp only [hr, read_agree h d hp]
-    · rename_i e hr
-      simp only [hr]
-  · rename_i v hv
-    rw [eval]
-    simp only [bind_assoc]
-    refine bind_congr _ fun _ => ?_
-    cases v with
-    | text x => exact absurd rfl (hv x)
-    | arr ss => show (do let _ ← gasLeft; _) = (do let _ ← gasLeft; _); simp only [lookupRef_data _ d h.1]
-    | _ => rfl
-  · have hn : names = [] := by simpa using hp
-    have hr : ∀ r, read r d s = read r d t := fun r => read_agree h d (by subst hn; cases r <;> rfl)
-    simp only [hr, lookupRef_data _ d h.1]
 
 mutual
 /-- **A node depends on nothing but the data and the names it reads**: in scopes that agree on both it is one
@@ -179,8 +105,8 @@ theorem eval_agree (n : Node) {names : List String} {s t : Scope} (h : Agree nam
   | .const v => rw [eval, eval]
   | .read r d => rw [eval, eval]; exact read_agree h d (by simpa [Node.avoids] using ha)
   | .readAt p d =>
-    simp only [Node.avoids, Bool.and_eq_true] at ha
-    exact readAt_agree h p d ha.1 (eval_agree p h ha.2)
+    rw [eval, eval, eval_agree p h (by simpa [Node.avoids] using ha)]
+    simp only [read, lookupRef_data _ d h.1]
   | .arrayOf ns => rw [eval, eval, evalAll_agree ns h (by simpa [Node.avoids] using ha)]
   | .objectOf fs => rw [eval, eval, evalFields_agree fs h (by simpa [Node.avoids] using ha)]
   | .strict op ns => rw [eval, eval, evalAll_agree ns h (by simpa [Node.avoids] using ha)]
@@ -193,28 +119,28 @@ theorem eval_agree (n : Node) {names : List String} {s t : Scope} (h : Agree nam
   | .each op over body =>
     simp only [Node.avoids, Bool.and_eq_true] at ha
     rw [eval, eval, eval_agree over h ha.1]
-    simp only [iterate_agree op body s t fun x i => eval_agree body (h.onElement x i) ha.2]
+    simp only [fun x i => eval_agree body (h.onElement x i) ha.2]
   | .bind bs body =>
     simp only [Node.avoids, Bool.and_eq_true] at ha
     rw [eval, eval, bind_agree bs body h ha.1 fun s' t' h' => eval_agree body h' ha.2]
   | .quorum over body none =>
     simp only [Node.avoids, avoidsOption, Bool.and_eq_true] at ha
-    have hb := quorum_agree body s t fun x i => eval_agree body (h.onElement x i) ha.1.2
+    have hb := fun x i => eval_agree body (h.onElement x i) ha.1.2
     rw [eval, eval, eval_agree over h ha.1.1]
     simp only [hb]
   | .quorum over body (some m) =>
     simp only [Node.avoids, avoidsOption, Bool.and_eq_true] at ha
-    have hb := quorum_agree body s t fun x i => eval_agree body (h.onElement x i) ha.1.2
+    have hb := fun x i => eval_agree body (h.onElement x i) ha.1.2
     rw [eval, eval, eval_agree over h ha.1.1]
     simp only [hb, eval_agree m h ha.2]
   | .fold over body none =>
     simp only [Node.avoids, avoidsOption, Bool.and_eq_true] at ha
-    have hb := reduce_agree body s t fun x i acc => eval_agree body (h.onReduction x i acc) ha.1.2
+    have hb := fun x i acc => eval_agree body (h.onReduction x i acc) ha.1.2
     rw [eval, eval, eval_agree over h ha.1.1]
     simp only [hb]
   | .fold over body (some m) =>
     simp only [Node.avoids, avoidsOption, Bool.and_eq_true] at ha
-    have hb := reduce_agree body s t fun x i acc => eval_agree body (h.onReduction x i acc) ha.1.2
+    have hb := fun x i acc => eval_agree body (h.onReduction x i acc) ha.1.2
     rw [eval, eval, eval_agree over h ha.1.1]
     simp only [hb, eval_agree m h ha.2]
 termination_by sizeOf n
@@ -301,16 +227,27 @@ theorem body_ignores_reduction (body : Node) (h : body.avoids reductionNames = t
     (acc : Value) : eval body (sc.onReduction x i acc) = eval body sc :=
   eval_agree body (agree_onReduction sc x i acc) h
 
-/- What `avoids` takes and refuses: plain paths and exact segments, whatever they spell, a `$name` that is not a
-callback's, and an inner callback's own names; not a callback's name, written or quoted, nor a path computed as text,
-which may spell one. -/
+/- What `avoids` takes and refuses: plain paths, exact segments and computed text, whatever they spell, a `$name` that is
+not a callback's, and an inner callback's own names; not a callback's name that is written. -/
 #guard
   let avoids (text : String) : Option Bool := (parseProgram text).toOption.map (·.avoids callbackNames)
   ["{\"<=\":[{\"var\":\"amount\"},{\"var\":\"limit\"}]}", "{\"var\":[[\"$current\"]]}", "{\"var\":\"$limit\"}",
-    "{\"var\":{\"literal\":\"current\"}}", "{\"map\":[{\"var\":\"a\"},{\"var\":\"$current\"}]}",
+    "{\"var\":{\"literal\":\"$index\"}}", "{\"var\":{\"cat\":[\"$\",\"current\"]}}",
+    "{\"map\":[{\"var\":\"a\"},{\"var\":\"$current\"}]}",
     "{\"let\":[[[\"current\",1]],{\"var\":\"$current\"}]}"].all (avoids · == some true) &&
-  ["{\"var\":\"$current.limit\"}", "{\"var\":{\"literal\":\"$index\"}}", "{\"var\":{\"cat\":[\"a\"]}}",
+  ["{\"var\":\"$current.limit\"}", "{\"var\":{\"var\":\"$current\"}}",
     "{\"map\":[{\"var\":\"$current\"},1]}", "{\"let\":[[[\"a\",{\"var\":\"$index\"}]],1]}"].all (avoids · == some false)
+
+/- Text computed for a path never names a binding, bound or not: a leading `$` is refused before any other fault, for the
+charge of splitting the text alone. The exact segments read a data key that starts with `$`. -/
+#guard
+  let run (path : String) := evaluateText ("{\"var\":" ++ path ++ "}") "{\"$a\":1}" [("a", .bool true)] (2 ^ 24)
+  ["$a", "$", "$..", "$a..b"].all (fun p =>
+    let o := run ("{\"literal\":\"" ++ p ++ "\"}")
+    o.result matches .error (.err (.domain .var (.computedPath (.computedBinding _)))) &&
+      o.gasUsed == programByte * (22 + p.length) + dataByte * 8 + literalGas + splitPerUnit * (Value.text p).weight) &&
+  (run "{\"literal\":\"a..b\"}").result matches .error (.err (.domain .var (.computedPath (.emptyPathSegment _)))) &&
+  (run "[[\"$a\"]]").result matches .ok (.num 1) && (run "\"$a\"").result matches .ok (.bool true)
 
 /- An element that has the key a plain path names changes neither the value nor the gas, but for its own bytes. -/
 #guard

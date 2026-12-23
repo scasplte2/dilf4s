@@ -48,16 +48,24 @@ def VarRef.render : VarRef → String
   | .data p => ".".intercalate p
   | .bound n p => ".".intercalate (("$" ++ n) :: p)
 
-/-- The `.`-separated segments of a path; `""` is the whole data. An empty segment, or an empty binding name, does not
-parse. -/
-def VarRef.parse (s : String) : Except PathRefusal VarRef :=
-  if s.isEmpty then .ok (.data []) else
+/-- The `.`-separated segments of a path; `""` has none, and is the whole data. An empty segment does not parse. -/
+def pathSegments (s : String) : Except PathRefusal (List (List Char)) :=
+  if s.isEmpty then .ok [] else
     let segs := s.toList.splitOn '.'
-    if segs.any (·.isEmpty) then .error (.emptyPathSegment (.of s)) else
-      match segs with
-      | ['$'] :: _ => .error (.emptyBindingName (.of s))
-      | ('$' :: name) :: rest => .ok (.bound (String.ofList name) (rest.map String.ofList))
-      | _ => .ok (.data (segs.map String.ofList))
+    if segs.any (·.isEmpty) then .error (.emptyPathSegment (.of s)) else .ok segs
+
+/-- A written path: a binding's when it starts with `$`, whose name may not be empty, and otherwise the data's. -/
+def VarRef.parse (s : String) : Except PathRefusal VarRef := do
+  match ← pathSegments s with
+  | ['$'] :: _ => .error (.emptyBindingName (.of s))
+  | ('$' :: name) :: rest => .ok (.bound (String.ofList name) (rest.map String.ofList))
+  | segs => .ok (.data (segs.map String.ofList))
+
+/-- The text a computed path gives, as a path of the data: only a written path names a binding, so a leading `$` is
+refused, before any other fault. -/
+def computedPath (s : String) : Except PathRefusal (List String) := do
+  if s.toList.head? = some '$' then .error (.computedBinding (.of s)) else
+    .ok ((← pathSegments s).map String.ofList)
 
 /-- The syntax tree of a program. Map expressions' fields are in code-point order of their keys. -/
 inductive Expr where
