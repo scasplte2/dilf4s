@@ -1,10 +1,11 @@
 # formal: a Lean 4 model of the JLVM
 
 A Lean 4 executable model of the JLVM (docs/specs/jlvm.md): the semantics and proofs in Lean, with the model as an oracle
-for the production implementations. It evaluates all 94 operations with their gas, proves five theorems, and runs every
+for the production implementations. It evaluates all 94 operations with their gas, proves the theorems below, and runs every
 case of the pinned JLVM vectors. Lean core only (no Batteries, no Mathlib), toolchain pinned in `lean-toolchain`.
 
-What is proved is about the evaluator: that it ends, what its gas bounds, and how values are measured. The
+What is proved is about the evaluator (that it ends, what its gas bounds, how values are measured) and the canonical
+encoding (that a value or a program has one encoding, which reads back). The
 cryptography is defined and tested, not proved sound. No theorem says that a hash resists collisions, that a curve's
 points form a group, that a pairing is bilinear, or that a proof or signature that verifies could not be forged. It is
 checked by running it on the shared vectors and on published values.
@@ -28,7 +29,8 @@ lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its o
 | `Jlvm/Ops.lean` | What each strict operation and lookup computes on evaluated arguments, with its bounds and the order of its refusals (sections 2, 3 and 5). Nothing here is metered. |
 | `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7): literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), control flow and `let`, the callbacks (`map`, `filter`, `reduce`, `all`, `some`, `none`, `find`, `count`), `missing` and `missing_some`, every comparison, arithmetic, array, map, text and byte operation, and the cryptographic operations of `Jlvm/Crypto`. Gas schedule v4 for these, and an evaluation of a program and data, each given as text or as canonical CBOR (`evaluateInputs`), in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent or encoded rational charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
 | `Jlvm/Statement.lean` | What a proved call commits (zk-jlvm.md section 2): the digests of the program, data, bindings and result, the gas, and of an error its kind, `op` and cause. |
-| `Jlvm/Theorems.lean` | The theorems. |
+| `Jlvm/Theorems.lean` | The theorems about the evaluator and its measures. |
+| `Jlvm/CborTheorems.lean`, `InputTheorems.lean`, `IdentityTheorems.lean`, `ProgramTheorems.lean` | The theorems about the canonical encoding, as `decode` and as an evaluation read it, and about programs' identities and canonical forms. |
 | `VectorCheck.lean` | The vector run. |
 | `Jlvm/Crypto/*.lean` | SHA-256, SHA-512, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; the JLVM operations over them (`Ops.lean`), with typed refusals in order; and the families of operations the evaluator runs (`Family.lean`). |
 | `Jlvm/Crypto/Field.lean`, `Weierstrass.lean`, `Pairing.lean` | Prime fields, short Weierstrass curves by one complete addition formula, and the ate pairing. |
@@ -118,6 +120,29 @@ accepted limit lies below the saturation point. So both theorems hold for every 
 - **Theorem 5, the encoded length** (`encoded_length`). The length the result charge measures (`Cbor.encodedLength`) is
   exactly that of the value's canonical CBOR, which the model therefore never writes to charge for it, and no encoding is
   shorter than its value's weight, as jlvm.md section 2 states.
+- **Theorem 6, the round trip** (`Cbor.decode_encode`). Decoding a value's canonical CBOR gives back that value. The
+  hypotheses are canonical-encoding.md's limits: the value is one the data model allows (`WF`: every integer, numerator
+  and denominator at most 33219 bits wide, map keys in canonical order, no null map value), it is at most 256 deep, and
+  its encoding is within the encoding ceiling, 2^31 - 9 bytes.
+- **Theorem 7, canonicity** (`Cbor.encode_decode`). Whatever bytes the decoder accepts are exactly the encoding of the
+  value it gives, and that value is one the data model allows, at most 256 deep. It has no hypothesis: the bytes may be
+  of any length. So no two byte strings decode to one value (`Cbor.decode_injective`), and no two values within theorem
+  6's limits have one encoding (`Cbor.encode_injective`).
+- **Theorem 8, the decoder an evaluation runs** (`decodeCharged_ok`). An evaluation pays for each rational as its
+  decoder reaches it. When the gas pays for them all, what it reads is what `decode` gives, value or refusal, so theorems
+  6 and 7 are about it too. `Cbor.decodePaying_eq` states this for a decoder in any lawful monad, and
+  `Cbor.decodePaying_encode` which payments a canonical encoding takes: one for each rational that is not an integer, in
+  order.
+- **Theorem 9, programs read back** (`read_back`, `canonicalForm_ofCanonical`). Take a program read from text, or from
+  the canonical CBOR of its canonical form (`IsProgram`). The canonical CBOR of its canonical form decodes to that form,
+  and the form reads back as the same program. In particular every such form is within the decoder's limits and the
+  heaviest form read, 2^24. And a canonical value that reads as a program is that program's own form, so no two canonical
+  values read as one program.
+- **Theorem 10, identities** (`identity_program`). If two such programs have one identity, they are the same program,
+  **or** there is a collision of the hash function, which the theorem gives: the two inputs hashed for them, which
+  differ and have one digest. It does not say that no collision exists. `identity_eq_or_collision` says the same of any
+  two syntax trees, but only that their canonical bytes are equal, since one built by hand can hold a data path no
+  program has, whose rendering another path shares.
 
 Weight, node count and encoded length run as loops (`measureWeight`, `measureNodes`, `measureLength`), so that a list of
 millions of elements is measured in constant stack. Each is proved equal to the definition the theorems use, and the
