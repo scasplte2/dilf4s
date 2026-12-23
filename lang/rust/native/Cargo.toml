@@ -25,7 +25,7 @@ sha3 = { version = "=0.10.8", default-features = false }
 unsafe_code = "forbid"
 missing_docs = "deny"
 # SP1's guest target (riscv64im-succinct-zkvm-elf), which code specific to SP1's patches and syscalls is gated on, and
-# `cargo kani`, which the proofs in verify/ are gated on
+# `cargo kani`, which the proofs in verify/ and core/src/cbor/proofs.rs are gated on
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_vendor, values("succinct"))', 'cfg(kani)'] }
 
 [workspace.lints.clippy]
