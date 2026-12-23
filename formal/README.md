@@ -1,15 +1,15 @@
 # formal: a Lean 4 model of the JLVM
 
 A Lean 4 executable model of the JLVM (docs/specs/jlvm.md): the semantics and proofs in Lean, with the model as an oracle
-for the production implementations. It evaluates all 94 operations with their gas, and runs every case of the pinned JLVM
+for the production implementations. It evaluates all 92 operations with their gas, and runs every case of the pinned JLVM
 vectors. Lean core only (no Batteries, no Mathlib), toolchain pinned in `lean-toolchain`.
 
-What is proved is about the evaluator (that it ends, what its gas bounds, how values are measured), the canonical encoding
-(that a value or a program has one encoding, which reads back) and the proofs built on hashes (what an accepted Merkle,
-trie or Poseidon proof means: [Proofs built on hashes](#proofs-built-on-hashes)). The rest of the cryptography is defined
-and tested, not proved sound. No theorem says that a hash resists collisions, that a curve's points form a group, that a
-pairing is bilinear, or that a signature or a Groth16 proof that verifies could not be forged. It is checked by running
-it on the shared vectors and on published values.
+What is proved is about the evaluator (that it ends, what its gas bounds, how values are measured, what a name reads),
+the canonical encoding (that a value or a program has one encoding, which reads back) and the proofs built on hashes
+(what an accepted Merkle, trie or Poseidon proof means: [Proofs built on hashes](#proofs-built-on-hashes)). The rest of
+the cryptography is defined and tested, not proved sound. No theorem says that a hash resists collisions, that a curve's
+points form a group, that a pairing is bilinear, or that a signature or a Groth16 proof that verifies could not be
+forged. It is checked by running it on the shared vectors and on published values.
 
 ```
 lake build                              # builds the model and checks every proof
@@ -30,9 +30,10 @@ lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its o
 | `Jlvm/Program.lean` | Operations are read from text only here, at the surface, where a name or an alias becomes an `Op`. How each is evaluated is one exhaustive match (`Op.form`), with closed types for the strict (the cryptographic ones among them), logic, callback and lookup operations; an error names its site as the schema does (`Site`: an operation, or `var`). The program surface (jlvm.md section 1) for every operation name, keyword, alias and removed name; the bounds on size, nesting, and the depths of the surface and canonical forms; which literals have a surface form; a program's canonical form, written and read; compilation, with `let`'s scope and the shapes of `if`, `let` and the callbacks. |
 | `Jlvm/Identity.lean` | A program's identity (section 1): the tagged hash of its canonical CBOR, under any of the four 32-byte hashes modelled. |
 | `Jlvm/Ops.lean` | What each strict operation and lookup computes on evaluated arguments, with its bounds and the order of its refusals (sections 2, 3 and 5). Nothing here is metered. |
-| `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7): literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), control flow and `let`, the callbacks (`map`, `filter`, `reduce`, `all`, `some`, `none`, `find`, `count`), `missing` and `missing_some`, every comparison, arithmetic, array, map, text and byte operation, and the cryptographic operations of `Jlvm/Crypto`. Gas schedule v4 for these, and an evaluation of a program and data, each given as text or as canonical CBOR (`evaluateInputs`), in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent or encoded rational charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
+| `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7): literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths), control flow and `let`, the callbacks (`map`, `filter`, `reduce`, `all`, `some`, `none`, `find`, `count`), `missing` and `missing_some`, every comparison, arithmetic, array, map, text and byte operation, and the cryptographic operations of `Jlvm/Crypto`. Gas schedule v5 for these, and an evaluation of a program and data, each given as text or as canonical CBOR (`evaluateInputs`), in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent or encoded rational charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
 | `Jlvm/Statement.lean` | What a proved call commits (zk-jlvm.md section 2): the digests of the program, data, bindings and result, the gas, and of an error its kind, `op` and cause. |
 | `Jlvm/Theorems.lean` | The theorems about the evaluator and its measures. |
+| `Jlvm/NameTheorems.lean` | The theorems about what a name reads: a plain path the data, and a callback's body only what it reads of its element. |
 | `Jlvm/CborTheorems.lean`, `InputTheorems.lean`, `IdentityTheorems.lean`, `ProgramTheorems.lean` | The theorems about the canonical encoding, as `decode` and as an evaluation read it, and about programs' identities and canonical forms. |
 | `VectorCheck.lean` | The vector run. |
 | `Jlvm/Crypto/*.lean` | SHA-256, SHA-512, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; the JLVM operations over them (`Ops.lean`), with typed refusals in order; and the families of operations the evaluator runs (`Family.lean`). |
@@ -112,7 +113,7 @@ compares the whole of what it prints with an exact list.
   The theorem counts node evaluations. Nothing here bounds the time the model itself takes, which never runs on a node.
 
 Both theorems are properties of the evaluation monad `Ev`. A computation in it carries a proof that it keeps the meter
-sound (`Sound`). Only `pure`, `bind`, `charge`, `chargeStep`, `fail` and `warn` build one, and each is proved sound
+sound (`Sound`). Only `pure`, `bind`, `charge`, `chargeStep`, `gasLeft` and `fail` build one, and each is proved sound
 once. The evaluator is written only with these, so the compiler checks that every evaluation is sound. `chargeStep`
 takes a proof that its charge is at least 10. Every node starts with one except a computed path, which pays its own once
 its path is evaluated, as above.
@@ -129,11 +130,11 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   64-bit limbs of each number part beyond its first. Both saturate at `2^63 - 1`, as the weight does. Every value is
   at least one node and at most its weight. Its weight is its node count plus its payload units, added as weights add
   (saturating), so exactly that sum below `2^63 - 1`. An array's or map's count is the saturating sum, from 1, of its
-  parts' counts, as its weight is (`Value.weight_arr`, `Value.weight_map`). Schedule 4 charges the equality family
-  and the result per node (`rates`, `inputEv`).
+  parts' counts, as its weight is (`Value.weight_arr`, `Value.weight_map`). Schedule 5 charges equality and the
+  result per node (`rates`, `inputEv`).
 - **Theorem 4, a split charge is a lowering** (`mixed_le`). Charging `rn` per node and `rw` per unit of weight never
   exceeds `rn + rw` per unit of weight, and never falls below `rw` per unit of weight, since a value weighs at least
-  its node count. `eq_size_le` applies it to schedule 4's equality family, 14 per node and 1 per unit of weight, with
+  its node count. `eq_size_le` applies it to schedule 5's equality, 14 per node and 1 per unit of weight, with
   saturation: no argument pays more than 15 per unit of weight, the sum of the two rates.
 - **Theorem 5, the encoded length** (`encoded_length`). The length the result charge measures (`Cbor.encodedLength`) is
   exactly that of the value's canonical CBOR, which the model therefore never writes to charge for it, and no encoding is
@@ -161,6 +162,20 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   differ and have one digest. It does not say that no collision exists. `identity_eq_or_collision` says the same of any
   two syntax trees, but only that their canonical bytes are equal, since one built by hand can hold a data path no
   program has, whose rendering another path shares.
+- **Theorem 11, names** (`NameTheorems.lean`). What a name means is fixed by the program, and no element of a collection
+  changes it (jlvm.md section 4.1). These theorems equate whole computations, so they hold of the value or the error, the
+  gas and the steps together, at every gas limit:
+  - a plain path is the same computation in every scope with the same data, a callback's body included
+    (`plain_path_reads_data`);
+  - a callback's body that reads neither `$current` nor `$index` is, on every element, the computation it is outside the
+    callback (`body_ignores_element`), and so is `reduce`'s body when it does not read `$accumulator` either
+    (`body_ignores_reduction`);
+  - both follow from one statement about every node: in two scopes with the same data, which bind alike every name the
+    node reads, it is one computation (`eval_agree`).
+
+  Whether a node reads a name (`Node.avoids`) is decided by its form. A `let` or a callback inside it binds its own
+  names. A path computed as an array only ever reads the data, but one computed as text may spell a `$name`, so a node
+  with one counts as reading them all, unless the text is a literal.
 
 Weight, node count and encoded length run as loops (`measureWeight`, `measureNodes`, `measureLength`), so that a list of
 millions of elements is measured in constant stack. Each is proved equal to the definition the theorems use, and the
@@ -269,7 +284,7 @@ counts them.
 the outcome with no gas, then one evaluation of the program and the data as given (`evaluateInputs`):
 - the outcome: the result's canonical CBOR, or the error whole, the model's rendered as the schema writes it and equal
   to the row's record in every field: kind, `op`, typed reason, payload and cause, and an `OutOfGas`'s `available`;
-- the gas used and every warning’s kind, preview text and full UTF-8 length, in order.
+- the gas used.
 
 The gas an `OutOfGas` would have needed is not compared: it is informative (jlvm.md section 3), so the schema has no
 field for it and no row records it. Guards in `Jlvm/Eval.lean` pin the model's where a charge stops at its first
@@ -282,7 +297,7 @@ file that reads from text is written as its canonical form and read back.
 **`zk_jlvm_v6.json`**, every call, its program and data given as canonical CBOR, as the guest reads them: the whole
 statement (the language and schedule, the digests of the program, the data and the bindings, the gas limit, the gas
 used, and the result's digest or the error's kind, `op` and cause), and its canonical CBOR, the public values. An error's
-typed reason and the warnings are not in a statement, so these rows do not check them.
+typed reason is not in a statement, so these rows do not check them.
 
 Current shared-corpus checks:
 - encoding: all 138 JSON rows, 67 of them refusals, the 71 accepted encodings decoded back, all 87 CBOR refusals and the
