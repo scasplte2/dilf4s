@@ -50,3 +50,4 @@ jobs:
           test "$(grep -c "'Jlvm.mixed_le' depends on axioms: \[propext, Quot.sound\]" "$RUNNER_TEMP/build.log")" -eq 1
           test "$(grep -c "'Jlvm.eq_size_le' depends on axioms: \[propext, Quot.sound\]" "$RUNNER_TEMP/build.log")" -eq 1
       - run: lake exe vectorcheck ../shared/vectors
+      - run: lake exe cryptocheck ../shared/vectors

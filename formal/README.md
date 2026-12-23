@@ -8,6 +8,7 @@ pinned in `lean-toolchain`.
 ```
 lake build                              # builds the model and checks every proof
 lake exe vectorcheck ../shared/vectors  # runs the vectors (exit code 1 on any mismatch)
+lake exe cryptocheck ../shared/vectors  # the same for the hashes and the proof verifiers
 ```
 
 ## What is modelled
@@ -21,6 +22,10 @@ lake exe vectorcheck ../shared/vectors  # runs the vectors (exit code 1 on any m
 | `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7) of the slice: literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), `if`, `and`, `or`, `default`, `!`, `!!`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` (exact rationals, with their gas), `cat` (text, numbers rendered as exact decimals, arrays, bytes), `merge`, `map` and `all`. Gas schedule v4 for these, the equality family charged per node and per unit of weight, and an evaluation of a program and data given as text (`evaluateText`) in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
 | `Jlvm/Theorems.lean` | The theorems. |
 | `VectorCheck.lean` | The vector run. |
+| `Jlvm/Crypto/*.lean` | SHA-256, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; and the JLVM operations over them (`Ops.lean`), with typed refusals in order. |
+| `CryptoCheck.lean` | Their vector run. |
+
+The evaluator does not call the operations of `Jlvm/Crypto` yet, so their gas is not modelled.
 
 Not modelled: every other operation, `let`, the depth of the rendered surface (`Parser.surfaceDepth`), program
 rendering and identity, decoding a program's canonical form, and so an input given as canonical CBOR and its
@@ -102,3 +107,18 @@ Current shared-corpus checks:
 - `jlvm_v6.json`: 3615 cases, 940 in scope; 22 given as canonical CBOR, exactly the set `givenAsCborCases` names, and
   2653 excluded by the operation/binding scope filter. Of those in scope, 506 expect a value and 434 an error, 23 of
   them `OutOfGas`. All 940 pass.
+
+### The hashes and the proof verifiers
+
+`cryptocheck` runs `Jlvm/Crypto` against published digests, against cases for rules no vector pins, and against every
+row whose arguments can be read without evaluating a program. It compares each value and each whole refusal, typed
+reason included.
+
+- `canonical_encoding_v4.json`: the 32-byte digests, tagged hashes and content hashes. The 64-byte functions' rows are
+  counted and left out.
+- `merkle_v3.json`, `trie_v4.json` and `poseidon_v1.json`.
+- `refusals_v3.json`: 80 proof checks. The 43 rows of the versioned trie are counted and left out.
+- `jlvm_v6.json`: 409 of the 426 cases that name one of the 11 operations. Left out by exact name are 15 inside
+  contracts and 2 that run out of gas.
+
+All of them pass.
