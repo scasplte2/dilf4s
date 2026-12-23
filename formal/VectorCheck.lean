@@ -9,7 +9,7 @@ Runs the Lean model against the pinned vectors, comparing every error whole, as 
 - shared/vectors/jlvm_v7.json: every case, comparing the outcome (the value's canonical CBOR, or the error) and the gas
   used; every `decodings` row (a canonical form read as a program) and every `aliases` row (its canonical form and its
   identity);
-- shared/vectors/zk_jlvm_v6.json: every call run as the guest runs it, and all its statement commits.
+- shared/vectors/zk_jlvm_v7.json: every call run as the guest runs it, and all its statement commits.
 -/
 
 open Jlvm Jlvm.Json
@@ -520,7 +520,7 @@ def checkJlvm (path : String) : Run Bool := do
   pure (failures.isEmpty && passed == cases.length && calls == callsWanted && refusedNames && namesPinned &&
     unpinned.isEmpty && otherVersions.isEmpty && counts.all (fun (_, got, want) => got == want))
 
-/-- A call of zk_jlvm_v6.json run, and whether its statement and public values are the row's. -/
+/-- A call of zk_jlvm_v7.json run, and whether its statement and public values are the row's. -/
 def checkCall (c : Json) : Option (Bool × Bool) := do
   let program ← (readProgram (← str? (field c "program"))).toOption
   let data ← (surface (← str? (field c "data"))).toOption
@@ -530,7 +530,7 @@ def checkCall (c : Json) : Option (Bool × Bool) := do
   pure (Value.mapOf (got.fields Crypto.Wire.digest) == want,
     some got.publicValues == (str? (field c "publicValues")).bind fromHex)
 
-/-- The calls of zk_jlvm_v6.json, each run as the guest runs it. A pinned proof is checked by CryptoCheck.lean. -/
+/-- The calls of zk_jlvm_v7.json, each run as the guest runs it. A pinned proof is checked by CryptoCheck.lean. -/
 def checkCalls (path : String) : Run Bool := do
   let file ← readFile path
   let calls := match field file "calls" with
@@ -541,7 +541,7 @@ def checkCalls (path : String) : Run Bool := do
     let result := checkCall c
     if result == some (true, true) then passed := passed + 1
     else IO.println s!"  FAIL {(str? (field c "name")).getD "(unnamed)"}: (statement, public values) {repr result}"
-  IO.println s!"zk_jlvm_v6.json: {calls.length} calls, {passed} statements and public values as committed"
+  IO.println s!"zk_jlvm_v7.json: {calls.length} calls, {passed} statements and public values as committed"
   if calls.length != 10 then IO.println s!"  FAIL calls: got {calls.length}, want 10"
   pure (passed == 10 && calls.length == 10)
 
@@ -650,7 +650,7 @@ def checkUnpaidChain : Run Bool := do
 def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
   let results ← [checkEncoding s!"{dir}/canonical_encoding_v4.json", checkJlvm s!"{dir}/jlvm_v7.json",
-    checkCalls s!"{dir}/zk_jlvm_v6.json", checkUnpaidChain].mapM fun check => do
+    checkCalls s!"{dir}/zk_jlvm_v7.json", checkUnpaidChain].mapM fun check => do
       match ← check.run with
       | .ok ok => pure ok
       | .error e => IO.println s!"  FAIL {e.render}"; pure false

@@ -305,7 +305,7 @@ Every `decodings` row is read as a program from its canonical form, and gives th
 refusal, whole. Every `aliases` row's two programs have the row's canonical form and its identity. And every program of the
 file that reads from text is written as its canonical form and read back.
 
-**`zk_jlvm_v6.json`**, every call, its program and data given as canonical CBOR, as the guest reads them: the whole
+**`zk_jlvm_v7.json`**, every call, its program and data given as canonical CBOR, as the guest reads them: the whole
 statement (the language and schedule, the digests of the program, the data and the bindings, the gas limit, the gas
 used, and the result's digest or the error's kind, `op` and cause), and its canonical CBOR, the public values. An error's
 typed reason is not in a statement, so these rows do not check them.
@@ -321,8 +321,7 @@ Current shared-corpus checks:
   version, language, schedule and gas limit are compared too;
 - its 38 `decodings` (5 programs, 26 `Malformed` and 7 `Limit`) and 6 `aliases` pass, with 12 identities compared (both
   programs of each alias), and all 3553 programs that read from text read back from their canonical form;
-- `zk_jlvm_v6.json`: its 10 calls fail. Their statements commit schedule 4, and the model runs schedule 5. They are to
-  pass once the file is made again for schedule 5, with a new proof.
+- `zk_jlvm_v7.json`: all 10 calls pass.
 
 The run takes 15 to 20 seconds and 300 MB.
 
@@ -349,7 +348,7 @@ vectors that call it outside a program. It compares each value and each whole re
 - `zk_v3.json`: every row (115).
 - `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v3.json`: every verification, with Ergo's verdict where it
   must agree.
-- `zk_jlvm_v6.json`: the guest's pinned proof verifies through `groth16_verify`, and does not for other public values or
+- `zk_jlvm_v7.json`: the guest's pinned proof verifies through `groth16_verify`, and does not for other public values or
   another key. The other nine calls have no proof.
 
 The standards' own values run too: BIP-340's, RFC 8032's, RFC 9381's and RFC 9380's, and Ethereum's for decoding BLS
