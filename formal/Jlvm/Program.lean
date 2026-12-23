@@ -214,10 +214,21 @@ def single (k : String) (a : Json) : Except Err Expr :=
     | none => .error .malformed
     | some op =>
       match h : a with
-      | .arr items => .apply op <$> elementsOf items
+      | .arr items => .apply op <$> (if op = .«let» then letArguments items else elementsOf items)
       | _ => if variadic.contains op then .spread op <$> expression a else (fun x => .apply op [x]) <$> expression a
 termination_by (sizeOf a, 4)
 decreasing_by all_goals (try subst h) <;> simp_wf <;> omega
+/-- `let`'s arguments. Its bindings' `[name, expression]` pairs are read as plain lists: a name is never code, so a pair
+headed by an operation's name is not a call. -/
+def letArguments : List Json → Except Err (List Expr)
+  | [.arr bindings, body] => do pure [.arr (← bindingsOf bindings), ← expression body]
+  | items => elementsOf items
+termination_by items => (sizeOf items, 2)
+def bindingsOf : List Json → Except Err (List Expr)
+  | [] => .ok []
+  | .arr pair :: rest => do pure (.arr (← elementsOf pair) :: (← bindingsOf rest))
+  | x :: rest => do pure ((← expression x) :: (← bindingsOf rest))
+termination_by items => (sizeOf items, 1)
 /-- `{"var": p}` and `{"var": [p, default]}`. -/
 def varForm : Json → Except Err Expr
   | .arr [p] => path p none
@@ -323,7 +334,7 @@ def checkProgram (e : Expr) : Except Err Unit :=
 /-- The strict operations of the slice: every argument is evaluated, left to right, before the operation runs. -/
 inductive StrictOp where
   | not | truthy | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub | mul | div | mod | min | max | abs
-  | round | roundHalfUp | floor | ceil | pow | cat | merge
+  | round | roundHalfUp | floor | ceil | pow | cat | merge | count
   deriving DecidableEq, Repr, Inhabited
 
 /-- The lazy logic operations of the slice. -/
@@ -331,9 +342,10 @@ inductive LogicOp where
   | and | or | «default»
   deriving DecidableEq, Repr, Inhabited
 
-/-- The callbacks of the slice. -/
+/-- The callbacks that run their body on each element with nothing but the element and its index bound, `count` with a
+callback among them. `some` (a quorum) and `reduce` (an accumulator) are forms of their own. -/
 inductive EachOp where
-  | map | all
+  | map | filter | all | «none» | find | count
   deriving DecidableEq, Repr, Inhabited
 
 def StrictOp.op : StrictOp → Op
@@ -341,25 +353,36 @@ def StrictOp.op : StrictOp → Op
   | .lt => .lt | .le => .le | .gt => .gt | .ge => .ge | .add => .add | .sub => .sub | .mul => .mul | .div => .div
   | .mod => .mod | .min => .min | .max => .max | .abs => .abs | .round => .round | .roundHalfUp => .roundHalfUp
   | .floor => .floor | .ceil => .ceil | .pow => .pow | .cat => .cat | .merge => .merge
+  | .count => .count
 
 def LogicOp.op : LogicOp → Op
   | .and => .and | .or => .or | .«default» => .«default»
 
 def EachOp.op : EachOp → Op
-  | .map => .map | .all => .all
+  | .map => .map | .filter => .filter | .all => .all | .«none» => .«none» | .find => .find | .count => .count
 
-/-- How the slice evaluates an operation: `if`'s branches, a lazy logic operation, a callback, a strict operation, or
-not at all (`other`: an operation outside the modelled slice, which no in-scope program has). -/
+/-- How the slice evaluates an operation: `if`'s branches, `let`, a lazy logic operation, a callback, `some`'s quorum,
+`reduce`, a strict operation, or not at all (`other`: an operation outside the modelled slice, which no in-scope program
+has). -/
 inductive SliceForm where
   | cond
+  | bind
   | logic (op : LogicOp)
   | each (op : EachOp)
+  | quorum
+  | fold
   | strict (op : StrictOp)
   | other
 
-/-- Each operation's form, so the slice is defined once, by an exhaustive match. -/
-def Op.form : Op → SliceForm
+/-- Each operation's form on `args` written arguments, so the slice is defined once, by an exhaustive match. Only `count`
+reads the number: with 2 arguments it is a callback, and otherwise the length of an array (jlvm.md section 4.3). -/
+def Op.form (args : Nat) : Op → SliceForm
   | .«if» => .cond
+  | .«let» => .bind
+  | .filter => .each .filter | .«none» => .each .«none» | .find => .each .find
+  | .count => if args = 2 then .each .count else .strict .count
+  | .«some» => .quorum
+  | .reduce => .fold
   | .and => .logic .and | .or => .logic .or | .«default» => .logic .«default»
   | .map => .each .map | .all => .each .all
   | .not => .strict .not | .truthy => .strict .truthy | .eq => .strict .eq | .ne => .strict .ne
@@ -368,8 +391,7 @@ def Op.form : Op → SliceForm
   | .div => .strict .div | .mod => .strict .mod | .min => .strict .min | .max => .strict .max | .abs => .strict .abs
   | .round => .strict .round | .roundHalfUp => .strict .roundHalfUp | .floor => .strict .floor
   | .ceil => .strict .ceil | .pow => .strict .pow | .cat => .strict .cat | .merge => .strict .merge
-  | .«let» | .filter | .reduce
-  | .«some» | .«none» | .find | .count | .«in» | .intersect | .unique | .slice | .reverse | .flatten | .length
+  | .«in» | .intersect | .unique | .slice | .reverse | .flatten | .length
   | .substr | .lower | .upper | .join | .split | .trim | .startsWith | .endsWith | .keys | .values | .entries | .get
   | .has | .set | .unset | .«exists» | .missing | .missingSome | .typeOf | .hex | .unhex | .hexToInt | .bytesToInt
   | .intToBytes | .sha256 | .sha3_256 | .keccak256 | .blake2b256 | .ed25519Verify | .ed25519VerifyStrict
@@ -378,20 +400,27 @@ def Op.form : Op → SliceForm
   | .merkleVerify | .merkleConsistencyVerify | .trieVerify | .triePrefixVerify | .trieRangeVerify => .other
 
 /-- The slice's own operation types name the operations whose form they are. -/
-theorem StrictOp.form_op (s : StrictOp) : s.op.form = .strict s := by cases s <;> rfl
-theorem LogicOp.form_op (l : LogicOp) : l.op.form = .logic l := by cases l <;> rfl
-theorem EachOp.form_op (e : EachOp) : e.op.form = .each e := by cases e <;> rfl
+theorem StrictOp.form_op (s : StrictOp) (n : Nat) (h : s ≠ .count ∨ n ≠ 2) : s.op.form n = .strict s := by
+  cases s <;> first | rfl | exact ite_eq_right (h.resolve_left (fun h => h rfl))
+theorem LogicOp.form_op (l : LogicOp) (n : Nat) : l.op.form n = .logic l := by cases l <;> rfl
+theorem EachOp.form_op (e : EachOp) (n : Nat) (h : e ≠ .count ∨ n = 2) : e.op.form n = .each e := by
+  cases e <;> first | rfl | exact ite_eq_left (h.resolve_left (fun h => h rfl))
 
 /-- Whether the slice evaluates an operation. -/
 def Op.inSlice (o : Op) : Bool :=
-  match o.form with
-  | .cond | .logic _ | .each _ | .strict _ => true
+  match o.form 0 with
+  | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .strict _ => true
   | .other => false
 
-/-- The slice, by wire name: `if`, the logic operations, the callbacks and the strict operations. -/
+/-- An operation is in the slice or not whatever the number of its arguments. -/
+theorem Op.form_other (o : Op) (n : Nat) : (o.form n matches .other) = !o.inSlice := by
+  cases o <;> first | rfl | (by_cases h : n = 2 <;> simp [Op.form, Op.inSlice, h])
+
+/-- The slice, by wire name. -/
 example : (Op.every.filter Op.inSlice).map Op.wire =
-    ["if", "and", "or", "!", "!!", "default", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/",
-     "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "all", "merge", "cat"] := by decide
+    ["if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/",
+     "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter",
+     "reduce", "all", "some", "none", "find", "count", "merge", "cat"] := by decide
 
 /-- The evaluation form. `other` is an operation outside the modelled slice: no in-scope program has one. -/
 inductive Node where
@@ -405,6 +434,9 @@ inductive Node where
   | cond (branches : List (Node × Node)) (otherwise : Node)
   | logic (op : LogicOp) (args : List Node)
   | each (op : EachOp) (over body : Node)
+  | bind (bindings : List (String × Node)) (body : Node)
+  | quorum (over body : Node) (least : Option Node)
+  | fold (over body : Node) (init : Option Node)
   | other (op : Op)
   deriving Inhabited, Repr
 
@@ -414,44 +446,94 @@ def pairs : List Node → List (Node × Node)
 
 /-- A spread argument's node: a strict operation's spread, or an operation outside the slice. -/
 def spreadNode (op : Op) (arg : Node) : Node :=
-  match op.form with
+  match op.form 1 with
   | .strict s => .spread s arg
-  | .cond | .logic _ | .each _ | .other => .other op
+  | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .other => .other op
+
+/-- Whether a `let` may bind a name: not empty, without `.`, and without a leading `$` (jlvm.md section 4.2). -/
+def bindable (name : String) : Bool := !name.isEmpty && !name.contains '.' && !name.startsWith "$"
+
+/-- Whether a plain path's first segment names one of `lets`: a binding is read only as `$name`. -/
+def VarRef.shadowed (lets : List String) : VarRef → Bool
+  | .data (first :: _) => lets.contains first
+  | .data [] | .bound _ _ => false
 
 mutual
-def compile : Expr → Except Err Node
+/-- An expression's evaluation form, `lets` the names `let` binds around it. Every refusal here is `Malformed`, and the
+model does not say which rule was broken, so the order of jlvm.md section 4.2's checks of a `let` cannot be seen. -/
+def compile (lets : List String) : Expr → Except Err Node
   | .lit v => .ok (.const v)
-  | .var r d => .ok (.read r d)
-  | .varAt p d => (fun n => .readAt n d) <$> compile p
+  | .var r d => if r.shadowed lets then .error .malformed else .ok (.read r d)
+  | .varAt p d => (fun n => .readAt n d) <$> compile lets p
   | .spread op a => do
-    let n ← compile a
+    let n ← compile lets a
     match n with
     | .const (.arr _) => pure (spreadNode op n)
     | .const _ => throw .malformed
     | .objectOf _ => throw .malformed
     | _ => pure (spreadNode op n)
-  | .arr xs => .arrayOf <$> compileList xs
-  | .obj fs => .objectOf <$> compileFields fs
+  | .arr xs => .arrayOf <$> compileList lets xs
+  | .obj fs => .objectOf <$> compileFields lets fs
   | .apply op args =>
-    match op.form with
+    match op.form args.length with
     | .cond => do
-      let ns ← compileList args
+      let ns ← compileList lets args
       if ns.length ≥ 2 ∧ ns.length % 2 = 0 then pure (.cond (pairs ns) (.const .null))
       else if ns.length ≥ 3 then pure (.cond (pairs ns.dropLast) (ns.getLast?.getD (.const .null)))
       else throw .malformed
-    | .logic l => .logic l <$> compileList args
+    | .bind =>
+      match args with
+      | [.arr pairs, body] => do
+        let bs ← compilePairs lets [] pairs
+        pure (.bind bs (← compile (bs.map (·.1) ++ lets) body))
+      | [.obj fields, body] => do
+        let bs ← compileBindings lets [] fields
+        pure (.bind bs (← compile (bs.map (·.1) ++ lets) body))
+      | _ => throw .malformed
+    | .logic l => .logic l <$> compileList lets args
     | .each e =>
       match args with
-      | [over, body] => do pure (.each e (← compile over) (← compile body))
+      | [over, body] => do pure (.each e (← compile lets over) (← compile lets body))
       | _ => throw .malformed
-    | .strict s => .strict s <$> compileList args
+    | .quorum =>
+      match args with
+      | [over, body] => do pure (.quorum (← compile lets over) (← compile lets body) none)
+      | [over, body, least] => do
+        pure (.quorum (← compile lets over) (← compile lets body) (some (← compile lets least)))
+      | _ => throw .malformed
+    | .fold =>
+      match args with
+      | [over, body] => do pure (.fold (← compile lets over) (← compile lets body) none)
+      | [over, body, init] => do
+        pure (.fold (← compile lets over) (← compile lets body) (some (← compile lets init)))
+      | _ => throw .malformed
+    | .strict s => .strict s <$> compileList lets args
     | .other => pure (.other op)
-def compileList : List Expr → Except Err (List Node)
+termination_by x => sizeOf x
+def compileList (lets : List String) : List Expr → Except Err (List Node)
   | [] => .ok []
-  | x :: xs => do pure ((← compile x) :: (← compileList xs))
-def compileFields : List (String × Expr) → Except Err (List (String × Node))
+  | x :: xs => do pure ((← compile lets x) :: (← compileList lets xs))
+termination_by xs => sizeOf xs
+def compileFields (lets : List String) : List (String × Expr) → Except Err (List (String × Node))
   | [] => .ok []
-  | (k, x) :: fs => do pure ((k, ← compile x) :: (← compileFields fs))
+  | (k, x) :: fs => do pure ((k, ← compile lets x) :: (← compileFields lets fs))
+termination_by fs => sizeOf fs
+/-- A `let`'s `[name, expression]` pairs, `bound` the names of the pairs before: a name is bound once, and each
+expression sees the names before it. -/
+def compilePairs (lets bound : List String) : List Expr → Except Err (List (String × Node))
+  | [] => .ok []
+  | .arr [.lit (.text name), x] :: rest => do
+    if !bindable name || bound.contains name then throw .malformed
+    pure ((name, ← compile (bound ++ lets) x) :: (← compilePairs lets (name :: bound) rest))
+  | _ :: _ => .error .malformed
+termination_by ps => sizeOf ps
+/-- `compilePairs`, for bindings written as an object: its fields, in code-point order of their names. -/
+def compileBindings (lets bound : List String) : List (String × Expr) → Except Err (List (String × Node))
+  | [] => .ok []
+  | (name, x) :: rest => do
+    if !bindable name || bound.contains name then throw .malformed
+    pure ((name, ← compile (bound ++ lets) x) :: (← compileBindings lets (name :: bound) rest))
+termination_by fs => sizeOf fs
 end
 
 /-- Program text to its form (`Parser.parse`): the strict JSON parser (a depth refusal is `Limit`, anything else
@@ -479,6 +561,6 @@ def readDataSpent (text : String) : Except (Err × Nat) (Value × Nat) :=
 
 /-- Program text to its evaluation form: `readProgram`, then compilation. -/
 def parseProgram (text : String) : Except Err Node := do
-  compile (← readProgram text)
+  compile [] (← readProgram text)
 
 end Jlvm

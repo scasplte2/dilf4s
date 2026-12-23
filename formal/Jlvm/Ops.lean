@@ -19,6 +19,13 @@ def numeric (op : Op) : Value → Except Err Rat
   | .num q => if bitLength q.num ≤ maxNumberBits ∧ natBits q.den ≤ maxNumberBits then .ok q else .error .limit
   | _ => .error (.type (.op op))
 
+/-- An integer operand within the number bound: anything else is `Type`, too wide `Limit`. -/
+def integral (op : Op) : Value → Except Err Int
+  | .num q =>
+    if q.den ≠ 1 then .error (.type (.op op))
+    else if bitLength q.num ≤ maxNumberBits then .ok q.num else .error .limit
+  | _ => .error (.type (.op op))
+
 /-- A number result within the number bound. -/
 def numResult (q : Rat) : Except Err Value :=
   if bitLength q.num ≤ maxNumberBits ∧ natBits q.den ≤ maxNumberBits then .ok (.num q) else .error .limit
@@ -230,5 +237,10 @@ def power (base exponent : Rat) : Except Err Rat :=
     else if exponent.num ≥ 0 then .ok (mkRat (base.num ^ e) (base.den ^ e))
     else if base = 0 then .error (.arithmetic (.op .pow))
     else .ok (mkRat ((base.num.sign * base.den) ^ e) (base.num.natAbs ^ e))
+
+/-- `count` of an array alone: its length. -/
+def countOf : Value → Except Err Value
+  | .arr xs => .ok (.num (xs.length : Int))
+  | _ => .error (.type (.op .count))
 
 end Jlvm

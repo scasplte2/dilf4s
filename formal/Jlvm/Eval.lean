@@ -29,8 +29,11 @@ def maxWarnings : Nat := 64
 def gasAdd (a b : Nat) : Nat := min (a + b) satMax
 def gasMul (g n : Nat) : Nat := min (g * n) satMax
 
-/-- `if`'s base charge. -/
+/-- The base charges of the forms that are not families of operations. -/
 def ifBase : Nat := 20
+def letBase : Nat := 30
+def someBase : Nat := 40
+def reduceBase : Nat := 40
 
 /-- A logic operation's base charge. -/
 def LogicOp.base : LogicOp → Nat
@@ -38,7 +41,8 @@ def LogicOp.base : LogicOp → Nat
 
 /-- A callback's base charge. -/
 def EachOp.base : EachOp → Nat
-  | .map | .all => 40
+  | .map | .filter | .all | .«none» | .find => 40
+  | .count => 45
 
 /-- A strict operation's base charge. -/
 def StrictOp.base : StrictOp → Nat
@@ -53,6 +57,7 @@ def StrictOp.base : StrictOp → Nat
   | .pow => 20000
   | .cat => 65
   | .merge => 210
+  | .count => 45
 
 /-- Every slice operation's base is at least the smallest node charge, 10. -/
 theorem LogicOp.base_ge (op : LogicOp) : 10 ≤ op.base := by cases op <;> decide
@@ -97,11 +102,18 @@ def rates : StrictOp → List (Nat × SizeUnit)
   | .pow => []
   | .cat => [(1, .weight), (4, .elements), (14, .arguments)]
   | .merge => [(8, .weight)]
+  | .count => [(2, .elements)]
 
 /-- A callback's per-element charge on its collection. -/
 def perElement : EachOp → Nat
   | .map => 18
-  | .all => 8
+  | .filter => 15
+  | .all | .«none» | .find => 8
+  | .count => 2
+
+/-- `some`'s and `reduce`'s per-element charges. -/
+def somePerElement : Nat := 8
+def reducePerElement : Nat := 8
 
 /-- `⌈log2(n + 1)⌉ + 1`: a map search's levels. -/
 def levels (n : Nat) : Nat := natBits n + 1
@@ -125,7 +137,7 @@ def withMerging (op : StrictOp) (vs : List Value) (each : Nat) : Nat :=
   match op with
   | .merge => gasAdd each (merging vs)
   | .not | .truthy | .eq | .ne | .strictEq | .strictNe | .lt | .le | .gt | .ge | .add | .sub | .mul | .div | .mod | .min
-  | .max | .abs | .round | .roundHalfUp | .floor | .ceil | .pow | .cat => each
+  | .max | .abs | .round | .roundHalfUp | .floor | .ceil | .pow | .cat | .count => each
 
 /-- The size charge of `op` on its evaluated arguments. -/
 def sized (op : StrictOp) (vs : List Value) : Nat := withMerging op vs (vs.foldl (withSize op) 0)
@@ -296,11 +308,38 @@ def valueStep (v : Value) (seg : String) : Option Value :=
 
 /-! ### Scope -/
 
-/-- What a node sees: the data, the `$` bindings (innermost first), and the enclosing callbacks' elements. -/
+/-- What an enclosing callback gives plain paths: its element, or in `reduce` the element as `current` beside the
+`accumulator` (jlvm.md section 4.1). -/
+inductive Frame where
+  | element (v : Value)
+  | accumulating (current accumulator : Value)
+
+/-- What the empty path reads in a frame. -/
+def Frame.current : Frame → Value
+  | .element v => v
+  | .accumulating c _ => c
+
+/-- The value a frame binds a path's first segment to, if it binds it. `reduce`'s two names are bound even to null. -/
+def Frame.lookup (key : String) : Frame → Option Value
+  | .element (.map es) => Value.lookup es key
+  | .element _ => none
+  | .accumulating c a => if key = "current" then some c else if key = "accumulator" then some a else none
+
+/-- What a node sees: the data, the `$` bindings (innermost first), and the enclosing callbacks' frames. -/
 structure Scope where
   data : Value
   bindings : List (String × Value)
-  frames : List Value
+  frames : List Frame
+
+/-- Inside a callback's body, on its element at an index. -/
+def Scope.onElement (sc : Scope) (v : Value) (index : Nat) : Scope :=
+  { sc with bindings := ("current", v) :: ("index", .num (index : Int)) :: sc.bindings,
+            frames := .element v :: sc.frames }
+
+/-- Inside `reduce`'s body, on its element at an index and the accumulator so far. -/
+def Scope.onReduction (sc : Scope) (v : Value) (index : Nat) (acc : Value) : Scope :=
+  { sc with bindings := ("current", v) :: ("index", .num (index : Int)) :: ("accumulator", acc) :: sc.bindings,
+            frames := .accumulating v acc :: sc.frames }
 
 /-- A segment's count: one, and one more per 32 UTF-16 units. -/
 def segmentCount (s : String) : Nat := 1 + utf16Length s / 32
@@ -312,10 +351,9 @@ def getPerLevel : Nat := 17
 def getPerBlock : Nat := 1
 
 /-- The levels a lookup in a frame searches: a map element's, as `get` pays; any other frame's is constant work. -/
-def frameLevels (f : Value) : Nat :=
-  match f with
-  | .map es => levels es.length
-  | _ => 0
+def frameLevels : Frame → Nat
+  | .element (.map es) => levels es.length
+  | .element _ | .accumulating _ _ => 0
 
 /-- Each enclosing frame compares the first segment, and each map element is searched for it as `get` searches. A
 path with no first key (the empty path) searches no frame. -/
@@ -347,13 +385,11 @@ def walk (v : Value) : List String → Ev Value
 place that binds it (`Scope.resolve`). The data's search for the first key is paid for wherever the key is found, since
 a frame binding it is checked against the data. -/
 def resolve (sc : Scope) : List String → Ev (Value × Bool)
-  | [] => Ev.pure (sc.frames.head?.getD sc.data, false)
+  | [] => Ev.pure ((sc.frames.head?.map Frame.current).getD sc.data, false)
   | key :: rest => do
     charge (searchCharge sc.data key)
     let found := (valueStep sc.data key).getD .null
-    let hits := sc.frames.filterMap (fun f => match f with
-      | .map es => Value.lookup es key
-      | _ => none)
+    let hits := sc.frames.filterMap (Frame.lookup key)
     match hits with
     | inner :: outer => do
       let v ← walk inner rest
@@ -495,10 +531,23 @@ def operate (op : StrictOp) (vs : List Value) : Ev Value :=
   | .floor => liftE (numUnary op.op vs (floorOf ·))
   | .ceil => liftE (numUnary op.op vs (ceilOf ·))
   | .merge => liftE (merge vs)
+  | .count => liftE (unary op.op vs countOf)
 
 /-! ### Evaluation -/
 
 theorem le_gasAdd (a b : Nat) (h : 10 ≤ a) : 10 ≤ gasAdd a b := by unfold gasAdd satMax; omega
+
+/-- `let`'s charge: the base, and for each binding an element per segment count of its name. -/
+def letCharge (bindings : List (String × Node)) : Nat :=
+  gasAdd letBase (gasMul elementGas ((bindings.map (fun b => segmentCount b.1)).sum))
+
+/-- A callback's collection, its elements paid for before any body runs: an array, or null, which is empty. -/
+def collected (op : Op) (rate : Nat) : Value → Ev (List Value)
+  | .arr vs => do
+    charge (gasMul rate vs.length)
+    Ev.pure vs
+  | .null => Ev.pure []
+  | _ => fail (.type (.op op))
 
 mutual
 /-- Evaluates a node: every node charges first (a computed path once its path is evaluated), then its parts left to
@@ -556,13 +605,30 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
     logic op args sc
   | .each op over body => do
     chargeStep op.base op.base_ge
-    let c ← eval over sc
-    match c with
-    | .arr vs => do
-      charge (gasMul (perElement op) vs.length)
-      iterate op body sc vs 0 (vs.length > 0) []
-    | .null => iterate op body sc [] 0 false []
-    | _ => fail (.type (.op op.op))
+    let vs ← collected op.op (perElement op) (← eval over sc)
+    iterate op body sc vs 0 (!vs.isEmpty) 1 []
+  | .bind bindings body => do
+    chargeStep (letCharge bindings) (le_gasAdd _ _ (by decide))
+    bind bindings body sc
+  | .quorum over body least => do
+    chargeStep someBase (by decide)
+    let vs ← collected .«some» somePerElement (← eval over sc)
+    match least with
+    | none => quorum body sc vs 0 1 0
+    | some m => do
+      let n ← liftE (integral .«some» (← eval m sc))
+      quorum body sc vs 0 n.toNat 0
+  | .fold over body init => do
+    chargeStep reduceBase (by decide)
+    let vs ← collected .reduce reducePerElement (← eval over sc)
+    match init with
+    | some i => do
+      let acc ← eval i sc
+      reduce body sc vs 0 acc
+    | none =>
+      match vs with
+      | [] => Ev.pure .null
+      | first :: rest => reduce body sc rest 1 first
   | .other _ => fail .malformed
 termination_by (sizeOf n, 0)
 /-- Arguments left to right. -/
@@ -607,25 +673,58 @@ def logic (op : LogicOp) (args : List Node) (sc : Scope) : Ev Value :=
       | .«default» => (v.truthy, false)
     if decisive || last then Ev.pure v else logic op rest sc
 termination_by (sizeOf args, 0)
-/-- A callback's body, once per element, with `$current`, `$index` and the element's frame. -/
-def iterate (op : EachOp) (body : Node) (sc : Scope) (vs : List Value) (i : Nat) (nonEmpty : Bool)
-    (acc : List Value) : Ev Value :=
+/-- `let`: each binding sees those before it, and the body sees all. -/
+def bind (bs : List (String × Node)) (body : Node) (sc : Scope) : Ev Value :=
+  match bs with
+  | (name, x) :: rest => do
+    let v ← eval x sc
+    bind rest body { sc with bindings := (name, v) :: sc.bindings }
+  | [] => eval body sc
+termination_by (sizeOf bs + sizeOf body, 0)
+/-- A callback's body, once per element, with `$current`, `$index` and the element's frame. `kept` holds what the result
+is made of, last first: `map`'s values, or the elements `filter` and `count` keep; `weight` is that of the array of
+`map`'s values so far. -/
+def iterate (op : EachOp) (body : Node) (sc : Scope) (vs : List Value) (i : Nat) (nonEmpty : Bool) (weight : Nat)
+    (kept : List Value) : Ev Value :=
   match vs with
   | [] =>
     match op with
-    | .map => liftE (bounded (.arr acc.reverse))
+    | .map | .filter => liftE (bounded (.arr kept.reverse))
     | .all => Ev.pure (.bool nonEmpty)
+    | .«none» => Ev.pure (.bool true)
+    | .find => Ev.pure .null
+    | .count => Ev.pure (.num (kept.length : Int))
   | x :: rest => do
     charge callbackRun
-    let inner : Scope := { sc with bindings := ("current", x) :: ("index", .num (i : Int)) :: sc.bindings,
-                                   frames := x :: sc.frames }
-    let r ← eval body inner
+    let r ← eval body (sc.onElement x i)
     match op with
     | .map =>
-      -- the result weighs 1 plus its elements' weights, refused at the first value past the bound
-      if maxWeight < 1 + (r :: acc).foldl (fun n v => n + v.weight) 0 then fail .limit
-      else iterate op body sc rest (i + 1) nonEmpty (r :: acc)
-    | .all => if r.truthy then iterate op body sc rest (i + 1) nonEmpty acc else Ev.pure (.bool false)
+      -- refused at the first value that takes the result past the bound
+      let grown := weight + r.weight
+      if maxWeight < grown then fail .limit else iterate op body sc rest (i + 1) nonEmpty grown (r :: kept)
+    | .filter | .count => iterate op body sc rest (i + 1) nonEmpty weight (if r.truthy then x :: kept else kept)
+    | .all => if r.truthy then iterate op body sc rest (i + 1) nonEmpty weight kept else Ev.pure (.bool false)
+    | .«none» => if r.truthy then Ev.pure (.bool false) else iterate op body sc rest (i + 1) nonEmpty weight kept
+    | .find => if r.truthy then Ev.pure x else iterate op body sc rest (i + 1) nonEmpty weight kept
+termination_by (sizeOf body, vs.length + 1)
+/-- `some`: whether at least `least` elements satisfy the body, `held` so far, stopping as soon as they do. -/
+def quorum (body : Node) (sc : Scope) (vs : List Value) (i least held : Nat) : Ev Value :=
+  if least ≤ held then Ev.pure (.bool true) else
+    match vs with
+    | [] => Ev.pure (.bool false)
+    | x :: rest => do
+      charge callbackRun
+      let r ← eval body (sc.onElement x i)
+      quorum body sc rest (i + 1) least (if r.truthy then held + 1 else held)
+termination_by (sizeOf body, vs.length + 1)
+/-- `reduce`: the body's value is the next accumulator. -/
+def reduce (body : Node) (sc : Scope) (vs : List Value) (i : Nat) (acc : Value) : Ev Value :=
+  match vs with
+  | [] => Ev.pure acc
+  | x :: rest => do
+    charge callbackRun
+    let next ← eval body (sc.onReduction x i acc)
+    reduce body sc rest (i + 1) next
 termination_by (sizeOf body, vs.length + 1)
 end
 
@@ -692,9 +791,7 @@ def textEv (program data : String) (env : List (String × Value)) : Ev Value := 
   charge (gasMul dataByte data.utf8ByteSize)
   let e ← readCharged (readProgramSpent program)
   let d ← readCharged (readDataSpent data)
-  let root ← match compile e with
-    | .ok r => Ev.pure r
-    | .error err => fail err
+  let root ← liftE (compile [] e)
   let v ← eval root ⟨d, env, []⟩
   charge (gasMul resultNode v.nodes)
   let left ← gasLeft

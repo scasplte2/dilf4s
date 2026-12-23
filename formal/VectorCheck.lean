@@ -268,8 +268,8 @@ def checkJlvm (path : String) : IO Bool := do
   IO.println s!"jlvm_v6.json: {cases.length} cases, {cborNames.size} given as canonical CBOR, {inScopeCount} in scope ({inScopeCount - errors} values, {errors} errors, {outOfGas} of them OutOfGas), {passed} pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
   let counts := [("corpus", cases.length, 3615), ("given as canonical CBOR", cborNames.size, 22),
-    ("in scope", inScopeCount, 1288), ("excluded by the operation/binding filter", cases.length - cborNames.size - inScopeCount, 2305),
-    ("values", inScopeCount - errors, 613), ("errors", errors, 675), ("OutOfGas", outOfGas, 23)]
+    ("in scope", inScopeCount, 1554), ("excluded by the operation/binding filter", cases.length - cborNames.size - inScopeCount, 2039),
+    ("values", inScopeCount - errors, 704), ("errors", errors, 850), ("OutOfGas", outOfGas, 23)]
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"
   let cborExact := cborNames.toList == givenAsCborCases
