@@ -48,7 +48,8 @@ reading them all fails the run.
 When `--minutes` runs out, a runner still at work is stopped. The cases it had not answered are then left out of the
 coverage tables, but what the other runners answered is judged as ever. Such a case says nothing of that runner, which may
 have been slow or hung on it, so each is written to `late.jsonl`, for `--replay`. A run that had no case, or that compared
-none with one of its runners, fails.
+none with one of its runners, fails. Both pull request jobs keep `late.jsonl` as an artifact, whether they pass or fail, and
+the nightly one keeps every file.
 
 For a case derived from another at that case's exact cost, the reference is also checked against its own rule (jlvm.md
 section 7). At the cost, the outcome is unchanged. One gas below it, the outcome is `OutOfGas` and the gas used is
@@ -229,8 +230,10 @@ Planted bugs show what this finds. Each was found within a few thousand cases, a
 
 - **Pull requests** that touch a JLVM, the vectors or the harness run the `difffuzz` job in `.github/workflows/ci.yml`.
   It runs after the Scala, Rust and TypeScript jobs, on what they built: the Scala job's classpath bundle (`bundle.sh`),
-  the Rust job's release binary and the TypeScript job's `dist`. It uses a fixed seed and a fixed count sized for about
-  five minutes.
+  the Rust job's release binary and the TypeScript job's `dist`. The Lean model runs beside them, its runner built in the
+  job: every vector case, then up to 60,000 cases of a fixed seed, as many as eight minutes allow.
+- **Pull requests** that touch the model or the vectors also run the `difffuzz` job in `.github/workflows/lean.yml`: the
+  model against Scala alone, on every vector case, then on up to 20,000 seeded ones, as many as two minutes allow.
 - **Nightly**, `.github/workflows/difffuzz-nightly.yml` runs a seed taken from the date for about 45 minutes. It uploads
   the findings and the summary, and fails when anything mismatched. GitHub runs scheduled workflows only from the
   default branch.

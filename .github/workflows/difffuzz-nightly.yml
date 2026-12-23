@@ -1,8 +1,9 @@
 name: difffuzz-nightly
 
 # The JLVM differential fuzzing campaign (tools/difffuzz/README.md): a fresh seed each night, taken from the date, for
-# about 45 minutes on a standard runner. Shrunk mismatches, the coverage summary and the runners' standard error are
-# uploaded as an artifact; any mismatch fails the run. GitHub runs scheduled workflows from the default branch only.
+# about 45 minutes on a standard runner, with the Lean model (formal/) beside the three implementations. Shrunk
+# mismatches, the coverage summary and the runners' standard error are uploaded as an artifact; any mismatch fails the
+# run. GitHub runs scheduled workflows from the default branch only.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -25,6 +26,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/install-lean
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -66,7 +68,7 @@ jobs:
           [[ "$minutes" =~ ^([1-9]|[1-5][0-9]|60)$ ]] || { echo "minutes must be a whole number from 1 to 60" >&2; exit 1; }
           echo "SEED=$seed" >> "$GITHUB_ENV"
           echo "MINUTES=$minutes" >> "$GITHUB_ENV"
-      - run: tools/difffuzz/run.sh --seed "$SEED" --cases 100000000 --minutes "$MINUTES" --out target/difffuzz
+      - run: DIFFFUZZ_MODEL=with tools/difffuzz/run.sh --seed "$SEED" --cases 100000000 --minutes "$MINUTES" --out target/difffuzz
       - if: always()
         uses: actions/upload-artifact@v4
         with:
