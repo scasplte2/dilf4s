@@ -413,7 +413,7 @@ export const sized = (s: GasSchedule, op: JlvmOp, args: readonly Value[]): numbe
  * {@link sized}, stopping as soon as the sum exceeds `cap` (the gas left): the sum so far, already more than can be
  * paid, is then the charge. Every argument's size is O(1), and an argument list a caller supplies (a spread's array)
  * is walked only as far as the gas left can pay for. A {@link Search} is charged with the second argument, on the
- * first two; {@link Merging} after the last.
+ * first two, as is `get`'s step into an array; {@link Merging} after the last.
  */
 export function sizedWithin(s: GasSchedule, op: JlvmOp, args: readonly Value[], cap: number): number {
   const cost = s.costs[op];
@@ -428,6 +428,8 @@ export function sizedWithin(s: GasSchedule, op: JlvmOp, args: readonly Value[], 
     sum = plus(sum, times(own.perUnit, units(own.unit, v)));
     for (const r of cost.extra) sum = plus(sum, times(r.perUnit, units(r.unit, v)));
     if (cost.search !== undefined && i === 1 && first !== undefined) sum = plus(sum, searchCharge(cost.search, first, v));
+    // an array's element is reached by its index, as a path's segment reaches it: no search
+    if (op === "get" && i === 1 && first?.kind === "array" && v.kind === "int") sum = plus(sum, s.perPathSegment);
     if (sum > cap) return sum;
     const [isMap, n] = v.kind === "map" ? [true, v.size] : [false, 0];
     const later = first !== undefined;

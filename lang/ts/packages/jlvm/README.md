@@ -98,6 +98,7 @@ The package's tests are in `test/`:
   Groth16 proof through `groth16_verify`.
 - `crypto.test.ts`: the section 6 vectors rerun on arguments the machine built (maps and arrays from expressions).
 - `names.test.ts`: what a plain path, a `$name` and an alias read, with their exact gas and refusals.
+- `get.test.ts`: `get` of an array and an integer index, and of a map, with their exact gas and refusals.
 - `metering.test.ts`: the denial-of-service regressions.
 - `depth.test.ts`: no native stack growth at the depth limit.
 - `linear.test.ts`: steps linear in gas, and an update's nodes against the map's size.

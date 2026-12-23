@@ -74,6 +74,7 @@ export const KINDS = Object.freeze({
   bytes: kinds("bytes"),
   array: kinds("array"),
   map: kinds("map"),
+  mapOrArray: kinds("map", "array"),
   bytesOrText: kinds("bytes", "text"),
   textOrArray: kinds("text", "array"),
   textOrInt: kinds("text", "int"),
