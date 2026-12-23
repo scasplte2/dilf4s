@@ -21,6 +21,8 @@ permissions:
 jobs:
   lean:
     runs-on: ubuntu-latest
+    # some guards measure values that share parts, and would run without end if the sharing were lost
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: formal
