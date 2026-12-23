@@ -58,9 +58,15 @@ counterpart, since nothing the model reads can reach them (jlvm.md section 3): `
 a program built by hand reaches them; the model bounds such a program's size before its depth, where the reference takes
 both in one walk. Offsets into JSON text count UTF-16 code units, as Scala's and TypeScript's do.
 
+The model holds three payloads that the schema leaves out, so no vector shows them: why a rational has no decimal
+(`NonTerminatingDecimal`'s cause), a decode refusal's path past its first 16 steps (its whole length is shown), and the
+`required` of an `OutOfGas`.
+
 One order of work is not modelled either, though its outcome and gas are exact: a text's exponents are charged together
-once it is parsed, where section 7 charges each before its literal is converted. (A rational in canonical CBOR is charged
-before its gcd, as section 7 has it.) Only the `required` of an `OutOfGas` there can differ, which is informative.
+once it is parsed, where section 7 charges each before its literal is converted. (A rational in canonical CBOR is
+charged before its gcd, as section 7 has it.) Only the `required` of an `OutOfGas` there can differ, which is
+informative. And the reader of a canonical form parses a path before a shape refusal elsewhere in the form wins, where
+section 1 reads every shape first: the refusal is the same, and reading a form is not metered.
 
 To add a strict operation, give it a `StrictOp` constructor and an `Op.form` case, its semantics as a function from
 arguments to a value or an `Err`, and its `StrictOp.base`, `rates` and `operate` cases in `Eval.lean`. The compiler
@@ -253,7 +259,11 @@ member is refused, here and in `cryptocheck`: none has one, and comparing record
 **`canonical_encoding_v4.json`:**
 - every `json` row: parse, then encode to canonical CBOR, or refuse with the row's error, whole;
 - every accepted row's encoding, decoded back to the value;
-- every `cborRejections` row, refused with its error, whole.
+- every `cborRejections` row, refused with its error, whole;
+- every `renderRejections` row: why JSON cannot write its value, whole.
+
+Not checked: the 12 rows of `limits` that bound a JSON rendering, since the model writes no JSON text. `cryptocheck`
+counts them.
 
 **`jlvm_v6.json`**, every case, run as every harness runs it: each binding's text first, the first refusal
 the outcome with no gas, then one evaluation of the program and the data as given (`evaluateInputs`):
@@ -275,14 +285,15 @@ used, and the result's digest or the error's kind, `op` and cause), and its cano
 typed reason and the warnings are not in a statement, so these rows do not check them.
 
 Current shared-corpus checks:
-- encoding: all 138 JSON rows, 67 of them refusals, the 71 accepted encodings decoded back and all 87 CBOR refusals pass;
-- `jlvm_v6.json`: all 3615 cases pass, with none left out: 1223 expect a value and 2392 an error, every
-  one compared whole: 236 `Malformed`, 728 `Type`, 1210 `Arity`, 17 `Arithmetic`, 19 `Domain`, 117 `Crypto`, 27 `Limit`
-  and 38 `OutOfGas`. 765 of them are a cryptographic operation's; 22 programs are refused as JSON text; 22 cases give an input as canonical CBOR and 33
-  have `built` bindings. The number of cases that call each of the 25 cryptographic operations is pinned
-  too, and so are every case's name, by a digest of them all, and what six cases record, by name;
-- its 37 `decodings`, 32 of them refusals, and 4 `aliases` pass, with 8 identities compared (both programs of each
-  alias), and all 3538 programs that read from text read back from their canonical form;
+- encoding: all 138 JSON rows, 67 of them refusals, the 71 accepted encodings decoded back, all 87 CBOR refusals and the
+  3 rendering refusals pass;
+- `jlvm_v6.json`: all 3615 cases pass, with none left out: 1223 expect a value and 2392 an error, every one compared
+  whole: 236 `Malformed`, 728 `Type`, 1210 `Arity`, 17 `Arithmetic`, 19 `Domain`, 117 `Crypto`, 27 `Limit` and 38
+  `OutOfGas`. 765 of them are a cryptographic operation's; 22 programs are refused as JSON text; 22 cases give an input
+  as canonical CBOR and 33 have `built` bindings. The number of cases that call each of the 25 cryptographic operations
+  is pinned too, and so are every case's name, by a digest of them all, and what six cases record, by name;
+- its 37 `decodings` (5 programs, 25 `Malformed` and 7 `Limit`) and 4 `aliases` pass, with 8 identities compared (both
+  programs of each alias), and all 3538 programs that read from text read back from their canonical form;
 - `zk_jlvm_v6.json`: all 10 calls pass.
 
 The run takes 15 to 20 seconds and 300 MB.

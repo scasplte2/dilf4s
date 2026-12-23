@@ -96,7 +96,8 @@ inductive TypeReason where
 inductive ArithmeticReason where
   | divisionByZero
   | exponentRange (limit : Nat)
-  | nonTerminatingDecimal (numerator : Magnitude) (denominatorBits : Nat)
+  /-- `cause` is the renderer's, which the schema has no field for. -/
+  | nonTerminatingDecimal (numerator : Magnitude) (denominatorBits : Nat) (cause : NotJson)
   deriving DecidableEq, Repr
 
 /-- `jlvm-domain-reason`, but for a Merkle profile's and a trie mode's, which their families hold. -/

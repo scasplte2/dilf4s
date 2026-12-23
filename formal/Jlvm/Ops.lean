@@ -94,18 +94,19 @@ def ordering (op : Op) (vs : List Value) (holds : Ordering → Bool) (between : 
     else .error (.arity (.op op) (.exactly 2) 3)
   | _ => .error (.arity (.op op) (if between then .between 2 3 else .exactly 2) vs.length)
 
-/-- An exact decimal, when the rational terminates (`Ratio.toDecimalString`). -/
-def decimal (q : Rat) : Option String :=
-  if q.den = 1 then some (toString q.num) else
+/-- An exact decimal, when the rational terminates (`Ratio.toDecimalString`). A number within the JLVM's bound is
+never too long for one. -/
+def decimal (q : Rat) : Except NotJson String :=
+  if q.den = 1 then .ok (toString q.num) else
     match decimalScale q with
-    | none => none
+    | none => .error .nonTerminating
     | some (s, a, c) =>
       let scaled := q.num.natAbs * 5 ^ (s - c) * 2 ^ (s - a)
       let digits := (toString scaled).toList
       let padded := List.replicate (s + 1 - digits.length) '0' ++ digits
       let intPart := padded.take (padded.length - s)
       let frac := padded.drop (padded.length - s)
-      some ((if q.num < 0 then "-" else "") ++ String.ofList intPart ++ "." ++ String.ofList frac)
+      .ok ((if q.num < 0 then "-" else "") ++ String.ofList intPart ++ "." ++ String.ofList frac)
 
 /-- A piece's kind and, when it is a number, its bound: checked for every piece of `cat` before any is rendered (cheap
 checks first, conformance.md section 5), so a later piece's kind or width is refused before an earlier number's
@@ -128,8 +129,8 @@ def piece (op : Op) : Value → Except Err String
     else do
       let r ← numeric op (.num q)
       match decimal r with
-      | some s => pure s
-      | none => throw (.arithmetic (.op op) (.nonTerminatingDecimal (.of r.num) (natBits r.den)))
+      | .ok s => pure s
+      | .error cause => throw (.arithmetic (.op op) (.nonTerminatingDecimal (.of r.num) (natBits r.den) cause))
   | v => .error (.type (.op op) (.textRendering (.of v)))
 
 def isArr : Value → Bool
@@ -178,7 +179,7 @@ example : refusalOf (cat [.num (1 / 3), .map []]) =
     some (.type (.op .cat) (.textRendering .map)) := by decide +kernel
 example : refusalOf (cat [.num (1 / 3), .num (2 ^ 4096)]) = some (tooWide .cat) := by decide +kernel
 example : refusalOf (cat [.num (1 / 3)]) =
-    some (.arithmetic (.op .cat) (.nonTerminatingDecimal ⟨false, 1⟩ 2)) := by decide +kernel
+    some (.arithmetic (.op .cat) (.nonTerminatingDecimal ⟨false, 1⟩ 2 .nonTerminating)) := by decide +kernel
 
 /- The bound is on the text's weight, 1 and its bytes: 2^24 - 1 bytes are built, and one more is `Limit`, as it is of byte
 strings, here one string sixteen times over. The refusal is the same whether it comes before the result is built or

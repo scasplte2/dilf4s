@@ -4,7 +4,8 @@ import Jlvm.VectorFile
 /-
 Runs the Lean model against the pinned vectors, comparing every error whole, as its schema writes it:
 - shared/vectors/canonical_encoding_v4.json: every `json` row (strict parsing, then canonical CBOR, or the refusal), every
-  `cborRejections` row through the decoder, and each accepted encoding decoded back;
+  `cborRejections` row through the decoder, every `renderRejections` row (why JSON cannot write its value), and each
+  accepted encoding decoded back;
 - shared/vectors/jlvm_v6.json: every case, comparing the outcome (the value's canonical CBOR, or the error), the gas used
   and the warning kinds and preview contents in order; every `decodings` row (a canonical form read as a program) and
   every `aliases` row (its canonical form and its identity);
@@ -323,10 +324,12 @@ def builtBindings (case : Json) : Option (List (String × Value)) :=
   | some (.obj fs) => fs.mapM (fun (k, v) => (k, ·) <$> buildValue v)
   | some _ => none
 
-/-- A program or data as the row gives it: the canonical CBOR it holds, or else its text. -/
-def inputOf (case : Json) (text cbor : String) : Option Input :=
+/-- A program or data as the row gives it: the canonical CBOR it holds, or else its text, which every row has, one given
+as CBOR too (`jlvm-vectors.cddl`). -/
+def inputOf (case : Json) (text cbor : String) : Option Input := do
+  let written ← str? (field case text)
   match field case cbor with
-  | none => .text <$> str? (field case text)
+  | none => pure (.text written)
   | some h => .cbor <$> (str? (some h)).bind fromHex
 
 /-- A case's gas limit: the file's when the row has none; one that is not a natural number is a malformed row. -/
@@ -423,6 +426,31 @@ def Pinned.holds (p : Pinned) (fileLimit : Nat) (case : Json) : Bool :=
 def errorKinds : List (ErrorKind × Nat) := [(.malformed, 236), (.type, 728), (.arity, 1210), (.arithmetic, 17),
   (.domain, 19), (.crypto, 117), (.limit, 27), (.outOfGas, 38)]
 
+/-- Every case whose program the JSON parser refuses, in file order. -/
+def refusedTexts : List String := [
+  "dilf4s input charges: a literal too wide for a value is refused after its exponent's charge: 9e9999",
+  "dilf4s input charges: a scale past the bound is refused before any exponent charge: 1e10001",
+  "dilf4s input charges: a program's text that is not JSON, at the byte charges, is Malformed",
+  "dilf4s input charges: the program is read before the data: both not JSON, the program's refusal",
+  "dilf4s surface: a repeated member name is refused",
+  "dilf4s surface: a repeated member name is refused when its first value is null",
+  "dilf4s surface: a repeated member name inside a literal is refused",
+  "dilf4s surface: a repeated operation name is refused",
+  "dilf4s surface: a repeated member name in an object expression is refused",
+  "dilf4s surface: a member name with an unpaired surrogate is refused",
+  "dilf4s surface: trailing content is refused",
+  "dilf4s surface: a literal of 10,001 significant digits is refused",
+  "dilf4s surface: a path of 10,001 digits is refused",
+  "dilf4s surface: a literal with a 10,001-digit exponent is refused",
+  "dilf4s surface: a literal 9e9999, of 33220 bits, is refused",
+  "dilf4s surface: a literal -9e9999, of 33220 bits, is refused",
+  "dilf4s surface: a literal 1e10000 is refused",
+  "dilf4s surface: a literal of 10,000 nines, of 33220 bits, is refused",
+  "dilf4s surface: a literal of 10,000 digits times 10^10000 is refused",
+  "dilf4s surface: a path written 9e9999 is refused",
+  "dilf4s surface: text nested 257 levels deep is Limit",
+  "dilf4s JSON exponent budget: a program past it is refused"]
+
 def checkJlvm (path : String) : Run Bool := do
   let file ← readFile path
   let fileLimit ← match nat? (field file "gasLimit") with
@@ -440,7 +468,7 @@ def checkJlvm (path : String) : Run Bool := do
   let mut whole := 0
   let mut refusals := 0
   let mut calling : Array (List Op) := #[]
-  let mut unparsed := 0
+  let mut unparsed : Array String := #[]
   for c in cases do
     let program := (str? (field c "program")).getD ""
     match rereads program with
@@ -448,7 +476,7 @@ def checkJlvm (path : String) : Run Bool := do
     | some false => failures := failures.push s!"{(str? (field c "name")).getD "(unnamed)"}: its canonical form does not read back"
     | none => pure ()
     let name := (str? (field c "name")).getD "(unnamed)"
-    if let some (.error _) := (str? (field c "program")).map Json.parse then unparsed := unparsed + 1
+    if let some (.error _) := (str? (field c "program")).map Json.parse then unparsed := unparsed.push name
     match inputOf c "program" "programCbor" with
     | none => failures := failures.push s!"{name}: an unreadable program"
     | some input =>
@@ -478,12 +506,15 @@ def checkJlvm (path : String) : Run Bool := do
     for r in rows kind do
       if !check r then
         failures := failures.push s!"{kind}: {((str? (field r "name")).or (str? (field r "alias"))).getD "(unnamed)"}"
+  let decodings := (rows "decodings").filterMap (field · "outcome")
+  let decodingsOf (k : ErrorKind) : Nat := (decodings.filter (expectedKind · == some k)).length
+  let decoded := (decodings.filter (expected · matches some (.value _))).length
   let identities := (rows "aliases").flatMap checkIdentities
   if identities.contains false then failures := failures.push s!"aliases: {identities.count false} identities differ"
   let errors := kinds.size
   let ofKind (k : ErrorKind) : Nat := kinds.count k
   let byKind := errorKinds.map fun (k, _) => s!"{ofKind k} {k.wire}"
-  IO.println s!"jlvm_v6.json: {cases.length} cases ({cases.length - errors} values, {errors} errors, {whole} as recorded, whole: {", ".intercalate byKind}, {refusals} of them a cryptographic operation's; {givenCbor} given as canonical CBOR, {givenBuilt} with built bindings), {passed} pass; {rereadCount} canonical forms read back; {(rows "decodings").length} decodings, {(rows "aliases").length} aliases with {identities.length} identities; {unparsed} programs refused as text; {failures.size} fail"
+  IO.println s!"jlvm_v6.json: {cases.length} cases ({cases.length - errors} values, {errors} errors, {whole} as recorded, whole: {", ".intercalate byKind}, {refusals} of them a cryptographic operation's; {givenCbor} given as canonical CBOR, {givenBuilt} with built bindings), {passed} pass; {rereadCount} canonical forms read back; {(rows "decodings").length} decodings ({decoded} programs, {decodingsOf .malformed} Malformed and {decodingsOf .limit} Limit), {(rows "aliases").length} aliases with {identities.length} identities; {unparsed.size} programs refused as text; {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
   let calls := Op.every.filterMap (fun o => o.crypto?.map (fun _ => (o, (calling.filter (·.contains o)).size)))
   IO.println s!"  cases calling each cryptographic operation: {", ".intercalate (calls.map (fun (o, n) => s!"{o.wire} {n}"))}"
@@ -501,15 +532,19 @@ def checkJlvm (path : String) : Run Bool := do
   let unpinned := pinnedCases.filter fun (name, p) =>
     !(cases.filter (fun c => str? (field c "name") == some name)).any (p.holds fileLimit)
   for (name, _) in unpinned do IO.println s!"  FAIL {name}: not what is pinned"
+  let refusedNames := unparsed.toList == refusedTexts
+  if !refusedNames then IO.println s!"  FAIL programs refused as text: {unparsed}"
   let counts := [("cases", cases.length, 3615), ("given as canonical CBOR", givenCbor, 22),
     ("with built bindings", givenBuilt, 33), ("values", cases.length - errors, 1223), ("errors", errors, 2392),
     ("errors as recorded, whole", whole, 2392), ("cryptographic refusals", refusals, 765),
     ("canonical forms read back", rereadCount, 3538), ("decodings", (rows "decodings").length, 37),
-    ("aliases", (rows "aliases").length, 4), ("identities compared", identities.length, 8),
-    ("programs refused as text", unparsed, 22)] ++ errorKinds.map fun (k, want) => (k.wire, ofKind k, want)
+    ("decodings read as programs", decoded, 5), ("decodings refused as Malformed", decodingsOf .malformed, 25),
+    ("decodings refused as Limit", decodingsOf .limit, 7), ("aliases", (rows "aliases").length, 4),
+    ("identities compared", identities.length, 8),
+    ("programs refused as text", unparsed.size, 22)] ++ errorKinds.map fun (k, want) => (k.wire, ofKind k, want)
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"
-  pure (failures.isEmpty && passed == cases.length && calls == callsWanted && namesPinned &&
+  pure (failures.isEmpty && passed == cases.length && calls == callsWanted && refusedNames && namesPinned &&
     unpinned.isEmpty && counts.all (fun (_, got, want) => got == want))
 
 /-- A call of zk_jlvm_v6.json run, and whether its statement and public values are the row's. -/
@@ -575,6 +610,7 @@ def checkEncoding (path : String) : Run Bool := do
   let mut parsed := 0
   let mut decoded := 0
   let mut texts := 0
+  let mut unrendered := 0
   let mut refused := 0
   let mut failures : Array String := #[]
   for r in rows "json" do
@@ -606,10 +642,18 @@ def checkEncoding (path : String) : Run Bool := do
         | .ok _ => failures := failures.push s!"cbor {h.take 40}: accepted, want {repr want}"
       | none => failures := failures.push s!"cbor {h.take 40}: not hex"
     | _, _ => failures := failures.push s!"cbor row {repr (str? (field r "cbor"))}: an unreadable row"
-  IO.println s!"canonical_encoding_v4.json: {parsed} JSON rows ({texts} of them refusals), {decoded} encodings decoded back and {refused} CBOR refusals pass, {failures.size} fail"
+  for r in rows "renderRejections" do
+    match ((str? (field r "cbor")).bind fromHex).map Cbor.decode, (field r "error").map Json.toCanonical with
+    | some (.ok v), some want =>
+      let got := (firstNumber v).map fun e =>
+        Crypto.Wire.kind "Canonical" [("cause", (CanonicalError.notJsonRepresentable e).wire)]
+      if got == some want then unrendered := unrendered + 1
+      else failures := failures.push s!"a value JSON cannot write: got {repr got}, want {repr want}"
+    | _, _ => failures := failures.push "renderRejections: an unreadable row"
+  IO.println s!"canonical_encoding_v4.json: {parsed} JSON rows ({texts} of them refusals), {decoded} encodings decoded back, {refused} CBOR refusals and {unrendered} rendering refusals pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
   let counts := [("JSON rows", parsed, 138), ("JSON refusals", texts, 67), ("encodings decoded back", decoded, 71),
-    ("CBOR refusals", refused, 87)]
+    ("CBOR refusals", refused, 87), ("rendering refusals", unrendered, 3)]
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"
   pure (failures.isEmpty && counts.all (fun (_, got, want) => got == want))
@@ -624,7 +668,7 @@ def checkUnpaidChain : Run Bool := do
     let want : RowOutcome := .error (Err.wire (.type .var (.expected [.text, .array] .bool .path)))
     let got := outcomeOf want o.result
     let ok := got == want && o.gasUsed == 10 && o.steps == 1
-    IO.println s!"unpaid computed-path chain: {got.render}, gas {o.gasUsed}, steps {o.steps}: {if ok then "as stated" else "FAIL"}"
+    IO.println s!"unpaid computed-path chain: {if got == want then "its Type error, whole" else got.render}, gas {o.gasUsed}, steps {o.steps}: {if ok then "as stated" else "FAIL"}"
     pure ok
   | .error _ =>
     IO.println "unpaid computed-path chain: FAIL (does not parse)"

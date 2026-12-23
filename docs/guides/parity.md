@@ -733,8 +733,9 @@ Some reasons only one implementation can raise, each in the list of reasons no r
 so reading a canonical form reaches them, and `decodings` rows pin both whole (only `Render` holding `TooLarge` has no
 row: a program's size bound keeps every literal under it); `IndexFault` is Rust's alone, an inconsistent deduplicating index in its evaluator (`rs/jlvm/src/values.rs:664`).
 The Lean model evaluates all 94 operations and runs every row of `jlvm_v6.json`. It checks each of the 2,392
-error rows whole, as it does each refused `decodings` row and each refusal of `canonical_encoding_v4.json`: the model
-computes every reason, payload and cause, and none is left out. It also recomputes each statement of
+error rows whole, as it does each refused `decodings` row and of `canonical_encoding_v4.json` the 67
+refused `json` rows, the 87 `cborRejections` and the 3 `renderRejections`: the model computes every reason, payload and
+cause. It does not check that file's 12 limits on a JSON rendering. It also recomputes each statement of
 `zk_jlvm_v6.json`. Its cryptography is defined and tested, not proved sound. Its operations are a closed type (`formal/Jlvm/Op.lean`'s `Op`, the 94 wire names of `jlvm-op` in schema order, each with its `wire`
 text and `Op.ofWire` proved its inverse), and its errors name their site as an operation or `var` (`Site`), never as
 text; `VectorCheck` renders the model's typed error to the schema's record and compares that with the row's.

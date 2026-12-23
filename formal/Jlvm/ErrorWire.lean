@@ -126,7 +126,7 @@ def TypeReason.wire : TypeReason → Value
 def ArithmeticReason.wire : ArithmeticReason → Value
   | .divisionByZero => kind "DivisionByZero"
   | .exponentRange limit => kind "ExponentRange" [("limit", nat limit)]
-  | .nonTerminatingDecimal n d =>
+  | .nonTerminatingDecimal n d _ =>
     kind "NonTerminatingDecimal"
       [("negative", .bool n.negative), ("numeratorBits", nat n.bits), ("denominatorBits", nat d)]
 
