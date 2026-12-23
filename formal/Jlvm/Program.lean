@@ -1,12 +1,11 @@
-import Jlvm.Cbor
+import Jlvm.Crypto.Family
 import Jlvm.Json
 
 /-
 Programs (docs/specs/jlvm.md section 1): the syntax tree, the JSON surface parser, the bounds checked before anything
 runs, and compilation into the evaluation form (`Node`), whose shape errors are `Malformed`, with the gas the inputs'
 charges took (jlvm.md section 7).
-The parser and the bounds follow the reference (`Parser.scala`, `Ast.scala`, `Node.scala`); only evaluation is
-restricted to the slice (`Eval.lean`).
+The parser and the bounds follow the reference (`Parser.scala`, `Ast.scala`, `Node.scala`).
 -/
 
 namespace Jlvm
@@ -15,67 +14,6 @@ open Json
 
 -- the match equations named in the parser are used by its termination proofs
 set_option linter.unusedVariables false
-
-/-- The operations of language version 1, by the rules of `jlvm-op` (shared/schemas/jlvm.cddl), in its order: a closed
-type, so a name that is not an identifier (`!`, `===`) is still a typed member (`not`, `strictEq`). Text names an
-operation only at the surface, where `Op.ofWire` and `opNamed` read it. -/
-inductive Op where
-  | «if» | and | or | not | truthy | «default» | «let» | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub
-  | mul | div | mod | min | max | abs | round | roundHalfUp | floor | ceil | pow | map | filter | reduce | all | «some»
-  | «none» | find | count | merge | «in» | intersect | unique | slice | reverse | flatten | length | cat | substr | lower
-  | upper | join | split | trim | startsWith | endsWith | keys | values | entries | get | has | set | unset | «exists»
-  | missing | missingSome | typeOf | hex | unhex | hexToInt | bytesToInt | intToBytes | sha256 | sha3_256 | keccak256
-  | blake2b256 | ed25519Verify | ed25519VerifyStrict | secp256k1Verify | bip340Verify | ecrecover | blsVerify
-  | blsAggregateVerify | poseidon | pmtVerify | groth16Verify | ecvrfVerify | bn254Add | bn254Mul | bn254Pairing
-  | schnorrVerify | sigmaVerify | merkleVerify | merkleConsistencyVerify | trieVerify | triePrefixVerify
-  | trieRangeVerify
-  deriving DecidableEq, Repr, Inhabited
-
-/-- An operation's wire name (`jlvm-op`). -/
-def Op.wire : Op → String
-  | .«if» => "if" | .and => "and" | .or => "or" | .not => "!" | .truthy => "!!" | .«default» => "default"
-  | .«let» => "let" | .eq => "==" | .ne => "!=" | .strictEq => "===" | .strictNe => "!==" | .lt => "<" | .le => "<="
-  | .gt => ">" | .ge => ">=" | .add => "+" | .sub => "-" | .mul => "*" | .div => "/" | .mod => "%" | .min => "min"
-  | .max => "max" | .abs => "abs" | .round => "round" | .roundHalfUp => "round_half_up" | .floor => "floor"
-  | .ceil => "ceil" | .pow => "pow" | .map => "map" | .filter => "filter" | .reduce => "reduce" | .all => "all"
-  | .«some» => "some" | .«none» => "none" | .find => "find" | .count => "count" | .merge => "merge" | .«in» => "in"
-  | .intersect => "intersect" | .unique => "unique" | .slice => "slice" | .reverse => "reverse"
-  | .flatten => "flatten" | .length => "length" | .cat => "cat" | .substr => "substr" | .lower => "lower"
-  | .upper => "upper" | .join => "join" | .split => "split" | .trim => "trim" | .startsWith => "startsWith"
-  | .endsWith => "endsWith" | .keys => "keys" | .values => "values" | .entries => "entries" | .get => "get"
-  | .has => "has" | .set => "set" | .unset => "unset" | .«exists» => "exists" | .missing => "missing"
-  | .missingSome => "missing_some" | .typeOf => "typeof" | .hex => "hex" | .unhex => "unhex"
-  | .hexToInt => "hex_to_int" | .bytesToInt => "bytes_to_int" | .intToBytes => "int_to_bytes" | .sha256 => "sha256"
-  | .sha3_256 => "sha3_256" | .keccak256 => "keccak256" | .blake2b256 => "blake2b256"
-  | .ed25519Verify => "ed25519_verify" | .ed25519VerifyStrict => "ed25519_verify_strict"
-  | .secp256k1Verify => "secp256k1_verify" | .bip340Verify => "bip340_verify" | .ecrecover => "ecrecover"
-  | .blsVerify => "bls_verify" | .blsAggregateVerify => "bls_aggregate_verify" | .poseidon => "poseidon"
-  | .pmtVerify => "pmt_verify" | .groth16Verify => "groth16_verify" | .ecvrfVerify => "ecvrf_verify"
-  | .bn254Add => "bn254_add" | .bn254Mul => "bn254_mul" | .bn254Pairing => "bn254_pairing"
-  | .schnorrVerify => "schnorr_verify" | .sigmaVerify => "sigma_verify" | .merkleVerify => "merkle_verify"
-  | .merkleConsistencyVerify => "merkle_consistency_verify" | .trieVerify => "trie_verify"
-  | .triePrefixVerify => "trie_prefix_verify" | .trieRangeVerify => "trie_range_verify"
-
-/-- Every operation, in `jlvm-op`'s order. -/
-def Op.every : List Op :=
-  [.«if», .and, .or, .not, .truthy, .«default», .«let», .eq, .ne, .strictEq, .strictNe, .lt, .le, .gt, .ge, .add, .sub,
-   .mul, .div, .mod, .min, .max, .abs, .round, .roundHalfUp, .floor, .ceil, .pow, .map, .filter, .reduce, .all, .«some»,
-   .«none», .find, .count, .merge, .«in», .intersect, .unique, .slice, .reverse, .flatten, .length, .cat, .substr,
-   .lower, .upper, .join, .split, .trim, .startsWith, .endsWith, .keys, .values, .entries, .get, .has, .set, .unset,
-   .«exists», .missing, .missingSome, .typeOf, .hex, .unhex, .hexToInt, .bytesToInt, .intToBytes, .sha256, .sha3_256,
-   .keccak256, .blake2b256, .ed25519Verify, .ed25519VerifyStrict, .secp256k1Verify, .bip340Verify, .ecrecover,
-   .blsVerify, .blsAggregateVerify, .poseidon, .pmtVerify, .groth16Verify, .ecvrfVerify, .bn254Add, .bn254Mul,
-   .bn254Pairing, .schnorrVerify, .sigmaVerify, .merkleVerify, .merkleConsistencyVerify, .trieVerify,
-   .triePrefixVerify, .trieRangeVerify]
-
-/-- `every` lists every operation. -/
-theorem Op.mem_every (o : Op) : o ∈ Op.every := by cases o <;> decide
-
-/-- The operation a wire name names: `none` for text that names none. -/
-def Op.ofWire (s : String) : Option Op := Op.every.find? (·.wire == s)
-
-/-- Reading an operation's wire name gives the operation back: the wire names are distinct, so reading one is exact. -/
-theorem Op.ofWire_wire (o : Op) : Op.ofWire o.wire = Option.some o := by cases o <;> decide +kernel
 
 /-- Surface aliases, recorded as the operation they name. -/
 def aliasOf : String → Option Op
@@ -139,15 +77,9 @@ def Site.ofWire : String → Option Site
   | "var" => some .var
   | s => (Op.ofWire s).map .op
 
-/-- How many arguments an operation takes (`jlvm-argument-count`). -/
-inductive ArgumentCount where
-  | exactly (count : Nat)
-  | between (min max : Nat)
-  | atLeast (min : Nat)
-  deriving DecidableEq, Repr, Inhabited
-
 /-- Parse and run-time errors (jlvm.md section 3), each operation-level one with its site (the error's `op`),
-and an `Arity` with the counts it takes and the one it got. -/
+and an `Arity` with the counts it takes and the one it got. A cryptographic operation's refusal of its arguments is held
+whole. -/
 inductive Err where
   | malformed
   | type (site : Site)
@@ -155,6 +87,7 @@ inductive Err where
   | arithmetic (site : Site)
   | domain (site : Site)
   | limit
+  | crypto (refusal : Crypto.CryptoRefusal)
   deriving DecidableEq, Repr, Inhabited
 
 /-- The syntax tree of a program. Map expressions' fields are in code-point order of their keys. -/
@@ -603,15 +536,16 @@ def ofCanonical (v : Value) : Except Err Expr :=
 
 /-! ### Compilation (`Node.compile`) -/
 
-/-- The strict operations of the slice: every argument is evaluated, left to right, before the operation runs. -/
+/-- The strict operations: every argument is evaluated, left to right, before the operation runs. -/
 inductive StrictOp where
   | not | truthy | eq | ne | strictEq | strictNe | lt | le | gt | ge | add | sub | mul | div | mod | min | max | abs
   | round | roundHalfUp | floor | ceil | pow | cat | merge | count | «in» | intersect | unique | slice | reverse | flatten
   | length | keys | values | entries | get | has | set | unset | «exists» | typeOf | substr | lower | upper | join | split | trim
   | startsWith | endsWith | hex | unhex | hexToInt | bytesToInt | intToBytes
+  | crypto (op : Crypto.CryptoOp)
   deriving DecidableEq, Repr, Inhabited
 
-/-- The lazy logic operations of the slice. -/
+/-- The lazy logic operations. -/
 inductive LogicOp where
   | and | or | «default»
   deriving DecidableEq, Repr, Inhabited
@@ -638,6 +572,7 @@ def StrictOp.op : StrictOp → Op
   | .typeOf => .typeOf | .substr => .substr | .lower => .lower | .upper => .upper | .join => .join | .split => .split
   | .trim => .trim | .startsWith => .startsWith | .endsWith => .endsWith | .hex => .hex | .unhex => .unhex
   | .hexToInt => .hexToInt | .bytesToInt => .bytesToInt | .intToBytes => .intToBytes
+  | .crypto op => op.op
 
 def LookupOp.op : LookupOp → Op
   | .missing => .missing | .missingSome => .missingSome
@@ -648,10 +583,9 @@ def LogicOp.op : LogicOp → Op
 def EachOp.op : EachOp → Op
   | .map => .map | .filter => .filter | .all => .all | .«none» => .«none» | .find => .find | .count => .count
 
-/-- How the slice evaluates an operation: `if`'s branches, `let`, a lazy logic operation, a callback, `some`'s quorum,
-`reduce`, a strict operation, a data lookup, or not at all (`other`: an operation outside the modelled slice, which no
-in-scope program has). -/
-inductive SliceForm where
+/-- How an operation is evaluated: `if`'s branches, `let`, a lazy logic operation, a callback, `some`'s quorum,
+`reduce`, a strict operation, or a data lookup. -/
+inductive OpForm where
   | cond
   | bind
   | logic (op : LogicOp)
@@ -660,11 +594,10 @@ inductive SliceForm where
   | fold
   | strict (op : StrictOp)
   | lookup (op : LookupOp)
-  | other
 
-/-- Each operation's form on `args` written arguments, so the slice is defined once, by an exhaustive match. Only `count`
+/-- Each operation's form on `args` written arguments, by an exhaustive match, so none is left out. Only `count`
 reads the number: with 2 arguments it is a callback, and otherwise the length of an array (jlvm.md section 4.3). -/
-def Op.form (args : Nat) : Op → SliceForm
+def Op.form (args : Nat) : Op → OpForm
   | .«if» => .cond
   | .«let» => .bind
   | .filter => .each .filter | .«none» => .each .«none» | .find => .each .find
@@ -688,39 +621,52 @@ def Op.form (args : Nat) : Op → SliceForm
   | .split => .strict .split | .trim => .strict .trim | .startsWith => .strict .startsWith
   | .endsWith => .strict .endsWith | .hex => .strict .hex | .unhex => .strict .unhex | .hexToInt => .strict .hexToInt
   | .bytesToInt => .strict .bytesToInt | .intToBytes => .strict .intToBytes
-  | .sha256 | .sha3_256 | .keccak256 | .blake2b256 | .ed25519Verify | .ed25519VerifyStrict
-  | .secp256k1Verify | .bip340Verify | .ecrecover | .blsVerify | .blsAggregateVerify | .poseidon | .pmtVerify
-  | .groth16Verify | .ecvrfVerify | .bn254Add | .bn254Mul | .bn254Pairing | .schnorrVerify | .sigmaVerify
-  | .merkleVerify | .merkleConsistencyVerify | .trieVerify | .triePrefixVerify | .trieRangeVerify => .other
+  | .sha256 => .strict (.crypto (.hash (.digest .sha256))) | .sha3_256 => .strict (.crypto (.hash (.digest .sha3_256)))
+  | .keccak256 => .strict (.crypto (.hash (.digest .keccak256)))
+  | .blake2b256 => .strict (.crypto (.hash (.digest .blake2b256))) | .poseidon => .strict (.crypto (.hash .poseidon))
+  | .pmtVerify => .strict (.crypto (.hash .pmtVerify)) | .merkleVerify => .strict (.crypto (.hash .merkleVerify))
+  | .merkleConsistencyVerify => .strict (.crypto (.hash .merkleConsistencyVerify))
+  | .trieVerify => .strict (.crypto (.hash .trieVerify))
+  | .triePrefixVerify => .strict (.crypto (.hash .triePrefixVerify))
+  | .trieRangeVerify => .strict (.crypto (.hash .trieRangeVerify))
+  | .ed25519Verify => .strict (.crypto (.curve .ed25519Verify))
+  | .ed25519VerifyStrict => .strict (.crypto (.curve .ed25519VerifyStrict))
+  | .secp256k1Verify => .strict (.crypto (.curve .secp256k1Verify))
+  | .bip340Verify => .strict (.crypto (.curve .bip340Verify))
+  | .ecrecover => .strict (.crypto (.curve .ecrecover))
+  | .blsVerify => .strict (.crypto (.curve .blsVerify))
+  | .blsAggregateVerify => .strict (.crypto (.curve .blsAggregateVerify))
+  | .groth16Verify => .strict (.crypto (.curve .groth16Verify))
+  | .ecvrfVerify => .strict (.crypto (.curve .ecvrfVerify))
+  | .bn254Add => .strict (.crypto (.curve .bn254Add))
+  | .bn254Mul => .strict (.crypto (.curve .bn254Mul))
+  | .bn254Pairing => .strict (.crypto (.curve .bn254Pairing))
+  | .schnorrVerify => .strict (.crypto (.curve .schnorrVerify))
+  | .sigmaVerify => .strict (.crypto (.curve .sigmaVerify))
 
-/-- The slice's own operation types name the operations whose form they are. -/
+/-- Each cryptographic operation's form is itself: one left out of `Op.form`, or crossed with another, does not compile. -/
+theorem cryptoOp_form (c : Crypto.CryptoOp) (n : Nat) : c.op.form n = .strict (.crypto c) := by
+  cases c with
+  | hash h => cases h with
+    | digest a => cases a <;> rfl
+    | _ => rfl
+  | curve o => cases o <;> rfl
+
+/-- The forms' own operation types name the operations whose form they are. -/
 theorem StrictOp.form_op (s : StrictOp) (n : Nat) (h : s ≠ .count ∨ n ≠ 2) : s.op.form n = .strict s := by
-  cases s <;> first | rfl | exact ite_eq_right (h.resolve_left (fun h => h rfl))
+  cases s <;> first | rfl | exact cryptoOp_form _ n | exact ite_eq_right (h.resolve_left (fun h => h rfl))
 theorem LookupOp.form_op (l : LookupOp) (n : Nat) : l.op.form n = .lookup l := by cases l <;> rfl
 theorem LogicOp.form_op (l : LogicOp) (n : Nat) : l.op.form n = .logic l := by cases l <;> rfl
 theorem EachOp.form_op (e : EachOp) (n : Nat) (h : e ≠ .count ∨ n = 2) : e.op.form n = .each e := by
   cases e <;> first | rfl | exact ite_eq_left (h.resolve_left (fun h => h rfl))
 
-/-- Whether the slice evaluates an operation. -/
-def Op.inSlice (o : Op) : Bool :=
+/-- The cryptographic operation an operation is, if it is one. -/
+def Op.crypto? (o : Op) : Option Crypto.CryptoOp :=
   match o.form 0 with
-  | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .strict _ | .lookup _ => true
-  | .other => false
+  | .strict (.crypto c) => Option.some c
+  | _ => Option.none
 
-/-- An operation is in the slice or not whatever the number of its arguments. -/
-theorem Op.form_other (o : Op) (n : Nat) : (o.form n matches .other) = !o.inSlice := by
-  cases o <;> first | rfl | (by_cases h : n = 2 <;> simp [Op.form, Op.inSlice, h])
-
-/-- The slice, by wire name. -/
-example : (Op.every.filter Op.inSlice).map Op.wire =
-    ["if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/",
-     "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter",
-     "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique",
-     "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim",
-     "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing",
-     "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes"] := by decide
-
-/-- The evaluation form. `other` is an operation outside the modelled slice: no in-scope program has one. -/
+/-- The evaluation form. -/
 inductive Node where
   | const (v : Value)
   | read (ref : VarRef) (dflt : Option Value)
@@ -736,18 +682,11 @@ inductive Node where
   | quorum (over body : Node) (least : Option Node)
   | fold (over body : Node) (init : Option Node)
   | lookup (op : LookupOp) (args : List Node)
-  | other (op : Op)
   deriving Inhabited, Repr
 
 def pairs : List Node → List (Node × Node)
   | c :: t :: rest => (c, t) :: pairs rest
   | _ => []
-
-/-- A spread argument's node: a strict operation's spread, or an operation outside the slice. -/
-def spreadNode (op : Op) (arg : Node) : Node :=
-  match op.form 1 with
-  | .strict s => .spread s arg
-  | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .lookup _ | .other => .other op
 
 /-- Whether a `let` may bind a name: not empty, without `.`, and without a leading `$` (jlvm.md section 4.2). -/
 def bindable (name : String) : Bool := !name.isEmpty && !name.contains '.' && !name.startsWith "$"
@@ -775,8 +714,14 @@ def letNames (bindings : Expr) : Except BindingRefusal (List String) := do
 /-- Why an expression does not compile. Each is a `Malformed` of the program (`compileProgram`). -/
 inductive CompileRefusal where
   | binding (why : BindingRefusal)
-  | bindingShadow | formArguments | spreadKind
+  | bindingShadow | formArguments | spreadKind | spreadOperation
   deriving DecidableEq, Repr
+
+/-- A spread's node. Only a strict operation spreads, which `checkProgram` has refused any other for already. -/
+def spreadNode (op : Op) (arg : Node) : Except CompileRefusal Node :=
+  match op.form 1 with
+  | .strict s => .ok (.spread s arg)
+  | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .lookup _ => .error .spreadOperation
 
 /-- Whether a plain path's first segment names one of `lets`: a binding is read only as `$name`. -/
 def VarRef.shadowed (lets : List String) : VarRef → Bool
@@ -793,10 +738,10 @@ def compile (lets : List String) : Expr → Except CompileRefusal Node
   | .spread op a => do
     let n ← compile lets a
     match n with
-    | .const (.arr _) => pure (spreadNode op n)
+    | .const (.arr _) => spreadNode op n
     | .const _ => throw .spreadKind
     | .objectOf _ => throw .spreadKind
-    | _ => pure (spreadNode op n)
+    | _ => spreadNode op n
   | .arr xs => .arrayOf <$> compileList lets xs
   | .obj fs => .objectOf <$> compileFields lets fs
   | .apply op args =>
@@ -835,7 +780,6 @@ def compile (lets : List String) : Expr → Except CompileRefusal Node
       | _ => throw .formArguments
     | .strict s => .strict s <$> compileList lets args
     | .lookup l => .lookup l <$> compileList lets args
-    | .other => pure (.other op)
 termination_by x => sizeOf x
 def compileList (lets : List String) : List Expr → Except CompileRefusal (List Node)
   | [] => .ok []

@@ -1,7 +1,7 @@
 import Jlvm.Ops
 
 /-
-Metered evaluation of the slice (docs/specs/jlvm.md sections 2, 4, 5 and 7; the reference is `Machine.scala`'s
+Metered evaluation (docs/specs/jlvm.md sections 2, 4, 5 and 7; the reference is `Machine.scala`'s
 `Semantics`, `PureOps.scala` and `Gas.scala`).
 
 The evaluator is big-step and defined by well-founded recursion on the program: a callback runs its body, a
@@ -12,7 +12,7 @@ and `warn` build one, and each is proved sound once. So every evaluation is soun
 
 namespace Jlvm
 
-/-! ### Gas schedule v4, for the slice -/
+/-! ### Gas schedule v4 -/
 
 def literalGas : Nat := 10
 def elementGas : Nat := 11
@@ -44,6 +44,30 @@ def EachOp.base : EachOp → Nat
   | .map | .filter | .all | .«none» | .find => 40
   | .count => 45
 
+/-- A cryptographic operation's base charge. -/
+def cryptoBase : Crypto.CryptoOp → Nat
+  | .hash (.digest .sha256) => 95
+  | .hash (.digest .sha3_256) => 130
+  | .hash (.digest .keccak256) => 150
+  | .hash (.digest .blake2b256) => 115
+  | .hash .poseidon => 1800
+  | .hash .pmtVerify | .hash .merkleVerify => 1000
+  | .hash .merkleConsistencyVerify | .hash .trieVerify => 500
+  | .hash .triePrefixVerify | .hash .trieRangeVerify => 20000
+  | .curve .ed25519Verify => 20000
+  | .curve .ed25519VerifyStrict => 21000
+  | .curve .secp256k1Verify => 7200
+  | .curve .bip340Verify => 9000
+  | .curve .ecrecover => 32500
+  | .curve .blsVerify => 290000
+  | .curve .blsAggregateVerify => 250000
+  | .curve .groth16Verify => 480000
+  | .curve .ecvrfVerify => 130000
+  | .curve .bn254Add => 700
+  | .curve .bn254Mul => 14500
+  | .curve .bn254Pairing => 135000
+  | .curve .schnorrVerify | .curve .sigmaVerify => 5000
+
 /-- A strict operation's base charge. -/
 def StrictOp.base : StrictOp → Nat
   | .not | .truthy => 25
@@ -74,6 +98,7 @@ def StrictOp.base : StrictOp → Nat
   | .values => 80
   | .entries => 160
   | .get | .has => 40
+  | .crypto op => cryptoBase op
 
 /-- A lookup's base charge, and its rate per element of each argument. -/
 def LookupOp.base : LookupOp → Nat
@@ -81,11 +106,12 @@ def LookupOp.base : LookupOp → Nat
   | .missingSome => 80
 def lookupPerElement : Nat := 20
 
-/-- Every slice operation's base is at least the smallest node charge, 10. -/
+/-- Every operation's base is at least the smallest node charge, 10. -/
 theorem LogicOp.base_ge (op : LogicOp) : 10 ≤ op.base := by cases op <;> decide
 theorem EachOp.base_ge (op : EachOp) : 10 ≤ op.base := by cases op <;> decide
 theorem LookupOp.base_ge (op : LookupOp) : 10 ≤ op.base := by cases op <;> decide
-theorem StrictOp.base_ge (op : StrictOp) : 10 ≤ op.base := by cases op <;> decide
+theorem cryptoBase_ge (op : Crypto.CryptoOp) : 10 ≤ cryptoBase op := by unfold cryptoBase; split <;> decide
+theorem StrictOp.base_ge (op : StrictOp) : 10 ≤ op.base := by cases op <;> first | exact cryptoBase_ge _ | decide
 
 inductive SizeUnit where
   | elements | weight | nodes | limbs2 | rationalLimbs2 | rationalWeight | arguments
@@ -109,8 +135,30 @@ def units : SizeUnit → Value → Nat
   | .rationalWeight, _ => 0
   | .arguments, _ => 1
 
-/-- The rates charged on every argument of a strict operation. -/
-def rates : StrictOp → List (Nat × SizeUnit)
+/-- The rates charged on a cryptographic operation's argument, by its position from 0. `pmt_verify`'s depth (4) is free, and
+`merkle_verify`'s leaf (1) is walked, so 5 of the 13 per unit of weight its head and proof pay is per node there. A
+message pays the hashing rate, 1 per unit of weight, where the other arguments pay a curve's: `schnorr_verify`'s and
+`bls_aggregate_verify`'s (1), and `sigma_verify`'s (2). -/
+def cryptoRates (op : Crypto.CryptoOp) (argument : Nat) : List (Nat × SizeUnit) :=
+  match op with
+  | .hash (.digest _) => [(1, .weight)]
+  | .hash .poseidon => [(3900, .elements)]
+  | .hash .pmtVerify => if argument = 4 then [] else [(11000, .elements)]
+  | .hash .merkleVerify => [(5, if argument = 1 then .nodes else .weight), (8, .weight)]
+  | .hash .merkleConsistencyVerify => [(8, .weight)]
+  | .hash .trieVerify => [(15, .weight)]
+  | .hash .triePrefixVerify | .hash .trieRangeVerify => [(17, .weight)]
+  | .curve .ed25519Verify | .curve .ed25519VerifyStrict | .curve .secp256k1Verify | .curve .bip340Verify
+  | .curve .blsVerify | .curve .groth16Verify | .curve .ecvrfVerify => [(1, .weight)]
+  | .curve .ecrecover | .curve .bn254Add | .curve .bn254Mul => []
+  | .curve .blsAggregateVerify => if argument = 1 then [(1, .weight)] else [(33000, .elements)]
+  | .curve .bn254Pairing => [(470, .weight)]
+  | .curve .schnorrVerify => [(if argument = 1 then 1 else 450, .weight)]
+  | .curve .sigmaVerify => [(if argument = 2 then 1 else 450, .weight)]
+
+/-- The rates charged on a strict operation's argument, by its position from 0, which only `cryptoRates` reads. -/
+def rates (op : StrictOp) (argument : Nat) : List (Nat × SizeUnit) :=
+  match op with
   | .not | .truthy => []
   | .eq | .ne | .strictEq | .strictNe => [(14, .nodes), (1, .weight)]
   | .lt | .le | .gt | .ge => [(1, .weight), (14, .rationalWeight)]
@@ -141,6 +189,7 @@ def rates : StrictOp → List (Nat × SizeUnit)
   | .entries => [(11, .weight)]
   | .get | .has | .set | .unset | .typeOf => []
   | .«exists» => [(1, .elements)]
+  | .crypto op => cryptoRates op argument
 
 /-- A callback's per-element charge on its collection. -/
 def perElement : EachOp → Nat
@@ -181,9 +230,9 @@ def searching (perLevel perBlock : Nat) : List Value → Nat
   | .map es :: .text k :: _ => searchGas perLevel perBlock k es.length
   | _ => 0
 
-/-- `total` and one argument's size charge. -/
-def withSize (op : StrictOp) (total : Nat) (v : Value) : Nat :=
-  (rates op).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) total
+/-- `total` and the size charge of the argument at a position. -/
+def withSize (op : StrictOp) (argument total : Nat) (v : Value) : Nat :=
+  (rates op argument).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) total
 
 /-- `each`, the arguments' size charges summed, and the charge for the maps the operation searches: `merge`'s for merging
 them, or the search of a map operation. -/
@@ -196,21 +245,25 @@ def withMaps (op : StrictOp) (vs : List Value) (each : Nat) : Nat :=
   | .max | .abs | .round | .roundHalfUp | .floor | .ceil | .pow | .cat | .count | .«in» | .intersect | .unique
   | .slice | .reverse | .flatten | .length | .keys | .values | .entries | .«exists» | .typeOf | .substr
   | .lower | .upper | .join | .split | .trim | .startsWith | .endsWith | .hex | .unhex | .hexToInt | .bytesToInt
-  | .intToBytes => each
+  | .intToBytes | .crypto _ => each
 
 /-- The size charge of `op` on its evaluated arguments. -/
-def sized (op : StrictOp) (vs : List Value) : Nat := withMaps op vs (vs.foldl (withSize op) 0)
+def sized (op : StrictOp) (vs : List Value) : Nat := withMaps op vs (go vs 0 0)
+where
+  go : List Value → Nat → Nat → Nat
+    | [], _, total => total
+    | v :: rest, argument, total => go rest (argument + 1) (withSize op argument total v)
 
 /-- `sized`, stopping at the first sum above `left`, the gas left: the sum so far, already more than can be paid, is then
 the charge (`GasSchedule.sizedWithin`). -/
 def sizedWithin (op : StrictOp) (vs : List Value) (left : Nat) : Nat :=
-  go vs 0
+  go vs 0 0
 where
-  go : List Value → Nat → Nat
-    | [], total => withMaps op vs total
-    | v :: rest, total =>
-      let sum := withSize op total v
-      if sum ≤ left then go rest sum else sum
+  go : List Value → Nat → Nat → Nat
+    | [], _, total => withMaps op vs total
+    | v :: rest, argument, total =>
+      let sum := withSize op argument total v
+      if sum ≤ left then go rest (argument + 1) sum else sum
 
 /-- The bits of a number's decimal expansion, bounded from its size (`Values.renderedBits`). -/
 def renderedBits : Value → Nat
@@ -650,6 +703,7 @@ def operate (op : StrictOp) (vs : List Value) : Ev Value :=
   | .hexToInt => liftE (unary op.op vs (fun v => do unsigned (← hexOrBytes op.op v)))
   | .bytesToInt => liftE (unary op.op vs (fun v => do unsigned (← rawBytes op.op v)))
   | .intToBytes => liftE (intToBytes vs)
+  | .crypto op => liftE ((op.run (vs.map .of)).mapError .crypto)
 
 /-! ### Evaluation -/
 
@@ -750,7 +804,6 @@ def eval (n : Node) (sc : Scope) : Ev Value :=
       match vs with
       | [] => Ev.pure .null
       | first :: rest => reduce body sc rest 1 first
-  | .other _ => fail .malformed
 termination_by (sizeOf n, 0)
 /-- Arguments left to right. -/
 def evalAll (ns : List Node) (sc : Scope) : Ev (List Value) :=
@@ -994,6 +1047,10 @@ first's alone. An affordable spread of maps pays `sized`, merge's own charge in 
 #guard
   let maps := [Value.map [("a", .num 1)], Value.map [("b", .num 2)]]
   merging maps > 0 && sizedWithin .merge maps satMax == sized .merge maps
+/- The arguments with rates of their own: a Merkle leaf of two nodes and weight 4 between two of weight 3, and a depth of
+`pmt_verify`, which is free. -/
+#guard sized (.crypto (.hash .merkleVerify)) [.text "ab", .arr [.text "ab"], .text "ab"] == 13 * 3 + (5 * 2 + 8 * 4) + 13 * 3
+#guard sized (.crypto (.hash .pmtVerify)) [.null, .null, .null, .arr [.null, .null], .num 2] == 11000 * 5
 /- The byte charge at the encoding ceiling, from lengths alone: with gas for far more bytes, an encoding of the ceiling
 pays per byte, and one byte past it is charged for the first byte the gas left does not pay for. -/
 #guard resultBytesCharge 4 0 == 2

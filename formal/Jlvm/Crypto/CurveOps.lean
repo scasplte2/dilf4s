@@ -30,13 +30,6 @@ inductive CurveOp where
   | blsAggregateVerify
   deriving DecidableEq, Repr
 
-def CurveOp.every : List CurveOp :=
-  [.secp256k1Verify, .bip340Verify, .ecrecover, .schnorrVerify, .sigmaVerify, .ed25519Verify, .ed25519VerifyStrict,
-   .ecvrfVerify, .bn254Add, .bn254Mul, .bn254Pairing, .groth16Verify, .blsVerify,
-   .blsAggregateVerify]
-
-theorem CurveOp.mem_every (o : CurveOp) : o ∈ CurveOp.every := by cases o <;> decide
-
 /-- The language's operation. -/
 def CurveOp.op : CurveOp → Op
   | .secp256k1Verify => .secp256k1Verify
@@ -53,10 +46,6 @@ def CurveOp.op : CurveOp → Op
   | .groth16Verify => .groth16Verify
   | .blsVerify => .blsVerify
   | .blsAggregateVerify => .blsAggregateVerify
-
-def CurveOp.ofOp (o : Op) : Option CurveOp := CurveOp.every.find? (·.op = o)
-
-theorem CurveOp.ofOp_op (o : CurveOp) : CurveOp.ofOp o.op = some o := by cases o <;> decide
 
 /-! ### Refusals (shared/schemas/jlvm-errors.cddl) -/
 
