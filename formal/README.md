@@ -123,7 +123,7 @@ reason included.
   encodings and content hashes within a limit. The 64-byte functions' rows and the JSON renderings within a limit are
   counted and left out.
 - `merkle_v3.json`, `trie_v4.json` and `poseidon_v1.json`. A Merkle proof's index and sizes are compared with its
-  tree's, and a trie proof answers every key, prefix and range it declares as its fixture's entries do.
+  tree's, and a trie proof answers every query it covers as its fixture's entries do.
 - `refusals_v3.json`: 80 proof checks. The 43 rows of the versioned trie are counted and left out.
 - `jlvm_v6.json`: 409 of the 426 cases that name one of the 11 operations. Left out by exact name are 15 inside
   contracts and 2 that run out of gas, whose limit is all available and all used.

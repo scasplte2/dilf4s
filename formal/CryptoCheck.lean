@@ -287,7 +287,7 @@ def checkRules : Run Bool := do
   let template := Value.mapOf [("k", .text "$")]
   let tag : DomainTag := ⟨"dilf4s/vectors/canonical/v1", by decide⟩
   let none0 : TooLarge := ⟨0⟩
-  report "rules the vectors do not pin" 27 [
+  report "rules the vectors do not pin" 29 [
     -- conformance.md section 4: a negative limit is 0
     states "null encoded within -1" (encodeWithin bad (-1)) (.error none0),
     states "null committed within -1" (commitWithin bad (-1)) (.error none0),
@@ -295,9 +295,14 @@ def checkRules : Run Bool := do
     -- hash-errors.cddl: a refused tag by its first 32 code points and its length
     states "a tag of 40 capitals" ((DomainTag.parse (String.ofList (List.replicate 40 'A'))).map (·.text))
       (.error ⟨⟨String.ofList (List.replicate 32 'A'), 40⟩⟩),
+    states "a tag of 33 letters of two bytes" ((DomainTag.parse (String.ofList (List.replicate 33 'é'))).map (·.text))
+      (.error ⟨⟨String.ofList (List.replicate 32 'é'), 66⟩⟩),
     -- conformance.md section 6: trie-lookup checks its proof before the key, trie-verify the key before the proof
     states "trie-lookup: a short key and a proof that is no array" (Trie.checkLookup (.fixed 1) zeros.val [] bad)
       (.error (.encoding (.value { reason := .expectedType [.array] .null }))),
+    states "trie-lookup: a short key and an empty proof of another root" (Trie.checkLookup (.fixed 1) ones.val []
+        (Weighed.of (.arr [])))
+      (.error (.rootMismatch ones Trie.emptyRoot)),
     states "trie-verify: a short key and a proof that is no array" (Trie.checkVerify (.fixed 1) zeros.val [] none bad)
       (.error (.invalidKey (.fixedLength 1 0))),
     -- canonical-encoding.md section 1: a map holds no null
@@ -417,10 +422,18 @@ def checkHashing (dir : String) : Run Bool := do
   let tags := ((rows file "domainTags").getD []).map fun r => (r, (text r "tag").map DomainTag.parse)
   let j ← report "canonical_encoding_v4.json domainTags" 18 <| tags.map fun (r, tag) =>
     compare s!"domain tag {repr (text r "tag")}" do
+      let own ← text r "tag"
       let got := match ← tag with
-        | .ok _ => "accepted"
-        | .error _ => "InvalidDomainTag"
-      pure (.text got, .text (← text r "outcome"))
+        | .ok parsed => Value.mapOf [("accepted", .text parsed.text)]
+        | .error refused => Value.mapOf [("InvalidDomainTag", refused.tag.wire)]
+      -- the row names its outcome alone; what it holds is the row's own tag, whole or previewed
+      let head := String.ofList (own.toList.take 32)
+      let want ← match ← text r "outcome" with
+        | "accepted" => pure (Value.mapOf [("accepted", .text own)])
+        | "InvalidDomainTag" => pure (Value.mapOf [("InvalidDomainTag",
+            Value.mapOf [("head", .text head), ("length", .int own.toUTF8.size)])])
+        | _ => throw .unreadableRow
+      pure (got, want)
   let k ← exactly "accepted domain tags" (tags.filter fun (_, tag) => match tag with
     | some (.ok _) => true
     | some (.error _) | none => false).length 5
@@ -519,6 +532,25 @@ def entriesWhere (f : Json) (chosen : List UInt8 → Bool) : Read Value := do
   let kept := (entries.filter (chosen ·.1)).mergeSort fun a b => !keyLt b.1 a.1
   pure (.arr (kept.map fun (key, value) => .arr [.bytes key, Wire.digest value]))
 
+/-- What a fixture's own entries hold at a key, below a prefix and in a range. -/
+def entryAt (f : Json) (key : List UInt8) : Read Value := do
+  let entries ← (← rows f "entries").mapM fun e => do pure (← bytes e "key", ← digest e "valueHash")
+  pure <| match entries.lookup key with
+    | some h => Value.mapOf [("present", Wire.digest h)]
+    | none => .text "absent"
+
+def entriesUnder (f : Json) (start : List UInt8) : Read Value := entriesWhere f start.isPrefixOf
+
+def entriesBetween (f : Json) (lower : List UInt8) (upper : Option (List UInt8)) : Read Value :=
+  entriesWhere f fun key => !keyLt key lower && upper.all (keyLt key ·)
+
+/-- A range's bounds. -/
+def boundsOf (r : Json) : Read (List UInt8 × Option (List UInt8)) := do
+  pure (← bytes r "from", ← fieldIf (m := Option) r "until" hexOf)
+
+/-- Whether a row records an answer, and not that its proof does not cover the query. -/
+def isCovered (r : Json) : Bool := text r "result" ≠ some "notCovered"
+
 /-- The fixtures, in file order. -/
 def trieFixtures : List String := [
   "fixed-2", "fixed-2-prefix", "variable-3", "variable-3-prefix", "fixed-2-range", "variable-3-range",
@@ -548,46 +580,65 @@ def checkTrie (dir : String) : Run Bool := do
     let decoded ← (Trie.decodeProof (.of (← cbor (← bytes proof "cbor")))).mapError .trie
     (Trie.verify (← modeOf (← field f "mode")) (← digest f "root") decoded).mapError .trie
     pure decoded
-  let answersOf (key : String) (answer : Json → KeyMode → Trie.Proof → Json → Read (Value × Value)) : List Check :=
+  let answersOf (key : String) (chosen : Json → Bool) (answer : Json → KeyMode → Trie.Proof → Json → Read (Value × Value)) :
+      List Check :=
     fixtures.flatMap fun f =>
-      ((((field f "proof").bind (rows · key))).getD []).map fun r =>
+      ((((field f "proof").bind (rows · key))).getD []).filter chosen |>.map fun r =>
         compare s!"{(text f "name").getD "(unnamed)"} {key}" do
           answer f (← modeOf (← field f "mode")) (← proven f) r
-  let answers (key : String) (answer : KeyMode → Trie.Proof → Json → Read (Value × Value)) := answersOf key fun _ => answer
+  let every (_ : Json) := true
   let lookedUp (mode : KeyMode) (p : Trie.Proof) (key : List UInt8) : Read Value := do
     pure <| match Trie.lookup p (← (Trie.keyPath mode key).mapError .trieKey) with
       | .present h => Value.mapOf [("present", Wire.digest h)]
       | .absent => .text "absent"
       | .notCovered => notCovered
   let listing (q : Trie.Query) (p : Trie.Proof) : Value := ((Trie.list q p).map listingWire).getD notCovered
+  let under (start : List UInt8) := listing (Trie.prefixQuery (Trie.bits start))
+  let between (lower : List UInt8) (upper : Option (List UInt8)) :=
+    listing (Trie.rangeQuery (Trie.bits lower) (upper.map Trie.bits))
   let named ← exactNames "trie_v4.json fixtures" (fixtures.map fun f => (text f "name").getD "(unnamed)") trieFixtures
   -- each request a proof is declared to cover, answered from it as the fixture's own entries answer it
   let declared ← report "trie_v4.json declared coverage" 15 <|
-    (answersOf "keys" fun f mode p r => do
+    (answersOf "keys" every fun f mode p r => do
       let key ← hexOf r
-      let entries ← (← rows f "entries").mapM fun e => do pure (← bytes e "key", ← digest e "valueHash")
-      let want := match entries.lookup key with
-        | some h => Value.mapOf [("present", Wire.digest h)]
-        | none => .text "absent"
-      pure (← lookedUp mode p key, want)) ++
-    (answersOf "prefixes" fun f _ p r => do
+      pure (← lookedUp mode p key, ← entryAt f key)) ++
+    (answersOf "prefixes" every fun f _ p r => do
       let start ← hexOf r
-      pure (listing (Trie.prefixQuery (Trie.bits start)) p, ← entriesWhere f start.isPrefixOf)) ++
-    (answersOf "ranges" fun f _ p r => do
-      let lower ← bytes r "from"
-      let upper ← fieldIf (m := Option) r "until" hexOf
-      pure (listing (Trie.rangeQuery (Trie.bits lower) (upper.map Trie.bits)) p,
-        ← entriesWhere f fun key => !keyLt key lower && upper.all (keyLt key ·)))
-  let c ← report "trie_v4.json lookups" 29 <| answers "lookups" fun mode p r => do
+      pure (under start p, ← entriesUnder f start)) ++
+    (answersOf "ranges" every fun f _ p r => do
+      let (lower, upper) ← boundsOf r
+      pure (between lower upper p, ← entriesBetween f lower upper))
+  -- trie-vectors.cddl: `rangeListings` answers each of `ranges`, in order, then the further probes
+  let listedFirst ← report "trie_v4.json declared ranges listed first" 8 <| fixtures.map fun f =>
+    compare ((text f "name").getD "(unnamed)") do
+      let proof ← field f "proof"
+      let bounds (key : String) : Read (List Value) := do
+        (← rows proof key).mapM fun r => do
+          let (lower, upper) ← boundsOf r
+          pure (.arr (.bytes lower :: (upper.map Value.bytes).toList))
+      let ranges ← bounds "ranges"
+      pure (.arr ((← bounds "rangeListings").take ranges.length), .arr ranges)
+  let c ← report "trie_v4.json lookups" 29 <| answersOf "lookups" every fun _ mode p r => do
     pure (← lookedUp mode p (← bytes r "key"), Json.toCanonical (← field r "result"))
-  let d ← report "trie_v4.json prefixListings" 2 <| answers "prefixListings" fun _ p r => do
-    pure (listing (Trie.prefixQuery (Trie.bits (← bytes r "prefix"))) p, ← listed r)
-  let e ← report "trie_v4.json rangeListings" 21 <| answers "rangeListings" fun _ p r => do
-    let upper ← fieldIf (m := Option) r "until" hexOf
+  let d ← report "trie_v4.json prefixListings" 2 <| answersOf "prefixListings" every fun _ _ p r => do
+    pure (under (← bytes r "prefix") p, ← listed r)
+  let e ← report "trie_v4.json rangeListings" 21 <| answersOf "rangeListings" every fun _ _ p r => do
+    let (lower, upper) ← boundsOf r
     let want ← match ← field r "result" with
       | .str "notCovered" => pure notCovered
       | result => listed result
-    pure (listing (Trie.rangeQuery (Trie.bits (← bytes r "from")) (upper.map Trie.bits)) p, want)
+    pure (between lower upper p, want)
+  -- each recorded answer again, from the fixture's own entries
+  let held ← report "trie_v4.json covered answers, from the entries" 37 <|
+    (answersOf "lookups" isCovered fun f mode p r => do
+      let key ← bytes r "key"
+      pure (← lookedUp mode p key, ← entryAt f key)) ++
+    (answersOf "prefixListings" every fun f _ p r => do
+      let start ← bytes r "prefix"
+      pure (under start p, ← entriesUnder f start)) ++
+    (answersOf "rangeListings" isCovered fun f _ p r => do
+      let (lower, upper) ← boundsOf r
+      pure (between lower upper p, ← entriesBetween f lower upper))
   let f ← report "trie_v4.json malformed" 18 <| ((rows file "malformed").getD []).map fun r =>
     compare ((text r "name").getD "(unnamed)") do
       let proof ← Weighed.of <$> cbor (← bytes r "cbor")
@@ -595,7 +646,7 @@ def checkTrie (dir : String) : Run Bool := do
       let root ← digest r "root"
       let checked := do Trie.verify mode root (← Trie.decodeProof proof)
       pure (outcome TrieError.wire accepted checked, wanted "error" (Json.toCanonical (← field r "error")))
-  pure (a && b && named && declared && c && d && e && f)
+  pure (a && b && named && declared && listedFirst && held && c && d && e && f)
 
 /-! ### poseidon_v1.json -/
 
