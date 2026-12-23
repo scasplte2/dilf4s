@@ -17,8 +17,8 @@ from dataclasses import dataclass
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # its sibling modules, also under python -I
 from ratios import CleanReason, Flag, flag_label  # noqa: E402
 
-KEPT = {Flag.UNCONVERGED, Flag.SPREAD, Flag.BASELINE, Flag.COLLECTIONS, Flag.CLEAN, Flag.NO_ACCEPTED, Flag.WARM_UP,
-        Flag.GROSS_1, Flag.GROSS_2, Flag.GROSS_3}
+KEPT = {Flag.UNCONVERGED, Flag.SPREAD, Flag.BASELINE, Flag.COLLECTIONS, Flag.CLEAN, Flag.NO_ACCEPTED, Flag.NONPOSITIVE,
+        Flag.WARM_UP, Flag.GROSS_1, Flag.GROSS_2, Flag.GROSS_3}
 
 
 class Result(enum.Enum):
@@ -141,12 +141,12 @@ def main(table, new, old=None):
 
 def selftest():
     """Exact flag parsing and rendering."""
-    flags = flags_of('jvm:procs=2,jvm:clean=above+unverified,rust:clean=unverified,rust:spread,UNDER')
-    assert flags == [('jvm', Flag.PROCESSES, frozenset()),
+    flags = flags_of('jvm:procs=2,jvm:nonpositive,jvm:clean=above+unverified,rust:clean=unverified,rust:spread,UNDER')
+    assert flags == [('jvm', Flag.PROCESSES, frozenset()), ('jvm', Flag.NONPOSITIVE, frozenset()),
                      ('jvm', Flag.CLEAN, frozenset({CleanReason.ABOVE, CleanReason.UNVERIFIED})),
                      ('rust', Flag.CLEAN, frozenset({CleanReason.UNVERIFIED})), ('rust', Flag.SPREAD, frozenset())], flags
-    assert [flag_text(*f) for f in flags if f[1] in KEPT] == ['jvm:clean=above+unverified', 'rust:clean=unverified',
-                                                              'rust:spread'], flags
+    assert [flag_text(*f) for f in flags if f[1] in KEPT] == ['jvm:nonpositive', 'jvm:clean=above+unverified',
+                                                              'rust:clean=unverified', 'rust:spread'], flags
     for column in ('jvm:clean=bogus', 'jvm:clean', 'jvm:clean=above+'):
         try:
             flags_of(column)

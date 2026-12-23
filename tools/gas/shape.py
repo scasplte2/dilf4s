@@ -536,7 +536,7 @@ class Unmeasurable(enum.Enum):
     # of the net; a round accepted by chance prices noise
     DOMINANT_BASELINE = 'dominant-baseline'
     # its baseline costs at least what its program does, so its net is at or below zero: no round is accepted, and one
-    # whose baselines happened to tie would refuse the whole process (`NonpositiveCost`)
+    # whose baselines happen to tie is rejected as nonpositive (`ratios.Rejection.NONPOSITIVE`)
     NONPOSITIVE_NET = 'nonpositive-net'
 
 

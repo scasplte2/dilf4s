@@ -13,8 +13,8 @@ models together and for each alone, ratios.py over every complete process: the h
 process's gas and its 95% interval, the median over jobs of each job's median process with a bootstrap 95% interval
 over jobs (processes on one VM are not independent samples), the spread across processes, within jobs (the median
 over jobs with two or more processes) and between jobs (the spread of the job medians), the widest per-process
-interval and cross-check, rejected rounds (migration/probe/baseline/collection), and ratios.py's flags. `excluded`:
-the cases each measured shape never times (shape.py's `EXCLUDED`), with why; no row of `measure` names one.
+interval and cross-check, rejected rounds (migration/probe/baseline/collection/nonpositive), and ratios.py's flags.
+`excluded`: the cases each measured shape never times (shape.py's `EXCLUDED`), with why; no row of `measure` names one.
 
 Every priced process must be protocol `gross 4`, which records the process's warm-up before its first case (its `W`
 row), and whose clean baselines, recorded before a case's first round, set each unit's baseline level independently of
@@ -28,8 +28,8 @@ changed since (as `rounding`, `bindings` and `lookups` did when their exclusions
 `--confirm <job directory>` applies the same confirmation to one job and exits 1 unless every planned process is
 priced (job.sh's last step). A job whose group is
 `"pricing": "indicative"` instead lists its cases with no accepted round as excused, and fails only for a process with
-no file or a refused one. It lists the cases its shape never times (`EXCLUDED`) as excused too, each with its typed
-reason: a process file that holds one is refused (`Unconfirmed.CASES`), as is any other case its shape does not time.
+no file or a refused one, or a case with a nonpositive round. It lists the cases its shape never times (`EXCLUDED`)
+as excused too, each with its typed reason: a process file that holds one is refused (`Unconfirmed.CASES`), as is any other case its shape does not time.
 
 `--decisions <out> <run directory>...` writes the table a rate is decided from (README, "Deciding a rate"): each run a
 directory of job directories, as the summary reads one, and `<out>` a directory it creates, outside every run given
@@ -47,9 +47,9 @@ against which each job.json is checked; a local run's, as its job records carry 
 that no job.json records, every job directory whose records cannot be read or whose id another directory records too, or
 (hosted) whose bundle another commit built (`OtherCommit`), every planned process without a complete file or whose file
 is refused, every process file its job does not plan (another backend's, an alias, a capacity job's), every confirmed
-job whose cases file holds no digests, and every case of a `required` job that a confirmed process does not price, each
-with its typed reason (`Missing`) and cause. `excluded.tsv` lists the cases each run's measured shapes never time (a
-hosted run's: every planned measuring job's), with why; `identities.tsv` each case name that has more than one identity
+job whose cases file holds no digests, every case of a `required` job that a confirmed process does not price, and
+every case of any job that costs nothing or less in a round of one (`nonpositive-round`), each with its typed reason
+(`Missing`) and cause. `excluded.tsv` lists the cases each run's measured shapes never time (a hosted run's: every planned measuring job's), with why; `identities.tsv` each case name that has more than one identity
 among the jobs with rows (a confirmed process: its cases' and units' identities), one row for each identity, run and job
 that holds it, so rows of one name that are different cases are never read as one. Each run directory and job directory
 is listed once and each file read once, cheapest check first (`decided`). It exits 1 when a gap is open: `--excuse`
@@ -60,7 +60,8 @@ usage: campaign.py [--gross-1] [--gross-2] [--gross-3] <directory of job directo
        | campaign.py --confirm <job directory>
        | campaign.py --decisions <out> [--excuse job <run directory> <job> <missing>]...
                      [--excuse process <run directory> <job> <process> <missing>]...
-                     [--excuse case <run directory> <job> <process> <case>]... <run directory>...
+                     [--excuse case <run directory> <job> <process> <case>]...
+                     [--excuse case-reason <run directory> <job> <process> <case> <missing>]... <run directory>...
        | campaign.py --selftest
 """
 import csv
@@ -414,13 +415,15 @@ def median_interval(xs, confidence=0.95):
 
 
 def cell(x):
-    """A value as one TSV cell, for people to read: an enum by its value; a record (a typed error, refusal or reason) by
+    """A value as one TSV cell, for people to read: an enum by its value; a batch's column by its label; a record (a typed error, refusal or reason) by
     its type and its fields, each so rendered; an exception that is no record by its type and arguments; a sequence by
     its items, a set's sorted; text with its backslashes, tabs and line breaks escaped, so the cell stays one. Every
     table and line the campaign writes renders its values so (`line`), and no tool reads a cell back."""
     match x:
         case enum.Enum():
             return cell(x.value)
+        case ratios.BatchColumn():
+            return cell(x.label)
         case _ if dataclasses.is_dataclass(x) and not isinstance(x, type):
             return f'{type(x).__name__}(' + ', '.join(f'{f.name}={cell(getattr(x, f.name))}'
                                                       for f in dataclasses.fields(x)) + ')'
@@ -770,7 +773,7 @@ def main(root, campaign=None, admitted=()):
     table('measure', ['shape', 'backend', 'heap', 'libc', 'cpu', 'jobs', 'procs priced/refused/run', 'failed checks',
                       'gas (highest)', 'highest ci%', 'median gas (jobs)', 'median ci >=95% (jobs, coverage)', 'spread%',
                       'within-job%', 'between-job%', 'widest ci%/cross%', 'highest/charged', 'max steal%',
-                      'rej m/p/b/c', 'flags', 'charged'],
+                      'rej m/p/b/c/n', 'flags', 'charged'],
           measure_rows(jobs, refused, protocols, analysed))
     table('excluded', ['shape', 'case', 'reason'], excluded_rows(jobs, planned))
 
@@ -779,6 +782,15 @@ class Unpriced(enum.Enum):
     """Why a planned process of a confirmed job has no price."""
     NO_FILE = 'no-file'
     NO_ACCEPTED_ROUND = 'no-accepted-round'
+    # the case cost nothing or less in a round that passed every other test (`ratios.Rejection.NONPOSITIVE`)
+    NONPOSITIVE_ROUND = 'nonpositive-round'
+
+
+def why_unpriced(result):
+    """Why one confirmed process gives a case no price, from its result (`ratios.measured`), or None when it has one."""
+    if result['ratio'] is not None:
+        return None
+    return Unpriced.NONPOSITIVE_ROUND if result['rejected'][ratios.Rejection.NONPOSITIVE] else Unpriced.NO_ACCEPTED_ROUND
 
 
 class Excused(enum.Enum):
@@ -791,7 +803,8 @@ class Excused(enum.Enum):
 def confirm(job_dir):
     """One job's confirmation: 0 when every planned process has a complete, vouched-for file with a price for each of
     its cases, else 1, with each process that does not and why. An indicative job's cases with no accepted round are
-    listed as excused, and confirm it all the same; its missing and refused files do not. The cases its shape excludes
+    listed as excused, and confirm it all the same; its missing and refused files, and its cases with a nonpositive
+    round, do not. The cases its shape excludes
     are listed as excused, each with its reason (`shapes.Unmeasurable`): its process files hold none of them, since a
     file with any is refused (`Unconfirmed.CASES`). A job whose records it cannot read is refused, on one line with its
     typed reason, as every other line is written (`line`)."""
@@ -821,14 +834,21 @@ def findings(j):
             problems.append((path, e))
         else:
             results = analysed[path][1]
-            unpriced = [(path, name, Unpriced.NO_ACCEPTED_ROUND) for i, name, _ in labelled(j.shape)
-                        if results[i]['ratio'] is None]
-            match j.pricing:
-                case plan.Pricing.REQUIRED:
-                    problems += unpriced
-                case plan.Pricing.INDICATIVE:
-                    excused += unpriced
+            for i, name, _ in labelled(j.shape):
+                why = why_unpriced(results[i])
+                if why is not None:
+                    (excused if excusable(j.pricing, why) else problems).append((path, name, why))
     return problems, excused
+
+
+def excusable(pricing, why):
+    """Whether a job's pricing excuses a case a confirmed process does not price: an indicative job's with no accepted
+    round. A nonpositive round is never excused by its pricing: it is to be investigated."""
+    match why:
+        case Unpriced.NO_ACCEPTED_ROUND:
+            return pricing == plan.Pricing.INDICATIVE
+        case Unpriced.NONPOSITIVE_ROUND | Unpriced.NO_FILE:
+            return False
 
 
 class Missing(enum.Enum):
@@ -840,22 +860,44 @@ class Missing(enum.Enum):
     NO_FILE = 'no-file'  # a planned process without a complete file
     REFUSED = 'refused'  # a process file `refusal` refuses, or one its job does not plan (another backend's, a capacity job's)
     NO_ACCEPTED_ROUND = 'no-accepted-round'  # a case of a required job that a confirmed process does not price
+    NONPOSITIVE_ROUND = 'nonpositive-round'  # a case of any job whose cost is nothing or less in a confirmed process's round
     # a planned job of a hosted run that no job.json of the run records: it uploaded no artifact, or its directory's
     # job.json is unread (that directory's own gap)
     NO_JOB = 'no-job'
 
 
 class Scope(enum.Enum):
-    """What an `--excuse` names: a job's own gap, a process's, or a case's in a process."""
+    """Whose a gap is: a job's own, a process's, or a case's in a process."""
     JOB = 'job'
     PROCESS = 'process'
     CASE = 'case'
 
 
+class Form(enum.Enum):
+    """How an `--excuse` names its gap: a job's or a process's with its why, a case's with no accepted round, or a case's
+    with its why, the only form that excuses a nonpositive round."""
+    JOB = 'job'
+    PROCESS = 'process'
+    CASE = 'case'
+    CASE_REASON = 'case-reason'
+
+    @property
+    def scope(self):
+        match self:
+            case Form.JOB:
+                return Scope.JOB
+            case Form.PROCESS:
+                return Scope.PROCESS
+            case Form.CASE | Form.CASE_REASON:
+                return Scope.CASE
+
+
 # whose gap each is, so the only excuse that can name it
 SCOPE_OF = {Missing.UNREAD_JOB: Scope.JOB, Missing.DUPLICATE_JOB: Scope.JOB, Missing.NO_PROCESS: Scope.JOB,
             Missing.UNDIGESTED: Scope.JOB, Missing.NO_FILE: Scope.PROCESS, Missing.REFUSED: Scope.PROCESS,
-            Missing.NO_ACCEPTED_ROUND: Scope.CASE, Missing.NO_JOB: Scope.JOB}
+            Missing.NO_ACCEPTED_ROUND: Scope.CASE, Missing.NONPOSITIVE_ROUND: Scope.CASE, Missing.NO_JOB: Scope.JOB}
+# the gap an unpriced case leaves, by why it is unpriced
+GAP_OF = {Unpriced.NO_ACCEPTED_ROUND: Missing.NO_ACCEPTED_ROUND, Unpriced.NONPOSITIVE_ROUND: Missing.NONPOSITIVE_ROUND}
 
 
 class Hosting(enum.Enum):
@@ -956,8 +998,8 @@ class Identity:
 class Gap:
     """A job, process or case of a run without its reading (`Missing`): `directory` is the job's directory in the run,
     `job` its id (None when no job.json was read), `process` a `ProcessName` (None for the job's own gap) and `case` a
-    case's name (None but for `NO_ACCEPTED_ROUND`). `cause` is the typed why: the record error or refusal, the
-    process's recorded `Status`, `Unconfirmed.CHECK_FAILED` for a process its failed check never started, or None."""
+    case's name (None but for `NO_ACCEPTED_ROUND` and `NONPOSITIVE_ROUND`). `cause` is the typed why: the record
+    error or refusal, the process's recorded `Status`, `Unconfirmed.CHECK_FAILED` for a process its failed check never started, or None."""
     run: str
     directory: str
     job: object
@@ -976,7 +1018,7 @@ class Gap:
 class Excuse:
     """An `--excuse`: the one gap it names, by its run, job (`Gap.named`: an unread job's directory), process, case and
     why. Its run is the directory as given until `decided` resolves it (`resolved_excuse`), as it resolves each run's. A
-    job's excuse names no process; only a case's names a case, whose why is `NO_ACCEPTED_ROUND`."""
+    job's excuse names no process; only a case's names a case."""
     run: str
     job: str
     process: object
@@ -1271,7 +1313,7 @@ def decision_row(run, origin, j, process, checked, case_identity, anchor, result
     `row_cells`) but a typed reason when it has no price, and no reason when it has one."""
     charge, rejected, rounds = result['meta']['charged'], result['rejected'], result['rounds_total']
     if result['ratio'] is None:
-        reading = [None, charge, None, Unpriced.NO_ACCEPTED_ROUND, None, None]
+        reading = [None, charge, None, why_unpriced(result), None, None]
     else:
         gas = result['ratio'] * anchor
         reading = [gas, charge, gas / charge if charge > 0 else math.inf, None, result['half'], result['cross']]
@@ -1339,12 +1381,9 @@ def job_decisions(run, origin, directory, j, names):
             if identities is not None:
                 rows.append(decision_row(run, origin, j, p, checked[k], identities[k], anchor, result))
                 seen.append((name, identities[k], run.path, j.id))
-            if result['ratio'] is None:
-                match j.pricing:
-                    case plan.Pricing.REQUIRED:
-                        gap(p, name, Missing.NO_ACCEPTED_ROUND)
-                    case plan.Pricing.INDICATIVE:
-                        pass
+            why = why_unpriced(result)
+            if why is not None and not excusable(j.pricing, why):
+                gap(p, name, GAP_OF[why])
     return rows, gaps, seen
 
 
@@ -1644,26 +1683,28 @@ def decisions(out, paths, excuses=()):
     return 1 if any(s == Standing.OPEN for _, s in d.gaps) else 0
 
 
-# each excuse scope's fields after the scope: run, job, then the process and why, or the process and case
-EXCUSE_FIELDS = {Scope.JOB: 3, Scope.PROCESS: 4, Scope.CASE: 4}
+# each excuse form's fields after its name: run, job, then the why; the process and why; the process and case; or all three
+EXCUSE_FIELDS = {Form.JOB: 3, Form.PROCESS: 4, Form.CASE: 4, Form.CASE_REASON: 5}
 
 
-def excuse(scope, fields):
-    """An `--excuse` of `scope`, from its fields, typed, its process and why parsed (`MalformedExcuse`, a parse's
-    ValueError kept, and a why no gap of its scope has, `SCOPE_OF`), reading nothing: its run is its path as given,
+def excuse(form, fields):
+    """An `--excuse` of `form`, from its fields, typed, its process and why parsed (`MalformedExcuse`, a parse's
+    ValueError kept, and a why no gap of its form's scope has, `SCOPE_OF`), reading nothing: its run is its path as given,
     which `decided` resolves (`resolved_excuse`)."""
-    malformed = MalformedExcuse((scope.value,) + tuple(fields))
+    malformed = MalformedExcuse((form.value,) + tuple(fields))
     try:
-        match scope:
-            case Scope.JOB:
+        match form:
+            case Form.JOB:
                 process, case, missing = None, None, Missing(fields[2])
-            case Scope.PROCESS:
+            case Form.PROCESS:
                 process, case, missing = ProcessName.parse(fields[2]), None, Missing(fields[3])
-            case Scope.CASE:
+            case Form.CASE:
                 process, case, missing = ProcessName.parse(fields[2]), fields[3], Missing.NO_ACCEPTED_ROUND
+            case Form.CASE_REASON:
+                process, case, missing = ProcessName.parse(fields[2]), fields[3], Missing(fields[4])
     except ValueError as error:
         raise malformed from error
-    if (scope != Scope.JOB and process is None) or SCOPE_OF[missing] != scope:
+    if (form != Form.JOB and process is None) or SCOPE_OF[missing] != form.scope:
         raise malformed
     return Excuse(fields[0], fields[1], process, case, missing)
 
@@ -1676,7 +1717,7 @@ def resolved_excuse(e):
 
 def decisions_arguments(args):
     """`--decisions`' arguments, typed: its output directory, its excuses (`excuse`) and its run directories; None when
-    they are not that shape, and `MalformedExcuse` for an excuse whose scope or fields are not one's."""
+    they are not that shape, and `MalformedExcuse` for an excuse whose form or fields are not one's."""
     if len(args) < 2:
         return None
     out, rest, excuses = args[0], args[1:], []
@@ -1684,15 +1725,20 @@ def decisions_arguments(args):
         if len(rest) < 2:
             raise MalformedExcuse(())
         try:
-            scope = Scope(rest[1])
+            form = Form(rest[1])
         except ValueError as error:
             raise MalformedExcuse((rest[1],)) from error
-        fields = rest[2:2 + EXCUSE_FIELDS[scope]]
-        if len(fields) != EXCUSE_FIELDS[scope]:
-            raise MalformedExcuse((scope.value,) + tuple(fields))
-        excuses.append(excuse(scope, fields))
-        rest = rest[2 + EXCUSE_FIELDS[scope]:]
+        fields = rest[2:2 + EXCUSE_FIELDS[form]]
+        if len(fields) != EXCUSE_FIELDS[form]:
+            raise MalformedExcuse((form.value,) + tuple(fields))
+        excuses.append(excuse(form, fields))
+        rest = rest[2 + EXCUSE_FIELDS[form]:]
     return (out, rest, excuses) if rest else None
+
+
+def usage():
+    """Every command's arguments, as the module's own text gives them."""
+    return __doc__[__doc__.index('usage: '):]
 
 
 def decisions_main(args):
@@ -1700,7 +1746,7 @@ def decisions_main(args):
     (`CampaignError`), the arguments' shape checked before anything is read, then the output (`decisions`)."""
     parsed = decisions_arguments(args)
     if parsed is None:
-        print(__doc__.split('usage: ')[1], end='', file=sys.stderr)
+        print(usage(), end='', file=sys.stderr)
         return 2
     return decisions(*parsed)
 
@@ -1837,7 +1883,7 @@ def selftest():
         assert refusal(j, os.path.join(j.path, 'jvm-1.tsv')) is None
         rows = measure_rows([j], {}, {os.path.join(j.path, 'jvm-1.tsv'): ratios.PROTOCOL})
         assert rows == [['int-5-permuted-unique', 'jvm', 4, 'glibc 2.39', 'model', 1, '0/0/1', 0] + ['-'] * 10 +
-                        ['0/0/20/0', 'procs,no-accepted,baseline,unconverged,single-job', 6000]], rows
+                        ['0/0/20/0/0', 'procs,no-accepted,baseline,unconverged,single-job', 6000]], rows
         legacy_spec = {k: v for k, v in spec.items() if k != 'shape'} | dict(kind='int', count=5, order='permuted', op='unique')
         for k, (kwargs, record) in enumerate([(dict(spec=[]), 'job.json'),
                                               (dict(spec=dict(spec, shape='dedup:bad-kind:5:permuted:unique')), 'job.json'),
@@ -1871,16 +1917,18 @@ def selftest():
         suite = dict(spec, shape='suite:map-bound', id='002-measure-jvm-suite-map-bound-h4-j1')
         names = [e.case.name for e in shapes.SUITES[shapes.Suite.MAP_BOUND]]
 
-        def suite_text(names=names, group='map', order=None, charges=None, broken=()):
+        def suite_text(names=names, group='map', order=None, charges=None, broken=(), nonpositive=()):
             """A process file of `names`' cases, each case's rounds at the anchor's cost (its baselines disagreeing in
-            every round for the cases at `broken`)."""
+            every round for the cases at `broken`, its program costing its baselines alone in round 7 for the cases at
+            `nonpositive`)."""
             order = range(len(names)) if order is None else order
             charges = charges or [6000] * len(names)
             groups = [group] * len(names) if isinstance(group, str) else group
             def rounds(i):
                 b1 = 30300.0 if i in broken else 300.0
                 return ''.join(ratios.g_row(2 + i, k, 180000, [((60300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
-                                            [((60300.0, 0.0, 0), (b1, 0.0, 0), (300.0, 0.0, 0))] * 2 +
+                                            [((300.0 if i in nonpositive and k == 7 else 60300.0, 0.0, 0), (b1, 0.0, 0),
+                                              (300.0, 0.0, 0))] * 2 +
                                             [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))]) for k in range(20))
             return (ratios.header(20, cases=len(order)).replace('# protocol', f'# configuration {reference_label(4)}\n# protocol')
                     + ''.join(f'C\t{2 + i}\t{names[i]}\t{groups[i]}\t{charges[i]}\t1\t512\n' + ratios.clean_rows(2 + i)
@@ -1959,6 +2007,16 @@ def selftest():
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             assert confirm(indicative_job.path) == 0
         assert printed.getvalue() == f'{indicative_file}\t{names[1]}\tno-accepted-round\tindicative\n', printed.getvalue()
+        # a case that costs nothing or less in a round leaves either job unconfirmed, naming that case with its own why,
+        # and the file's other cases are priced: no pricing excuses it
+        for name, job_spec in (('suite-nonpositive', suite), ('suite-indicative-nonpositive', loose)):
+            nonpositive_job = suite_job(name, suite_text(nonpositive=(1,)), spec=job_spec)
+            nonpositive_file = os.path.join(nonpositive_job.path, 'jvm-1.tsv')
+            assert findings(nonpositive_job) == ([(nonpositive_file, names[1], Unpriced.NONPOSITIVE_ROUND)], []), \
+                findings(nonpositive_job)
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                assert confirm(nonpositive_job.path) == 1
+            assert printed.getvalue() == f'{nonpositive_file}\t{names[1]}\tnonpositive-round\n', printed.getvalue()
         half_job = suite_job('suite-indicative-half', spec=dict(loose, processes=2))
         half_file = os.path.join(half_job.path, 'jvm-2.tsv')
         assert findings(half_job) == ([(half_file, Unpriced.NO_FILE)], []), findings(half_job)
@@ -2124,17 +2182,17 @@ def selftest():
             f.write(b'\xff\n')
         assert refusal(j, os.path.join(j.path, 'jvm-1.tsv')) == \
             NotConfirmed(os.path.join(j.path, 'jvm-1.tsv'), Unconfirmed.CHECK_FAILED)
-        # a refusal is kept without its frames, its causes and their payloads kept: a first round whose case programs
-        # cost no more than their baselines, raised by the statistics
+        # a refusal is kept without its frames, its causes and their payloads kept: a first round whose reference costs no
+        # more than its baselines, raised by the statistics
         unpriced_round = ratios.g_row(2, 0, 180000, [((60300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
-                                      [((300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
-                                      [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))])
+                                      [((120300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
+                                      [((300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))])
         refused_text = good_text.replace(rnd_rows[0], unpriced_round, 1)
         assert refused_text != good_text and refused_text.count(unpriced_round) == 1
         j = job(write(os.path.join(root, 'analysis-refused'), extra={'jvm-1.tsv': refused_text}))
         refused_path = os.path.join(j.path, 'jvm-1.tsv')
         got = refusal(j, refused_path)
-        assert got == ratios.NonpositiveCost(refused_path, 24, ('case1', 'case2')), got
+        assert got == ratios.NonpositiveCost(refused_path, 24, (ratios.Role.REFERENCE,)), got
         assert got.__traceback__ is None, got.__traceback__
         try:
             try:
@@ -2205,14 +2263,15 @@ def decisions_selftest(root, write, suite, names):
     os.makedirs(root)
     run_a, run_b = os.path.realpath(os.path.join(root, 'run-a')), os.path.realpath(os.path.join(root, 'run-b'))
 
-    def text(programs, broken=(), mixed=()):
+    def text(programs, broken=(), mixed=(), nonpositive=()):
         """A map-bound process file: each case's program batches at `programs`' cost, its baselines disagreeing in every
         round for the cases at `broken`; for the cases at `mixed`, in rounds 0 and 1 only, and the thread migrating
-        (its two probes 20% apart) in rounds 2 to 4."""
+        (its two probes 20% apart) in rounds 2 to 4; the cases at `nonpositive` costing their baselines alone in round 7."""
         def row(i, k):
             b1 = 30300.0 if i in broken or (i in mixed and k < 2) else 300.0
             g = ratios.g_row(2 + i, k, 180000, [((60300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))] * 2 +
-                             [((programs[i], 0.0, 0), (b1, 0.0, 0), (300.0, 0.0, 0))] * 2 +
+                             [((300.0 if i in nonpositive and k == 7 else programs[i], 0.0, 0), (b1, 0.0, 0),
+                               (300.0, 0.0, 0))] * 2 +
                              [((5300.0, 0.0, 0), (300.0, 0.0, 0), (300.0, 0.0, 0))]).split('\t')
             if i in mixed and 2 <= k < 5:
                 g[5] = '216000'
@@ -2390,7 +2449,7 @@ def decisions_selftest(root, write, suite, names):
     assert [rows[0][f'condition {c.value}'] for c in ratios.Condition] == [Verdict.PASS] * len(ratios.Condition), rows[0]
     unpriced = rows[4]
     assert [unpriced[k] for k in ('gas', 'gas/charge', 'interval', 'cross', 'accepted')] == [None] * 4 + [0], unpriced
-    assert [unpriced[f'rejected {r.value}'] for r in ratios.Rejection] == [0, 0, 20, 0], unpriced
+    assert [unpriced[f'rejected {r.value}'] for r in ratios.Rejection] == [0, 0, 20, 0, 0], unpriced
     assert (unpriced['baseline share'], unpriced['probe share'], unpriced['collection share']) == (1.0, 0.0, 0.0), unpriced
     assert [c for c in ratios.Condition if unpriced[f'condition {c.value}'] == Verdict.FAIL] == [
         ratios.Condition.NO_ACCEPTED, ratios.Condition.BASELINE], unpriced
@@ -2399,7 +2458,7 @@ def decisions_selftest(root, write, suite, names):
     late = rows[11]
     assert (late['gas'], late['gas/charge'], late['interval'], late['cross'], late['accepted']) == (6000.0, 1.0, 0.0, 0.0, 15), \
         late
-    assert [late[f'rejected {r.value}'] for r in ratios.Rejection] == [3, 0, 2, 0], late
+    assert [late[f'rejected {r.value}'] for r in ratios.Rejection] == [3, 0, 2, 0, 0], late
     assert (late['baseline share'], late['probe share'], late['collection share']) == (0.1, 0.15, 0.0), late
     assert [c for c in ratios.Condition if late[f'condition {c.value}'] == Verdict.FAIL] == [ratios.Condition.BASELINE], late
 
@@ -2435,29 +2494,81 @@ def decisions_selftest(root, write, suite, names):
     # excused, the command exits 0, and an excuse that names no gap is refused
     via = os.path.join(root, 'run-a', '..', 'run-a')
 
-    def excused(scope, *fields):
-        return excuse(scope, list(fields))
-    excuses = [excused(Scope.JOB, via, 'e-unread', 'unread-job'), excused(Scope.PROCESS, via, a_id, 'jvm-2', 'no-file'),
-               excused(Scope.PROCESS, via, a_id, 'jvm-01', 'refused'), excused(Scope.PROCESS, via, a_id, 'rust-1', 'refused'),
-               excused(Scope.CASE, via, a_id, 'jvm-3', names[1]), excused(Scope.JOB, via, twin['id'], 'duplicate-job'),
-               excused(Scope.JOB, via, undigested['id'], 'undigested'),
-               excused(Scope.PROCESS, via, bindings['id'], 'jvm-1', 'no-file'),
-               excused(Scope.PROCESS, via, capacity['id'], 'jvm-1', 'refused'),
-               excused(Scope.PROCESS, via, interrupted['id'], 'jvm-1', 'no-file'),
-               excused(Scope.JOB, via, none['id'], 'no-process'), excused(Scope.PROCESS, via, stopped['id'], 'jvm-1', 'no-file')]
+    def excused(form, *fields):
+        return excuse(form, list(fields))
+    excuses = [excused(Form.JOB, via, 'e-unread', 'unread-job'), excused(Form.PROCESS, via, a_id, 'jvm-2', 'no-file'),
+               excused(Form.PROCESS, via, a_id, 'jvm-01', 'refused'), excused(Form.PROCESS, via, a_id, 'rust-1', 'refused'),
+               excused(Form.CASE, via, a_id, 'jvm-3', names[1]), excused(Form.JOB, via, twin['id'], 'duplicate-job'),
+               excused(Form.JOB, via, undigested['id'], 'undigested'),
+               excused(Form.PROCESS, via, bindings['id'], 'jvm-1', 'no-file'),
+               excused(Form.PROCESS, via, capacity['id'], 'jvm-1', 'refused'),
+               excused(Form.PROCESS, via, interrupted['id'], 'jvm-1', 'no-file'),
+               excused(Form.JOB, via, none['id'], 'no-process'), excused(Form.PROCESS, via, stopped['id'], 'jvm-1', 'no-file')]
     # an excuse as parsed names its run as given; resolved, as `decided` resolves it, by its directory
     assert excuses[4] == Excuse(via, a_id, ProcessName(jvm, '3'), names[1], Missing.NO_ACCEPTED_ROUND), excuses[4]
     assert resolved_excuse(excuses[4]) == Excuse(run_a, a_id, ProcessName(jvm, '3'), names[1], Missing.NO_ACCEPTED_ROUND)
     assert decided([run_a, run_b], excuses).gaps == [(g, Standing.EXCUSED) for g in gaps]
     # one excuse covers both twins, which share their id
     assert [s for _, s in decided([run_a, run_b], excuses[:5]).gaps] == [Standing.EXCUSED] * 5 + [Standing.OPEN] * 8
-    stray = excused(Scope.PROCESS, via, a_id, 'jvm-2', 'refused')
+    stray = excused(Form.PROCESS, via, a_id, 'jvm-2', 'refused')
     try:
         decided([run_a, run_b], excuses + [stray])
     except UnusedExcuses as error:
         assert error == UnusedExcuses((resolved_excuse(stray),)), error
     else:
         raise AssertionError('an excuse that names no gap must be refused')
+
+    # a round a case costs nothing or less in leaves that case a row without a reading and a gap, each with its own why,
+    # in a required job and an indicative one alike; the process's other cases are read as without it
+    run_n = os.path.realpath(os.path.join(root, 'run-n'))
+    tied = text((60374.1234, 60300.0, 60300.0), nonpositive=(1,))
+    for name, job_spec in (('a-map', suite), ('b-indicative', loose)):
+        mapped(os.path.join(run_n, name), job_spec, {'jvm-1.tsv': tied}, ok + (('jvm-1', 0),))
+    nonpositive_gaps = [Gap(run_n, name, job_spec['id'], ProcessName(jvm, '1'), names[1], Missing.NONPOSITIVE_ROUND)
+                        for name, job_spec in (('a-map', suite), ('b-indicative', loose))]
+    of_n = decided([run_n])
+    assert of_n.gaps == [(g, Standing.OPEN) for g in nonpositive_gaps], of_n.gaps
+    rows_n = [dict(zip(DECISIONS, r)) for r in of_n.rows]
+    assert [(r['job'], r['case'], r['gas'], r['unpriced'], r['accepted'], r['rejected nonpositive']) for r in rows_n] == [
+        x for i in (suite['id'], loose['id']) for x in (
+            (i, names[0], gas, None, 20, 0), (i, names[1], None, Unpriced.NONPOSITIVE_ROUND, 19, 1),
+            (i, names[2], 6000.0, None, 20, 0))], rows_n
+    assert [c for c in ratios.Condition if rows_n[1][f'condition {c.value}'] == Verdict.FAIL] == [
+        ratios.Condition.NONPOSITIVE], rows_n[1]
+    # only an excuse that names that why excuses it, and one that does excuses no case without an accepted round
+    ids = (suite['id'], loose['id'])
+    by_reason = [excused(Form.CASE_REASON, run_n, i, 'jvm-1', names[1], 'nonpositive-round') for i in ids]
+    assert by_reason == [Excuse(run_n, i, ProcessName(jvm, '1'), names[1], Missing.NONPOSITIVE_ROUND) for i in ids]
+    assert decided([run_n], by_reason).gaps == [(g, Standing.EXCUSED) for g in nonpositive_gaps]
+    assert excused(Form.CASE_REASON, via, a_id, 'jvm-3', names[1], 'no-accepted-round') == excuses[4]
+    for run, others in ((run_n, [excused(Form.CASE, run_n, i, 'jvm-1', names[1]) for i in ids]),
+                        (run_a, [excused(Form.CASE_REASON, run_a, a_id, 'jvm-3', names[1], 'nonpositive-round')])):
+        try:
+            decided([run], others)
+        except UnusedExcuses as error:
+            assert error == UnusedExcuses(tuple(others)), error
+        else:
+            raise AssertionError('an excuse of a case for one why must not cover its gap for another')
+    # with no round accepted at all, both conditions fail and the why stays the nonpositive round
+    run_z = os.path.realpath(os.path.join(root, 'run-z'))
+    mapped(os.path.join(run_z, 'a-map'), suite, {'jvm-1.tsv': text((60374.1234, 300.0, 60300.0))}, ok + (('jvm-1', 0),))
+    of_z = decided([run_z])
+    assert of_z.gaps == [(Gap(run_z, 'a-map', suite['id'], ProcessName(jvm, '1'), names[1], Missing.NONPOSITIVE_ROUND),
+                          Standing.OPEN)], of_z.gaps
+    never = dict(zip(DECISIONS, of_z.rows[1]))
+    assert (never['unpriced'], never['accepted'], never['rejected nonpositive']) == (Unpriced.NONPOSITIVE_ROUND, 0, 20), never
+    assert [c for c in ratios.Condition if never[f'condition {c.value}'] == Verdict.FAIL] == [
+        ratios.Condition.NO_ACCEPTED, ratios.Condition.NONPOSITIVE], never
+
+    # an invalid timing's columns by their labels, in a round and in a clean baseline
+    columns = (ratios.BatchColumn(ratios.Role.CASE_1, ratios.Timed.PROGRAM, ratios.Part.COST),
+               ratios.BatchColumn(ratios.Role.REFERENCE, ratios.Timed.BASELINE_2, ratios.Part.SETTLE))
+    clean = (ratios.BatchColumn(ratios.Unit.ANCHOR, ratios.Timed.CLEAN, ratios.Part.COST),
+             ratios.BatchColumn(ratios.Unit.CASE, ratios.Timed.CLEAN, ratios.Part.COLLECTIONS))
+    assert cell(ratios.InvalidTiming('jvm-1.tsv', 8, columns)) == \
+        'InvalidTiming(path=jvm-1.tsv, line=8, columns=[case1.program, reference.baseline2.settle])', cell(columns)
+    assert cell(ratios.InvalidTiming('jvm-1.tsv', 7, clean)) == \
+        'InvalidTiming(path=jvm-1.tsv, line=7, columns=[baseline.anchor, baseline.case.collections])', cell(clean)
 
     # the tables as written: each header once, every cell read back by a csv reader as rendered, the gas unrounded and a
     # value a row does not have an empty cell; 1 while a gap is open, 0 once each is excused
@@ -2504,7 +2615,7 @@ def decisions_selftest(root, write, suite, names):
             else:
                 raise AssertionError('an existing output must be refused')
         try:
-            decided([run_a], [excused(Scope.JOB, os.path.join(root, 'absent'), a_id, 'no-process')])
+            decided([run_a], [excused(Form.JOB, os.path.join(root, 'absent'), a_id, 'no-process')])
         except UnreadableRun as error:
             assert error == UnreadableRun(os.path.join(root, 'absent')) and type(error.__cause__) is FileNotFoundError and \
                 listed == [], (error, listed)
@@ -2514,7 +2625,7 @@ def decisions_selftest(root, write, suite, names):
         opened[:] = []
         builtins.open = counted_open
         try:
-            decided([run_a], [excused(Scope.JOB, run_b, 'gas-123', 'unread-job')])
+            decided([run_a], [excused(Form.JOB, run_b, 'gas-123', 'unread-job')])
         except UnusedExcuses as error:
             assert error == UnusedExcuses((Excuse(run_b, 'gas-123', None, None, Missing.UNREAD_JOB),)) and listed == [] and \
                 opened == [], (error, listed, opened)
@@ -2524,7 +2635,7 @@ def decisions_selftest(root, write, suite, names):
             builtins.open = real_open
         for given in ([''], [run_a]):
             try:
-                decided(given, [excused(Scope.JOB, '', a_id, 'no-process')] if given == [run_a] else [])
+                decided(given, [excused(Form.JOB, '', a_id, 'no-process')] if given == [run_a] else [])
             except UnreadableRun as error:
                 assert error == UnreadableRun('') and type(error.__cause__) is FileNotFoundError and listed == [], \
                     (error, repr(error.__cause__), listed)
@@ -2620,7 +2731,7 @@ def decisions_selftest(root, write, suite, names):
     unread = [Gap(run_e, 'left', None, None, None, Missing.UNREAD_JOB, MissingRecord('left', 'job.json')),
               Gap(run_e, 'right', 'left', None, None, Missing.UNREAD_JOB, MissingRecord('right', 'status.tsv'))]
     for directory, standings in (('left', [Standing.EXCUSED, Standing.OPEN]), ('right', [Standing.OPEN, Standing.EXCUSED])):
-        assert decided([run_e], [excused(Scope.JOB, run_e, directory, 'unread-job')]).gaps == list(zip(unread, standings)), \
+        assert decided([run_e], [excused(Form.JOB, run_e, directory, 'unread-job')]).gaps == list(zip(unread, standings)), \
             directory
     # a path that is no directory is refused, its OSError kept, before any run is listed; so is an output that cannot be
     # made, a missing directory under a file, before any run is listed or file read
@@ -2797,7 +2908,7 @@ def decisions_selftest(root, write, suite, names):
     assert sorted(os.listdir(os.path.join(root, 'made', 'deeper', 'out'))) == \
         ['decisions.tsv', 'excluded.tsv', 'gaps.tsv', 'identities.tsv']
 
-    # the arguments, typed, reading nothing: an output, excuses of each scope, runs; a scope, process or why that is none
+    # the arguments, typed, reading nothing: an output, excuses of each form, runs; a form, process or why that is none
     # refused, each parse's ValueError kept, and a shape that is no command's none (usage, exit 2)
     assert decisions_arguments(['o', '--excuse', 'process', via, a_id, 'jvm-2', 'no-file', run_a, run_b]) == (
         'o', [run_a, run_b], [Excuse(via, a_id, ProcessName(jvm, '2'), None, Missing.NO_FILE)])
@@ -2805,6 +2916,8 @@ def decisions_selftest(root, write, suite, names):
                                 'jvm-3', names[1], run_a]) == ('o', [run_a], excuses[:1] + excuses[4:5])
     assert decisions_arguments(['o', '--excuse', 'job', os.path.join(root, 'absent'), a_id, 'no-process', run_a]) == (
         'o', [run_a], [Excuse(os.path.join(root, 'absent'), a_id, None, None, Missing.NO_PROCESS)])
+    assert decisions_arguments(['o', '--excuse', 'case-reason', via, a_id, 'jvm-3', names[1], 'nonpositive-round', run_a]) == (
+        'o', [run_a], [Excuse(via, a_id, ProcessName(jvm, '3'), names[1], Missing.NONPOSITIVE_ROUND)])
     for args, fields, cause in [(['--excuse', 'stage', via], ('stage',), ValueError),
                                 (['--excuse'], (), None),
                                 (['--excuse', 'job', via, a_id, 'gone', run_a], ('job', via, a_id, 'gone'), ValueError),
@@ -2814,7 +2927,13 @@ def decisions_selftest(root, write, suite, names):
                                 # a why that no gap of the excuse's scope has
                                 (['--excuse', 'job', via, a_id, 'no-file', run_a], ('job', via, a_id, 'no-file'), None),
                                 (['--excuse', 'process', via, a_id, 'jvm-1', 'unread-job', run_a],
-                                 ('process', via, a_id, 'jvm-1', 'unread-job'), None)]:
+                                 ('process', via, a_id, 'jvm-1', 'unread-job'), None),
+                                (['--excuse', 'case-reason', via, a_id, 'jvm-1', 'c', 'no-file', run_a],
+                                 ('case-reason', via, a_id, 'jvm-1', 'c', 'no-file'), None),
+                                (['--excuse', 'case-reason', via, a_id, 'jvm-1', 'c', 'gone'],
+                                 ('case-reason', via, a_id, 'jvm-1', 'c', 'gone'), ValueError),
+                                (['--excuse', 'case-reason', via, a_id, 'jvm-1', 'c'],
+                                 ('case-reason', via, a_id, 'jvm-1', 'c'), None)]:
         try:
             decisions_arguments(['o'] + args)
         except MalformedExcuse as error:
@@ -2836,9 +2955,9 @@ def decisions_selftest(root, write, suite, names):
     finally:
         os.scandir, builtins.open = real_scandir, real_open
     assert not os.path.lexists(os.path.join(root, 'fresh'))
-    with contextlib.redirect_stderr(io.StringIO()) as usage:
+    with contextlib.redirect_stderr(io.StringIO()) as printed:
         assert decisions_main(['o']) == 2
-    assert usage.getvalue() == __doc__.split('usage: ')[1], usage.getvalue()
+    assert printed.getvalue() == usage() and usage().startswith('usage: campaign.py'), printed.getvalue()
 
     # hosted runs: each job's directory holds its run's record (run.tsv) and plan (plan.json), as the workflow writes them
     import shutil
@@ -2897,10 +3016,10 @@ def decisions_selftest(root, write, suite, names):
                          Standing.OPEN)], got.gaps
     assert got.gaps[1][0].cause.__cause__ is None and got.gaps[2][0].cause.__cause__ is None, got.gaps
     # a job the run's plan names but no job.json records is excused by its id, as a job's own gap, and only so
-    no_job = excused(Scope.JOB, h1, planned[2]['id'], 'no-job')
+    no_job = excused(Form.JOB, h1, planned[2]['id'], 'no-job')
     assert decided([h1], [no_job]).gaps == [(got.gaps[0][0], Standing.EXCUSED)]
     try:
-        excused(Scope.PROCESS, h1, planned[2]['id'], 'jvm-1', 'no-job')
+        excused(Form.PROCESS, h1, planned[2]['id'], 'jvm-1', 'no-job')
     except MalformedExcuse as error:
         assert error == MalformedExcuse(('process', h1, planned[2]['id'], 'jvm-1', 'no-job')) and error.__cause__ is None, error
     else:
@@ -3097,8 +3216,7 @@ if __name__ == '__main__':
             sys.exit(2)
     admitted, args = ratios.admissions(sys.argv[1:])
     if not args:
-        sys.exit('usage: campaign.py [--gross-1] [--gross-2] [--gross-3] <directory> [campaign.json] | --confirm <job> '
-                 '| --selftest')
+        sys.exit(usage().rstrip())
     try:
         main(args[0], args[1] if len(args) > 1 else None, admitted)
     except (CampaignError, ratios.AnalysisError, plan.PlanError) as error:

@@ -120,13 +120,13 @@ is 8 to 78 times the case's net and no round is accepted), `value program: 32,76
 case's net or more, and no round of the 16 JVM processes of run 51232901623 was accepted; `decode rationals: 65,536
 rationals 1/3` prices the same rate), `let: one binding` of `bindings` and, on Rust, the 65,536
 `get`s of one key in 2^20 keys of `lookups` (both `nonpositive-net`: the case costs no more than its baseline, so no
-round is accepted, and a tie would be a nonpositive cost). The JVM can price that `get`, but it answers no question the
-varying keys do not, so it is excluded there too. A job never times an excluded case: its cases file holds the suite's
-other cases, in order, so `ratios.py` never reads one and no round is dropped to price it. `campaign.py --confirm`
-lists each excluded case as excused with its reason, refuses a process file that holds one (`Unconfirmed.CASES`), and
-under `required` still fails on any other case without an accepted round (`indicative` lists it as excused); the
-summary lists them in its `excluded` table and never
-prices one. `calibrate.sh` times the same files.
+round is accepted, and one whose baselines tie is a nonpositive round, below). The JVM can price that `get`, but it
+answers no question the varying keys do not, so it is excluded there too. A job never times an excluded case: its cases
+file holds the suite's other cases, in order, so `ratios.py` never reads one and no round is dropped to price it.
+`campaign.py --confirm` lists each excluded case as excused with its reason, refuses a process file that holds one
+(`Unconfirmed.CASES`), and under `required` still fails on any other case without an accepted round (`indicative` lists
+it as excused, unless a nonpositive round is why it has no price); the summary lists them in its `excluded` table and
+never prices one. `calibrate.sh` times the same files.
 
 A case's seventh field names the work it times (`GasCases.Work`): an evaluation (`evaluate`), or a node's work on an
 input or a result: a program's text parsed and compiled (`parse-program`) or its canonical form decoded and compiled
@@ -237,19 +237,26 @@ process's warm-up covers the later step). Longer batches alone do not fix deferr
 ## Analysis
 
 Keep raw TSV rounds, check logs, GC logs and `summary.tsv`. `ratios.py` reports rejected rounds by reason
-(migration, probe, baseline, collection), confidence intervals, process spread, settle share and insufficient process
-counts. It refuses a file whose cases or rounds differ from those its header declares. A case is converged when no
-process fails a condition of `ratios.py`'s `conditions`: every process has an accepted round, and its interval and
-its cross-check are within ±5%; its baselines disagree in at most 5% of all its rounds, and a collection runs outside
-the case's program batches in at most 5%, each share counted whatever else rejected those rounds; its clean levels are
-verified and above its rounds' level by at most 5% of the unit's cost; and its warm-up settled. Otherwise it is flagged
-`unconverged`, with the flag of each failed condition that has one (`no-accepted`, `baseline`, `collections`, `clean`,
-`warm-up`). An interval or cross-check beyond ±5% has no flag of its own: a row flagged `unconverged` and nothing
-else failed one, and its interval and cross-check columns show which. A one-process exploratory result is not a
-completed calibration. Nonpositive or nonfinite timings, and a nonpositive
-cost in an accepted round, fail analysis explicitly: preserve the failed run and investigate its baseline and
-measurement conditions before collecting a replacement. Do not drop those rounds to produce a price. Compare sorted,
-reversed and permuted inputs, and separately assess duplicate-heavy inputs before setting prices.
+(migration, probe, baseline, collection, nonpositive), confidence intervals, process spread, settle share and
+insufficient process counts. It refuses a file whose cases or rounds differ from those its header declares. A case is
+converged when no process fails a condition of `ratios.py`'s `conditions`: every process has an accepted round and
+no nonpositive one, and its interval and its cross-check are within ±5%; its baselines disagree in at most 5% of all its rounds, and a collection
+runs outside the case's program batches in at most 5%, each share counted whatever else rejected those rounds; its clean
+levels are verified and above its rounds' level by at most 5% of the unit's cost; and its warm-up settled. Otherwise it
+is flagged `unconverged`, with the flag of each failed condition that has one (`no-accepted`, `nonpositive`, `baseline`,
+`collections`, `clean`, `warm-up`). An interval or cross-check beyond ±5% has no flag of its own: a row flagged
+`unconverged` and nothing else failed one, and its interval and cross-check columns show which. A one-process
+exploratory result is not a completed calibration. Nonpositive or nonfinite timings, nonfinite costs, and a nonpositive
+cost of the anchor or the reference in a round that passes every other test, fail the process's analysis explicitly
+(`NonpositiveCost` for the last: every case's ratio rests on those two units). A nonpositive cost of the case in such a
+round is about that case alone, usually one whose baseline costs at least what its program does: its rounds' nets are at
+or below zero, so a pair of baselines that differs at all rejects a round (`baseline`), and only an exact tie at or
+below the clean level passes. That round is rejected as `nonpositive`, and the case has no price in that process,
+whatever its other rounds read (without that round they would read high): it is flagged `nonpositive`, never converged,
+and a gap `--decisions` and `--confirm` name (`nonpositive-round`) under either pricing, while the process's other cases
+keep their prices. Either way, preserve the run and investigate its baseline and measurement conditions before
+collecting a replacement. Do not drop those rounds to produce a price. Compare sorted, reversed and permuted inputs, and
+separately assess duplicate-heavy inputs before setting prices.
 
 ## Campaigns on GitHub-hosted runners
 
@@ -266,8 +273,9 @@ misspelt optional field is never read as absent.
 A measuring group's `pricing` is `required` (the default: confirmation needs a price for every case in every planned
 process) or `indicative`, for runs outside the reference configuration such as the JVM's layout cases at 12 GiB: there
 a case with no accepted round in a process is listed in `confirm.tsv` as excused, and the job still confirms; a missing
-or refused process file never is. One job builds the bundle (`bundle.sh`: classpath, Rust harness, exported cases,
-commit), so every job times the same binaries; each measuring job runs `job.sh` and uploads its directory (a measuring
+or refused process file, or a case with a nonpositive round, never is. One job builds the bundle (`bundle.sh`:
+classpath, Rust harness, exported cases, commit), so every job times the same binaries; each measuring job runs `job.sh`
+and uploads its directory (a measuring
 job fails when its check, every process, its analysis or `campaign.py --confirm` fails; a capacity job's failed check
 is its result); the summary job runs `campaign.py` over all of them and the plan, so a job without an artifact is
 listed as missing rather than left out. Each job's uploaded directory also holds `runner` (its runner's name),
@@ -317,9 +325,9 @@ is the case's: the SHA-256 of its program's, baseline's and data's digests and i
 job uploaded, so rows of one name and two identities are two cases, and `identities.tsv` lists every name that has more
 than one among the jobs with rows, with each run and job that holds each (a job with no confirmed process has no row to
 read by identity, and its gaps say why). Read rows by identity, never by name alone. A case with no accepted round in a
-process has a row with its reason (`unpriced`) and no reading: it neither triggers a raise nor bounds one. Each
-`condition` column says whether that process passes that condition of convergence (`ratios.Condition`), and `converged`
-whether it passes all.
+process, or with a nonpositive one, has a row with its reason (`unpriced`) and no reading: it neither triggers a raise
+nor bounds one. Each `condition` column says whether that process passes that condition of convergence
+(`ratios.Condition`), and `converged` whether it passes all.
 
 `<out>/gaps.tsv` reconciles each run with its plan. A hosted run's plan is its `plan.json`: each job's job.json must be
 its planned entry, and its bundle (environment.txt's first line) built from its run's commit, or the job is not read
@@ -327,12 +335,13 @@ past it, and each planned job that no job.json records is a gap (`no-job`: the j
 directory's job.json cannot be read, which is that directory's gap too). A local run's plan is what its jobs' records
 carry. In either: a job whose records cannot be read or whose id another directory records too, a planned process
 without a complete file or whose file is refused, a process file its job does not plan, a job whose cases file holds no
-digests, and a case of a `required` job a confirmed process does not price, each with its typed reason and cause. The
-command exits 1 while any gap is open. Investigate each; one may be excused only by naming it (`--excuse job <run
-directory> <job> <missing>`, `--excuse process <run directory> <job> <process> <missing>` or `--excuse case <run
-directory> <job> <process> <case>`; an `unread-job` gap's job is its directory, any other's its id), and an excuse that
-names no gap is refused. A local job's cases file holds the cases' texts: digest it first (`shape.py --digest`), as the
-workflow does.
+digests, a case of a `required` job a confirmed process does not price, and a case of any job with a nonpositive round
+in one, each with its typed reason and cause. The command exits 1 while any gap is open. Investigate each; one may be
+excused only by naming it (`--excuse job <run directory> <job> <missing>`, `--excuse process <run directory> <job>
+<process> <missing>`, `--excuse case <run directory> <job> <process> <case>` for a case with no accepted round, or
+`--excuse case-reason <run directory> <job> <process> <case> <missing>`, the only form that excuses a
+`nonpositive-round`; an `unread-job` gap's job is its directory, any other's its id), and an excuse that names no gap is
+refused. A local job's cases file holds the cases' texts: digest it first (`shape.py --digest`), as the workflow does.
 
 Then, case by case (one identity), over the hosted rows (`hosting` hosted) of every run given, each backend's rows of
 the case decide on their own whether it rises (rule 1):
