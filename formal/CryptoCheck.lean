@@ -933,6 +933,218 @@ def checkEdwards : Run Bool := do
     pure (outcome Ecvrf.VrfError.wire (.bytes ·.val) beta, wanted "value" (.bytes (← fromHex r.beta)))
   pure (a && b && c && d)
 
+/-! ### BLS12-381: RFC 9380's and Ethereum's own values -/
+
+/-- RFC 9380 appendix J.10.1: a message, and `P.x` and `P.y`, each its real part and then its imaginary part. -/
+def rfc9380Rows : List (String × List String) := [
+  ("",
+   ["0141ebfbdca40eb85b87142e130ab689c673cf60f1a3e98d69335266f30d9b8d4ac44c1038e9dcdd5393faf5c41fb78a",
+    "05cb8437535e20ecffaef7752baddf98034139c38452458baeefab379ba13dff5bf5dd71b72418717047f5b0f37da03d",
+    "0503921d7f6a12805e72940b963c0cf3471c7b2a524950ca195d11062ee75ec076daf2d4bc358c4b190c0c98064fdd92",
+    "12424ac32561493f3fe3c260708a12b7c620e7be00099a974e259ddc7d1f6395c3c811cdd19f1e8dbf3e9ecfdcbab8d6"]),
+  ("abc",
+   ["02c2d18e033b960562aae3cab37a27ce00d80ccd5ba4b7fe0e7a210245129dbec7780ccc7954725f4168aff2787776e6",
+    "139cddbccdc5e91b9623efd38c49f81a6f83f175e80b06fc374de9eb4b41dfe4ca3a230ed250fbe3a2acf73a41177fd8",
+    "1787327b68159716a37440985269cf584bcb1e621d3a7202be6ea05c4cfe244aeb197642555a0645fb87bf7466b2ba48",
+    "00aa65dae3c8d732d10ecd2c50f8a1baf3001578f71c694e03866e9f3d49ac1e1ce70dd94a733534f106d4cec0eddd16"]),
+  ("abcdef0123456789",
+   ["121982811d2491fde9ba7ed31ef9ca474f0e1501297f68c298e9f4c0028add35aea8bb83d53c08cfc007c1e005723cd0",
+    "190d119345b94fbd15497bcba94ecf7db2cbfd1e1fe7da034d26cbba169fb3968288b3fafb265f9ebd380512a71c3f2c",
+    "05571a0f8d3c08d094576981f4a3b8eda0a8e771fcdcc8ecceaf1356a6acf17574518acb506e435b639353c2e14827c8",
+    "0bb5e7572275c567462d91807de765611490205a941a5a6af3b1691bfe596c31225d3aabdf15faff860cb4ef17c7c3be"]),
+  ("q128_" ++ String.ofList (List.replicate 128 'q'),
+   ["19a84dd7248a1066f737cc34502ee5555bd3c19f2ecdb3c7d9e24dc65d4e25e50d83f0f77105e955d78f4762d33c17da",
+    "0934aba516a52d8ae479939a91998299c76d39cc0c035cd18813bec433f587e2d7a4fef038260eef0cef4d02aae3eb91",
+    "14f81cd421617428bc3b9fe25afbb751d934a00493524bc4e065635b0555084dd54679df1536101b2c979c0152d09192",
+    "09bcccfa036b4847c9950780733633f13619994394c23ff0b32fa6b795844f4a0673e20282d07bc69641cee04f5e5662"]),
+  ("a512_" ++ String.ofList (List.replicate 512 'a'),
+   ["01a6ba2f9a11fa5598b2d8ace0fbe0a0eacb65deceb476fbbcb64fd24557c2f4b18ecfc5663e54ae16a84f5ab7f62534",
+    "11fca2ff525572795a801eed17eb12785887c7b63fb77a42be46ce4a34131d71f7a73e95fee3f812aea3de78b4d01569",
+    "0b6798718c8aed24bc19cb27f866f1c9effcdbf92397ad6448b5c9db90d2b9da6cbabf48adc1adf59a1a28344e79d57e",
+    "03a47f8e6d1763ba0cad63d6114c0accbef65707825a511b251a660a9b3994249ae4e63fac38b23da0c398689ee2ab52"])]
+
+/-- ethereum/bls12-381-tests v0.1.2, `deserialization_G1`: whether the bytes are a point's. -/
+def ethereumG1 : List (String × String × Bool) := [
+  ("fails_infinity_with_false_b_flag",
+   "800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", false),
+  ("fails_infinity_with_true_b_flag",
+   "c01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", false),
+  ("fails_not_in_G1",
+   "8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", false),
+  ("fails_not_in_curve",
+   "8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde0", false),
+  ("fails_too_few_bytes",
+   "9a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaa", false),
+  ("fails_too_many_bytes",
+   "9a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaa900", false),
+  ("fails_with_b_flag_and_a_flag_true",
+   "e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", false),
+  ("fails_with_b_flag_and_x_nonzero",
+   "c123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", false),
+  ("fails_with_wrong_c_flag",
+   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", false),
+  ("fails_x_equal_to_modulus",
+   "9a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab", false),
+  ("fails_x_greater_than_modulus",
+   "9a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaac", false),
+  ("succeeds_correct_point",
+   "a491d1b0ecd9bb917989f0e74f0dea0422eac4a873e5e2644f368dffb9a6e20fd6e10c1b77654d067c0618f6e5a7f79a", true),
+  ("succeeds_infinity_with_true_b_flag",
+   "c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", true)]
+
+/-- `deserialization_G2`. -/
+def ethereumG2 : List (String × String × Bool) := [
+  ("fails_infinity_with_false_b_flag",
+   ("800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" ++
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), false),
+  ("fails_infinity_with_true_b_flag",
+   ("c01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" ++
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), false),
+  ("fails_not_in_G2",
+   ("8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab" ++
+    "cdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"), false),
+  ("fails_not_in_curve",
+   ("8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab" ++
+    "cdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde0"), false),
+  ("fails_too_few_bytes",
+   ("8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab" ++
+    "cdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"), false),
+  ("fails_too_many_bytes",
+   ("8123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab" ++
+    "cdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefff"), false),
+  ("fails_with_b_flag_and_a_flag_true",
+   ("e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" ++
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), false),
+  ("fails_with_b_flag_and_x_nonzero",
+   ("c123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab" ++
+    "cdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"), false),
+  ("fails_with_wrong_c_flag",
+   ("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab" ++
+    "cdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"), false),
+  ("fails_xim_equal_to_modulus",
+   ("9a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab000000000000" ++
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), false),
+  ("fails_xim_greater_than_modulus",
+   ("9a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaac000000000000" ++
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), false),
+  ("fails_xre_equal_to_modulus",
+   ("8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001a0111ea397f" ++
+    "e69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab"), false),
+  ("fails_xre_greater_than_modulus",
+   ("8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001a0111ea397f" ++
+    "e69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaac"), false),
+  ("succeeds_correct_point",
+   ("b2cc74bc9f089ed9764bbceac5edba416bef5e73701288977b9cac1ccb6964269d4ebf78b4e8aa7792ba09d3e49c8e6a1351bdf58297" ++
+    "1f796bbaf6320e81251c9d28f674d720cca07ed14596b96697cf18238e0e03ebd7fc1353d885a39407e0"), true),
+  ("succeeds_infinity_with_true_b_flag",
+   ("c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" ++
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), true)]
+
+structure AggregateRow where
+  name : String
+  keys : List String
+  (message signature : String)
+  verifies : Bool
+
+/-- `fast_aggregate_verify`. -/
+def ethereumAggregates : List AggregateRow := [
+  ⟨"extra_pubkey_4f079f946446fabf",
+   ["a491d1b0ecd9bb917989f0e74f0dea0422eac4a873e5e2644f368dffb9a6e20fd6e10c1b77654d067c0618f6e5a7f79a",
+    "b301803f8b5ac4a1133581fc676dfedc60d891dd5fa99028805e5ea5b08d3491af75d0707adab3b70c6a6a580217bf81",
+    "b53d21a4cfd562c469cc81514d4ce5a6b577d8403d32a394dc265dd190b47fa9f829fdd7963afdf972e5e77854051f6f"],
+   "5656565656565656565656565656565656565656565656565656565656565656",
+   ("912c3615f69575407db9392eb21fee18fff797eeb2fbe1816366ca2a08ae574d8824dbfafb4c9eaa1cf61b63c6f9b69911f269b664c4" ++
+    "2947dd1b53ef1081926c1e82bb2a465f927124b08391a5249036146d6f3f1e17ff5f162f779746d830d1"), false⟩,
+  ⟨"extra_pubkey_5a38e6b4017fe4dd",
+   ["a491d1b0ecd9bb917989f0e74f0dea0422eac4a873e5e2644f368dffb9a6e20fd6e10c1b77654d067c0618f6e5a7f79a",
+    "b301803f8b5ac4a1133581fc676dfedc60d891dd5fa99028805e5ea5b08d3491af75d0707adab3b70c6a6a580217bf81",
+    "b53d21a4cfd562c469cc81514d4ce5a6b577d8403d32a394dc265dd190b47fa9f829fdd7963afdf972e5e77854051f6f",
+    "b53d21a4cfd562c469cc81514d4ce5a6b577d8403d32a394dc265dd190b47fa9f829fdd7963afdf972e5e77854051f6f"],
+   "abababababababababababababababababababababababababababababababab",
+   ("9712c3edd73a209c742b8250759db12549b3eaf43b5ca61376d9f30e2747dbcf842d8b2ac0901d2a093713e20284a7670fcf6954e9ab" ++
+    "93de991bb9b313e664785a075fc285806fa5224c82bde146561b446ccfc706a64b8579513cfc4ff1d930"), false⟩,
+  ⟨"extra_pubkey_a698ea45b109f303",
+   ["a491d1b0ecd9bb917989f0e74f0dea0422eac4a873e5e2644f368dffb9a6e20fd6e10c1b77654d067c0618f6e5a7f79a",
+    "b53d21a4cfd562c469cc81514d4ce5a6b577d8403d32a394dc265dd190b47fa9f829fdd7963afdf972e5e77854051f6f"],
+   "0000000000000000000000000000000000000000000000000000000000000000",
+   ("b6ed936746e01f8ecf281f020953fbf1f01debd5657c4a383940b020b26507f6076334f91e2366c96e9ab279fb5158090352ea1c5b0c" ++
+    "9274504f4f0e7053af24802e51e4568d164fe986834f41e55c8e850ce1f98458c0cfc9ab380b55285a55"), false⟩,
+  ⟨"infinity_pubkey",
+   ["a491d1b0ecd9bb917989f0e74f0dea0422eac4a873e5e2644f368dffb9a6e20fd6e10c1b77654d067c0618f6e5a7f79a",
+    "b301803f8b5ac4a1133581fc676dfedc60d891dd5fa99028805e5ea5b08d3491af75d0707adab3b70c6a6a580217bf81",
+    "b53d21a4cfd562c469cc81514d4ce5a6b577d8403d32a394dc265dd190b47fa9f829fdd7963afdf972e5e77854051f6f",
+    "c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"],
+   "1212121212121212121212121212121212121212121212121212121212121212",
+   ("afcb4d980f079265caa61aee3e26bf48bebc5dc3e7f2d7346834d76cbc812f636c937b6b44a9323d8bc4b1cdf71d6811035ddc263401" ++
+    "7faab2845308f568f2b9a0356140727356eae9eded8b87fd8cb8024b440c57aee06076128bb32921f584"), false⟩,
+  ⟨"na_pubkeys_and_infinity_signature",
+   [],
+   "abababababababababababababababababababababababababababababababab",
+   ("c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" ++
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), false⟩,
+  ⟨"na_pubkeys_and_na_signature",
+   [],
+   "abababababababababababababababababababababababababababababababab",
+   ("000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" ++
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), false⟩,
+  ⟨"tampered_signature_3d7576f3c0e3570a",
+   ["a491d1b0ecd9bb917989f0e74f0dea0422eac4a873e5e2644f368dffb9a6e20fd6e10c1b77654d067c0618f6e5a7f79a",
+    "b301803f8b5ac4a1133581fc676dfedc60d891dd5fa99028805e5ea5b08d3491af75d0707adab3b70c6a6a580217bf81",
+    "b53d21a4cfd562c469cc81514d4ce5a6b577d8403d32a394dc265dd190b47fa9f829fdd7963afdf972e5e77854051f6f"],
+   "abababababababababababababababababababababababababababababababab",
+   ("9712c3edd73a209c742b8250759db12549b3eaf43b5ca61376d9f30e2747dbcf842d8b2ac0901d2a093713e20284a7670fcf6954e9ab" ++
+    "93de991bb9b313e664785a075fc285806fa5224c82bde146561b446ccfc706a64b8579513cfcffffffff"), false⟩,
+  ⟨"tampered_signature_5e745ad0c6199a6c",
+   ["a491d1b0ecd9bb917989f0e74f0dea0422eac4a873e5e2644f368dffb9a6e20fd6e10c1b77654d067c0618f6e5a7f79a"],
+   "0000000000000000000000000000000000000000000000000000000000000000",
+   ("b6ed936746e01f8ecf281f020953fbf1f01debd5657c4a383940b020b26507f6076334f91e2366c96e9ab279fb5158090352ea1c5b0c" ++
+    "9274504f4f0e7053af24802e51e4568d164fe986834f41e55c8e850ce1f98458c0cfc9ab380bffffffff"), false⟩,
+  ⟨"tampered_signature_652ce62f09290811",
+   ["a491d1b0ecd9bb917989f0e74f0dea0422eac4a873e5e2644f368dffb9a6e20fd6e10c1b77654d067c0618f6e5a7f79a",
+    "b301803f8b5ac4a1133581fc676dfedc60d891dd5fa99028805e5ea5b08d3491af75d0707adab3b70c6a6a580217bf81"],
+   "5656565656565656565656565656565656565656565656565656565656565656",
+   ("912c3615f69575407db9392eb21fee18fff797eeb2fbe1816366ca2a08ae574d8824dbfafb4c9eaa1cf61b63c6f9b69911f269b664c4" ++
+    "2947dd1b53ef1081926c1e82bb2a465f927124b08391a5249036146d6f3f1e17ff5f162f7797ffffffff"), false⟩,
+  ⟨"valid_3d7576f3c0e3570a",
+   ["a491d1b0ecd9bb917989f0e74f0dea0422eac4a873e5e2644f368dffb9a6e20fd6e10c1b77654d067c0618f6e5a7f79a",
+    "b301803f8b5ac4a1133581fc676dfedc60d891dd5fa99028805e5ea5b08d3491af75d0707adab3b70c6a6a580217bf81",
+    "b53d21a4cfd562c469cc81514d4ce5a6b577d8403d32a394dc265dd190b47fa9f829fdd7963afdf972e5e77854051f6f"],
+   "abababababababababababababababababababababababababababababababab",
+   ("9712c3edd73a209c742b8250759db12549b3eaf43b5ca61376d9f30e2747dbcf842d8b2ac0901d2a093713e20284a7670fcf6954e9ab" ++
+    "93de991bb9b313e664785a075fc285806fa5224c82bde146561b446ccfc706a64b8579513cfc4ff1d930"), true⟩,
+  ⟨"valid_5e745ad0c6199a6c",
+   ["a491d1b0ecd9bb917989f0e74f0dea0422eac4a873e5e2644f368dffb9a6e20fd6e10c1b77654d067c0618f6e5a7f79a"],
+   "0000000000000000000000000000000000000000000000000000000000000000",
+   ("b6ed936746e01f8ecf281f020953fbf1f01debd5657c4a383940b020b26507f6076334f91e2366c96e9ab279fb5158090352ea1c5b0c" ++
+    "9274504f4f0e7053af24802e51e4568d164fe986834f41e55c8e850ce1f98458c0cfc9ab380b55285a55"), true⟩,
+  ⟨"valid_652ce62f09290811",
+   ["a491d1b0ecd9bb917989f0e74f0dea0422eac4a873e5e2644f368dffb9a6e20fd6e10c1b77654d067c0618f6e5a7f79a",
+    "b301803f8b5ac4a1133581fc676dfedc60d891dd5fa99028805e5ea5b08d3491af75d0707adab3b70c6a6a580217bf81"],
+   "5656565656565656565656565656565656565656565656565656565656565656",
+   ("912c3615f69575407db9392eb21fee18fff797eeb2fbe1816366ca2a08ae574d8824dbfafb4c9eaa1cf61b63c6f9b69911f269b664c4" ++
+    "2947dd1b53ef1081926c1e82bb2a465f927124b08391a5249036146d6f3f1e17ff5f162f779746d830d1"), true⟩]
+
+def checkBls : Run Bool := do
+  let dst := "QUUX-V01-CS02-with-BLS12381G2_XMD:SHA-256_SSWU_RO_".toUTF8.toList
+  let a ← report "RFC 9380 appendix J.10.1" 5 <| rfc9380Rows.map fun (message, want) =>
+    compare s!"hash to G2 of {message.length} characters" do
+      let point ← (Bls.hashToCurve message.toUTF8.toList dst).bind Weierstrass.affine
+      let (x, y) := point
+      let want ← want.mapM fun h => do pure (Value.bytes (← fromHex h))
+      pure (.arr ([x.re, x.im, y.re, y.im].map fun c => .bytes (toBe 48 c.val)), .arr want)
+  let decodes {α : Type} (decode : List UInt8 → Option α) (rows : List (String × String × Bool)) : List Check :=
+    rows.map fun (name, bytes, want) => compare name do pure (.bool (decode (← fromHex bytes)).isSome, .bool want)
+  let b ← report "Ethereum's deserialization_G1" 13 (decodes Bls.decodeG1 ethereumG1)
+  let c ← report "Ethereum's deserialization_G2" 15 (decodes Bls.decodeG2 ethereumG2)
+  -- their suite has one answer for an input refused and a signature that does not verify
+  let d ← report "Ethereum's fast_aggregate_verify" 12 <| ethereumAggregates.map fun r => compare r.name do
+    let keys ← r.keys.mapM fun k => do pure (← fromHex k)
+    let holds := match Bls.verifyAggregate keys (← fromHex r.message) (← fromHex r.signature) with
+      | .ok holds => holds
+      | .error _ => false
+    pure (.bool holds, .bool r.verifies)
+  pure (a && b && c && d)
+
 /-! ### Curve rules the vectors do not pin -/
 
 /-- `k` as 32 big-endian bytes. -/
@@ -1092,12 +1304,67 @@ def bn254Rules : List Check :=
       (CurveOp.groth16Verify.run [Weighed.of (.bytes (zeros 32)), int, Weighed.of (.text "x")])
       (.error (.type [.bytes] .int .publicValues))]
 
+def blsRules : List Check :=
+  let abc := "abc".toUTF8.toList
+  let zeros (n : Nat) : List UInt8 := List.replicate n 0
+  let (identityKey, identity) := (0xc0 :: zeros 47, 0xc0 :: zeros 95)
+  -- the generator, and its negative
+  let x := (toBe 48 Bls.base.x.val).drop 1
+  let (g, minusG) := (0x97 :: x, 0xb7 :: x)
+  -- the x of 2 times the generator, small enough that its sum with the modulus has 381 bits, and RFC 9380's first point
+  let small := ((Weierstrass.affine (Weierstrass.mul Bls.b 2 Bls.base.point)).map (·.1.val)).getD 0
+  let hashed := (Bls.hashToCurve [] "QUUX-V01-CS02-with-BLS12381G2_XMD:SHA-256_SSWU_RO_".toUTF8.toList).bind Weierstrass.affine
+  let (re, im) := (hashed.map fun (x, _) => (x.re.val, x.im.val)).getD (0, 0)
+  -- a compressed encoding of coordinates, reduced or not, and whether it is a point's
+  let compressed (n : Nat) := toBe 48 (2 ^ 383 + n)
+  let g1 (x : Nat) : Except Unit Bool := .ok (Bls.decodeG1 (compressed x)).isSome
+  let g2 (im re : Nat) : Except Unit Bool := .ok (Bls.decodeG2 (compressed im ++ toBe 48 re)).isSome
+  let refused (e : SigningError) : Except SigningError Bool := .error e
+  let notInGroup := refused (.invalidKey (.notInGroup .bls))
+  let (int, text) := (Weighed.of (.int 1), Weighed.of (.text "x"))
+  let bytes (b : List UInt8) := Weighed.of (.bytes b)
+  let kind (k : ValueKind) := CurveRefusal.type [.bytes] k .argument
+  let op (args : List Weighed) := CurveOp.blsAggregateVerify.run args
+  [ -- a coordinate that is not below the modulus is no encoding, though it reduces to a point's
+    states "a G1 point's x" (g1 small) (.ok true),
+    states "its x and the modulus" (g1 (small + Bls.p)) (.ok false),
+    states "a G2 point's x" (g2 im re) (.ok true),
+    states "its imaginary part and the modulus" (g2 (im + Bls.p) re) (.ok false),
+    states "its real part and the modulus" (g2 im (re + Bls.p)) (.ok false),
+    -- signing.md section 1.6: an identity key never verifies, a sum of keys that is the identity included
+    states "two keys whose sum is the identity" (Bls.verifyAggregate [g, minusG] abc identity) (.ok false),
+    states "no keys and the identity signature" (Bls.verifyAggregate [] abc identity) (.ok false),
+    states "no keys and a short signature" (Bls.verifyAggregate [] abc [])
+      (refused (.invalidEncoding (.signature .bls) (.width 96 0))),
+    states "no keys and a signature that is no point" (Bls.verifyAggregate [] abc (zeros 96))
+      (refused (.invalidEncoding (.signature .bls) .notInGroup)),
+    states "a short key and a short signature" (Bls.verifyAggregate [[]] abc [])
+      (refused (.invalidEncoding (.verifyingKey .bls) (.width 48 0))),
+    -- RFC 9380 section 6.6.2's exceptional case, at u = 0, and section 4.1
+    states "the map's x at 0, times Z A'" ((Bls.mapToIsogenous 0).map fun (x, _) => x * (Bls.sswuZ * Bls.isoA))
+      (some Bls.isoB),
+    states "sgn0 of i" (Bls.sgn0 ⟨0, 1⟩) true,
+    states "an identity key, then one that is no point" (Bls.verifyAggregate [identityKey, zeros 48] abc identity)
+      (refused (.invalidKey (.identity .bls))),
+    states "a key that is no point, then an identity" (Bls.verifyAggregate [zeros 48, identityKey] abc identity) notInGroup,
+    -- conformance.md section 5: the arguments' kinds in order, a key's in its place
+    states "bls_aggregate_verify: keys that are bytes, then an integer" (op [bytes g, int, int])
+      (.error (.type [.array] .bytes .keys)),
+    states "bls_aggregate_verify: a key that is an integer, then text" (op [Weighed.of (.arr [.int 1]), text, text])
+      (.error (kind .int)),
+    states "bls_aggregate_verify: an integer for the message, then text" (op [Weighed.of (.arr []), int, text])
+      (.error (kind .int)),
+    states "bls_aggregate_verify: a short key and an integer for the message"
+      (op [Weighed.of (.arr [.bytes []]), int, bytes []]) (.error (kind .int)),
+    states "bls_aggregate_verify: no keys" (op [Weighed.of (.arr []), bytes abc, bytes identity]) (.ok (.bool false))]
+
 def checkCurveRules : Run Bool := do
   let a ← report "secp256k1 rules the vectors do not pin" 7 secp256k1Rules
   let b ← report "sigma rules the vectors do not pin" 12 sigmaRules
   let c ← report "Ed25519 and ECVRF rules the vectors do not pin" 11 edwardsRules
   let d ← report "BN254 and Groth16 rules the vectors do not pin" 19 bn254Rules
-  pure (a && b && c && d)
+  let e ← report "BLS rules the vectors do not pin" 19 blsRules
+  pure (a && b && c && d && e)
 
 /-! ### signing_v3.json -/
 
@@ -1107,6 +1374,7 @@ inductive RowRule where
   | secp256k1
   | bip340
   | taggedSchnorr
+  | bls
   | other
   deriving DecidableEq, Repr
 
@@ -1117,8 +1385,8 @@ def RowRule.named : String → Option RowRule
   | "secp256k1-ECDSA" => some .secp256k1
   | "BIP-340" => some .bip340
   | "secp256k1-tagged-Schnorr" => some .taggedSchnorr
-  | "P-256-ECDSA" | "ristretto255-Schnorr"
-  | "BLS12-381-PoP" => some .other
+  | "BLS12-381-PoP" => some .bls
+  | "P-256-ECDSA" | "ristretto255-Schnorr" => some .other
   | _ => none
 
 /-- Verification over raw encodings under a rule, or `none` for a rule not defined here. -/
@@ -1127,6 +1395,7 @@ def RowRule.verify : RowRule → Option (List UInt8 → List UInt8 → List UInt
   | .secp256k1 => some Secp256k1.verifyEcdsa
   | .bip340 => some Secp256k1.verifyBip340
   | .taggedSchnorr => some Secp256k1.verifyTagged
+  | .bls => some Bls.verify
   | .other => none
 
 /-- A verifying key's decoding alone: its width, then its rules. -/
@@ -1143,6 +1412,9 @@ def RowRule.decodeKey : RowRule → Option (List UInt8 → Except SigningError U
   | .taggedSchnorr => some fun key => do
     checkWidth (.verifyingKey .taggedSchnorr) 32 key
     discard <| Secp256k1.decodeXOnly .taggedSchnorr key
+  | .bls => some fun key => do
+    checkWidth (.verifyingKey .bls) 48 key
+    discard <| Bls.decodeKey key
   | .other => none
 
 /-- The argument a refusal is about, as the vectors name it. -/
@@ -1172,7 +1444,7 @@ def checkSigning (dir : String) : Run Bool := do
   let ruled (key : String) := ((rows file key).getD []).map fun r => (r, (text r "scheme").bind RowRule.named)
   let label (r : Json) := s!"{(text r "scheme").getD "?"} {(text r "name").getD "(unnamed)"}"
   let verification := ruled "verification"
-  let a ← report "signing_v3.json verification" 668 <| verification.filterMap fun (r, rule) =>
+  let a ← report "signing_v3.json verification" 683 <| verification.filterMap fun (r, rule) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.verify.map fun verify => compare (label r) do
@@ -1180,17 +1452,17 @@ def checkSigning (dir : String) : Run Bool := do
         Json.toCanonical (← field r "result"))
   let b ← ruleCounts "verification" (verification.filterMap (·.2))
     [(.ed25519 .zip215, 211), (.ed25519 .strict, 211), (.ed25519 .libsodium, 211), (.secp256k1, 14), (.bip340, 13),
-     (.taggedSchnorr, 8), (.other, 40)]
+     (.taggedSchnorr, 8), (.bls, 15), (.other, 25)]
   let signatures := (ruled "signing").flatMap fun (r, rule) =>
     ((rows r "keys").getD []).flatMap fun k => ((rows k "signatures").getD []).map fun s => (r, rule, k, s)
-  let c ← report "signing_v3.json signatures" 36 <| signatures.filterMap fun (r, rule, k, s) =>
+  let c ← report "signing_v3.json signatures" 45 <| signatures.filterMap fun (r, rule, k, s) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.verify.map fun verify => compare (label r) do
       pure (verdictWire (verify (← bytes k "verifyingKey") (← bytes s "message") (← bytes s "signature")), .text "valid")
-  let d ← exactly "signatures of the other schemes" (signatures.filter (·.2.1 = some .other)).length 27
+  let d ← exactly "signatures of the other schemes" (signatures.filter (·.2.1 = some .other)).length 18
   let keys := (ruled "keyDecoding").filter fun (r, _) => text r "part" = some "verifyingKey"
-  let e ← report "signing_v3.json verifying keys" 28 <| keys.filterMap fun (r, rule) =>
+  let e ← report "signing_v3.json verifying keys" 36 <| keys.filterMap fun (r, rule) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.decodeKey.map fun decode => compare (label r) do
@@ -1198,7 +1470,10 @@ def checkSigning (dir : String) : Run Bool := do
         | .ok () => Value.text "accepted"
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
-  let f ← exactly "verifying keys of the other schemes" (keys.filter (·.2 = some .other)).length 29
+  let f ← exactly "verifying keys of the other schemes" (keys.filter (·.2 = some .other)).length 21
+  let h ← report "signing_v3.json proofs of possession" 3 <| ((rows file "blsPop").getD []).map fun r =>
+    compare "proof of possession" do
+      pure (verdictWire (Bls.verifyPossession (← bytes r "verifyingKey") (← bytes r "proof")), .text "valid")
   let recoveries := ((field file "ecrecover").bind (rows · "recoveries")).getD []
   let g ← report "signing_v3.json ecrecover" 38 <| recoveries.map fun r =>
     compare ((text r "name").getD "(unnamed)") do
@@ -1207,7 +1482,9 @@ def checkSigning (dir : String) : Run Bool := do
         | .ok none => .text "noKey"
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
-  pure (a && b && c && d && e && f && g)
+  let i ← exactly "addresses of given public keys, left out"
+    (((field file "ecrecover").bind (rows · "publicKeys")).getD []).length 34
+  pure (a && b && c && d && e && f && g && h && i)
 
 /-! ### zk_v3.json -/
 
@@ -1494,7 +1771,8 @@ def operationCounts : List (Operation × Nat) := [
   (.hash .trieRangeVerify, 36),
   (.curve .secp256k1Verify, 29), (.curve .bip340Verify, 30), (.curve .ecrecover, 27), (.curve .schnorrVerify, 36),
   (.curve .sigmaVerify, 76), (.curve .ed25519Verify, 34), (.curve .ed25519VerifyStrict, 34), (.curve .ecvrfVerify, 33),
-   (.curve .bn254Add, 31), (.curve .bn254Mul, 33), (.curve .bn254Pairing, 34), (.curve .groth16Verify, 37)]
+   (.curve .bn254Add, 31), (.curve .bn254Mul, 33), (.curve .bn254Pairing, 34), (.curve .groth16Verify, 37),
+   (.curve .blsVerify, 34), (.curve .blsAggregateVerify, 35)]
 
 def checkJlvm (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/jlvm_v6.json"
@@ -1520,17 +1798,17 @@ def checkJlvm (dir : String) : Run Bool := do
     | .value b => pure (result op args, wanted "value" (.bytes b))
     | .refused e => pure (result op args, wanted "error" e)
     | .outOfGas _ _ _ => throw .otherOutcome
-  let a ← report "jlvm_v6.json operations" 843 (checks ++ unread)
+  let a ← report "jlvm_v6.json operations" 912 (checks ++ unread)
   let values := (run.filter fun (_, _, _, o) => match o with
     | .value _ => true
     | .refused _ | .outOfGas _ _ _ => false).length
   IO.println s!"  {values} values, {run.length - values} refusals; by operation:"
-  let mut ok ← exactly "values" values 139
+  let mut ok ← exactly "values" values 150
   for (op, want) in operationCounts do
     let got := (run.filter fun (_, o, _, _) => o = op).length
     IO.println s!"    {op.op.wire} {got}"
     ok := (← exactly op.op.wire got want) && ok
-  let b ← exactly "cases that name one of these operations" named.length 871
+  let b ← exactly "cases that name one of these operations" named.length 940
   let c ← exactNames "inside contracts, not run" inside insideContracts
   let d ← exactNames "out of gas, not run" exhausted outOfGas
   pure (a && ok && b && c && d)
@@ -1539,7 +1817,8 @@ def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
   let start ← IO.monoMsNow
   let results ← [checkPublished, checkRules, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir,
-    checkRefusals dir, checkBip340, checkEdwards, checkCurveRules, checkSigning dir, checkVrf dir, checkZk dir, checkSigma dir, checkJlvm dir].mapM fun check => do
+    checkRefusals dir, checkBip340, checkEdwards, checkBls, checkCurveRules, checkSigning dir, checkVrf dir, checkZk dir,
+    checkSigma dir, checkJlvm dir].mapM fun check => do
       let ok ← match ← check.run with
         | .ok ok => pure ok
         | .error e => IO.println s!"  FAIL {e.render}"; pure false

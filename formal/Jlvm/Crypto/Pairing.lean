@@ -29,6 +29,21 @@ instance : Field (Fp2 p) where
     ⟨a.re * i, (0 - a.im) * i⟩
   decEq := inferInstance
 
+/-- A square root, if there is one, for a `p` that is 3 modulo 4: from `(x + yi)² = a`, `x²` is half of `a.re ± |a|`. -/
+def squareRoot (a : Fp2 p) : Option (Fp2 p) := do
+  let two : Fin p := 1 + 1
+  let root ←
+    if a.im = 0 then
+      match Crypto.squareRoot a.re with
+      | some x => some ⟨x, 0⟩
+      | none => (Crypto.squareRoot (0 - a.re)).map (⟨0, ·⟩)
+    else do
+      let norm ← Crypto.squareRoot (a.re * a.re + a.im * a.im)
+      let half := Field.inverse two
+      let x ← (Crypto.squareRoot ((a.re + norm) * half)).orElse fun _ => Crypto.squareRoot ((a.re - norm) * half)
+      some ⟨x, a.im * Field.inverse (two * x)⟩
+  if root * root = a then some root else none
+
 /-- An element of `Fp` times one of `Fp2`. -/
 def scale (k : Fin p) (a : Fp2 p) : Fp2 p := ⟨k * a.re, k * a.im⟩
 

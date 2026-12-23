@@ -8,7 +8,7 @@ pinned in `lean-toolchain`.
 ```
 lake build                              # builds the model and checks every proof
 lake exe vectorcheck ../shared/vectors  # runs the vectors (exit code 1 on any mismatch)
-lake exe cryptocheck ../shared/vectors  # the same for the hashes and the proof verifiers
+lake exe cryptocheck ../shared/vectors  # the same for the hashes, the verifiers and the curves
 ```
 
 ## What is modelled
@@ -22,14 +22,19 @@ lake exe cryptocheck ../shared/vectors  # the same for the hashes and the proof 
 | `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7) of the slice: literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths, callback frames and `AmbiguousPath` warnings), `if`, `and`, `or`, `default`, `!`, `!!`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` (exact rationals, with their gas), `cat` (text, numbers rendered as exact decimals, arrays, bytes), `merge`, `map` and `all`. Gas schedule v4 for these, the equality family charged per node and per unit of weight, and an evaluation of a program and data given as text (`evaluateText`) in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
 | `Jlvm/Theorems.lean` | The theorems. |
 | `VectorCheck.lean` | The vector run. |
-| `Jlvm/Crypto/*.lean` | SHA-256, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; and the JLVM operations over them (`Ops.lean`), with typed refusals in order. |
+| `Jlvm/Crypto/*.lean` | SHA-256, SHA-512, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; and the JLVM operations over them (`Ops.lean`), with typed refusals in order. |
+| `Jlvm/Crypto/Field.lean`, `Weierstrass.lean`, `Pairing.lean` | Prime fields, short Weierstrass curves by one complete addition formula, and the ate pairing. |
+| `Jlvm/Crypto/Secp256k1.lean`, `Sigma.lean`, `Edwards25519.lean`, `Ecvrf.lean`, `Bn254.lean`, `Groth16.lean`, `Bls.lean` | ECDSA, BIP-340, tagged Schnorr and signer recovery; sigma protocols; Ed25519 under its three rules; the VRF's try-and-increment suite; the EVM's BN254 operations; Groth16 and SP1's wrapper; BLS signatures and RFC 9380's hash to G2. |
+| `Jlvm/Crypto/CurveOps.lean` | The JLVM's 14 signature and curve operations over them. |
 | `CryptoCheck.lean` | Their vector run. |
 
 The evaluator does not call the operations of `Jlvm/Crypto` yet, so their gas is not modelled.
 
 `Jlvm/Crypto` gives results and refusals exactly, in the order the specs state, by the plainest definitions. The bounds
 the specs put on an implementation's work do not apply to it, since it never runs on a node: it lists a trie before it
-compares a claim, walks a trie by recursion, and writes an encoding before it measures it.
+compares a claim, walks a trie by recursion, and writes an encoding before it measures it. The curve formulas are
+checked by running them, not proved: no theorem says that a point's operations form a group or that the pairing is
+bilinear.
 
 Not modelled: every other operation, `let`, the depth of the rendered surface (`Parser.surfaceDepth`), program
 rendering and identity, decoding a program's canonical form, and so an input given as canonical CBOR and its
@@ -113,7 +118,7 @@ Current shared-corpus checks:
   2653 excluded by the operation/binding scope filter. Of those in scope, 506 expect a value and 434 an error, 23 of
   them `OutOfGas`. All 940 pass.
 
-### The hashes and the proof verifiers
+### The hashes, the verifiers and the curves
 
 `cryptocheck` runs `Jlvm/Crypto` against published digests, against cases for rules no vector pins, and against every
 row whose arguments can be read without evaluating a program. It compares each value and each whole refusal, typed
@@ -125,7 +130,18 @@ reason included.
 - `merkle_v3.json`, `trie_v4.json` and `poseidon_v1.json`. A Merkle proof's index and sizes are compared with its
   tree's, and a trie proof answers every query it covers as its fixture's entries do.
 - `refusals_v3.json`: 80 proof checks. The 43 rows of the versioned trie are counted and left out.
-- `jlvm_v6.json`: 409 of the 426 cases that name one of the 11 operations. Left out by exact name are 15 inside
-  contracts and 2 that run out of gas, whose limit is all available and all used.
+- `signing_v3.json`: verification, signatures and verifying keys of the schemes defined here (683, 45 and 36 rows), the
+  proofs of possession and the signer recoveries. P-256, ristretto255 and
+  the addresses of given public keys are counted and left out. Signing and key derivation are not modelled.
+- `vrf_v3.json`: the 9 proofs and 12 rejections of the try-and-increment suite. The two Elligator 2 suites are counted
+  and left out.
+- `zk_v3.json`: every row (115).
+- `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v3.json`: every verification, with Ergo's verdict where it
+  must agree.
+- `jlvm_v6.json`: 912 of the 940 cases that name one of the 25 operations. Left out by exact name are 25 inside
+  contracts and 3 that run out of gas, whose limit is all available and all used.
+
+The standards' own values run too: BIP-340's, RFC 8032's, RFC 9381's and RFC 9380's, and Ethereum's for decoding BLS
+points and for fast aggregate verification.
 
 All of them pass.

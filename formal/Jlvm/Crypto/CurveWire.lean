@@ -15,6 +15,7 @@ def Scheme.wire : Scheme → Value
   | .secp256k1 => .text "secp256k1-ECDSA"
   | .bip340 => .text "BIP-340"
   | .taggedSchnorr => .text "secp256k1-tagged-Schnorr"
+  | .bls => .text "BLS12-381-PoP"
 
 def RecoveryError.wire : RecoveryError → Value
   | .digestLength n => kind "DigestLength" [("actual", nat n)]
@@ -32,11 +33,14 @@ def SigningEncodingReason.wire : SigningEncodingReason → Value
   | .width expected actual => kind "Width" [("expected", nat expected), ("actual", nat actual)]
   | .scalarRange => kind "ScalarRange"
   | .highS => kind "HighS"
+  | .notInGroup => kind "NotInGroup"
   | .recovery e => kind "Recovery" [("error", e.wire)]
 
 def SigningKeyReason.wire : SigningKeyReason → Value
   | .notCompressed s => kind "NotCompressed" [("scheme", s.wire)]
   | .notAPoint s => kind "NotAPoint" [("scheme", s.wire)]
+  | .notInGroup s => kind "NotInGroup" [("scheme", s.wire)]
+  | .identity s => kind "Identity" [("scheme", s.wire)]
 
 def SigningError.wire : SigningError → Value
   | .invalidEncoding subject reason =>
@@ -182,6 +186,7 @@ def Groth16.Groth16Error.wire : Groth16.Groth16Error → Value
 
 def CurveRole.wire : CurveRole → Value
   | .argument => kind "Argument"
+  | .keys => kind "Keys"
   | .publicKey => kind "PublicKey"
   | .alpha => kind "Alpha"
   | .proof => kind "Proof"
@@ -200,6 +205,7 @@ def CurveRole.wire : CurveRole → Value
 def CurveCause.wire : CurveCause → Value
   | .signing e => kind "Signing" [("error", e.wire)]
   | .sigma e => kind "Sigma" [("error", e.wire)]
+  | .vrf e => kind "Vrf" [("error", e.wire)]
   | .zk e => kind "Zk" [("error", e.wire)]
   | .groth16 e => kind "Groth16" [("error", e.wire)]
 

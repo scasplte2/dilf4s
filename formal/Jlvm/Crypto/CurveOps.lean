@@ -1,4 +1,5 @@
 import Jlvm.Crypto.Ops
+import Jlvm.Crypto.Bls
 import Jlvm.Crypto.Ecvrf
 import Jlvm.Crypto.Groth16
 import Jlvm.Crypto.Secp256k1
@@ -25,11 +26,14 @@ inductive CurveOp where
   | bn254Mul
   | bn254Pairing
   | groth16Verify
+  | blsVerify
+  | blsAggregateVerify
   deriving DecidableEq, Repr
 
 def CurveOp.every : List CurveOp :=
   [.secp256k1Verify, .bip340Verify, .ecrecover, .schnorrVerify, .sigmaVerify, .ed25519Verify, .ed25519VerifyStrict,
-   .ecvrfVerify, .bn254Add, .bn254Mul, .bn254Pairing, .groth16Verify]
+   .ecvrfVerify, .bn254Add, .bn254Mul, .bn254Pairing, .groth16Verify, .blsVerify,
+   .blsAggregateVerify]
 
 theorem CurveOp.mem_every (o : CurveOp) : o ∈ CurveOp.every := by cases o <;> decide
 
@@ -47,6 +51,8 @@ def CurveOp.op : CurveOp → Op
   | .bn254Mul => .bn254Mul
   | .bn254Pairing => .bn254Pairing
   | .groth16Verify => .groth16Verify
+  | .blsVerify => .blsVerify
+  | .blsAggregateVerify => .blsAggregateVerify
 
 def CurveOp.ofOp (o : Op) : Option CurveOp := CurveOp.every.find? (·.op = o)
 
@@ -57,6 +63,7 @@ theorem CurveOp.ofOp_op (o : CurveOp) : CurveOp.ofOp o.op = some o := by cases o
 /-- `jlvm-role`, the roles of these operations' arguments. -/
 inductive CurveRole where
   | argument
+  | keys
   | publicKey
   | alpha
   | proof
@@ -77,6 +84,7 @@ inductive CurveRole where
 inductive CurveCause where
   | signing (error : SigningError)
   | sigma (error : Sigma.SigmaError)
+  | vrf (error : Ecvrf.VrfError)
   | zk (error : Bn254.ZkError)
   | groth16 (error : Groth16.Groth16Error)
   deriving DecidableEq, Repr
@@ -159,9 +167,12 @@ def runEcvrf : List Value → CurveChecked Value
     let key ← fixed .publicKey 32 key
     let alpha ← bytes .alpha alpha
     let proof ← fixed .proof 80 proof
-    pure <| match Ecvrf.verify key alpha proof with
-      | .ok beta => Value.mapOf [("valid", .bool true), ("beta", .bytes beta.val)]
-      | .error _ => Value.mapOf [("valid", .bool false)]
+    match Ecvrf.verify key alpha proof with
+    | .ok beta => pure (Value.mapOf [("valid", .bool true), ("beta", .bytes beta.val)])
+    | .error e => match e with
+      | .malformed _ _ _ => throw (.crypto (.refused .argument (.vrf e)))
+      | .invalidPublicKey | .smallOrderPublicKey | .invalidGamma | .nonCanonicalScalar | .hashToCurveFailed
+      | .challengeMismatch => pure (Value.mapOf [("valid", .bool false)])
   | args => .error (.arity (.exactly 3) args.length)
 
 def runAdd : List Value → CurveChecked Value
@@ -208,6 +219,17 @@ def runGroth16 : List Value → CurveChecked Value
       | .invalidProof _ | .pairingCheckFailed | .rejected _ => pure (.bool false)
   | args => .error (.arity (.exactly 3) args.length)
 
+/-- `[[key, ...], message, signature]`: every argument's kind in order, each key's in its place. -/
+def runBlsAggregate : List Value → CurveChecked Value
+  | [keys, message, sig] => do
+    let keys ← match keys with
+      | .arr es => es.mapM (bytes .argument)
+      | v => mismatch .array .keys v
+    let message ← bytes .argument message
+    let sig ← bytes .argument sig
+    .bool <$> refusedBy .argument .signing (Bls.verifyAggregate keys message sig)
+  | args => .error (.arity (.exactly 3) args.length)
+
 /-- An operation applied to its evaluated arguments. -/
 def CurveOp.run (op : CurveOp) (args : List Weighed) : CurveChecked Value :=
   let values := args.map (·.value)
@@ -224,5 +246,7 @@ def CurveOp.run (op : CurveOp) (args : List Weighed) : CurveChecked Value :=
   | .bn254Mul => runMul values
   | .bn254Pairing => runPairing values
   | .groth16Verify => runGroth16 values
+  | .blsVerify => runSignature Bls.verify values
+  | .blsAggregateVerify => runBlsAggregate values
 
 end Jlvm.Crypto

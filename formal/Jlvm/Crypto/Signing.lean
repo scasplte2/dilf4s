@@ -13,6 +13,7 @@ inductive Scheme where
   | secp256k1
   | bip340
   | taggedSchnorr
+  | bls
   deriving DecidableEq, Repr
 
 /-- `ecrecover-error`. -/
@@ -36,6 +37,7 @@ inductive SigningEncodingReason where
   | width (expected actual : Nat)
   | scalarRange
   | highS
+  | notInGroup
   | recovery (error : RecoveryError)
   deriving DecidableEq, Repr
 
@@ -43,6 +45,8 @@ inductive SigningEncodingReason where
 inductive SigningKeyReason where
   | notCompressed (scheme : Scheme)
   | notAPoint (scheme : Scheme)
+  | notInGroup (scheme : Scheme)
+  | identity (scheme : Scheme)
   deriving DecidableEq, Repr
 
 /-- `crypto-error`. -/
