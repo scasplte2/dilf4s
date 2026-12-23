@@ -186,6 +186,115 @@ def test_a_number_is_checked_once_reduced() -> None:
     assert Value.number(untyped(True), 0) == Err(number.TypeMismatch(reason=argument("integer", 0))), "the types first"
 
 
+def raw_fraction(n: int, d: int) -> Fraction:
+    """The `Fraction` of these parts exactly, unreduced, by the private constructor that trusts its caller."""
+    f = untyped(Fraction)._from_coprime_ints(n, d)
+    assert f.numerator is n, "the numerator as given"
+    assert f.denominator is d, "the denominator as given"
+    return cast("Fraction", f)
+
+
+def rational_encoding(n: int, d: int) -> bytes:
+    """Tag 30 around the pair `[n, d]`, whatever the pair: what a decoder is given of a malformed rational."""
+    return b"\xd8\x1e\x82" + b"".join(ok(cbor_encode(ok(Value.int(x), "int")), "encode") for x in (n, d))
+
+
+def test_a_fraction_with_a_part_too_wide_is_refused_as_too_wide() -> None:
+    top = 2**MAX_RATIONAL_BITS
+    too_wide = Err(canonical.RationalTooWide(limit=MAX_RATIONAL_BITS))
+    assert Value.of(Fraction(top, 3)) == too_wide, "the numerator, one bit past"
+    assert Value.of(Fraction(-top - 1, 2)) == too_wide, "a negative numerator, one bit past"
+    assert Value.of(Fraction(1, top)) == too_wide, "the denominator, one bit past"
+    assert Value.of(raw_fraction(1, -top - 1)) == too_wide, "a negative denominator, one bit past"
+    assert Value.of(Fraction(2**40000, 3)) == too_wide, "a numerator past what is read at all"
+    for f in (Fraction(top - 1, 2), Fraction(-top, 3), Fraction(1, top - 1)):
+        assert value_of(f).as_rational() == f, "a part of exactly the bound"
+
+
+def test_a_fraction_with_a_denominator_below_2_is_refused_for_its_denominator() -> None:
+    refused = Err(canonical.NonCanonical(offset=0, reason="rationalDenominator"))
+    for n, d in ((1, -2), (1, 0), (1, -1), (1, -(2**MAX_RATIONAL_BITS))):
+        assert Value.of(raw_fraction(n, d)) == refused, f"denominator of {java_bits(d)} bits"
+    assert cbor_decode(rational_encoding(1, -2)) == refused, "as a decoder refuses its encoding"
+
+
+def test_a_fraction_not_in_lowest_terms_is_refused_as_not_reduced() -> None:
+    refused = Err(canonical.NonCanonical(offset=0, reason="rationalNotReduced"))
+    for n, d in ((4, 2), (-4, 6), (0, 2)):
+        assert Value.of(raw_fraction(n, d)) == refused, f"{n}/{d}, never reduced to its value"
+        assert cbor_decode(rational_encoding(n, d)) == refused, f"{n}/{d}, as a decoder refuses its encoding"
+    assert Value.of([1, {"a": raw_fraction(4, 2)}]) == refused, "inside other data, the offset is the rational's own"
+
+
+def test_a_fraction_with_two_faults_is_refused_for_the_first_a_decoder_checks() -> None:
+    top = 2**MAX_RATIONAL_BITS
+    too_wide = Err(canonical.RationalTooWide(limit=MAX_RATIONAL_BITS))
+    below = Err(canonical.NonCanonical(offset=0, reason="rationalDenominator"))
+    assert Value.of(raw_fraction(top, -2)) == too_wide, "the width before the denominator's range"
+    assert Value.of(raw_fraction(top, 2)) == too_wide, "the width before lowest terms"
+    assert Value.of(raw_fraction(4, -2)) == below, "the denominator's range before lowest terms"
+    assert cbor_decode(rational_encoding(4, -2)) == below, "as a decoder refuses its encoding"
+    assert Value.of(raw_fraction(top, untyped("2"))) == too_wide, "the numerator's width before the denominator is read"
+
+
+class Indexable:
+    """No `int`, but one whose `__index__` would pass for 1: it counts the calls, of which the boundary makes none."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __index__(self) -> int:
+        self.calls += 1
+        return 1
+
+
+def test_a_fraction_with_a_part_that_is_no_int_is_a_type_mismatch() -> None:
+    no_int = mismatch(schema_reason.ValueType(expected="integer"))
+    too_wide = Err(canonical.RationalTooWide(limit=MAX_RATIONAL_BITS))
+    hook = Indexable()
+    for x in (untyped(True), untyped(hook)):
+        assert Value.of(raw_fraction(7, x)) == no_int, f"a denominator {type(x).__name__}, never read as 1"
+        assert Value.of(raw_fraction(x, 1)) == no_int, f"a numerator {type(x).__name__} over 1"
+        assert Value.of(raw_fraction(x, 2)) == no_int, f"a numerator {type(x).__name__} over 2"
+        assert Value.of(raw_fraction(2**MAX_RATIONAL_BITS, x)) == too_wide, "the numerator's width first"
+    assert hook.calls == 0, "its __index__ never ran"
+
+
+def test_a_fraction_with_a_part_missing_is_a_type_mismatch() -> None:
+    def without(f: Fraction, name: str) -> Fraction:
+        delattr(f, name)
+        return f
+
+    no_int = mismatch(schema_reason.ValueType(expected="integer"))
+    assert Value.of(without(raw_fraction(1, 3), "_numerator")) == no_int, "no numerator"
+    assert Value.of(without(raw_fraction(7, 1), "_numerator")) == no_int, "no numerator over 1"
+    assert Value.of(without(raw_fraction(1, 3), "_denominator")) == no_int, "no denominator"
+    assert Value.of([without(raw_fraction(1, 3), "_denominator")]) == no_int, "no denominator, nested"
+    wide = without(raw_fraction(2**MAX_RATIONAL_BITS, 3), "_denominator")
+    assert Value.of(wide) == Err(canonical.RationalTooWide(limit=MAX_RATIONAL_BITS)), "the numerator's width first"
+
+
+@pytest.mark.parametrize("name", ["numerator", "denominator"])
+def test_an_exception_reading_a_fractions_part_is_raised_as_itself(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    raised = RuntimeError(name)
+
+    def read(_: Fraction) -> int:
+        raise raised
+
+    f = Fraction(1, 3)
+    monkeypatch.setattr(Fraction, name, property(read))
+    with pytest.raises(RuntimeError) as caught:
+        Value.of(f)
+    assert caught.value is raised, "the caller's own exception, never a refusal"
+
+
+def test_a_public_fraction_is_its_reduced_value() -> None:
+    assert Value.of(Fraction(4, 2)) == Value.int(2)
+    assert Value.of(Fraction(1, -2)) == Value.number(-1, 2)
+    assert Value.of(Fraction(4, 6)) == Value.number(2, 3)
+    assert Value.of(Fraction(0, 5)) == Value.int(0)
+
+
 # ------------------------------------------------------------------------------------------------ node count
 
 
