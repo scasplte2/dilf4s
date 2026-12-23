@@ -44,8 +44,6 @@ object JlvmErrorAdapterSuite extends FunSuite {
       new JError.Arithmetic(JError.Op.DIV, new JError.ArithmeticReason.NonTerminatingDecimal(true, 3, 5)),
       JlvmError.Domain(Site.Var, DomainReason.ComputedPath(PathRefusal.EmptyPathSegment(ab))) ->
       new JError.Domain(new JError.Site.Var(), new JError.DomainReason.ComputedPath(new JError.PathRefusal.EmptyPathSegment(jab))),
-      JlvmError.Domain(Site.Var, DomainReason.ComputedPath(PathRefusal.ComputedBinding(ab))) ->
-      new JError.Domain(new JError.Site.Var(), new JError.DomainReason.ComputedPath(new JError.PathRefusal.ComputedBinding(jab))),
       JlvmError.Crypto(Op.MerkleConsistencyVerify, CryptoReason.TreeSize(TreeHead.OldHead)) ->
       new JError.Crypto(JError.Op.MERKLE_CONSISTENCY_VERIFY, new JError.CryptoReason.TreeSize(JError.TreeHead.OLD_HEAD)),
       JlvmError.Limit(LimitReason.GasRange(1L << 60, (1L << 53) - 1)) ->
@@ -56,6 +54,18 @@ object JlvmErrorAdapterSuite extends FunSuite {
       .same(JlvmErrorKind.values.toVector, cases.map(_._1.kind))
       .and(expect.same(cases.map(_._2), cases.map(c => Errors.jlvmError(c._1))))
       .and(expect.same(JError.Kind.values.toVector.filterNot(_ == JError.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
+  }
+
+  test("every computed path's refusal keeps its path's preview") {
+    val cases: Vector[(PathRefusal, JError.PathRefusal)] = Vector(
+      PathRefusal.EmptyPathSegment(ab) -> new JError.PathRefusal.EmptyPathSegment(jab),
+      PathRefusal.EmptyBindingName(ab) -> new JError.PathRefusal.EmptyBindingName(jab),
+      PathRefusal.ComputedBinding(ab)  -> new JError.PathRefusal.ComputedBinding(jab)
+    )
+    expect.same(
+      cases.map(c => new JError.Domain(new JError.Site.Var(), new JError.DomainReason.ComputedPath(c._2))),
+      cases.map(c => Errors.jlvmError(JlvmError.Domain(Site.Var, DomainReason.ComputedPath(c._1))))
+    )
   }
 
   test("reasons that retain a codec or trie refusal keep it typed, the decode path whole") {
