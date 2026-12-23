@@ -447,7 +447,7 @@ inductive SyntaxReason where
   | expectedCommaOrBrace | trailingContent
 
 /-- `number-bound`, without the limit. -/
-inductive NumberBound where
+inductive TextBound where
   | digits (n : Nat)
   | scale (n : Int)
   | exponents (n : Nat)
@@ -455,7 +455,7 @@ inductive NumberBound where
 /-- A refusal of `Json.parse` with what its error holds. -/
 inductive TextCause where
   | syntax (offset : Nat) (reason : SyntaxReason)
-  | invalidNumber (offset length : Nat) (bound : NumberBound)
+  | invalidNumber (offset length : Nat) (bound : TextBound)
   | integerTooWide
   | unpairedSurrogate
   | duplicateKey (key : String)
@@ -473,7 +473,7 @@ def SyntaxReason.wire : SyntaxReason → Value
   | .expectedCommaOrBrace => .text "expectedCommaOrBrace"
   | .trailingContent => .text "trailingContent"
 
-def NumberBound.wire : NumberBound → Value
+def TextBound.wire : TextBound → Value
   | .digits n => Crypto.Wire.kind "Digits" [("digits", .int n), ("limit", .int maxDigits)]
   | .scale n => Crypto.Wire.kind "Scale" [("scale", .int n), ("limit", .int maxDigits)]
   | .exponents n => Crypto.Wire.kind "Exponents" [("exponents", .int n), ("limit", .int maxJsonExponents)]

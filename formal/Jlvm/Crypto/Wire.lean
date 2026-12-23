@@ -25,7 +25,7 @@ end Wire
 
 open Wire
 
-def ValueKind.wire : ValueKind → Value
+def _root_.Jlvm.ValueKind.wire : ValueKind → Value
   | .null => .text "null"
   | .bool => .text "bool"
   | .int => .text "int"
@@ -35,7 +35,7 @@ def ValueKind.wire : ValueKind → Value
   | .array => .text "array"
   | .map => .text "map"
 
-def Preview.wire (p : Preview) : Value := Value.mapOf [("head", .text p.head), ("length", nat p.length)]
+def _root_.Jlvm.Preview.wire (p : Preview) : Value := Value.mapOf [("head", .text p.head), ("length", nat p.length)]
 
 def PathStep.wire : PathStep → Value
   | .key k => kind "Key" [("key", k.wire)]
@@ -56,6 +56,10 @@ def DecodeReason.wire : DecodeReason → Value
     kind "ArrayLength" [("actual", nat actual), ("lower", nat lower), ("upper", nat upper)]
   | .missingKey k => kind "MissingKey" [("key", k.wire)]
   | .unknownKeys count first => kind "UnknownKeys" [("count", nat count), ("first", first.wire)]
+  | .integerLiteral expected actual =>
+    kind "IntegerLiteral"
+      [("expected", boundWire expected), ("negative", .bool actual.negative), ("actualBits", nat actual.bits)]
+  | .unknownTextAlternative actual => kind "UnknownTextAlternative" [("actual", actual.wire)]
   | .noMapAlternative keys => kind "NoMapAlternative" [("keys", nat keys)]
   | .unknownEnumInteger name v =>
     kind "UnknownEnumInteger" [("enumName", name.wire), ("negative", .bool v.negative), ("actualBits", nat v.bits)]
