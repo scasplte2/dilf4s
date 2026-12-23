@@ -1,14 +1,15 @@
 # formal: a Lean 4 model of the JLVM
 
 A Lean 4 executable model of the JLVM (docs/specs/jlvm.md): the semantics and proofs in Lean, with the model as an oracle
-for the production implementations. It evaluates all 94 operations with their gas, proves the theorems below, and runs every
-case of the pinned JLVM vectors. Lean core only (no Batteries, no Mathlib), toolchain pinned in `lean-toolchain`.
+for the production implementations. It evaluates all 94 operations with their gas, and runs every case of the pinned JLVM
+vectors. Lean core only (no Batteries, no Mathlib), toolchain pinned in `lean-toolchain`.
 
-What is proved is about the evaluator (that it ends, what its gas bounds, how values are measured) and the canonical
-encoding (that a value or a program has one encoding, which reads back). The
-cryptography is defined and tested, not proved sound. No theorem says that a hash resists collisions, that a curve's
-points form a group, that a pairing is bilinear, or that a proof or signature that verifies could not be forged. It is
-checked by running it on the shared vectors and on published values.
+What is proved is about the evaluator (that it ends, what its gas bounds, how values are measured), the canonical encoding
+(that a value or a program has one encoding, which reads back) and the proofs built on hashes (what an accepted Merkle,
+trie or Poseidon proof means: [Proofs built on hashes](#proofs-built-on-hashes)). The rest of the cryptography is defined
+and tested, not proved sound. No theorem says that a hash resists collisions, that a curve's points form a group, that a
+pairing is bilinear, or that a signature or a Groth16 proof that verifies could not be forged. It is checked by running
+it on the shared vectors and on published values.
 
 ```
 lake build                              # builds the model and checks every proof
@@ -35,6 +36,7 @@ lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its o
 | `Jlvm/Crypto/*.lean` | SHA-256, SHA-512, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; the JLVM operations over them (`Ops.lean`), with typed refusals in order; and the families of operations the evaluator runs (`Family.lean`). |
 | `Jlvm/Crypto/Field.lean`, `Weierstrass.lean`, `Pairing.lean` | Prime fields, short Weierstrass curves by one complete addition formula, and the ate pairing. |
 | `Jlvm/Crypto/Secp256k1.lean`, `Sigma.lean`, `Edwards25519.lean`, `Ecvrf.lean`, `Bn254.lean`, `Groth16.lean`, `Bls.lean` | ECDSA, BIP-340, tagged Schnorr and signer recovery; sigma protocols; Ed25519 under its three rules; the VRF's try-and-increment suite; the EVM's BN254 operations; Groth16 and SP1's wrapper; BLS signatures and RFC 9380's hash to G2. |
+| `Jlvm/Crypto/*Theorems.lean`, `Commitment.lean`, `Collision.lean`, `Results.lean`, `TrieEncoding.lean`, `TrieBuild.lean` | The theorems about the proofs built on hashes, and what they rest on. |
 | `Jlvm/Crypto/CurveOps.lean` | The JLVM's 14 signature and curve operations over them. |
 | `Jlvm/VectorFile.lean` | Reading a vector file, for both runs. |
 | `CryptoCheck.lean` | The cryptography's own run. |
@@ -70,9 +72,9 @@ comparison of whole refusals go by `CryptoOp`.
 
 ## Theorems
 
-No `sorry`, and no axiom beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`). `lake build`
-prints the axioms of each theorem below, of `cryptoOp_form` and of each theorem of `Jlvm/Crypto` (`Axioms.lean`), and
-CI compares the whole of what it prints with an exact list.
+No `sorry`, and no axiom beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`). `lake build` prints
+the axioms of the main theorems below and of `cryptoOp_form` (those of `Jlvm/Crypto` from `Axioms.lean`), and CI
+compares the whole of what it prints with an exact list.
 
 - **Termination.** The evaluator is defined by well-founded recursion on the program, with no `partial` and no fuel.
   The measure is the size of the node, then the elements a callback has left: a callback runs its body, a subterm,
@@ -135,9 +137,9 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   order.
 - **Theorem 9, programs read back** (`read_back`, `canonicalForm_ofCanonical`). Take a program read from text, or from
   any bytes that decode to a value that reads as a program (`IsProgram`). The canonical CBOR of its canonical form
-  decodes to that form, and the form reads back as the same program; bytes it was read from are that CBOR. In particular every such form is within the decoder's limits and the
-  heaviest form read, 2^24. And a canonical value that reads as a program is that program's own form, so no two canonical
-  values read as one program.
+  decodes to that form, and the form reads back as the same program; bytes it was read from are that CBOR. In particular
+  every such form is within the decoder's limits and the heaviest form read, 2^24. And a canonical value that reads as a
+  program is that program's own form, so no two canonical values read as one program.
 - **Theorem 10, identities** (`identity_program`). If two such programs have one identity, they are the same program,
   **or** there is a collision of the hash function, which the theorem gives: the two inputs hashed for them, which
   differ and have one digest. It does not say that no collision exists. `identity_eq_or_collision` says the same of any
@@ -151,6 +153,87 @@ again (core's `withPtrEq`), so `[x, x]` nested to any depth takes one step a lev
 shared part reached any other way, from a map's values or from two neighbours that differ around it, is measured each
 time it is reached, and such parts nested in one another take time exponential in their depth. `Value.depth` sees no
 sharing at all. The definitions are the specification; the production implementations keep each value's measures with it.
+
+### Proofs built on hashes
+
+These theorems (`Jlvm/Crypto/*Theorems.lean`) are about the verifiers the evaluator runs. None assumes that a hash
+resists collisions. Each soundness theorem says what an accepted proof means, **or else** gives a collision: two
+distinct inputs with equal hashes (`Collides`, `Collision.lean`), one from each of two lists the theorem names. One list
+is the inputs hashed for the honest tree, the other those the verifier hashed. Two theorems compare two trees instead:
+`rootOf_binds`, and consistency in one of its two alternatives. The lists are the point. Some collision always exists,
+so a theorem ending in that would say nothing; here a search of the two named lists returns the pair (`Collides.found`).
+
+- **Leaves and nodes** (`Profile.leafInput_ne_nodeInput`). Under either Merkle profile, no leaf and inner node hash the
+  same input, so a leaf cannot be passed off as a node, or a node as a leaf, without a collision.
+- **Merkle inclusion is sound** (`inclusion_sound`; `inclusionHolds_sound` for the check `merkle_verify` runs). If a
+  proof is accepted against the root **and the size** of one tree, the claimed bytes are that tree's leaf at the proof's
+  index, or there is a collision. That root and size belong together is a hypothesis: a proof cannot show it, and the
+  caller has it from a trusted head (merkle.md section 3).
+- **Merkle inclusion is complete** (`inclusion_complete`). The RFC 9162 path of any leaf of any tree of at most
+  `2^63 - 1` leaves is accepted by the check of a decoded proof against a leaf's digest (`verifyInclusion`).
+  `merkle_verify` can still refuse the leaf for its weight, before that check.
+- **A Merkle root and size bind the leaves** (`rootOf_binds`). Two lists of leaves of one length with one root are the
+  same list, or there is a collision.
+- **Merkle consistency is sound** (`consistency_sound`; `consistencyHolds_sound` for the check
+  `merkle_consistency_verify` runs). If a proof is accepted between the root and size of one tree and those of another,
+  the first tree's leaves are the first leaves of the second, or there is a collision: between the second tree and what
+  the verifier hashed, or between the first tree and the tree over as many of the second's first leaves. The latter can
+  come with a proof that hashes nothing, as between equal sizes. An old size of 0 is covered: the empty tree is the
+  start of every tree, as merkle.md section 3 has it. `consistency_sound_hashes` assumes nothing of the old root: it is
+  the root of the new tree's first leaves, or there is a collision between the new tree and what the verifier hashed.
+  Each root and its size must be one tree's, which the caller has from a trusted head. Acceptance does not show it:
+  `consistency_needs_head` has a proof from size 2 to size 3 accepted against the root of any four leaves.
+- **Merkle consistency is complete** (`consistency_complete`). For any tree of at most `2^63 - 1` leaves and any number of
+  its first leaves, the RFC 9162 proof between the two (`consistencyPath`) is accepted by the check of a decoded proof
+  (`verifyConsistency`). `merkle_consistency_verify` can still refuse a proof for its weight, before that check.
+- **A Poseidon Merkle path is sound** (`fold_sound`; `verify_sound` for a decoded proof, `runPmt_sound` for the whole
+  `pmt_verify`). If a leaf folds to a tree's root along as many siblings as the tree is deep, it is the tree's leaf at
+  that position, or two distinct pairs of children, one of the tree's and one of the fold of the siblings given, have
+  one Poseidon hash. The depth must be the tree's own, which the caller knows: a leaf and an inner node are the same
+  kind of value, so a shorter path would prove a node (zk.md section 4). A position nothing was inserted at has the leaf
+  0, which is also how absence is proved.
+- **Every honest Poseidon path folds to the root** (`fold_complete`), an empty leaf's included, at any depth.
+  `pmt_verify` takes only the depths zk.md allows, so not a tree of depth 0.
+- **A trie's root binds its nodes** (`leafInput_inj`, `branchInput_inj`, `leafInput_ne_branchInput`). The canonical CBOR a
+  node hashes determines its segment, its value and its children, and a leaf and a branch never hash the same input.
+- **An accepted trie proof is a part of the trie** (`verify_sound`). If a proof is accepted against the root of a whole
+  trie (one with no stubs, keeping its mode's rules), it is that trie with some subtrees replaced by their hashes, or
+  there is a collision. Every such part is accepted against the root (`verify_complete`). Whether it answers a lookup is
+  another matter: a part whose stub hides the key is accepted, and the lookup says it is not covered.
+- **Trie lookups are sound, absence included** (`lookup_sound`; `keyHolds_sound` for the check `trie_verify` runs). When
+  the check answers `true`, a claimed value is the one the trie was made with for that key, and a claimed absence means
+  it was made with none; or there is a collision, among nodes or values. The hypothesis on the root (`Holds`) is that it
+  is the root of a whole trie of the given mode whose entries are the given keys and values, the mode being one the
+  specification allows (`fixedMode_width`, `variableMode_width`). `build_holds` below gives such a trie.
+- **Trie listings leave nothing out** (`list_sound`; `prefixHolds_sound` and `rangeHolds_sound` for the checks
+  `trie_prefix_verify` and `trie_range_verify` run). Under the same hypothesis, when a check answers `true` the claimed
+  entries are exactly those the trie was made with whose keys start with the prefix, or lie in `[from, until)`: none
+  added, none missing, each with its own value; or there is a collision. They are in key order, and no key has two
+  (`Holds.sorted`). Keys are paths of bits here. `bits_prefix` and `pathLt_bits` carry prefixes and order back to bytes:
+  one key starts with another, or sorts before it bytewise, exactly when their paths do. The theorems over values below
+  speak of keys as bytes.
+- **A commitment is of one value** (`commit_injective`, `Commitment.lean`, from theorem 6). Two values with one
+  commitment are the same value. The first must be one a tree can hold (`Committable`: allowed by the data model, at
+  most 256 deep, its commitment within the ceiling, the tag byte counted), the second allowed by the data model and at
+  most 256 deep (`Canonical`). Of the canonical values, `Committable` ones are exactly those that `commitWithin` commits
+  at the ceiling (`committable_iff`). With it the theorems above speak of values, for trees and tries built from values:
+  `inclusionHolds_values`, `consistencyHolds_values`, `keyHolds_values`, `prefixHolds_values` and `rangeHolds_values`. A
+  claimed value must be `Canonical`; that every value an evaluation makes is so is not proved.
+- **A trie built from its entries meets the hypothesis** (`build_holds`; `build_values` over keys and values,
+  `TrieBuild.lean`). For keys the mode takes, distinct and in bytewise order, and values a trie can hold, `Trie.build`
+  gives a whole trie of the mode that holds exactly them. So the hypothesis `Holds` can be met for any such data. That
+  this trie is the one an implementation builds is checked, not proved: `cryptocheck` compares its root with each
+  fixture's.
+- **The whole operations are sound** (`OpsTheorems.lean`), the reading of their arguments included, over trees and tries
+  of values. When the operation answers `true`, what its arguments claim is true, or there is a collision:
+  `merkleVerify_sound` (the leaf argument is the tree's value at the proof's index), `merkleConsistencyVerify_sound`
+  (the old tree's values are the first of the new one's), `trieVerify_sound` (the key has the value, or none when the
+  value is null), `triePrefixVerify_sound` and `trieRangeVerify_sound` (the entries argument is exactly the array of the
+  trie's entries that the query asks for). `merkleVerify_rfc6962_sound` and `merkleConsistencyVerify_rfc6962_sound` are
+  the forms that name RFC 6962's profile, over trees of byte strings. The hypotheses are on the trusted arguments: a
+  head argument reads as the root and the size of one tree (its two entries in either order, `head_reads`), a root
+  argument is that of a trie of these keys and values in the mode given (`HoldsValues`). The claimed value or entries
+  must be `Canonical`.
 
 ## How it is checked against the vectors
 
@@ -207,7 +290,9 @@ vectors that call it outside a program. It compares each value and each whole re
   encodings and content hashes within a limit. The 64-byte functions' rows and the JSON renderings within a limit are
   counted and left out.
 - `merkle_v3.json`, `trie_v4.json` and `poseidon_v1.json`. A Merkle proof's index and sizes are compared with its
-  tree's, and a trie proof answers every query it covers as its fixture's entries do.
+  tree's, and its path with the one the completeness theorems are about (`inclusionPath`, `consistencyPath`), and a trie
+  proof answers every query it covers as its fixture's entries do, whose root is that of the trie `Trie.build` makes of
+  them.
 - `refusals_v3.json`: 80 proof checks. The 43 rows of the versioned trie are counted and left out.
 - `signing_v3.json`: verification, signatures and verifying keys of the schemes defined here (683, 45 and 36 rows), the
   three signatures of the Ed25519-BIP32 key, the proofs of possession and the signer recoveries. P-256, ristretto255,

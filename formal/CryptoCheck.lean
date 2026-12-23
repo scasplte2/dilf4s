@@ -22,6 +22,8 @@ inductive Failure where
   | json (cause : Json.Error)
   | digest (cause : InvalidLength)
   | tag (cause : InvalidDomainTag)
+  /-- A fixture's Merkle proof that its decoder refuses. -/
+  | merkle (cause : MerkleError)
   /-- A fixture's proof that its own mode and root refuse, or its key that its mode does. -/
   | trie (cause : TrieError)
   | trieKey (cause : TrieKeyReason)
@@ -129,6 +131,7 @@ def Failure.render : Failure → String
   | .json cause => s!"not JSON: {cause.name}"
   | .digest cause => s!"{cause.actual} bytes for a digest"
   | .tag cause => s!"no domain tag: {repr cause}"
+  | .merkle cause => s!"a refused Merkle proof: {repr cause}"
   | .trie cause => s!"a refused trie proof: {repr cause}"
   | .trieKey cause => s!"a refused trie key: {repr cause}"
   | .unequal got want => s!"got {Wire.hex (Cbor.encode got)}, want {Wire.hex (Cbor.encode want)}"
@@ -471,6 +474,16 @@ def checkMerkle (dir : String) : Run Bool := do
         Merkle.verifyConsistency p (Merkle.treeHash p (hashes p m)) root proof
         pure (proof.oldSize, proof.newSize)
       pure (outcome MerkleError.wire coordinates checked, wanted "value" (coordinates (m, size)))
+  -- the paths that the completeness theorems are about are the vectors' own
+  let digests (ds : List Digest) : Value := .arr (ds.map Wire.digest)
+  let built ← report "merkle_v3.json paths, as built" 162 <|
+    (each fun (p, _, inclusion, _) t => ((rows t inclusion).getD []).zipIdx.map fun (proof, i) => compare inclusion do
+      let proof ← (Merkle.decodeInclusion (.of (← cbor (← hexOf proof)))).mapError .merkle
+      pure (digests (Merkle.inclusionPath p (hashes p (← nat t "size")) i), digests proof.path)) ++
+    (each fun (p, _, _, consistency) t => ((rows t consistency).getD []).zipIdx.map fun (proof, m) =>
+      compare consistency do
+        let proof ← (Merkle.decodeConsistency (.of (← cbor (← hexOf proof)))).mapError .merkle
+        pure (digests (Merkle.consistencyPath p m (hashes p (← nat t "size"))), digests proof.path))
   let e ← report "merkle_v3.json valueCommitments" 24 <| ((rows file "valueCommitments").getD []).flatMap fun r =>
     [compare "commitment" do
       pure (.bytes (commit (← cbor (← bytes r "cbor"))), .bytes (← bytes r "commitment")),
@@ -487,7 +500,7 @@ def checkMerkle (dir : String) : Run Bool := do
         | "consistency" => pure ((Merkle.decodeConsistency proof).map fun _ => ())
         | _ => throw .unreadableRow
       pure (outcome MerkleError.wire accepted decoded, wanted "error" (Json.toCanonical (← field r "error")))
-  pure (sizes && a && b && c && d && e && f && g)
+  pure (sizes && a && b && c && d && built && e && f && g)
 
 /-! ### trie_v4.json -/
 
@@ -562,6 +575,12 @@ def checkTrie (dir : String) : Run Bool := do
   let b ← report "trie_v4.json value hashes" 50 <| fixtures.flatMap fun f =>
     ((rows f "entries").getD []).map fun e =>
       compareDigest "value hash" do pure (Trie.valueHash (← bytes e "value"), ← digest e "valueHash")
+  -- the trie the model builds, which its theorems are about, has the root the implementations' has
+  let roots ← report "trie_v4.json roots, as built" 8 <| fixtures.map fun f =>
+    compareDigest ((text f "name").getD "(unnamed)") do
+      let entries ← (← rows f "entries").mapM fun e => do pure (← bytes e "key", ← digest e "valueHash")
+      let sorted := entries.mergeSort fun a b => !keyLt b.1 a.1
+      pure (Trie.rootOf (Trie.build (sorted.map fun (k, h) => (Trie.bits k, h))), ← digest f "root")
   -- a fixture's proof, checked against its mode and root
   let proven (f : Json) : Read Trie.Proof := do
     let proof ← field f "proof"
@@ -634,7 +653,7 @@ def checkTrie (dir : String) : Run Bool := do
       let root ← digest r "root"
       let checked := do Trie.verify mode root (← Trie.decodeProof proof)
       pure (outcome TrieError.wire accepted checked, wanted "error" (Json.toCanonical (← field r "error")))
-  pure (a && b && named && declared && listedFirst && held && c && d && e && f)
+  pure (a && b && roots && named && declared && listedFirst && held && c && d && e && f)
 
 /-! ### poseidon_v1.json -/
 
