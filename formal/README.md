@@ -35,6 +35,7 @@ lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its o
 | `Jlvm/Theorems.lean` | The theorems about the evaluator and its measures. |
 | `Jlvm/NameTheorems.lean` | The theorems about what a name reads: a plain path the data, and a callback's body only what it reads of its element. |
 | `Jlvm/SlotTheorems.lean` | A program with its names resolved to the slots of the bindings they read, from the program and the names in scope alone, and the proof that running it is evaluating the program. |
+| `Jlvm/GetTheorems.lean` | The theorem that `get` of an array and an integer reads what a path to that element reads. |
 | `Jlvm/CborTheorems.lean`, `InputTheorems.lean`, `IdentityTheorems.lean`, `ProgramTheorems.lean` | The theorems about the canonical encoding, as `decode` and as an evaluation read it, and about programs' identities and canonical forms. |
 | `VectorCheck.lean` | The vector run. |
 | `Jlvm/Crypto/*.lean` | SHA-256, SHA-512, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; the JLVM operations over them (`Ops.lean`), with typed refusals in order; and the families of operations the evaluator runs (`Family.lean`). |
@@ -180,6 +181,12 @@ accepted limit lies below the saturation point. So both theorems hold for every 
 
   Whether a node reads a name (`Node.avoids`) is decided by the names written in it. A `let` or a callback inside it
   binds its own names. A computed path reads the data only: text that starts with `$` is refused.
+
+- **Theorem 12, `get` of an array** (`get_element`, `GetTheorems.lean`). `get` of an array and an integer index gives what
+  a path's read of that element gives, a default included, whether the index is negative, past the end or on a null. It
+  pays what the path's step does, one segment (`get_index_charge`). The array has at most 10^9 elements: a path's index has
+  at most 9 digits, so in a longer array `get` reads elements that no path names. An integer past 64 bits names nothing to
+  `get`, and is a `Domain` error as a computed path's segment.
 
 Weight, node count and encoded length run as loops (`measureWeight`, `measureNodes`, `measureLength`), so that a list of
 millions of elements is measured in constant stack. Each is proved equal to the definition the theorems use, and the

@@ -228,16 +228,22 @@ def searching (perLevel perBlock : Nat) : List Value → Nat
   | .map es :: .text k :: _ => searchGas perLevel perBlock k es.length
   | _ => 0
 
+/-- `get`'s charge for its lookup: a map's search, or a path's step into an array for an integer index, in it or not. -/
+def getting : List Value → Nat
+  | .arr _ :: .num q :: _ => if q.den = 1 then perPathSegment else 0
+  | vs => searching getPerLevel getPerBlock vs
+
 /-- `total` and the size charge of the argument at a position. -/
 def withSize (op : StrictOp) (argument total : Nat) (v : Value) : Nat :=
   (rates op argument).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) total
 
 /-- `each`, the arguments' size charges summed, and the charge for the maps the operation searches: `merge`'s for merging
-them, or the search of a map operation. -/
+them, or the search of a map operation, which for `get` may be a step into an array. -/
 def withMaps (op : StrictOp) (vs : List Value) (each : Nat) : Nat :=
   match op with
   | .merge => gasAdd each (merging vs)
-  | .get | .has => gasAdd each (searching getPerLevel getPerBlock vs)
+  | .get => gasAdd each (getting vs)
+  | .has => gasAdd each (searching getPerLevel getPerBlock vs)
   | .set | .unset => gasAdd each (searching setPerLevel setPerBlock vs)
   | .not | .truthy | .eq | .ne | .lt | .le | .gt | .ge | .add | .sub | .mul | .div | .mod | .min
   | .max | .abs | .round | .roundHalfUp | .floor | .ceil | .pow | .cat | .count | .«in» | .intersect | .unique

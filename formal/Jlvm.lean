@@ -15,5 +15,6 @@ import Jlvm.CborTheorems
 import Jlvm.InputTheorems
 import Jlvm.NameTheorems
 import Jlvm.SlotTheorems
+import Jlvm.GetTheorems
 import Jlvm.IdentityTheorems
 import Jlvm.ProgramTheorems
