@@ -34,6 +34,7 @@ lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its o
 | `Jlvm/Statement.lean` | What a proved call commits (zk-jlvm.md section 2): the digests of the program, data, bindings and result, the gas, and of an error its kind, `op` and cause. |
 | `Jlvm/Theorems.lean` | The theorems about the evaluator and its measures. |
 | `Jlvm/NameTheorems.lean` | The theorems about what a name reads: a plain path the data, and a callback's body only what it reads of its element. |
+| `Jlvm/SlotTheorems.lean` | A program with its names resolved to the slots of the bindings they read, from the program and the names in scope alone, and the proof that running it is evaluating the program. |
 | `Jlvm/CborTheorems.lean`, `InputTheorems.lean`, `IdentityTheorems.lean`, `ProgramTheorems.lean` | The theorems about the canonical encoding, as `decode` and as an evaluation read it, and about programs' identities and canonical forms. |
 | `VectorCheck.lean` | The vector run. |
 | `Jlvm/Crypto/*.lean` | SHA-256, SHA-512, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; the JLVM operations over them (`Ops.lean`), with typed refusals in order; and the families of operations the evaluator runs (`Family.lean`). |
@@ -162,15 +163,19 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   differ and have one digest. It does not say that no collision exists. `identity_eq_or_collision` says the same of any
   two syntax trees, but only that their canonical bytes are equal, since one built by hand can hold a data path no
   program has, whose rendering another path shares.
-- **Theorem 11, names** (`NameTheorems.lean`). What a name means is fixed by the program, and no
+- **Theorem 11, names** (`NameTheorems.lean`, `SlotTheorems.lean`). What a name means is fixed by the program, and no
   value changes it (jlvm.md section 4.1). These theorems equate whole computations, so they hold of the value or the
   error, the gas and the steps together, at every gas limit:
+  - every node, in any scope, is the computation of the same node with its names replaced by slots (`eval_resolve`). A
+    slot counts the bindings outwards from the innermost, and `Node.resolve` finds it from the program and the names in
+    scope alone: it is given no data, no binding's value and no element. What it gives (`Slotted`) reads a binding by
+    its slot only, so nothing is left to look up by name;
   - a plain path is the same computation in every scope with the same data, a callback's body included
     (`plain_path_reads_data`);
   - a callback's body that reads neither `$current` nor `$index` is, on every element, the computation it is outside the
     callback (`body_ignores_element`), and so is `reduce`'s body when it does not read `$accumulator` either
     (`body_ignores_reduction`);
-  - both follow from one statement about every node: in two scopes with the same data, which bind alike every
+  - the last two follow from one statement about every node: in two scopes with the same data, which bind alike every
     name the node reads, it is one computation (`eval_agree`).
 
   Whether a node reads a name (`Node.avoids`) is decided by the names written in it. A `let` or a callback inside it

@@ -114,6 +114,7 @@ jobs:
           'Jlvm.encoded_length' depends on axioms: [propext, Quot.sound]
           'Jlvm.eq_size_le' depends on axioms: [propext, Quot.sound]
           'Jlvm.eval_agree' depends on axioms: [propext, Classical.choice, Quot.sound]
+          'Jlvm.eval_resolve' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.gas_within_limit' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.gas_within_limit_inputs' depends on axioms: [propext, Classical.choice, Quot.sound]
           'Jlvm.gas_within_limit_text' depends on axioms: [propext, Classical.choice, Quot.sound]
