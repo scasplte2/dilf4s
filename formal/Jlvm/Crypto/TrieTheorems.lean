@@ -36,7 +36,7 @@ def entries : Proof → Listing
 
 /-! ### What is hashed -/
 
-/-- A branch's children's hashes, by the bit to each. -/
+/-- What `Node.hash` hashes, the node's own input first. A stub hashes nothing. -/
 def Node.inputs : Node → List (List UInt8)
   | .stub _ => []
   | .leaf s v => [leafInput s v]
@@ -118,7 +118,6 @@ def Node.PartOf : Node → Node → Prop
   | .one s v bit c, t => ∃ c', t = .one s v bit c' ∧ c.PartOf c'
   | .two s v l r, t => ∃ l' r', t = .two s v l' r' ∧ l.PartOf l' ∧ r.PartOf r'
 
-/-- What a node that is no stub hashes, first. -/
 theorem hash_eq_leaf (s : List Bool) (v : Digest) : (Node.leaf s v).hash = Algorithm.sha256.hash (leafInput s v) :=
   leafHash_eq s v
 

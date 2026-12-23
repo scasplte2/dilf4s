@@ -1,15 +1,15 @@
 # formal: a Lean 4 model of the JLVM
 
 A Lean 4 executable model of the JLVM (docs/specs/jlvm.md): the semantics and proofs in Lean, with the model as an oracle
-for the production implementations. It evaluates all 94 operations with their gas, proves the theorems below, and runs every
-case of the pinned JLVM vectors. Lean core only (no Batteries, no Mathlib), toolchain pinned in `lean-toolchain`.
+for the production implementations. It evaluates all 94 operations with their gas, and runs every case of the pinned JLVM
+vectors. Lean core only (no Batteries, no Mathlib), toolchain pinned in `lean-toolchain`.
 
 What is proved is about the evaluator (that it ends, what its gas bounds, how values are measured), the canonical encoding
-(that a value or a program has one encoding, which reads back) and the proof verifiers built on hashes
-([Proofs built on hashes](#proofs-built-on-hashes)). The rest of the cryptography is defined and tested, not proved
-sound. No theorem says that a hash resists collisions, that a curve's
-points form a group, that a pairing is bilinear, or that a proof or signature that verifies could not be forged. It is
-checked by running it on the shared vectors and on published values.
+(that a value or a program has one encoding, which reads back) and the proofs built on hashes (what an accepted Merkle,
+trie or Poseidon proof means: [Proofs built on hashes](#proofs-built-on-hashes)). The rest of the cryptography is defined
+and tested, not proved sound. No theorem says that a hash resists collisions, that a curve's points form a group, that a
+pairing is bilinear, or that a signature or a Groth16 proof that verifies could not be forged. It is checked by running
+it on the shared vectors and on published values.
 
 ```
 lake build                              # builds the model and checks every proof
@@ -36,6 +36,7 @@ lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its o
 | `Jlvm/Crypto/*.lean` | SHA-256, SHA-512, SHA3-256, Keccak-256, BLAKE2b-256 and Poseidon; the Merkle, trie and Poseidon Merkle verifiers; the JLVM operations over them (`Ops.lean`), with typed refusals in order; and the families of operations the evaluator runs (`Family.lean`). |
 | `Jlvm/Crypto/Field.lean`, `Weierstrass.lean`, `Pairing.lean` | Prime fields, short Weierstrass curves by one complete addition formula, and the ate pairing. |
 | `Jlvm/Crypto/Secp256k1.lean`, `Sigma.lean`, `Edwards25519.lean`, `Ecvrf.lean`, `Bn254.lean`, `Groth16.lean`, `Bls.lean` | ECDSA, BIP-340, tagged Schnorr and signer recovery; sigma protocols; Ed25519 under its three rules; the VRF's try-and-increment suite; the EVM's BN254 operations; Groth16 and SP1's wrapper; BLS signatures and RFC 9380's hash to G2. |
+| `Jlvm/Crypto/*Theorems.lean`, `Collision.lean`, `Results.lean`, `TrieEncoding.lean` | The theorems about the proofs built on hashes, and what they rest on. |
 | `Jlvm/Crypto/CurveOps.lean` | The JLVM's 14 signature and curve operations over them. |
 | `Jlvm/VectorFile.lean` | Reading a vector file, for both runs. |
 | `CryptoCheck.lean` | The cryptography's own run. |
@@ -136,9 +137,9 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   order.
 - **Theorem 9, programs read back** (`read_back`, `canonicalForm_ofCanonical`). Take a program read from text, or from
   any bytes that decode to a value that reads as a program (`IsProgram`). The canonical CBOR of its canonical form
-  decodes to that form, and the form reads back as the same program; bytes it was read from are that CBOR. In particular every such form is within the decoder's limits and the
-  heaviest form read, 2^24. And a canonical value that reads as a program is that program's own form, so no two canonical
-  values read as one program.
+  decodes to that form, and the form reads back as the same program; bytes it was read from are that CBOR. In particular
+  every such form is within the decoder's limits and the heaviest form read, 2^24. And a canonical value that reads as a
+  program is that program's own form, so no two canonical values read as one program.
 - **Theorem 10, identities** (`identity_program`). If two such programs have one identity, they are the same program,
   **or** there is a collision of the hash function, which the theorem gives: the two inputs hashed for them, which
   differ and have one digest. It does not say that no collision exists. `identity_eq_or_collision` says the same of any
@@ -193,8 +194,15 @@ here a search of the two lists returns the pair (`Collides.found`), and whoever 
 - **Trie lookups are sound, absence included** (`lookup_sound`; `keyHolds_sound` for the check `trie_verify` runs). When
   the check answers `true`, a claimed value is the one the trie was made with for that key, and a claimed absence means
   it was made with none; or there is a collision, among nodes or values. The hypothesis on the root (`Holds`) is that it
-  is the root of a whole trie of the given mode whose entries are the given keys and values. That a builder makes such a
-  trie from them is not modelled.
+  is the root of a whole trie of the given mode whose entries are the given keys and values, the mode being one the
+  specification allows (`fixedMode_width`, `variableMode_width`). That a builder makes such a trie from them is not
+  modelled.
+- **Trie listings leave nothing out** (`list_sound`; `prefixHolds_sound` and `rangeHolds_sound` for the checks
+  `trie_prefix_verify` and `trie_range_verify` run). Under the same hypothesis, when a check answers `true` the claimed
+  entries are exactly those the trie was made with whose keys start with the prefix, or lie in `[from, until)`: none
+  added, none missing, each with its own value; or there is a collision. They are in key order, and no key has two
+  (`Holds.sorted`). Keys are paths of bits here, and `bits_prefix` carries prefixes back to bytes: one key starts with
+  another exactly when their paths do.
 
 ## How it is checked against the vectors
 
