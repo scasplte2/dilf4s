@@ -20,11 +20,12 @@ arithmetic-side-effects-allowed = [
   "bls12_381::G2Affine",
   "bls12_381::Gt",
   "ark_bn254::Fr",
-  "substrate_bn::Fq",
-  "substrate_bn::Fr",
-  "substrate_bn::G1",
-  "substrate_bn::G2",
   "ark_ff::Fp",
+  "ark_ec::short_weierstrass::Projective",
+  # dilf4s-proofs' own, named from inside the crate
+  "zk::curve::Fq",
+  "zk::curve::Fr",
+  "zk::curve::G1",
 ]
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true

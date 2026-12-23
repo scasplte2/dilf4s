@@ -1,6 +1,6 @@
 /**
  * Groth16 over BN254 (docs/specs/zk.md section 2), and SP1's Groth16 wrapper ({@link sp1}), on the points `zk.ts`
- * checks and noble's pairing, as the Rust SDK's `zk::groth16` is on substrate-bn's.
+ * checks and noble's pairing, as the Rust SDK's `zk::groth16` is on arkworks'.
  *
  * A proof is 256 bytes, `A (G1) || B (G2) || C (G1)`; `A`, `B` and `C` must not be the identity, and each public input
  * must be in `[0, r)`. With `L = IC_0 + sum x_i IC_(i+1)`, a multi-scalar multiplication, the proof is accepted if and

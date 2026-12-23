@@ -1297,6 +1297,24 @@ The JVM is the higher backend for each case below:
   is itself unconverged. The `paths` suite holds the four cases and their twins, so the next hosted run of it measures
   them.
 
+**BN254 and Groth16.** `bn254_add`, `bn254_mul`, `bn254_pairing` and `groth16_verify` were priced, and last measured on
+hosted runners, while Rust ran them on substrate-bn. Rust's native build now runs arkworks, and the prices are unchanged.
+What that does to each differs. The highest readings of run 51232901623, in gas (Rust on substrate-bn), and arkworks'
+time as a share of substrate-bn's:
+
+| Case | Charge | JVM | Rust, on substrate-bn | arkworks' share |
+|---|---|---|---|---|
+| `bn254_add` | 720 | 563 | 353 | 0.83 to 0.94 |
+| `bn254_mul`, a 250-bit scalar | 14,500 | 10,468 | 10,263 | 0.44 to 0.49 |
+| `bn254_pairing`, 64 pairs | 6,005,112 | 2,407,555 | 4,339,398 | 0.41 |
+| `groth16_verify` | 480,549 | 235,051 | 289,973 | 0.47 to 0.49 |
+
+The shares are medians of five processes on one developer's laptop, both crates side by side: no hosted run has measured
+arkworks. If one confirms them, the JVM is the higher backend for all four. It already was for `bn254_add` and
+`bn254_mul`, whose charges then lie as far above the higher reading as before; Rust was for `bn254_pairing` and
+`groth16_verify`, whose charges then lie further above it. A later schedule may lower them, from hosted runs of
+both backends ("Changing a rate", rule 4).
+
 Frame search keeps `get`'s rates: at schedule v3's, every frame shape measured at most 0.24 times its charge. The dedup
 rates cover only arrays within the bound: at 2^23 integers the same follow-up measured about 1,770 an element for
 `unique`, which is why the bound refuses such arrays instead of pricing them.

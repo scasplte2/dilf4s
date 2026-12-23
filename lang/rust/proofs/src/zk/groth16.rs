@@ -7,8 +7,7 @@
 
 use alloc::vec::Vec;
 
-use bn::{Fr, G1, G2, Group, Gt};
-
+use super::curve::{self, Fr, G1, G2, Group, Gt};
 use super::{G1_BYTES, G2_BYTES, WORD_BYTES, ZkError, decode_g1, decode_g2, width};
 
 /// A proof's width.
@@ -223,7 +222,7 @@ pub fn verify(vk: &VerifyingKey, proof: &[u8], inputs: &[[u8; WORD_BYTES]]) -> R
         .into_iter()
         .filter(|(p, q)| !p.is_zero() && !q.is_zero())
         .collect();
-    if pairs.is_empty() || bn::pairing_batch(&pairs) == Gt::one() {
+    if pairs.is_empty() || curve::pairing_batch(&pairs) == Gt::one() {
         Ok(())
     } else {
         Err(Groth16Error::PairingCheckFailed)
@@ -235,13 +234,13 @@ pub fn verify(vk: &VerifyingKey, proof: &[u8], inputs: &[[u8; WORD_BYTES]]) -> R
 fn decode_coordinates(a: &[u8]) -> Result<[u8; G1_BYTES], Groth16Error> {
     let (x, y) = a.split_at(WORD_BYTES);
     let non_canonical = |coordinate| malformed(Groth16MalformedReason::NonCanonical { coordinate });
-    let ax = bn::Fq::from_slice(x).map_err(|_| non_canonical(Groth16Coordinate::AX))?;
-    let ay = bn::Fq::from_slice(y).map_err(|_| non_canonical(Groth16Coordinate::AY))?;
+    let ax = curve::Fq::from_slice(x).map_err(|_| non_canonical(Groth16Coordinate::AX))?;
+    let ay = curve::Fq::from_slice(y).map_err(|_| non_canonical(Groth16Coordinate::AY))?;
     Ok(encode_coordinates(ax, -ay))
 }
 
 /// `x || y`, whether or not the point is on the curve.
-fn encode_coordinates(x: bn::Fq, y: bn::Fq) -> [u8; G1_BYTES] {
+fn encode_coordinates(x: curve::Fq, y: curve::Fq) -> [u8; G1_BYTES] {
     let mut out = [0u8; G1_BYTES];
     for (o, b) in out.iter_mut().zip(super::to_word(x).into_iter().chain(super::to_word(y))) {
         *o = b;

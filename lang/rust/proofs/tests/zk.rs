@@ -357,3 +357,13 @@ fn a_proof_is_refused_for_its_first_fault_with_its_reason() {
         Err(Groth16Error::InvalidProof { reason: Groth16InvalidReason::InputNotInField { index: 3 } })
     );
 }
+
+/// The crate names the point types of its own signatures.
+#[test]
+fn a_decoded_point_has_a_public_name() {
+    let one = [&[0; 31][..], &[1], &[0; 31], &[2]].concat();
+    let points: [zk::G1; 2] = [zk::decode_g1(&[0; 64]).unwrap(), zk::decode_g1(&one).unwrap()];
+    assert_eq!(points.map(zk::encode_g1), [[0; 64], one.try_into().unwrap()]);
+    let identity: Result<zk::G2, _> = zk::decode_g2(&[0; 128]);
+    assert_eq!(identity.map(|q| q == zk::decode_g2(&[0; 128]).unwrap()), Ok(true));
+}

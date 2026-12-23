@@ -11,8 +11,19 @@
 
 use alloc::vec::Vec;
 
-use bn::{AffineG1, AffineG2, Fq, Fq2, Fr, G1, G2, Group, Gt};
+#[cfg(target_os = "zkvm")]
+use bn as curve;
+use curve::{AffineG1, AffineG2, Fq, Fq2, Fr, Group, Gt};
+/// A point of G1 or of G2, as [`decode_g1`] and [`decode_g2`] give it and [`encode_g1`] takes it.
+///
+/// These are this crate's names for them on every target, and no other crate's type natively: `decode_g1`, `decode_g2`
+/// and `encode_g1` had `substrate-bn`'s own `G1` and `G2` in their signatures, and a caller that named those names these.
+/// In the SP1 guest (`target_os = "zkvm"`) they are still the points of SP1's patch of that crate. Code for both targets
+/// uses what both have: `Copy`, `Debug` and `Eq`, and `+` on `G1` alone.
+pub use curve::{G1, G2};
 
+#[cfg(not(target_os = "zkvm"))]
+mod curve;
 pub mod groth16;
 
 /// A G1 point's width.
@@ -87,7 +98,7 @@ fn field(word: &[u8; WORD_BYTES], coordinate: ZkCoordinate) -> Result<Fq, ZkErro
 
 /// A field element's canonical 32 bytes, from its two 128-bit limbs (least significant first).
 fn to_word(x: Fq) -> [u8; WORD_BYTES] {
-    let bn::arith::U256([low, high]) = x.into_u256();
+    let curve::arith::U256([low, high]) = x.into_u256();
     let mut out = [0u8; WORD_BYTES];
     for (o, b) in out.iter_mut().zip(high.to_be_bytes().into_iter().chain(low.to_be_bytes())) {
         *o = b;
@@ -130,13 +141,13 @@ fn g2_of(bytes: &[u8; G2_BYTES]) -> Result<G2, ZkError> {
         Ok(G2::zero())
     } else {
         AffineG2::new(x, y).map(Into::into).map_err(|e| match e {
-            bn::GroupError::NotOnCurve => invalid(ZkPointReason::NotOnCurve { group: ZkGroup::G2 }),
-            bn::GroupError::NotInSubgroup => invalid(ZkPointReason::NotInSubgroup),
+            curve::GroupError::NotOnCurve => invalid(ZkPointReason::NotOnCurve { group: ZkGroup::G2 }),
+            curve::GroupError::NotInSubgroup => invalid(ZkPointReason::NotInSubgroup),
             // SP1's patch of the crate, which only the guest's workspace builds (for the zkVM), adds a refusal of its
             // precompiles' byte inputs that `AffineG2::new` never gives: its two field elements' only refusals are the
             // two above
             #[cfg(target_os = "zkvm")]
-            bn::GroupError::InvalidInputLength => invalid(ZkPointReason::NotOnCurve { group: ZkGroup::G2 }),
+            curve::GroupError::InvalidInputLength => invalid(ZkPointReason::NotOnCurve { group: ZkGroup::G2 }),
         })
     }
 }
@@ -168,13 +179,13 @@ pub fn mul(p: &[u8], k: &[u8]) -> Result<[u8; G1_BYTES], ZkError> {
 }
 
 /// A 32-byte big-endian scalar as the library's 256-bit integer (two 128-bit limbs, least significant first).
-fn scalar_of(k: &[u8; WORD_BYTES]) -> bn::arith::U256 {
+fn scalar_of(k: &[u8; WORD_BYTES]) -> curve::arith::U256 {
     let mut limbs = [0u128; 2];
     for (limb, half) in limbs.iter_mut().zip(k.as_chunks::<16>().0) {
         *limb = u128::from_be_bytes(*half);
     }
     let [high, low] = limbs;
-    bn::arith::U256([low, high])
+    curve::arith::U256([low, high])
 }
 
 /// Whether the product of `e(g1, g2)` over the pairs is one; no pairs is true. Every pair's widths are checked, in
@@ -188,5 +199,5 @@ pub fn pairing(pairs: &[(&[u8], &[u8])]) -> Result<bool, ZkError> {
     let points = sized.into_iter().map(|(a, b)| Ok((g1_of(a)?, g2_of(b)?))).collect::<Result<Vec<_>, ZkError>>()?;
     // e(O, Q) = e(P, O) = 1, so pairs with an identity drop out of the product
     let live: Vec<(G1, G2)> = points.into_iter().filter(|(p, q)| !p.is_zero() && !q.is_zero()).collect();
-    Ok(live.is_empty() || bn::pairing_batch(&live) == Gt::one())
+    Ok(live.is_empty() || curve::pairing_batch(&live) == Gt::one())
 }
