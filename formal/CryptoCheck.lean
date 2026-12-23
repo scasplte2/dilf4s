@@ -1,9 +1,10 @@
 import Jlvm.Crypto.Axioms
+import Jlvm.Crypto.CurveWire
 import Jlvm.Crypto.Wire
 
 /-
-Runs the hash functions and the hash-based proof verifiers (Jlvm/Crypto) against published test values and the shared
-vectors: every row whose arguments can be read without evaluating a program, each expected value and each refusal
+Runs the hash functions, the proof verifiers and the curve operations (Jlvm/Crypto) against published test values and the
+shared vectors: every row whose arguments can be read without evaluating a program, each expected value and each refusal
 compared whole. The rows left out are counted, and named where a file mixes them in, exactly.
 -/
 
@@ -772,12 +773,243 @@ def checkRefusals (dir : String) : Run Bool := do
   let b ← exactly "the versioned trie's checks" versioned.length 43
   pure (a && b)
 
+/-! ### BIP-340's own test vectors -/
+
+structure Bip340Row where
+  (key message signature : String)
+  holds : Bool
+
+/-- `bip-0340/test-vectors.csv`, all 19 rows: a public key, a message, a signature and whether it verifies. -/
+def bip340Rows : List Bip340Row := [
+  ⟨"f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+   "0000000000000000000000000000000000000000000000000000000000000000",
+   "e907831f80848d1069a5371b402410364bdf1c5f8307b0084c55f1ce2dca821525f66a4a85ea8b71e482a74f382d2ce5ebeee8fdb2172f477df4900d310536c0", true⟩,
+  ⟨"dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659",
+   "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89",
+   "6896bd60eeae296db48a229ff71dfe071bde413e6d43f917dc8dcf8c78de33418906d11ac976abccb20b091292bff4ea897efcb639ea871cfa95f6de339e4b0a", true⟩,
+  ⟨"dd308afec5777e13121fa72b9cc1b7cc0139715309b086c960e18fd969774eb8",
+   "7e2d58d8b3bcdf1abadec7829054f90dda9805aab56c77333024b9d0a508b75c",
+   "5831aaeed7b44bb74e5eab94ba9d4294c49bcf2a60728d8b4c200f50dd313c1bab745879a5ad954a72c45a91c3a51d3c7adea98d82f8481e0e1e03674a6f3fb7", true⟩,
+  ⟨"25d1dff95105f5253c4022f628a996ad3a0d95fbf21d468a1b33f8c160d8f517",
+   "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "7eb0509757e246f19449885651611cb965ecc1a187dd51b64fda1edc9637d5ec97582b9cb13db3933705b32ba982af5af25fd78881ebb32771fc5922efc66ea3", true⟩,
+  ⟨"d69c3509bb99e412e68b0fe8544e72837dfa30746d8be2aa65975f29d22dc7b9",
+   "4df3c3f68fcc83b27e9d42c90431a72499f17875c81a599b566c9889b9696703",
+   "00000000000000000000003b78ce563f89a0ed9414f5aa28ad0d96d6795f9c6376afb1548af603b3eb45c9f8207dee1060cb71c04e80f593060b07d28308d7f4", true⟩,
+  ⟨"eefdea4cdb677750a420fee807eacf21eb9898ae79b9768766e4faa04a2d4a34",
+   "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89",
+   "6cff5c3ba86c69ea4b7376f31a9bcb4f74c1976089b2d9963da2e5543e17776969e89b4c5564d00349106b8497785dd7d1d713a8ae82b32fa79d5f7fc407d39b", false⟩,
+  ⟨"dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659",
+   "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89",
+   "fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a14602975563cc27944640ac607cd107ae10923d9ef7a73c643e166be5ebeafa34b1ac553e2", false⟩,
+  ⟨"dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659",
+   "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89",
+   "1fa62e331edbc21c394792d2ab1100a7b432b013df3f6ff4f99fcb33e0e1515f28890b3edb6e7189b630448b515ce4f8622a954cfe545735aaea5134fccdb2bd", false⟩,
+  ⟨"dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659",
+   "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89",
+   "6cff5c3ba86c69ea4b7376f31a9bcb4f74c1976089b2d9963da2e5543e177769961764b3aa9b2ffcb6ef947b6887a226e8d7c93e00c5ed0c1834ff0d0c2e6da6", false⟩,
+  ⟨"dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659",
+   "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89",
+   "0000000000000000000000000000000000000000000000000000000000000000123dda8328af9c23a94c1feecfd123ba4fb73476f0d594dcb65c6425bd186051", false⟩,
+  ⟨"dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659",
+   "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89",
+   "00000000000000000000000000000000000000000000000000000000000000017615fbaf5ae28864013c099742deadb4dba87f11ac6754f93780d5a1837cf197", false⟩,
+  ⟨"dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659",
+   "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89",
+   "4a298dacae57395a15d0795ddbfd1dcb564da82b0f269bc70a74f8220429ba1d69e89b4c5564d00349106b8497785dd7d1d713a8ae82b32fa79d5f7fc407d39b", false⟩,
+  ⟨"dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659",
+   "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89",
+   "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f69e89b4c5564d00349106b8497785dd7d1d713a8ae82b32fa79d5f7fc407d39b", false⟩,
+  ⟨"dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659",
+   "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89",
+   "6cff5c3ba86c69ea4b7376f31a9bcb4f74c1976089b2d9963da2e5543e177769fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141", false⟩,
+  ⟨"fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc30",
+   "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89",
+   "6cff5c3ba86c69ea4b7376f31a9bcb4f74c1976089b2d9963da2e5543e17776969e89b4c5564d00349106b8497785dd7d1d713a8ae82b32fa79d5f7fc407d39b", false⟩,
+  ⟨"778caa53b4393ac467774d09497a87224bf9fab6f6e68b23086497324d6fd117",
+   "",
+   "71535db165ecd9fbbc046e5ffaea61186bb6ad436732fccc25291a55895464cf6069ce26bf03466228f19a3a62db8a649f2d560fac652827d1af0574e427ab63", true⟩,
+  ⟨"778caa53b4393ac467774d09497a87224bf9fab6f6e68b23086497324d6fd117",
+   "11",
+   "08a20a0afef64124649232e0693c583ab1b9934ae63b4c3511f3ae1134c6a303ea3173bfea6683bd101fa5aa5dbc1996fe7cacfc5a577d33ec14564cec2bacbf", true⟩,
+  ⟨"778caa53b4393ac467774d09497a87224bf9fab6f6e68b23086497324d6fd117",
+   "0102030405060708090a0b0c0d0e0f1011",
+   "5130f39a4059b43bc7cac09a19ece52b5d8699d1a71e3c52da9afdb6b50ac370c4a482b77bf960f8681540e25b6771ece1e5a37fd80e5a51897c5566a97ea5a5", true⟩,
+  ⟨"778caa53b4393ac467774d09497a87224bf9fab6f6e68b23086497324d6fd117",
+   "99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+   "403b12b0d8555a344175ea7ec746566303321e5dbfa8be6f091635163eca79a8585ed3e3170807e7c03b720fc54c7b23897fcba0e9d0b4a06894cfd249f22367", true⟩]
+
+/-- BIP-340's `Verify`, for a message of any length: a key that is no point fails. -/
+def checkBip340 : Run Bool :=
+  report "BIP-340 test-vectors.csv" 19 <| bip340Rows.zipIdx.map fun (r, i) => compare s!"row {i}" do
+    let key ← fromHex r.key
+    let message ← fromHex r.message
+    let sig ← fromHex r.signature
+    let holds := match Secp256k1.decodeXOnly .bip340 key with
+      | .ok q => Secp256k1.bip340Holds q key message sig
+      | .error _ => false
+    pure (.bool holds, .bool r.holds)
+
+/-! ### Curve rules the vectors do not pin -/
+
+/-- `k` as 32 big-endian bytes. -/
+def word (k : Nat) : List UInt8 := toBe 32 k
+
+def secp256k1Rules : List Check :=
+  let (p, n) := (Secp256k1.p, Secp256k1.n)
+  let g := (0x02 :: word 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798)
+  -- a key made so that the signature's point has x = n + 2, which is below p, and `r` is 2
+  let wide := (0x02 :: word 0x625159af1865cd851dda09b014280e2a6d5d0fca2fb292c3418aaa4c1593ded0)
+  let abc := "abc".toUTF8.toList
+  let (int, words) := (Weighed.of (.int 1), Weighed.of (.text "x"))
+  let badKey (s : Scheme) := SigningError.invalidKey (.notAPoint s)
+  let kind (k : ValueKind) := CurveRefusal.type [.bytes] k .argument
+  [ -- signing.md section 1.3
+    states "ECDSA: r = 0 and a high s: the range first" (Secp256k1.verifyEcdsa g abc (word 0 ++ word (n - 1)))
+      (.error (.invalidEncoding (.signature .secp256k1) .scalarRange)),
+    states "ECDSA: a key whose x is p + 1, which reduces to a point's" (Secp256k1.verifyEcdsa (0x02 :: word (p + 1)) abc
+      (word 1 ++ word 1)) (.error (badKey .secp256k1)),
+    -- SEC 1 section 4.1.4 step 7: the coordinate is reduced modulo n
+    states "ECDSA: the point's x is n + 2 and r is 2" (Secp256k1.verifyEcdsa wide abc (word 2 ++ word 5)) (.ok true),
+    -- BIP-340's lift_x fails for x at least p
+    states "BIP-340: a key whose x is p + 1" (Secp256k1.verifyBip340 (word (p + 1)) (word 0) (word 1 ++ word 1))
+      (.error (badKey .bip340)),
+    -- conformance.md section 5: the arguments' kinds in order
+    states "ecrecover: an integer, then text" (CurveOp.ecrecover.run [int, words]) (.error (kind .int)),
+    states "secp256k1_verify: an integer, then text twice" (CurveOp.secp256k1Verify.run [int, words, words])
+      (.error (kind .int)),
+    states "secp256k1_verify: bytes, an integer, then text"
+      (CurveOp.secp256k1Verify.run [Weighed.of (.bytes []), int, words]) (.error (kind .int))]
+
+/-- Rules that no row of the shared vectors tells from a likely mistake, each stated with its outcome. -/
+def checkCurveRules : Run Bool := do
+  report "secp256k1 rules the vectors do not pin" 7 secp256k1Rules
+
+/-! ### signing_v3.json -/
+
+/-- A verification rule of `signing_v3.json`: one defined here, or another scheme's. -/
+inductive RowRule where
+  | secp256k1
+  | bip340
+  | taggedSchnorr
+  | other
+  deriving DecidableEq, Repr
+
+def RowRule.named : String → Option RowRule
+  | "secp256k1-ECDSA" => some .secp256k1
+  | "BIP-340" => some .bip340
+  | "secp256k1-tagged-Schnorr" => some .taggedSchnorr
+  | "Ed25519" | "Ed25519-libsodium" | "Ed25519-strict" | "Ed25519-BIP32" | "P-256-ECDSA" | "ristretto255-Schnorr"
+  | "BLS12-381-PoP" => some .other
+  | _ => none
+
+/-- Verification over raw encodings under a rule, or `none` for a rule not defined here. -/
+def RowRule.verify : RowRule → Option (List UInt8 → List UInt8 → List UInt8 → Except SigningError Bool)
+  | .secp256k1 => some Secp256k1.verifyEcdsa
+  | .bip340 => some Secp256k1.verifyBip340
+  | .taggedSchnorr => some Secp256k1.verifyTagged
+  | .other => none
+
+/-- A verifying key's decoding alone: its width, then its rules. -/
+def RowRule.decodeKey : RowRule → Option (List UInt8 → Except SigningError Unit)
+  | .secp256k1 => some fun key => do
+    checkWidth (.verifyingKey .secp256k1) 33 key
+    discard <| (Secp256k1.decodeKey key).mapError .invalidKey
+  | .bip340 => some fun key => do
+    checkWidth (.verifyingKey .bip340) 32 key
+    discard <| Secp256k1.decodeXOnly .bip340 key
+  | .taggedSchnorr => some fun key => do
+    checkWidth (.verifyingKey .taggedSchnorr) 32 key
+    discard <| Secp256k1.decodeXOnly .taggedSchnorr key
+  | .other => none
+
+/-- The argument a refusal is about, as the vectors name it. -/
+def partName : SigningError → String
+  | .invalidKey _ => "verifyingKey"
+  | .invalidEncoding subject _ => match subject with
+    | .verifyingKey _ => "verifyingKey"
+    | .signature _ | .ecrecoverSignature => "signature"
+    | .bip340Message => "message"
+    | .ecrecoverDigest => "digest"
+
+def verdictWire : Except SigningError Bool → Value
+  | .ok holds => .text (if holds then "valid" else "invalid")
+  | .error e => Value.mapOf [("part", .text (partName e)), ("error", e.wire)]
+
+/-- How many rows of a list each rule has; the rules not defined here are counted together. -/
+def ruleCounts (label : String) (rules : List RowRule) (want : List (RowRule × Nat)) : IO Bool := do
+  let mut ok := true
+  for (rule, n) in want do
+    let got := (rules.filter (· = rule)).length
+    IO.println s!"    {repr rule} {got}"
+    ok := (← exactly s!"{label} {repr rule}" got n) && ok
+  pure ok
+
+def checkSigning (dir : String) : Run Bool := do
+  let file ← readFile s!"{dir}/signing_v3.json"
+  let ruled (key : String) := ((rows file key).getD []).map fun r => (r, (text r "scheme").bind RowRule.named)
+  let label (r : Json) := s!"{(text r "scheme").getD "?"} {(text r "name").getD "(unnamed)"}"
+  let verification := ruled "verification"
+  let a ← report "signing_v3.json verification" 35 <| verification.filterMap fun (r, rule) =>
+    match rule with
+    | none => some (compare (label r) (throw .unreadableRow))
+    | some rule => rule.verify.map fun verify => compare (label r) do
+      pure (verdictWire (verify (← bytes r "verifyingKey") (← bytes r "message") (← bytes r "signature")),
+        Json.toCanonical (← field r "result"))
+  let b ← ruleCounts "verification" (verification.filterMap (·.2))
+    [(.secp256k1, 14), (.bip340, 13), (.taggedSchnorr, 8), (.other, 673)]
+  let signatures := (ruled "signing").flatMap fun (r, rule) =>
+    ((rows r "keys").getD []).flatMap fun k => ((rows k "signatures").getD []).map fun s => (r, rule, k, s)
+  let c ← report "signing_v3.json signatures" 27 <| signatures.filterMap fun (r, rule, k, s) =>
+    match rule with
+    | none => some (compare (label r) (throw .unreadableRow))
+    | some rule => rule.verify.map fun verify => compare (label r) do
+      pure (verdictWire (verify (← bytes k "verifyingKey") (← bytes s "message") (← bytes s "signature")), .text "valid")
+  let d ← exactly "signatures of the other schemes" (signatures.filter (·.2.1 = some .other)).length 36
+  let keys := (ruled "keyDecoding").filter fun (r, _) => text r "part" = some "verifyingKey"
+  let e ← report "signing_v3.json verifying keys" 24 <| keys.filterMap fun (r, rule) =>
+    match rule with
+    | none => some (compare (label r) (throw .unreadableRow))
+    | some rule => rule.decodeKey.map fun decode => compare (label r) do
+      let got := match decode (← bytes r "bytes") with
+        | .ok () => Value.text "accepted"
+        | .error e => Value.mapOf [("error", e.wire)]
+      pure (got, Json.toCanonical (← field r "result"))
+  let f ← exactly "verifying keys of the other schemes" (keys.filter (·.2 = some .other)).length 33
+  let recoveries := ((field file "ecrecover").bind (rows · "recoveries")).getD []
+  let g ← report "signing_v3.json ecrecover" 38 <| recoveries.map fun r =>
+    compare ((text r "name").getD "(unnamed)") do
+      let got := match Secp256k1.ecrecover (← bytes r "digest") (← bytes r "signature") with
+        | .ok (some address) => Value.mapOf [("address", .text (Wire.hex address))]
+        | .ok none => .text "noKey"
+        | .error e => Value.mapOf [("error", e.wire)]
+      pure (got, Json.toCanonical (← field r "result"))
+  pure (a && b && c && d && e && f && g)
+
 /-! ### jlvm_v6.json -/
+
+/-- An operation defined under Jlvm/Crypto. -/
+inductive Operation where
+  | hash (op : HashOp)
+  | curve (op : CurveOp)
+  deriving DecidableEq
+
+def Operation.op : Operation → Op
+  | .hash o => o.op
+  | .curve o => o.op
+
+def Operation.ofOp (o : Op) : Option Operation := (.hash <$> HashOp.ofOp o) <|> (.curve <$> CurveOp.ofOp o)
+
+/-- An operation's result, or its refusal as `jlvm-error`. -/
+def Operation.run (op : Operation) (args : List Weighed) : Except Value Value :=
+  match op with
+  | .hash o => (o.run args).mapError (Refusal.wire o)
+  | .curve o => (o.run args).mapError (CurveRefusal.wire o)
 
 mutual
 /-- Whether a program's text names one of these operations, outside `literal`. -/
 def namesOp : Json → Bool
-  | .obj [(k, a)] => k ≠ "literal" && (((opNamed k).bind HashOp.ofOp).isSome || namesOp a)
+  | .obj [(k, a)] => k ≠ "literal" && (((opNamed k).bind Operation.ofOp).isSome || namesOp a)
   | .obj fs => namesOpFields fs
   | .arr xs => namesOpList xs
   | _ => false
@@ -809,9 +1041,9 @@ end
 
 /-- A case that applies one of these operations to arguments that need no evaluator: the operation and them, or `none`
 for another case. -/
-def direct (c program : Json) : Read (Option (HashOp × List Weighed)) := do
+def direct (c program : Json) : Read (Option (Operation × List Weighed)) := do
   let .obj [(name, .arr args)] := program | pure none
-  let some op := (opNamed name).bind HashOp.ofOp | pure none
+  let some op := (opNamed name).bind Operation.ofOp | pure none
   let data ← (Json.parse (← text c "data")).mapError .json
   if (field c "env").isSome then return none
   let bindings ← fieldIf (m := Read) c "built" fun
@@ -875,7 +1107,7 @@ def jlvmOutcome (fileLimit : Option Nat) (c : Json) : Read JlvmOutcome := do
 
 /-- A case that names one of these operations, read. -/
 inductive JlvmCase where
-  | run (op : HashOp) (args : List Weighed) (want : JlvmOutcome)
+  | run (op : Operation) (args : List Weighed) (want : JlvmOutcome)
   /-- Its arguments need an evaluator. -/
   | inside
   | exhausted (limit available gasUsed : Nat)
@@ -885,6 +1117,14 @@ def jlvmCase (fileLimit : Option Nat) (c program : Json) : Read JlvmCase := do
   match ← jlvmOutcome fileLimit c with
   | .outOfGas limit available gasUsed => pure (.exhausted limit available gasUsed)
   | want => pure (.run op args want)
+
+/-- The cases run, by operation. -/
+def operationCounts : List (Operation × Nat) := [
+  (.hash (.digest .sha256), 29), (.hash (.digest .sha3_256), 29), (.hash (.digest .keccak256), 29),
+  (.hash (.digest .blake2b256), 29), (.hash .poseidon, 38), (.hash .pmtVerify, 55), (.hash .merkleVerify, 34),
+  (.hash .merkleConsistencyVerify, 29), (.hash .trieVerify, 69), (.hash .triePrefixVerify, 32),
+  (.hash .trieRangeVerify, 36),
+  (.curve .secp256k1Verify, 29), (.curve .bip340Verify, 30), (.curve .ecrecover, 27)]
 
 def checkJlvm (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/jlvm_v6.json"
@@ -905,24 +1145,22 @@ def checkJlvm (dir : String) : Run Bool := do
   let unread := cases.filterMap fun (name, c) => match c with
     | .error e => some (Check.mk name (some e))
     | .ok _ => none
-  let result (op : HashOp) (args : List Weighed) : Value := outcome (Refusal.wire op) (.bytes ∘ Cbor.encode) (op.run args)
+  let result (op : Operation) (args : List Weighed) : Value := outcome id (.bytes ∘ Cbor.encode) (op.run args)
   let checks := run.map fun (name, op, args, want) => compare name <| match want with
     | .value b => pure (result op args, wanted "value" (.bytes b))
     | .refused e => pure (result op args, wanted "error" e)
     | .outOfGas _ _ _ => throw .otherOutcome
-  let a ← report "jlvm_v6.json operations" 409 (checks ++ unread)
+  let a ← report "jlvm_v6.json operations" 495 (checks ++ unread)
   let values := (run.filter fun (_, _, _, o) => match o with
     | .value _ => true
     | .refused _ | .outOfGas _ _ _ => false).length
   IO.println s!"  {values} values, {run.length - values} refusals; by operation:"
-  let mut ok ← exactly "values" values 80
-  for (op, want) in ([(.digest .sha256, 29), (.digest .sha3_256, 29), (.digest .keccak256, 29), (.digest .blake2b256, 29),
-      (.poseidon, 38), (.pmtVerify, 55), (.merkleVerify, 34), (.merkleConsistencyVerify, 29), (.trieVerify, 69),
-      (.triePrefixVerify, 32), (.trieRangeVerify, 36)] : List (HashOp × Nat)) do
+  let mut ok ← exactly "values" values 85
+  for (op, want) in operationCounts do
     let got := (run.filter fun (_, o, _, _) => o = op).length
     IO.println s!"    {op.op.wire} {got}"
     ok := (← exactly op.op.wire got want) && ok
-  let b ← exactly "cases that name one of these operations" named.length 426
+  let b ← exactly "cases that name one of these operations" named.length 512
   let c ← exactNames "inside contracts, not run" inside insideContracts
   let d ← exactNames "out of gas, not run" exhausted outOfGas
   pure (a && ok && b && c && d)
@@ -930,8 +1168,8 @@ def checkJlvm (dir : String) : Run Bool := do
 def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
   let start ← IO.monoMsNow
-  let results ← [checkPublished, checkRules, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir, checkRefusals dir,
-    checkJlvm dir].mapM fun check => do
+  let results ← [checkPublished, checkRules, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir,
+    checkRefusals dir, checkBip340, checkCurveRules, checkSigning dir, checkJlvm dir].mapM fun check => do
       let ok ← match ← check.run with
         | .ok ok => pure ok
         | .error e => IO.println s!"  FAIL {e.render}"; pure false

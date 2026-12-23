@@ -49,6 +49,8 @@ jobs:
             LC_ALL=C sort > "$RUNNER_TEMP/axioms.txt"
           diff - "$RUNNER_TEMP/axioms.txt" <<'EOF'
           'Jlvm.Crypto.Algorithm.length_hash' depends on axioms: [propext, Quot.sound]
+          'Jlvm.Crypto.CurveOp.mem_every' depends on axioms: [propext]
+          'Jlvm.Crypto.CurveOp.ofOp_op' does not depend on any axioms
           'Jlvm.Crypto.HashOp.mem_every' depends on axioms: [propext]
           'Jlvm.Crypto.HashOp.ofOp_op' does not depend on any axioms
           'Jlvm.Crypto.HashOp.run_digest' depends on axioms: [propext, Classical.choice, Quot.sound]
