@@ -1,7 +1,7 @@
-//! The Kani harnesses (`cargo kani -p dilf4s-verify`, with Kani 0.68.0). Each runs one property of this crate on every
-//! input its harness covers, and Kani checks every call it makes for panics, arithmetic overflow, out-of-bounds
-//! access, division by zero and unreachable code, and that every loop is fully unwound within the harness's `unwind`
-//! (a bound too low fails rather than passing vacuously).
+//! The Kani harnesses of this crate (`cargo kani -p dilf4s-verify`, with Kani 0.68.0). Each runs one property of this
+//! crate on every input its harness covers, and Kani checks every call it makes for panics, arithmetic overflow,
+//! out-of-bounds access, division by zero and unreachable code, and that every loop is fully unwound within the
+//! harness's `unwind` (a bound too low fails rather than passing vacuously).
 //!
 //! | Harness | Inputs | Time | Peak memory |
 //! |---|---|---|---|
@@ -15,10 +15,32 @@
 //! Measured with Kani 0.68.0 (CBMC 6.11.0) on euler under a 12 GB cap, as CI's `kani` job runs them (every one, in
 //! turn): 2.5 minutes in all with the build, at most 3.6 GB.
 //!
+//! **The CBOR codec's parts** (`cargo kani -p dilf4s-core`, `lang/rust/core/src/cbor/proofs.rs`). The functions are
+//! private, so their harnesses are in `dilf4s-core`. They cover heads and the small functions around them, on bounded
+//! inputs, and prove nothing of `cbor::decode` or `cbor::encode` as a whole:
+//!
+//! | Harness | Property, and its inputs | Time | Peak memory |
+//! |---|---|---|---|
+//! | `head_reads_back` | a head written reads back as itself, alone or before any bytes up to 10 in all: every major type and `u64` argument (below 24 for major type 7) | 72 s | 1.5 GB |
+//! | `head_is_canonical` | a head read is the one written for its value, and any other is refused for its fault, at its offset: every input of at most 10 bytes, every offset | 87 s | 1.7 GB |
+//! | `span_is_the_bytes_asked_for` | exactly the bytes asked for, or `UnexpectedEnd`: every input of at most 16 bytes, every offset and length | 12 s | 1.0 GB |
+//! | `count_fits_the_input` | a container's count passes exactly when the input can hold it, or `UnexpectedEnd` at the offset: every input length to 4096, every offset and count | 3 s | 1.0 GB |
+//! | `small_integer_reads_back` | an integer's head reads back as it: every `i64` | 83 s | 1.5 GB |
+//! | `text_reads_back` | a text's head and bytes read back as it: every text of at most 4 bytes | 133 s | 3.1 GB |
+//! | `text_length_reads_back` | a text's head reads back as its length: every length to 257 | 63 s | 1.4 GB |
+//! | `magnitude_bits_is_the_bit_length` | the bit length of the integer the bytes spell: every byte string of at most 16 bytes with no leading zero | 1 s | 0.7 GB |
+//! | `bignum_is_canonical` | a tag 2 bignum is read only when canonical, and refused in the specification's order, at the tag or where the input ends short: every body of at most 11 bytes whose head, if any, is one byte, every width limit | 100 s | 2.0 GB |
+//!
+//! Measured one at a time as above, the times without the build. `verify/kani.sh`, CI's `kani` job, runs both crates' harnesses in
+//! turn, and fails unless exactly the ones it names verify: 13.4 minutes in all on euler, with the builds.
+//!
+//! Lengths to 65,537 for `text_length_reads_back` did not finish in 5 minutes. A tag 3 bignum has the same checks, but
+//! its integer takes `BigInt` arithmetic, which is not covered; nor is `write_integer`, or a bignum's value.
+//!
 //! **What does not fit.** CBMC, Kani's back end, executes the program symbolically, and it does not fold what the code
 //! reads back from the heap: a `Value` held in memory, inside a `Result` or a container, is of any kind as far as it
 //! can tell, and a `Vec` or `String` of a length it cannot fold grows by every path. Dropping such a `Value` explores
-//! every kind, and a container's release (`lang/scala/core/src/value/map.rs`) recurses through its elements' kinds. So harnesses
+//! every kind, and a container's release (`lang/rust/core/src/value/map.rs`) recurses through its elements' kinds. So harnesses
 //! here forget the values they build (`core::mem::forget`, leaving only the code under test), and the decoders and
 //! parsers, which build and drop containers on every path the checker cannot rule out whatever the input, do not fit:
 //!

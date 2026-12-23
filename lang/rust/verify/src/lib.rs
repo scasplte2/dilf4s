@@ -7,7 +7,8 @@
 //! state. `src/proofs.rs` says which properties Kani can take, at what bound and cost, and why not the others.
 //!
 //! Only the public APIs of `dilf4s-core` and `dilf4s-jlvm` are used: the SP1 guest links both, and their sources fix
-//! its verifying key (`lang/rust/zk/README.md`).
+//! its verifying key (`lang/rust/zk/README.md`). The CBOR codec's private parts have harnesses of their own in
+//! `dilf4s-core` (`lang/rust/core/src/cbor/proofs.rs`), under `cfg(kani)`, which no other build compiles.
 
 #![no_std]
 

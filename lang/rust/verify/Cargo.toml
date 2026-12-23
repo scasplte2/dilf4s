@@ -9,6 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 # Only the public APIs: the SP1 guest links core and jlvm, so nothing here may change their sources (lang/rust/zk).
+# Harnesses for core's private functions are in core, under cfg(kani) (src/proofs.rs).
 # `cargo kani` supplies the `kani` crate and cfg(kani) itself.
 [dependencies]
 dilf4s-core = { path = "../core" }
