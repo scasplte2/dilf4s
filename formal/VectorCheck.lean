@@ -1,4 +1,5 @@
 import Jlvm
+import Jlvm.Cases
 import Jlvm.VectorFile
 
 /-
@@ -12,35 +13,12 @@ Runs the Lean model against the pinned vectors, comparing every error whole, as 
 - shared/vectors/zk_jlvm_v7.json: every call run as the guest runs it, and all its statement commits.
 -/
 
-open Jlvm Jlvm.Json
-
-def field (j : Json) (k : String) : Option Json :=
-  match j with
-  | .obj fs => fs.lookup k
-  | _ => none
-
-def str? : Option Json → Option String
-  | some (.str s) => some s
-  | _ => none
-
-def nat? : Option Json → Option Nat
-  | some (.num q) => if q.den = 1 ∧ q.num ≥ 0 then some q.num.toNat else none
-  | _ => none
+open Jlvm Jlvm.Json Jlvm.Cases
 
 def hexDigit (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
 
 def toHex (bs : List UInt8) : String :=
   String.ofList (bs.flatMap (fun b => [hexDigit (b.toNat / 16), hexDigit (b.toNat % 16)]))
-
-def fromHex (s : String) : Option (List UInt8) :=
-  let rec go : List Char → Option (List UInt8)
-    | [] => some []
-    | a :: b :: rest => do
-      let x ← hexVal a
-      let y ← hexVal b
-      pure (UInt8.ofNat (x * 16 + y) :: (← go rest))
-    | [_] => none
-  go s.toList
 
 mutual
 /-- The operations a program's text calls: `j` stands where an expression does. A `literal` and a `var`'s default are
@@ -193,107 +171,35 @@ def bindingTexts (case : Json) : Option (List (String × String)) :=
   | some (.obj fs) => sortFields <$> fs.mapM (fun (k, v) => (k, ·) <$> str? (some v))
   | some _ => none
 
-/-- A value under construction, with its depth: a shared value's own walk would visit every place it occurs. -/
-structure Built where
-  value : Value
-  depth : Nat
+/-- A part of a `jlvm_v7.json` row. -/
+inductive RowPart where
+  | data | env | built | gasLimit | outcome | gasUsed | form
+  deriving Repr
 
-mutual
-/-- A template's value with every text `$` in it replaced by `x`, which all of them share, built as the canonical model
-builds a value: a map drops an entry that comes to null, and its depth counts what it holds. -/
-def fill (x : Built) : Value → Built
-  | .text s => if s = "$" then x else ⟨.text s, 0⟩
-  | .arr vs =>
-    let parts := fillList x vs
-    ⟨.arr (parts.map Built.value), 1 + deepest parts⟩
-  | .map es =>
-    let parts := fillEntries x es
-    ⟨Value.mapOf (parts.map (fun e => (e.1, e.2.value))), 1 + deepest (parts.map (·.2))⟩
-  | .null => ⟨.null, 0⟩
-  | .bool b => ⟨.bool b, 0⟩
-  | .num q => ⟨.num q, 0⟩
-  | .bytes b => ⟨.bytes b, 0⟩
-def fillList (x : Built) : List Value → List Built
-  | [] => []
-  | v :: vs => fill x v :: fillList x vs
-def fillEntries (x : Built) : List (String × Value) → List (String × Built)
-  | [] => []
-  | (k, v) :: es => (k, fill x v) :: fillEntries x es
-def deepest (parts : List Built) : Nat := parts.foldl (fun d p => max d p.depth) 0
-end
+/-- Why a row is not run: a part that is absent or malformed, or a recipe that builds no value, with its binding's name if
+it is one's. -/
+inductive RowError where
+  | malformed (part : RowPart)
+  | recipe (binding : Option String) (cause : RecipeError)
+  deriving Repr
 
-mutual
-/-- Whether a template holds a text `$`, outside its keys. -/
-def holdsPlace : Value → Bool
-  | .text s => s = "$"
-  | .arr vs => holdsPlaceList vs
-  | .map es => holdsPlaceEntries es
-  | .null | .bool _ | .num _ | .bytes _ => false
-def holdsPlaceList : List Value → Bool
-  | [] => false
-  | v :: vs => holdsPlace v || holdsPlaceList vs
-def holdsPlaceEntries : List (String × Value) → Bool
-  | [] => false
-  | (_, v) :: es => holdsPlace v || holdsPlaceEntries es
-end
-
-/-- A canonical value's depth bound: a deeper one does not build. -/
-def withinDepth (b : Built) : Option Built := if b.depth ≤ Cbor.maxDepth then some b else none
-
-/-- `x` placed in a template `times` over. Each placing but one that drops a null is a level deeper, so the depth bound
-ends it within 257 however many are asked for. -/
-def wrap (template : Value) : (times : Nat) → Built → Option Built
-  | 0, x => some x
-  | n + 1, x => (withinDepth (fill x template)).bind (wrap template n)
-
-/-- The most copies a step makes (`max-proof-weight`), checked before any is made. -/
-def maxCopies : Nat := 2 ^ 24
-
-def copies (n : Nat) (x : Built) : Option Built :=
-  if n ≤ maxCopies then withinDepth ⟨.arr (List.replicate n x.value), 1 + (if n = 0 then 0 else x.depth)⟩ else none
-
-/-- Canonical CBOR given as hex text. -/
-def cborValue (j : Json) (k : String) : Option Value := do
-  let bytes ← (str? (field j k)).bind fromHex
-  (Cbor.decode bytes).toOption
-
-/-- One step of a `built-value` (`jlvm-vectors.cddl`): a template filled `times` over, or an array of `copies`. A
-template that is the place itself, or has none, is the same however many times it is filled. -/
-def buildStep (x : Built) (step : Json) : Option Built :=
-  match field step "copies" with
-  | some n => (nat? (some n)).bind (copies · x)
-  | none => do
-    let template ← cborValue step "template"
-    let times ← nat? (field step "times")
-    if times = 0 ∨ template = .text "$" then pure x
-    else if holdsPlace template then wrap template times x
-    else pure ⟨template, template.depth⟩
-
-/-- A `built-value`: its leaf, then each step in order. -/
-def buildValue (j : Json) : Option Value := do
-  let leaf ← cborValue j "leaf"
-  let start : Built := ⟨leaf, leaf.depth⟩
-  match field j "steps" with
-  | none => pure leaf
-  | some (.arr steps) => Built.value <$> steps.foldlM buildStep start
-  | some _ => none
-
-/- A null placed in a map is dropped, as every canonical map drops one: the second wrap then places `{}`. The depth and
-the copies are bounded. -/
-#guard
-  let recipe (leaf template : String) (times : Nat) := buildValue (.obj [("leaf", .str leaf),
-    ("steps", .arr [.obj [("template", .str template), ("times", .num (times : Int))]])])
-  recipe "f6" "a1616b6124" 1 == some (.map []) && recipe "f6" "a1616b6124" 2 == some (.map [("k", .map [])]) &&
-    (recipe "00" "816124" 256).isSome && (recipe "00" "816124" 257).isNone &&
-    (recipe "00" "816124" (2 ^ 60)).isNone && recipe "00" "8101" (2 ^ 60) == some (.arr [.num 1])
-#guard (copies (maxCopies + 1) ⟨.null, 0⟩).isNone && (copies 1 ⟨.null, 256⟩).isNone
+def RowPart.read {α : Type} (part : RowPart) (a : Option α) : Except RowError α :=
+  match a with
+  | some a => .ok a
+  | none => .error (.malformed part)
 
 /-- A case's `built` bindings: none when the row has no `built`. -/
-def builtBindings (case : Json) : Option (List (String × Value)) :=
+def builtBindings (case : Json) : Except RowError (List (String × Value)) :=
   match field case "built" with
-  | none => some []
-  | some (.obj fs) => fs.mapM (fun (k, v) => (k, ·) <$> buildValue v)
-  | some _ => none
+  | none => .ok []
+  | some (.obj fs) => fs.mapM fun (k, v) => ((k, ·) <$> buildValue v).mapError (.recipe (some k))
+  | some _ => .error (.malformed .built)
+
+-- a leaf cut short and one that is no hex are told apart, by binding
+#guard builtBindings (.obj [("built", .obj [("x", .obj [("leaf", .str "81")])])]) matches
+  .error (.recipe (some "x") (.cbor .leaf (.unexpectedEnd 1)))
+#guard builtBindings (.obj [("built", .obj [("x", .obj [("leaf", .str "zz")])])]) matches
+  .error (.recipe (some "x") (.hex .leaf (.notHex 0)))
 
 /-- A program or data as the row gives it: the canonical CBOR it holds, or else its text, which every row has, one given
 as CBOR too (`jlvm-vectors.cddl`). -/
@@ -311,11 +217,11 @@ def gasLimitOf (case : Json) (fileLimit : Nat) : Option Nat :=
 
 /-- A case run, its outcome read against what the row expects (`outcomeOf`). -/
 def runCase (case : Json) (program : Input) (fileLimit : Nat) (want : RowOutcome) :
-    Option (RowOutcome × Nat) := do
-  let data ← inputOf case "data" "dataCbor"
-  let env ← bindingTexts case
+    Except RowError (RowOutcome × Nat) := do
+  let data ← RowPart.data.read (inputOf case "data" "dataCbor")
+  let env ← RowPart.env.read (bindingTexts case)
+  let limit ← RowPart.gasLimit.read (gasLimitOf case fileLimit)
   let built ← builtBindings case
-  let limit ← gasLimitOf case fileLimit
   -- as every harness does: each binding's text first, the first refusal the outcome, with no gas
   -- (jlvm-vectors.cddl); then one evaluation of the program and the data as given, in jlvm.md section 7's order
   match env.mapM (fun (k, v) => do pure (k, ← surface v)) with
@@ -329,13 +235,16 @@ def showRun (r : RowOutcome × Nat) : String :=
   s!"{r.1.render}, gas {r.2}"
 
 /-- A `decodings` row: its form read as a program, whose canonical CBOR, or whose refusal, is the row's outcome. -/
-def checkDecoding (r : Json) : Bool :=
-  match (field r "form").bind buildValue, (field r "outcome").bind expected with
-  | some form, some want =>
-    want == match ofCanonical form with
-      | .ok e => valueOutcome want (canonicalForm e)
-      | .error e => .error e.wire
-  | _, _ => false
+def checkDecoding (r : Json) : Except RowError Bool := do
+  let form ← RowPart.form.read (field r "form")
+  let want ← RowPart.outcome.read ((field r "outcome").bind expected)
+  let form ← (buildValue form).mapError (.recipe none)
+  pure (want == match ofCanonical form with
+    | .ok e => valueOutcome want (canonicalForm e)
+    | .error e => .error e.wire)
+
+#guard checkDecoding (.obj [("form", .obj [("leaf", .str "81")]), ("outcome", .obj [("cbor", .str "00")])]) matches
+  .error (.recipe none (.cbor .leaf (.unexpectedEnd 1)))
 
 /-- An `aliases` row: the program and the one with the operation's own name have the row's canonical form. -/
 def checkAlias (r : Json) : Bool :=
@@ -453,29 +362,32 @@ def checkJlvm (path : String) : Run Bool := do
     | some input =>
       if givenAsCbor c then givenCbor := givenCbor + 1
       if hasBuilt c then givenBuilt := givenBuilt + 1
-      let want : Option (RowOutcome × Nat) := do
-        let o ← (field c "outcome").bind expected
-        let gas ← nat? (field c "gasUsed")
-        pure (o, gas)
+      let checked : Except RowError ((RowOutcome × Nat) × (RowOutcome × Nat)) := do
+        let want ← RowPart.outcome.read ((field c "outcome").bind expected)
+        let gas ← RowPart.gasUsed.read (nat? (field c "gasUsed"))
+        pure ((want, gas), ← runCase c input fileLimit want)
       let outcome := (field c "outcome").getD .null
       let kind := expectedKind outcome
       if refusesCrypto outcome then refusals := refusals + 1
       calling := calling.push (opsOf input)
       if let some k := kind then kinds := kinds.push k
-      match want, want.bind (runCase c input fileLimit ·.1) with
-      | some expected, some got =>
+      match checked with
+      | .ok (expected, got) =>
         if got == expected then
           passed := passed + 1
           if got.1 matches .error _ then whole := whole + 1
         else failures := failures.push s!"{name}: got {showRun got}, want {showRun expected}"
-      | _, _ => failures := failures.push s!"{name}: unreadable case, outcome or gas"
+      | .error cause => failures := failures.push s!"{name}: {repr cause}"
   let rows (k : String) : List Json := match field file k with
     | some (.arr xs) => xs
     | _ => []
-  for (kind, check) in [("decodings", checkDecoding), ("aliases", checkAlias)] do
+  for (kind, check) in [("decodings", checkDecoding), ("aliases", pure ∘ checkAlias)] do
     for r in rows kind do
-      if !check r then
-        failures := failures.push s!"{kind}: {((str? (field r "name")).or (str? (field r "alias"))).getD "(unnamed)"}"
+      let name := ((str? (field r "name")).or (str? (field r "alias"))).getD "(unnamed)"
+      match check r with
+      | .ok true => pure ()
+      | .ok false => failures := failures.push s!"{kind}: {name}"
+      | .error cause => failures := failures.push s!"{kind}: {name}: {repr cause}"
   let decodings := (rows "decodings").filterMap (field · "outcome")
   let decodingsOf (k : ErrorKind) : Nat := (decodings.filter (expectedKind · == some k)).length
   let decoded := (decodings.filter (expected · matches some (.value _))).length
