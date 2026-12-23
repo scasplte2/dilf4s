@@ -141,7 +141,7 @@ reason included.
   must agree.
 - `jlvm_v6.json`: 912 of the 940 cases that name one of the 25 operations. Left out by exact name are 25 inside
   contracts and 3 that run out of gas, whose limit is all available and all used. The 3 refusals among the 25 are
-  compared as recorded.
+  compared as recorded, and so are those of the 22 programs that the JSON parser refuses, each of the parser's kind.
 - `zk_jlvm_v6.json`: the guest's pinned proof verifies through `groth16_verify`, and does not for other public values or
   another key. The other nine calls have no proof.
 

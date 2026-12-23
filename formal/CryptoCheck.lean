@@ -1794,6 +1794,88 @@ def jlvmCase (fileLimit : Option Nat) (c program : Json) : Read JlvmCase := do
   | .outOfGas limit available gasUsed => pure (.exhausted limit available gasUsed)
   | want => pure (.run op args want)
 
+/-! A program's text that the parser refuses decides its case. `Json.Error` is a kind alone, so each case's whole cause
+is stated here: its kind is the parser's, and its rendering is what the row records. -/
+
+/-- `json-syntax-reason`, those the cases have. -/
+inductive SyntaxReason where
+  | expectedCommaOrBrace | trailingContent
+
+/-- `number-bound`, without the limit. -/
+inductive NumberBound where
+  | digits (n : Nat)
+  | scale (n : Int)
+  | exponents (n : Nat)
+
+/-- A refusal of `Json.parse` with what its error holds. -/
+inductive TextCause where
+  | syntax (offset : Nat) (reason : SyntaxReason)
+  | invalidNumber (offset length : Nat) (bound : NumberBound)
+  | integerTooWide
+  | unpairedSurrogate
+  | duplicateKey (key : String)
+  | depthExceeded
+
+def TextCause.kind : TextCause → Json.Error
+  | .syntax _ _ => .syntax
+  | .invalidNumber _ _ _ => .invalidNumber
+  | .integerTooWide => .integerTooWide
+  | .unpairedSurrogate => .unpairedSurrogate
+  | .duplicateKey _ => .duplicateKey
+  | .depthExceeded => .depthExceeded
+
+def SyntaxReason.wire : SyntaxReason → Value
+  | .expectedCommaOrBrace => .text "expectedCommaOrBrace"
+  | .trailingContent => .text "trailingContent"
+
+def NumberBound.wire : NumberBound → Value
+  | .digits n => Wire.kind "Digits" [("digits", .int n), ("limit", .int maxDigits)]
+  | .scale n => Wire.kind "Scale" [("scale", .int n), ("limit", .int maxDigits)]
+  | .exponents n => Wire.kind "Exponents" [("exponents", .int n), ("limit", .int maxJsonExponents)]
+
+/-- The whole `jlvm-error` of a program refused for this cause. Its keys here are short enough to preview whole. -/
+def TextCause.wire (cause : TextCause) : Value :=
+  let malformed (name : String) (fields : List (String × Value)) :=
+    Wire.kind "Malformed" [("reason", Wire.kind "Canonical" [("cause", Wire.kind name fields)])]
+  match cause with
+  | .syntax offset reason => malformed "JsonSyntax" [("offset", .int offset), ("reason", reason.wire)]
+  | .invalidNumber offset length bound =>
+    malformed "InvalidNumber" [("offset", .int offset), ("length", .int length), ("bound", bound.wire)]
+  | .integerTooWide => malformed "IntegerTooWide" [("limit", .int maxIntegerBits)]
+  | .unpairedSurrogate => malformed "UnpairedSurrogate" []
+  | .duplicateKey key =>
+    malformed "DuplicateKey" [("key", Value.mapOf [("head", .text key), ("length", .int key.utf8ByteSize)])]
+  | .depthExceeded => Wire.kind "Limit" [("reason", Wire.kind "CanonicalDepth" [("max", .int maxDepth)])]
+
+/-- Every case whose program the parser refuses, in file order. -/
+def refusedTexts : List (String × TextCause) := [
+  ("dilf4s input charges: a literal too wide for a value is refused after its exponent's charge: 9e9999",
+    .integerTooWide),
+  ("dilf4s input charges: a scale past the bound is refused before any exponent charge: 1e10001",
+    .invalidNumber 0 7 (.scale (-10001))),
+  ("dilf4s input charges: a program's text that is not JSON, at the byte charges, is Malformed",
+    .syntax 10 .expectedCommaOrBrace),
+  ("dilf4s input charges: the program is read before the data: both not JSON, the program's refusal",
+    .syntax 10 .expectedCommaOrBrace),
+  ("dilf4s surface: a repeated member name is refused", .duplicateKey "a"),
+  ("dilf4s surface: a repeated member name is refused when its first value is null", .duplicateKey "a"),
+  ("dilf4s surface: a repeated member name inside a literal is refused", .duplicateKey "a"),
+  ("dilf4s surface: a repeated operation name is refused", .duplicateKey "+"),
+  ("dilf4s surface: a repeated member name in an object expression is refused", .duplicateKey "k"),
+  ("dilf4s surface: a member name with an unpaired surrogate is refused", .unpairedSurrogate),
+  ("dilf4s surface: trailing content is refused", .syntax 14 .trailingContent),
+  ("dilf4s surface: a literal of 10,001 significant digits is refused", .invalidNumber 22 10001 (.digits 10001)),
+  ("dilf4s surface: a path of 10,001 digits is refused", .invalidNumber 8 10001 (.digits 10001)),
+  ("dilf4s surface: a literal with a 10,001-digit exponent is refused", .invalidNumber 22 10003 (.digits 10001)),
+  ("dilf4s surface: a literal 9e9999, of 33220 bits, is refused", .integerTooWide),
+  ("dilf4s surface: a literal -9e9999, of 33220 bits, is refused", .integerTooWide),
+  ("dilf4s surface: a literal 1e10000 is refused", .integerTooWide),
+  ("dilf4s surface: a literal of 10,000 nines, of 33220 bits, is refused", .integerTooWide),
+  ("dilf4s surface: a literal of 10,000 digits times 10^10000 is refused", .integerTooWide),
+  ("dilf4s surface: a path written 9e9999 is refused", .integerTooWide),
+  ("dilf4s surface: text nested 257 levels deep is Limit", .depthExceeded),
+  ("dilf4s JSON exponent budget: a program past it is refused", .invalidNumber 11740 6 (.exponents 16778322))]
+
 /-- The cases run, by operation. -/
 def operationCounts : List (Operation × Nat) := [
   (.hash (.digest .sha256), 29), (.hash (.digest .sha3_256), 29), (.hash (.digest .keccak256), 29),
@@ -1807,11 +1889,14 @@ def operationCounts : List (Operation × Nat) := [
 
 def checkJlvm (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/jlvm_v6.json"
-  let programs := ((rows file "cases").getD []).map fun c => (c, do (Json.parse (← text c "program")).toOption)
-  let unparsed := programs.filter (·.2.isNone)
-  let named := programs.filterMap fun (c, program) => do
-    let program ← program
-    if namesOp program then some (c, program) else none
+  let programs := ((rows file "cases").getD []).map fun c => (c, (text c "program").map Json.parse)
+  let unparsed := programs.filterMap fun (c, program) => match program with
+    | some (.ok _) => none
+    | some (.error e) => some ((text c "name").getD "(unnamed)", c, some e)
+    | none => some ((text c "name").getD "(unnamed)", c, none)
+  let named := programs.filterMap fun (c, program) => match program with
+    | some (.ok program) => if namesOp program then some (c, program) else none
+    | some (.error _) | none => none
   let cases := named.map fun (c, program) =>
     ((text c "name").getD "(unnamed)", jlvmCase (nat file "gasLimit") c program)
   let inside := cases.filterMap fun (name, c) => match c with
@@ -1850,14 +1935,13 @@ def checkJlvm (dir : String) : Run Bool := do
       let (op, reason) ← insideRefusals.lookup name
       pure (recorded, CurveRefusal.wire op (.crypto reason))
     | .outOfGas _ _ _ => some (compare name (throw .otherOutcome))
-  -- a program the parser refuses names no operation, and its case records a refusal
-  let f ← report "jlvm_v6.json programs refused as text" 22 <| unparsed.map fun (c, _) =>
-    compare ((text c "name").getD "(unnamed)") do
-      discard <| (text c "program" : Read String)
-      let .refused _ ← jlvmOutcome (nat file "gasLimit") c | throw .otherOutcome
-      pure (.null, .null)
+  let f ← exactNames "programs refused as text" (unparsed.map (·.1)) (refusedTexts.map (·.1))
+  let g ← report "jlvm_v6.json programs refused as text" 22 <| unparsed.map fun (name, c, parsed) => compare name do
+    let cause ← refusedTexts.lookup name
+    unless cause.kind = (← parsed) do throw .otherOutcome
+    pure (cause.wire, Json.toCanonical (← field (← field c "outcome") "error"))
   let d ← exactNames "out of gas, not run" exhausted outOfGas
-  pure (a && ok && b && c && d && e && f)
+  pure (a && ok && b && c && d && e && f && g)
 
 /-! ### zk_jlvm_v6.json -/
 
