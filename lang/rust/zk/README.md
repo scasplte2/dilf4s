@@ -90,7 +90,7 @@ CI runs the same commands in the `sp1-guest` job of `.github/workflows/ci.yml`.
 | BN254 and Groth16 | Every add, mul, pairing, `sp1Groth16` and `groth16` case (a key built from its points) |
 | Poseidon | Hashes and Merkle roots |
 | VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v4.json`, one family per suite; also prints the guest's cycles and gas per verification |
-| JLVM | 811 of the 3745 rows of `jlvm_v8.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
+| JLVM | 819 of the 3761 rows of `jlvm_v8.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
 
 For each family the test asserts four things:
 

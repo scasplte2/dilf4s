@@ -18,7 +18,7 @@ The rule is the one in `vectors-v2.md`. A file whose rows changed takes the next
 
 | File | Now | What changes |
 |---|---|---|
-| `jlvm_v7.json` | `jlvm_v8.json` | `cases` 3630 to 3745 (below) |
+| `jlvm_v7.json` | `jlvm_v8.json` | `cases` 3630 to 3761 (below) |
 | `jlvm_parse_refusals_v3.tsv` | `jlvm_parse_refusals_v4.tsv` | 77 rows to 79: the two new `cases` whose text the parser refuses, `dilf4s rules: a program that renders 257 levels deep, from 256 of text, is Limit` and `dilf4s rules: a program of size 2^18 + 1 is Limit` |
 | `zk_jlvm_v7.json` | `zk_jlvm_v8.json` | the same 10 calls, statements and outcomes, proved again (below) |
 | `canonical_encoding_v4.json` | `canonical_encoding_v5.json` | `cborRejections` 87 to 89 (below) |
@@ -49,7 +49,7 @@ The reference's API changes with the trie modes: `KeyMode.fixedWidth` and `KeyMo
 `TrieError.KeyReason`, as on the wire. Code that read the refused width from them has it already: it is the caller's own
 argument.
 
-## `jlvm_v8.json`: 115 added rows
+## `jlvm_v8.json`: 131 added rows
 
 | Row | Outcome | Gas |
 |---|---|---|
@@ -67,6 +67,16 @@ argument.
 | `dilf4s merkle_consistency_verify: five arguments are Arity, before the heads` | `Arity` | 22624 |
 | `dilf4s merkle_verify: another profile and a leaf that is not bytes: the profile first` | `Domain` `MerkleProfile` | 23777 |
 | `dilf4s merkle_verify: a profile that is not text is Domain` | `Domain` `MerkleProfile` | 23262 |
+| `dilf4s merkle_verify: a head that is no head and another profile: the head first` | `Crypto` `TreeHead` | 18261 |
+| `dilf4s merkle_verify: an rfc6962 leaf 2 of 5` | `true` | 38066 |
+| `dilf4s merkle_verify: another rfc6962 leaf is false` | `false` | 38066 |
+| `dilf4s merkle_verify: an rfc6962 leaf under the default profile is false` | `false` | 34205 |
+| `dilf4s merkle_consistency_verify: rfc6962, 2 to 5` | `true` | 39677 |
+| `dilf4s merkle_consistency_verify: rfc6962, 2 to 5, another old root is false` | `false` | 39677 |
+| `dilf4s merkle_consistency_verify: rfc6962, 2 to 5, under the default profile is false` | `false` | 35856 |
+| `dilf4s merkle_consistency_verify: another profile and a proof that is no record: the profile first` | `Domain` `MerkleProfile` | 30355 |
+| `dilf4s merkle_consistency_verify: two heads that are no heads: the old head first` | `Crypto` `TreeHead` | 16027 |
+| `dilf4s merkle_consistency_verify: a new head that is no head and another profile: the new head first` | `Crypto` `TreeHead` | 25059 |
 | `dilf4s merkle_consistency_verify: 0 to 0` | `true` | 28067 |
 | `dilf4s merkle_consistency_verify: 0 to 0, another new root is false` | `false` | 28067 |
 | `dilf4s merkle_consistency_verify: 0 to 1` | `true` | 28067 |
@@ -114,6 +124,12 @@ argument.
 | `dilf4s rules: - of text, then a too-wide integer, is Type: the first operand whole first` | `Type`, `Expected` `["int", "rational"]`, not `text` | 66112 |
 | `dilf4s rules: * of two 4096-bit integers, then text, is Type: before the too-wide product` | `Type`, `Expected` `["int", "rational"]`, not `text` | 22342 |
 | `dilf4s rules: - of a too-wide integer, then text, is Limit: the first operand whole first` | `Limit` `NumberBits` | 66112 |
+| `dilf4s rules: intersect of text and null is Type: only an array's null superset is false` | `Type`, `Expected` `["array"]`, not `text` | 6666 |
+| `dilf4s rules: intersect of null and text is true, whatever the superset` | `true` | 6693 |
+| `dilf4s rules: in of null and an array holding null is false` | `false` | 4997 |
+| `dilf4s rules: in of null and a number is false, whatever the haystack` | `false` | 3913 |
+| `dilf4s rules: in of a number and null is Type` | `Type` `Membership` | 3886 |
+| `dilf4s rules: join renders null as empty` | `"1--2"` | 6680 |
 | `dilf4s rules: intersect of text and a number is Type: the first argument's kind first` | `Type`, `Expected` `["array"]`, not `text` | 6042 |
 | `dilf4s rules: cat of a too-wide integer, then a map, is Limit: the first piece whole first` | `Limit` `NumberBits` | 616462 |
 | `dilf4s rules: cat of a map, then a too-wide integer, is Type: the first piece whole first` | `Type` `TextRendering` | 616462 |

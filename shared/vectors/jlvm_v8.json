@@ -67112,6 +67112,129 @@
       "gasUsed" : 23262
     },
     {
+      "name" : "dilf4s merkle_verify: a head that is no head and another profile: the head first",
+      "program" : "{\"merkle_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"}]}",
+      "data" : "{\"a1\":1,\"a2\":1,\"a3\":\"rfc6963\"}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Crypto",
+          "op" : "merkle_verify",
+          "reason" : {
+            "head" : "head",
+            "kind" : "TreeHead"
+          }
+        }
+      },
+      "gasUsed" : 18261
+    },
+    {
+      "name" : "dilf4s merkle_verify: an rfc6962 leaf 2 of 5",
+      "program" : "{\"merkle_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0xb855b42d6c30f5b087e05266783fbd6e394f7b926013ccaa67700a8b0c5a596f\",\"size\":5},\"a1\":\"0x02\",\"a2\":{\"index\":2,\"path\":[\"0x583c7dfb7b3055d99465544032a571e10a134b1b6f769422bbb71fd7fa167a5d\",\"0xa20bf9a7cc2dc8a08f5f415a71b19f6ac427bab54d24eec868b5d3103449953a\",\"0x4f35212d12f9ad2036492c95f1fe79baf4ec7bd9bef3dffa7579f2293ff546a4\"],\"size\":5},\"a3\":\"rfc6962\"}",
+      "outcome" : {
+        "json" : "true",
+        "cbor" : "f5"
+      },
+      "gasUsed" : 38066
+    },
+    {
+      "name" : "dilf4s merkle_verify: another rfc6962 leaf is false",
+      "program" : "{\"merkle_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0xb855b42d6c30f5b087e05266783fbd6e394f7b926013ccaa67700a8b0c5a596f\",\"size\":5},\"a1\":\"0x03\",\"a2\":{\"index\":2,\"path\":[\"0x583c7dfb7b3055d99465544032a571e10a134b1b6f769422bbb71fd7fa167a5d\",\"0xa20bf9a7cc2dc8a08f5f415a71b19f6ac427bab54d24eec868b5d3103449953a\",\"0x4f35212d12f9ad2036492c95f1fe79baf4ec7bd9bef3dffa7579f2293ff546a4\"],\"size\":5},\"a3\":\"rfc6962\"}",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 38066
+    },
+    {
+      "name" : "dilf4s merkle_verify: an rfc6962 leaf under the default profile is false",
+      "program" : "{\"merkle_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0xb855b42d6c30f5b087e05266783fbd6e394f7b926013ccaa67700a8b0c5a596f\",\"size\":5},\"a1\":\"0x02\",\"a2\":{\"index\":2,\"path\":[\"0x583c7dfb7b3055d99465544032a571e10a134b1b6f769422bbb71fd7fa167a5d\",\"0xa20bf9a7cc2dc8a08f5f415a71b19f6ac427bab54d24eec868b5d3103449953a\",\"0x4f35212d12f9ad2036492c95f1fe79baf4ec7bd9bef3dffa7579f2293ff546a4\"],\"size\":5}}",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 34205
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: rfc6962, 2 to 5",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0xa20bf9a7cc2dc8a08f5f415a71b19f6ac427bab54d24eec868b5d3103449953a\",\"size\":2},\"a1\":{\"root\":\"0xb855b42d6c30f5b087e05266783fbd6e394f7b926013ccaa67700a8b0c5a596f\",\"size\":5},\"a2\":{\"new\":5,\"old\":2,\"path\":[\"0x52c56b473e5246933e7852989cd9feba3b38f078742b93afff1e65ed46797825\",\"0x4f35212d12f9ad2036492c95f1fe79baf4ec7bd9bef3dffa7579f2293ff546a4\"]},\"a3\":\"rfc6962\"}",
+      "outcome" : {
+        "json" : "true",
+        "cbor" : "f5"
+      },
+      "gasUsed" : 39677
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: rfc6962, 2 to 5, another old root is false",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":2},\"a1\":{\"root\":\"0xb855b42d6c30f5b087e05266783fbd6e394f7b926013ccaa67700a8b0c5a596f\",\"size\":5},\"a2\":{\"new\":5,\"old\":2,\"path\":[\"0x52c56b473e5246933e7852989cd9feba3b38f078742b93afff1e65ed46797825\",\"0x4f35212d12f9ad2036492c95f1fe79baf4ec7bd9bef3dffa7579f2293ff546a4\"]},\"a3\":\"rfc6962\"}",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 39677
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: rfc6962, 2 to 5, under the default profile is false",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0xa20bf9a7cc2dc8a08f5f415a71b19f6ac427bab54d24eec868b5d3103449953a\",\"size\":2},\"a1\":{\"root\":\"0xb855b42d6c30f5b087e05266783fbd6e394f7b926013ccaa67700a8b0c5a596f\",\"size\":5},\"a2\":{\"new\":5,\"old\":2,\"path\":[\"0x52c56b473e5246933e7852989cd9feba3b38f078742b93afff1e65ed46797825\",\"0x4f35212d12f9ad2036492c95f1fe79baf4ec7bd9bef3dffa7579f2293ff546a4\"]}}",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 35856
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: another profile and a proof that is no record: the profile first",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a1\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a2\":1,\"a3\":\"rfc6963\"}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "merkle_consistency_verify",
+          "reason" : {
+            "kind" : "MerkleProfile"
+          }
+        }
+      },
+      "gasUsed" : 30355
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: two heads that are no heads: the old head first",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a2\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Crypto",
+          "op" : "merkle_consistency_verify",
+          "reason" : {
+            "head" : "oldHead",
+            "kind" : "TreeHead"
+          }
+        }
+      },
+      "gasUsed" : 16027
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: a new head that is no head and another profile: the new head first",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a2\":1,\"a3\":\"rfc6963\"}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Crypto",
+          "op" : "merkle_consistency_verify",
+          "reason" : {
+            "head" : "newHead",
+            "kind" : "TreeHead"
+          }
+        }
+      },
+      "gasUsed" : 25059
+    },
+    {
       "name" : "dilf4s merkle_consistency_verify: 0 to 0",
       "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":{\"root\":\"0x90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b\",\"size\":0},\"a1\":{\"root\":\"0x90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b\",\"size\":0},\"a2\":{\"new\":0,\"old\":0,\"path\":[]}}",
@@ -67943,6 +68066,85 @@
         }
       },
       "gasUsed" : 66112
+    },
+    {
+      "name" : "dilf4s rules: intersect of text and null is Type: only an array's null superset is false",
+      "program" : "{\"intersect\": [\"x\", null]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "intersect",
+          "reason" : {
+            "actual" : "text",
+            "expected" : [
+              "array"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 6666
+    },
+    {
+      "name" : "dilf4s rules: intersect of null and text is true, whatever the superset",
+      "program" : "{\"intersect\": [null, \"x\"]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "true",
+        "cbor" : "f5"
+      },
+      "gasUsed" : 6693
+    },
+    {
+      "name" : "dilf4s rules: in of null and an array holding null is false",
+      "program" : "{\"in\": [null, [null]]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 4997
+    },
+    {
+      "name" : "dilf4s rules: in of null and a number is false, whatever the haystack",
+      "program" : "{\"in\": [null, 1]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 3913
+    },
+    {
+      "name" : "dilf4s rules: in of a number and null is Type",
+      "program" : "{\"in\": [1, null]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "in",
+          "reason" : {
+            "haystack" : "null",
+            "kind" : "Membership",
+            "needle" : "int"
+          }
+        }
+      },
+      "gasUsed" : 3886
+    },
+    {
+      "name" : "dilf4s rules: join renders null as empty",
+      "program" : "{\"join\": [[1, null, 2], \"-\"]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "\"1--2\"",
+        "cbor" : "64312d2d32"
+      },
+      "gasUsed" : 6680
     },
     {
       "name" : "dilf4s rules: intersect of text and a number is Type: the first argument's kind first",

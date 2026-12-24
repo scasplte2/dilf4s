@@ -104,7 +104,7 @@ record is compared whole. If it runs out there, it costs more than 2^24 gas unde
 ```
 
 The program is then compared, and the gas every other runner reports must be over 2^24, or the case is a mismatch. The
-summary counts these cases apart. 35 of the 3,728 vector cases are such. A limit past 2^53 - 1 is no valid one: every runner
+summary counts these cases apart. 35 of the 3,761 vector cases are such. A limit past 2^53 - 1 is no valid one: every runner
 refuses it with no gas used, and that record is compared whole.
 
 **Cases it is not given.** `Exclusion` keeps from it a program or data given as over 2^16 bytes of canonical CBOR, which its

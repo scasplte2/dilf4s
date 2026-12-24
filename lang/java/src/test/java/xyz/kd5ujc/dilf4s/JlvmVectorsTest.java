@@ -212,7 +212,7 @@ public class JlvmVectorsTest {
   @Test
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
-    assertEquals(3745, rows.size(), "the cases");
+    assertEquals(3761, rows.size(), "the cases");
     assertEquals(
       GNARK.keySet(),
       rows.stream().map(c -> str(c, "name")).filter(GNARK::containsKey).collect(Collectors.toSet()),
@@ -264,7 +264,7 @@ public class JlvmVectorsTest {
       .count();
     final long built = rows.stream().filter(c -> c.get("built").isPresent()).count();
     assertAll(
-      () -> assertEquals(1272L, values, "the cases with a value"),
+      () -> assertEquals(1282L, values, "the cases with a value"),
       () -> assertEquals(82L, causes, "the cases with a Crypto cause"),
       () -> assertEquals(35L, built, "the cases with built bindings"),
       () -> assertTrue(rows.stream().filter(c -> c.get("built").isPresent()).flatMap(c -> map(get(c, "built")).entries().values().stream().map(V::built))

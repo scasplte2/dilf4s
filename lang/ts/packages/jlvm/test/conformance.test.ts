@@ -17,8 +17,8 @@ const vectors = loadVectors("jlvm_v8.json", models.jlvmVectors.JlvmVectors);
 
 describe("jlvm_v8.json", { timeout: 600_000 }, () => {
   it("every case gives the vector's outcome, whole, and its gas", () => {
-    expect(vectors.cases).toHaveLength(3745);
-    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2473);
+    expect(vectors.cases).toHaveLength(3761);
+    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2479);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];

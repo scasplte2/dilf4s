@@ -1143,6 +1143,15 @@ object OpCoverageCases extends IOApp {
     def path(from: BigInt, to:           BigInt, digests: CanonicalValue*) = m("old" -> int(from), "new" -> int(to), "path" -> a(digests*))
     val (good, none, bad) = (head(zeros, 1), CBytes(empty.bytes), int(1))
     val fixed = m("fixed" -> int(1))
+    val logged = List.tabulate(5)(i => ByteVector(i))
+    def log(n: Int) = {
+      val rfc = MerkleHashing.rfc6962[Sha256]
+      MerkleTree.fromLeafHashes[Sha256](logged.take(n).map(rfc.leaf))(using rfc)
+    }
+    def logHead(n: Int) = head(CBytes(log(n).root.bytes), n)
+    val logInclusion = log(5).inclusionProof(2L).flatMap(MerkleCodec.encodeInclusion(_)).fixture
+    val logConsistency = log(5).consistencyProof(2L).flatMap(MerkleCodec.encodeConsistency(_)).fixture
+    val rfc6962 = text("rfc6962")
 
     def refused(e: JlvmError, name: String, op: Op, args: CanonicalValue*) = Row(probe(name, op, args*), Left(e))
     def input(name: String, args: CanonicalValue*) =
@@ -1156,8 +1165,9 @@ object OpCoverageCases extends IOApp {
       refused(JlvmError.Arity(op, ArgumentCount.Between(3, 4), args.size), name, op, args*)
     def profile(name: String, args: CanonicalValue*) =
       refused(JlvmError.Domain(Op.MerkleVerify, DomainReason.MerkleProfile), name, Op.MerkleVerify, args*)
-    def consistent(name: String, verdict: Boolean, old: CanonicalValue, now: CanonicalValue, proof: CanonicalValue) =
-      Row(probe(name, Op.MerkleConsistencyVerify, old, now, proof), Right(CBool(verdict)))
+    def verdict(name: String, holds: Boolean, op: Op, args: CanonicalValue*) = Row(probe(name, op, args*), Right(CBool(holds)))
+    def consistent(name: String, holds: Boolean, old: CanonicalValue, now: CanonicalValue, proof: CanonicalValue) =
+      verdict(name, holds, Op.MerkleConsistencyVerify, old, now, proof)
     def fixedWidth(op: Op, n: String, width: BigInt, rest: CanonicalValue*) =
       refused(
         JlvmError.Domain(op, DomainReason.TrieMode(TrieError.KeyReason.FixedWidth(1024))),
@@ -1200,6 +1210,62 @@ object OpCoverageCases extends IOApp {
       count("five arguments are Arity, before the heads", Op.MerkleConsistencyVerify, CNull, CNull, bad, bad, bad),
       profile("another profile and a leaf that is not bytes: the profile first", good, bad, bad, text("rfc6963")),
       profile("a profile that is not text is Domain", good, bad, bad, bad),
+      refused(
+        JlvmError.Crypto(Op.MerkleVerify, CryptoReason.TreeHead(TreeHead.Head)),
+        "a head that is no head and another profile: the head first",
+        Op.MerkleVerify,
+        CNull,
+        bad,
+        bad,
+        text("rfc6963")
+      ),
+      verdict("an rfc6962 leaf 2 of 5", true, Op.MerkleVerify, logHead(5), CBytes(logged(2)), logInclusion, rfc6962),
+      verdict("another rfc6962 leaf is false", false, Op.MerkleVerify, logHead(5), CBytes(logged(3)), logInclusion, rfc6962),
+      verdict("an rfc6962 leaf under the default profile is false", false, Op.MerkleVerify, logHead(5), CBytes(logged(2)), logInclusion),
+      verdict("rfc6962, 2 to 5", true, Op.MerkleConsistencyVerify, logHead(2), logHead(5), logConsistency, rfc6962),
+      verdict(
+        "rfc6962, 2 to 5, another old root is false",
+        false,
+        Op.MerkleConsistencyVerify,
+        head(zeros, 2),
+        logHead(5),
+        logConsistency,
+        rfc6962
+      ),
+      verdict(
+        "rfc6962, 2 to 5, under the default profile is false",
+        false,
+        Op.MerkleConsistencyVerify,
+        logHead(2),
+        logHead(5),
+        logConsistency
+      ),
+      refused(
+        JlvmError.Domain(Op.MerkleConsistencyVerify, DomainReason.MerkleProfile),
+        "another profile and a proof that is no record: the profile first",
+        Op.MerkleConsistencyVerify,
+        good,
+        good,
+        bad,
+        text("rfc6963")
+      ),
+      refused(
+        JlvmError.Crypto(Op.MerkleConsistencyVerify, CryptoReason.TreeHead(TreeHead.OldHead)),
+        "two heads that are no heads: the old head first",
+        Op.MerkleConsistencyVerify,
+        CNull,
+        CNull,
+        bad
+      ),
+      refused(
+        JlvmError.Crypto(Op.MerkleConsistencyVerify, CryptoReason.TreeHead(TreeHead.NewHead)),
+        "a new head that is no head and another profile: the new head first",
+        Op.MerkleConsistencyVerify,
+        good,
+        CNull,
+        bad,
+        text("rfc6963")
+      ),
       consistent("0 to 0", true, head(none, 0), head(none, 0), path(0, 0)),
       consistent("0 to 0, another new root is false", false, head(none, 0), head(zeros, 0), path(0, 0)),
       consistent("0 to 1", true, head(none, 0), good, path(0, 1)),
@@ -1306,6 +1372,20 @@ object OpCoverageCases extends IOApp {
         """{"-": [8e9999, "a"]}""",
         JlvmError.Limit(LimitReason.NumberBits(Op.Sub, 4096))
       ),
+      refused(
+        "intersect of text and null is Type: only an array's null superset is false",
+        """{"intersect": ["x", null]}""",
+        JlvmError.Type(Op.Intersect, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.Text))
+      ),
+      holds("intersect of null and text is true, whatever the superset", """{"intersect": [null, "x"]}""", CBool(true)),
+      holds("in of null and an array holding null is false", """{"in": [null, [null]]}""", CBool(false)),
+      holds("in of null and a number is false, whatever the haystack", """{"in": [null, 1]}""", CBool(false)),
+      refused(
+        "in of a number and null is Type",
+        """{"in": [1, null]}""",
+        JlvmError.Type(Op.In, TypeReason.Membership(ValueKind.Int, ValueKind.Null))
+      ),
+      holds("join renders null as empty", """{"join": [[1, null, 2], "-"]}""", text("1--2")),
       refused(
         "intersect of text and a number is Type: the first argument's kind first",
         """{"intersect": ["x", 1]}""",
