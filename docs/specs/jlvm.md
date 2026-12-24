@@ -369,8 +369,9 @@ cryptographic operation, in the rows named after it):
   `!! 2 ×` and `== 1 ×` each kind, are `Arity`; `== 2 ×` each kind is a value);
 - `unique` checks its arity, then that its argument is an array, then the array's length (§2); `intersect` checks its
   arity, gives `true` for a null first argument and `false` for an array and a null (§5), and otherwise checks that
-  both are arrays, first then second, before either length, first then second: `intersect` of an array past 2^22
-  elements and `"x"` is `Type`, and of that array and null is `false`;
+  both are arrays, first then second, before either length: `intersect` of an array past 2^22 elements and `"x"` is
+  `Type`, and of that array and null is `false`. The refusal of a length names neither array, so which length is
+  checked first cannot be observed;
 - `sigma_verify` checks that its proof, then its message, is bytes before it decodes the proposition (§6):
   `{"sigma_verify": [{"type": "xor", "children": []}, 1, "0x00"]}` is `Type` (the proof), not `Crypto` (the
   proposition), and a proposition that does not decode is refused only once both are bytes;
@@ -577,7 +578,8 @@ array argument; only the syntax spreads (§1).
 
 **The one exception: absence.** Where metakit treated null as "absent", that behaviour is kept:
 - `in`: a null needle gives `false`;
-- `intersect`: a null subset gives `true`, and a null superset gives `false`;
+- `intersect`: a null subset gives `true`, whatever the superset, and an array with a null superset gives `false`; a
+  subset that is neither is `Type`, a null superset or not;
 - `startsWith` and `endsWith`: a null string gives `false`, whatever the affix, and so does a null affix beside text; a
   string that is neither is `Type`, a null affix or not;
 - `keys` and `values` of null give null, and so does `entries`, which metakit refused (§8 #31);
@@ -724,12 +726,14 @@ must be canonical (less than their modulus). A `bn254_mul` scalar is any 32 byte
 
 A single argument of `bn254_pairing` that is an array of arrays alone is the list of pairs. Any other arguments are the
 pairs themselves, so `[[[g1, g2], 1]]` is one pair whose first member is an array: `Type` at `g1`. The operation is
-priced by weight, so both argument forms cost the same.
+priced by its arguments' weight (§7), and the list is itself an array, so the list form weighs one more.
 
-`groth16_verify` is an error only where its arguments are not the bytes a proof is written in: a kind (`Type`), or a
-refusal that `zk.md` §2 calls malformed (`Crypto`), which is a width, or a coordinate of `A`, `B` or `C` not below the
-modulus. Every other refusal is `false`, in `zk.md` §2's order, so the first fault decides: SP1's framing (`Rejected`), a point or an input that is invalid (`InvalidProof`), or the pairing
-(`PairingCheckFailed`). `ecvrf_verify` is the same: a kind or a width is an error, and
+`groth16_verify` is an error only for an argument count other than three (`Arity`), or where its arguments are not the
+bytes a proof is written in: a kind (`Type`), a verifying key that is not 32 bytes (`Crypto` `ByteWidth`), or a refusal
+that `zk.md` §2 calls malformed (`Crypto` `Refused`, with its `Groth16` cause), which is a width, or a coordinate of
+`A`, `B` or `C` not below the modulus. Every other refusal is `false`, in `zk.md` §2's order, so the first fault decides: SP1's framing (`Rejected`), a point or an input that is invalid (`InvalidProof`), or the pairing
+(`PairingCheckFailed`). `ecvrf_verify` is the same: an argument count
+other than three (`Arity`), a kind (`Type`), or a key or proof of another width (`Crypto` `ByteWidth`) is an error, and
 every other refusal `{valid: false}`, a key or a `Gamma` that is no point included.
 
 `pmt_verify`'s depth is the verifier's, from the program, never from the proof (`zk.md` §4): a shorter path would fold
