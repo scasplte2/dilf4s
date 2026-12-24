@@ -266,12 +266,16 @@ describe("zk_jlvm_v8.json through jlvm_evaluate", { timeout: 120_000 }, () => {
         continue;
       }
       expect(r.structured["ok"], c.name).toBe(true);
-      const s = r.structured["statement"] as Readonly<Record<string, unknown>>;
-      expect({ program: s["program"], input: s["input"], bindings: s["bindings"], gasUsed: s["gasUsed"] }, `${c.name}: the digests`).toEqual({
+      expect(r.structured["statement"], `${c.name}: the whole statement`).toEqual({
+        version: 1,
+        language: Number(c.statement.language),
+        schedule: Number(c.statement.schedule),
         program: c.statement.program,
         input: c.statement.input,
         bindings: c.statement.bindings,
+        gasLimit: Number(c.statement.gasLimit),
         gasUsed: Number(c.statement.gasUsed),
+        outcome: c.statement.outcome,
       });
       expect(r.structured["statementCbor"], `${c.name}: the public values`).toBe(c.publicValues);
     }

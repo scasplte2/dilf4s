@@ -436,7 +436,7 @@ implementation that recovers (Scala, Rust, TS, the Java and Python bindings, and
 are the secp256k1 signing rows' and every recovery row, `rs/zk/cases/src/vectors.rs:373`), and its public keys' addresses
 in every one with an address of a key: not the guest, which has no such operation, nor TS, whose SDK has none (its
 test checks each public-key row against SEC 1's forms and the curve equation instead). Go has
-no signing, so no ecrecover. It is also pinned through `jlvm_v8.json`'s 33 programs that call `ecrecover` (27 of them an
+no signing, so no ecrecover. It is also pinned through `jlvm_v8.json`'s 35 programs that call `ecrecover` (29 of them an
 `ecrecover` call, 6 wallet programs) and the `zk_jlvm_v8.json` wallet calls, and each SDK has its own unit tests (`rs/signing/tests/ecrecover.rs:41`,
 `ts/signing/test/ecrecover.test.ts:60`).
 
