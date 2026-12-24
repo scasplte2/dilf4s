@@ -147,7 +147,7 @@ too (§2): its denominator, or its numerator, is wider than 4096 bits, so no pro
   UTF-16 code units of each object key, binding name and path segment, plus one per object key, binding name and
   segment. A larger program is `Limit`. `let` carries its scope forward in one pass, in a sorted set of names. Checking the canonical form builds
   sorted maps of literal keys, compared and never hashed, so compilation is O(n log n) rather than linear in this
-  size. The largest conformance program is under 2^14. The host bounds the JSON text itself.
+  size. The conformance programs reach the bound: one of size 2^18 runs, and one of 2^18 + 1 is `Limit`. The host bounds the JSON text itself.
 
 **Reading a canonical form.** A program is read back from its canonical form (`Parser.fromCanonical`), or from
 that form's CBOR (`Parser.decode`). The refusals come in this order, which is normative:

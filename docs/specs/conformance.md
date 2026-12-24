@@ -381,7 +381,7 @@ key (`{"merkle": merkle-error}`). Every refusal kind a spec defines must have a 
 | Family | Error type | Rows |
 |---|---|---|
 | Merkle tree, trie, Poseidon tree, versioned trie | `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError` (`proofs-errors.cddl`) | `refusals_v4.json`; the `malformed` sections of `merkle_v3.json` and `trie_v4.json`; the `outcome` of `versioned_trie_v3.json`'s `versionKeys` (`InvalidVersion`, decoding a key past the cap), its `versionErrors` (`VersionNotIncreasing` and `UnknownVersion`, with their keys' hex, and `InvalidVersion`) and its `snapshot` `budgets` (`TooLarge` of a snapshot total, with the refused chunk's index and the total it would reach); each refusal whole |
-| signatures and their keys | `CryptoError` | `signing_v4.json`: `keyDecoding` (each key decoding's whole error), `verification` (the part refused, `verifyingKey`, `message` (a BIP-340 message of the wrong width) or `signature`, and its whole error); `ecrecover` (each recovery's and each public key's whole error, its `ecrecover-error` nested as `Recovery`); and `eip2333` (a seed's or a child index's whole error) |
+| signatures and their keys | `CryptoError` | `signing_v4.json`: `keyDecoding` (each key decoding's whole error), `verification` (the part refused, `verifyingKey`, `message` (a BIP-340 message of the wrong width) or `signature`, and its whole error); `blsFastAggregate` (BLS verification under several keys: the part refused and its whole error); `ecrecover` (each recovery's and each public key's whole error, its `ecrecover-error` nested as `Recovery`); and `eip2333` (a seed's or a child index's whole error) |
 | key derivation | `KeyError`, `PathRefusal` | `signing_v4.json`: `keyRefusals` (BIP-39 entropy and phrases, word lists, SLIP-10, BIP32 and public derivation, each whole error) and `paths` (the whole `InvalidPath`: its refusal, and the segment and its digits where the refusal names them) |
 | VRF | `VrfError` | `vrf_v4.json`: `rejections` (verification) and `keyDecoding` (signing keys), each refusal whole (§2) |
 | KES | `KesError` | `kes_v2.json`: `refusals` (parameters, generation, loading, evolution, verification), each refusal whole |
@@ -423,7 +423,7 @@ Every family of these tables has generated kinds in every language (below), so t
 generated models and checks every row of `refusals_v4.json` is of its check's family. The Rust tests check that every kind of the generated kind enum (`ALL`) has a row, but the exempt ones, which have none;
 the TypeScript tests list each error's kinds in a `Record` keyed by its `kind` union, so a kind added to the schema does
 not compile until it is listed, and check its row. The SP1 guest harness runs every verification call of these files in
-the guest and checks each refusal by its exact kind: signatures, VRF verification, KES verification and parameters,
+the guest, but `blsFastAggregate`'s, a call the guest does not have (the host pins those rows whole), and checks each refusal by its exact kind: signatures, VRF verification, KES verification and parameters,
 sigma (its refusal calls, and every case of the Ergo-checked files) and zk. The guest builds the signing SDK without
 its `sign` feature, so key derivation (`KeyError`), VRF signing-key decoding (`KeyMismatch`) and KES generation,
 loading and evolution (`Exhausted`, `InconsistentKey`) are checked natively only.
