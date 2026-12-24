@@ -95,6 +95,8 @@ object Mutate {
       Vector("_x", "IF", "", "var", "literal", "object", "+ ")
     )
 
+  private val aliases: Option[NonEmptyVector[String]] = NonEmptyVector.fromVector(Ops.Aliases.keys.toVector.sorted)
+
   /** The arity groups: operations written with the same argument counts. */
   private val sameArity: Map[Op, NonEmptyVector[Op]] = {
     val arity = (o: Op) =>
@@ -277,6 +279,8 @@ object Mutate {
         case ks if ks.contains("op") =>
           weighted(
             4 -> pick(names).map(n => withEntry(m, "op", text(n))),
+            // an alias is a name of the text alone: no canonical form holds one
+            1 -> aliases.fold(pure(m: CanonicalValue))(pick(_).map(n => withEntry(m, "op", text(n)))),
             1 -> pure(withEntry(m, "args", CInt(1))),
             1 -> pure(
               built(

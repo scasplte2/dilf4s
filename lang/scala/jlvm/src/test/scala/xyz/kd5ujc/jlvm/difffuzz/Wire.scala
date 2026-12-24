@@ -8,6 +8,7 @@ import cats.syntax.all._
 import xyz.kd5ujc.core.canonical.{Codec, DecodeFailure, Preview}
 import xyz.kd5ujc.core.circe.CanonicalCirce
 import xyz.kd5ujc.jlvm.{JlvmVectors, Site}
+import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.{jlvm_errors => views}
 import xyz.kd5ujc.test.fixtureAt
 
@@ -24,10 +25,24 @@ enum WireError {
   case Keys(required: Set[String], optional: Set[String], actual: Set[String])
   case Canonical(cause: Codec.Refusal)
   case Decode(cause: DecodeFailure)
+
+  /** A null where a record holds none: a reader that drops null members would take it for an absent field. */
+  case Null(at: Vector[PathSegment])
+
+  /** A record that reads, written otherwise than `read` is: a field, a type or a spelling the reader let through. */
+  case NotAsWritten(read: io.circe.Json)
+
+  /** One name bound twice, across `env` and `built`: the vector format's bindings are one map of names. */
+  case DuplicateBinding(name: Preview)
 }
 
 object WireError {
   final case class Failure(error: WireError) extends RuntimeException(error.toString)
+
+  /** JSON text, a repeated member name refused rather than the last taken. */
+  private val strict = io.circe.jawn.JawnParser(allowDuplicateKeys = false)
+
+  def json(text: String): Either[WireError, io.circe.Json] = strict.parse(text).leftMap(WireError.Json(_))
 
   def bytes(hex: String): Either[WireError, ByteVector] =
     ByteVector.fromHex(hex).toRight(InvalidHex(Preview.of(hex)))
@@ -79,6 +94,12 @@ object FuzzCase {
     case Form(bytes: ByteVector)
   }
 
+  /** `c`, unless it binds one name twice: which value a reader keeps would be the reader's choice, not the case's. */
+  def distinct(c: FuzzCase): Either[WireError, FuzzCase] =
+    (c.env.map(_._1) ++ c.built.map(_._1))
+      .foldLeftM(Set.empty[String])((seen, k) => Either.cond(!seen.contains(k), seen + k, WireError.DuplicateBinding(Preview.of(k))))
+      .as(c)
+
   /** Text as the hex of its UTF-8, so no transport parser reads it before the JLVM's own parser does. */
   def hexOf(s: String): String = ByteVector(s.getBytes(UTF_8)).toHex
 
@@ -115,9 +136,9 @@ object FuzzCase {
 
   /** A transport line read back. */
   def fromTransport(line: String): Either[WireError, FuzzCase] =
-    io.circe.parser.parse(line).leftMap(WireError.Json(_)).flatMap { j =>
+    WireError.json(line).flatMap { j =>
       val c = j.hcursor
-      for {
+      (for {
         name <- c.get[String]("name").leftMap(WireError.Json(_))
         source <- (c.get[Option[String]]("program"), c.get[Option[String]]("form")).tupled.leftMap(WireError.Json(_)).flatMap {
           case (Some(p), None) => textOf(p).map(Source.Surface(_))
@@ -131,7 +152,7 @@ object FuzzCase {
         })
         built <- pairs(c.downField("built"), textOf)
         gas   <- c.get[Option[Long]]("gasLimit").leftMap(WireError.Json(_))
-      } yield FuzzCase(name, source, data, env, built, gas, dataCbor)
+      } yield FuzzCase(name, source, data, env, built, gas, dataCbor)).flatMap(distinct)
     }
 
   /**
@@ -157,7 +178,7 @@ object FuzzCase {
    * `programCbor` is its program as given, a canonical form, in place of its text.
    */
   def fromRow(c: HCursor): Either[WireError, FuzzCase] =
-    for {
+    (for {
       name        <- c.get[String]("name").leftMap(WireError.Json(_))
       programCbor <- c.get[Option[String]]("programCbor").leftMap(WireError.Json(_)).flatMap(_.traverse(WireError.bytes))
       source <- (c.get[Option[String]]("program"), c.get[Option[String]]("form")).tupled.leftMap(WireError.Json(_)).flatMap {
@@ -179,7 +200,42 @@ object FuzzCase {
         built.getOrElse(Map.empty).toVector.sortBy(_._1),
         gas,
         dataCbor
-      )
+      )).flatMap(distinct)
+}
+
+/** Reading a runner's line so that nothing a decoder drops, defaults or converts can pass for what the runner wrote. */
+object Strict {
+
+  /** Exactly these keys, so a runner reporting something more (or less) is a fault, not a pass. */
+  def exactly(c: HCursor, required: Set[String], optional: Set[String]): Either[WireError, Unit] = {
+    val keys = c.keys.fold(Set.empty[String])(_.toSet)
+    Either.cond(
+      required.subsetOf(keys) && keys.subsetOf(required ++ optional),
+      (),
+      WireError.Keys(required, optional, keys)
+    )
+  }
+
+  /** Where `j` first holds a null, if it does. */
+  private def nullAt(j: Json, at: Vector[PathSegment]): Option[Vector[PathSegment]] =
+    j.fold(
+      Some(at),
+      _ => None,
+      _ => None,
+      _ => None,
+      _.iterator.zipWithIndex.flatMap { case (x, i) => nullAt(x, at :+ PathSegment.Index(i.toLong)) }.nextOption(),
+      _.toIterable.iterator.flatMap { case (k, x) => nullAt(x, at :+ PathSegment.Key(Preview.of(k))) }.nextOption()
+    )
+
+  /** `line` as `read` reads it. No null is a field, wherever it is, and what is read must write the line's own JSON again, members in any order. */
+  def line[A](text: String)(read: Json => Either[WireError, A], write: A => Json): Either[WireError, A] =
+    for {
+      j <- WireError.json(text)
+      _ <- nullAt(j, Vector.empty).map(WireError.Null(_)).toLeft(())
+      r <- read(j)
+      written = write(r)
+      _ <- Either.cond(written.noSpacesSortKeys == j.noSpacesSortKeys, (), WireError.NotAsWritten(written))
+    } yield r
 }
 
 /**
@@ -240,44 +296,68 @@ object Record {
       )
     )
 
-  /** Exactly these keys, so a runner reporting something more (or less) is a fault, not a pass. */
-  private def exactly(c: HCursor, required: Set[String], optional: Set[String]): Either[WireError, Unit] = {
-    val keys = c.keys.fold(Set.empty[String])(_.toSet)
-    Either.cond(
-      required.subsetOf(keys) && keys.subsetOf(required ++ optional),
-      (),
-      WireError.Keys(required, optional, keys)
-    )
-  }
-
   private def readOutcome(c: HCursor): Either[WireError, Outcome] =
     c.downField("cbor")
       .success
       .fold {
         for {
-          _     <- exactly(c, Set("error"), Set.empty)
+          _     <- Strict.exactly(c, Set("error"), Set.empty)
           json  <- c.get[Json]("error").leftMap(WireError.Json(_))
           value <- CanonicalCirce.fromCirce(json).leftMap(WireError.Canonical(_))
           error <- views.JlvmError.codec.decoder.decode(value).leftMap(WireError.Decode(_))
         } yield Outcome.Error(error)
       }(v =>
-        exactly(c, Set("cbor"), Set.empty) *> v.as[String].leftMap(WireError.Json(_)).flatMap { hex =>
+        Strict.exactly(c, Set("cbor"), Set.empty) *> v.as[String].leftMap(WireError.Json(_)).flatMap { hex =>
           WireError
             .bytes(hex)
             .flatMap(bytes => Either.cond(hex == bytes.toHex, Outcome.Value(bytes), WireError.NonCanonicalHex(Preview.of(hex))))
         }
       )
 
-  def fromLine(line: String): Either[WireError, Record] =
-    io.circe.parser.parse(line).leftMap(WireError.Json(_)).flatMap { j =>
-      val c = j.hcursor
-      for {
-        _           <- exactly(c, Set("name", "outcome", "gasUsed"), Set("program"))
-        name        <- c.get[String]("name").leftMap(WireError.Json(_))
-        program     <- c.get[Option[String]]("program").leftMap(WireError.Json(_))
-        outcomeJson <- c.get[Json]("outcome").leftMap(WireError.Json(_))
-        outcome     <- readOutcome(outcomeJson.hcursor)
-        gas         <- c.get[Long]("gasUsed").leftMap(WireError.Json(_))
-      } yield Record(name, program, outcome, gas)
-    }
+  /** A runner's record line, read strictly ([[Strict.line]]). */
+  def fromLine(line: String): Either[WireError, Record] = Strict.line(line)(read, json)
+
+  private[difffuzz] def read(j: Json): Either[WireError, Record] = {
+    val c = j.hcursor
+    for {
+      _           <- Strict.exactly(c, Set("name", "outcome", "gasUsed"), Set("program"))
+      name        <- c.get[String]("name").leftMap(WireError.Json(_))
+      program     <- c.get[Option[String]]("program").leftMap(WireError.Json(_))
+      outcomeJson <- c.get[Json]("outcome").leftMap(WireError.Json(_))
+      outcome     <- readOutcome(outcomeJson.hcursor)
+      gas         <- c.get[Long]("gasUsed").leftMap(WireError.Json(_))
+    } yield Record(name, program, outcome, gas)
+  }
+}
+
+/**
+ * What the Lean model alone reports of a case with a limit past 2^24 that runs out of gas at 2^24, the most it runs a case
+ * to: the program, and that bound. It is no [[Record]], so no other runner may write it.
+ */
+final case class CapRecord(name: String, program: Option[String], overCap: Long)
+
+object CapRecord {
+
+  /** 2^24, the default limit (jlvm.md section 7). */
+  val Cap: Long = 1L << 24
+
+  def json(r: CapRecord): Json =
+    Json.fromFields(List("name" -> r.name.asJson) ++ r.program.map("program" -> _.asJson) ++ List("overCap" -> r.overCap.asJson))
+
+  private def read(j: Json): Either[WireError, CapRecord] = {
+    val c = j.hcursor
+    for {
+      _       <- Strict.exactly(c, Set("name", "overCap"), Set("program"))
+      name    <- c.get[String]("name").leftMap(WireError.Json(_))
+      program <- c.get[Option[String]]("program").leftMap(WireError.Json(_))
+      cap     <- c.get[Long]("overCap").leftMap(WireError.Json(_))
+    } yield CapRecord(name, program, cap)
+  }
+
+  /** The model's line: this record if it has an `overCap`, and else the one every runner writes. */
+  def fromModel(line: String): Either[WireError, Either[CapRecord, Record]] =
+    Strict.line(line)(
+      j => if (j.hcursor.downField("overCap").succeeded) read(j).map(Left(_)) else Record.read(j).map(Right(_)),
+      _.fold(json, Record.json)
+    )
 }

@@ -179,12 +179,14 @@ jobs:
               - 'lang/rust/jlvm/**'
               - 'lang/rust/difffuzz/**'
               - 'lang/ts/package*.json'
+              - 'lang/ts/tsconfig.base.json'
               - 'lang/ts/packages/core/**'
               - 'lang/ts/packages/signing/**'
               - 'lang/ts/packages/proofs/**'
               - 'lang/ts/packages/jlvm/**'
               - 'shared/**'
               - 'tools/difffuzz/**'
+              - '.github/actions/install-lean/**'
               - 'tools/sbt'
               - 'package.json'
               - 'package-lock.json'
@@ -311,8 +313,9 @@ jobs:
       - run: git diff --exit-code -- ':(top)*.lock'
 
   # Differential fuzzing of the three JLVMs (tools/difffuzz/README.md), on what the three jobs above built: the Scala
-  # classpath, the Rust runner and the TypeScript packages, so nothing is compiled twice. First every jlvm_v7.json case,
-  # each record checked against its row; then a fixed seed and count, capped at five minutes
+  # classpath, the Rust runner and the TypeScript packages, so nothing is compiled twice. The Lean model (formal/) runs
+  # beside them, its runner built here in about half a minute, so an implementation's change meets it before it lands.
+  # First every jlvm_v7.json case, each record checked against its row; then a fixed seed and count, capped at eight minutes
   difffuzz:
     needs: [changes, scala, rust, typescript]
     if: ${{ !cancelled() && needs.changes.outputs.jlvm == 'true' && needs.scala.result == 'success' && needs.rust.result == 'success' && needs.typescript.result == 'success' }}
@@ -320,6 +323,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/install-lean
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -345,13 +349,22 @@ jobs:
           path: lang/ts/packages
       # artifacts do not keep file modes
       - run: chmod +x lang/rust/native/target/release/dilf4s-difffuzz
-      - run: DIFFFUZZ_PREBUILT=1 tools/difffuzz/run.sh --vectors --out target/difffuzz/vectors
-      - run: DIFFFUZZ_PREBUILT=1 tools/difffuzz/run.sh --seed 1 --cases 60000 --minutes 5 --shrink-budget 1500 --out target/difffuzz/seeded
+      - run: DIFFFUZZ_PREBUILT=1 DIFFFUZZ_MODEL=with tools/difffuzz/run.sh --vectors --lean-workers 4 --out target/difffuzz/vectors
+      - run: >-
+          DIFFFUZZ_PREBUILT=1 DIFFFUZZ_MODEL=with tools/difffuzz/run.sh --seed 1 --cases 60000 --minutes 8
+          --lean-workers 4 --shrink-budget 1500 --out target/difffuzz/seeded
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: difffuzz-findings
           path: target/difffuzz
+      # the cases a runner had not answered when the time ran out fail nothing, and are kept to be replayed
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: difffuzz-late
+          path: target/difffuzz/**/late.jsonl
+          if-no-files-found: ignore
 
   # Kani, the Rust model checker (lang/rust/verify/src/proofs.rs): each harness proves its property on every input it
   # covers, with no panic, overflow or out-of-bounds access on the way. All of them, measured on euler one at a time:

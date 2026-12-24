@@ -1,6 +1,6 @@
 name = "jlvm"
 version = "0.1.0"
-defaultTargets = ["Jlvm", "vectorcheck", "cryptocheck"]
+defaultTargets = ["Jlvm", "vectorcheck", "cryptocheck", "difffuzz"]
 
 [leanOptions]
 autoImplicit = false
@@ -15,3 +15,7 @@ root = "VectorCheck"
 [[lean_exe]]
 name = "cryptocheck"
 root = "CryptoCheck"
+
+[[lean_exe]]
+name = "difffuzz"
+root = "DiffRunner"

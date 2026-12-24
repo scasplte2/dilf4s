@@ -103,6 +103,8 @@ type Fault =
   | { readonly kind: "NotAPair"; readonly field: Field }
   | { readonly kind: "ProgramOrForm"; readonly name: string }
   | { readonly kind: "NotABuiltValue"; readonly binding: string; readonly cause: DecodeFailure }
+  /** One name bound twice, across `env` and `built`: the vector format's bindings are one map of names. */
+  | { readonly kind: "DuplicateBinding"; readonly binding: string }
   | { readonly kind: "GasLimitNotAnInteger" }
   | { readonly kind: "NotTextArgument"; readonly cause: TypeMismatch }
   | { readonly kind: "Build"; readonly name: string; readonly binding: string; readonly fault: BuildFault }
@@ -189,6 +191,11 @@ function read(line: string): Result<Case, Fault> {
     const b = models.jlvmVectors.BuiltValue.decode(v);
     if (!b.ok) return failure({ kind: "NotABuiltValue", binding: k, cause: b.error });
     built.push([k, b.value]);
+  }
+  const names = new Set<string>();
+  for (const [k] of [...env, ...built]) {
+    if (names.has(k)) return failure({ kind: "DuplicateBinding", binding: k });
+    names.add(k);
   }
   const g = m.get("gasLimit");
   if (g !== undefined && g.kind !== "int") return failure({ kind: "GasLimitNotAnInteger" });
@@ -363,6 +370,8 @@ function faultText(f: Fault): string {
       return `${f.name}: exactly one of program and form`;
     case "NotABuiltValue":
       return `built ${f.binding}: not a built-value: ${describeFailure(f.cause)}`;
+    case "DuplicateBinding":
+      return `${f.binding} is bound twice`;
     case "GasLimitNotAnInteger":
       return "gasLimit is not an integer";
     case "NotTextArgument":

@@ -25,6 +25,9 @@ object Evaluate {
     case ResultEncoding(cause: Cbor.TooLarge)
     case Binding(name: String, cause: BuiltValues.ReadError)
 
+    /** A case the common reading refuses, whoever built it ([[FuzzCase.distinct]]). */
+    case Case(cause: WireError)
+
     /** A parsed program's canonical encoding refused for a reason other than a bound: a broken parser. */
     case ProgramEncoding(cause: JlvmError)
   }
@@ -47,7 +50,7 @@ object Evaluate {
     Cbor.encode(v).bimap(Error.ResultEncoding(_), Record.Outcome.Value(_))
 
   /** A recipe that does not build is a broken case file, never an outcome: `Left`, as a runner fault. */
-  private def built(name: String, recipe: io.circe.Json): Either[Error, (String, CanonicalValue)] =
+  def built(name: String, recipe: io.circe.Json): Either[Error, (String, CanonicalValue)] =
     CanonicalCirce
       .fromCirce(recipe)
       .leftMap(BuiltValues.ReadError.Canonical(_))
@@ -150,6 +153,9 @@ object Evaluate {
 
   /** The record of `c`: its program's identity, if the program reads, whatever the outcome. */
   def record(jlvm: Jlvm, c: FuzzCase): Either[Error, Record] =
+    FuzzCase.distinct(c).leftMap(Error.Case(_)).flatMap(evaluated(jlvm, _))
+
+  private def evaluated(jlvm: Jlvm, c: FuzzCase): Either[Error, Record] =
     program(c).toOption.flatTraverse(identity).flatMap { form =>
       bindings(c).fold(
         r => Right(Record(c.name, form, error(r.error), 0L)),
@@ -162,6 +168,16 @@ object Evaluate {
           }
       )
     }
+
+  /** `c`'s program compiled, and the scope it runs in, if its inputs read. */
+  private[difffuzz] def compiled(c: FuzzCase): Option[(Node, Scope)] =
+    for {
+      p     <- program(c).toOption
+      root  <- Node.compile(p, Kernels.Default).toOption
+      env   <- bindings(c).toOption
+      heavy <- c.built.traverse { case (k, b) => built(k, b) }.toOption
+      data  <- c.dataCbor.fold(json(c.data).toOption)(Cbor.decode(_).toOption)
+    } yield root -> Scope(data, scala.collection.immutable.TreeMap.from(env ++ heavy)(using Kernels.Default.names))
 
   /** The reference's message for a case's error, if it fails: informative, for inspecting a run (`--dump`). */
   def message(jlvm: Jlvm, c: FuzzCase): Option[String] =

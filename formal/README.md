@@ -356,3 +356,9 @@ The standards' own values run too: BIP-340's, RFC 8032's, RFC 9381's and RFC 938
 points and for fast aggregate verification.
 
 All of them pass.
+
+### Random programs
+
+`lake exe difffuzz` is a runner of the differential fuzzer (`tools/difffuzz/README.md`, "The Lean model"): a case line in,
+a record line out, over `evaluateInputs`. The fuzzer compares it with Scala, Rust and TypeScript on random programs. This
+tests that they agree with the model on those programs, and proves nothing about them.
