@@ -1319,7 +1319,7 @@ object OpCoverageCases extends IOApp {
       List(
         holds("a program of size 2^18, its one key counted by its length and one more", program(most), int(0)),
         refused("a program of size 2^18 + 1 is Limit", program(most + 1), JlvmError.Limit(LimitReason.ProgramSize(1L << 18)))
-      ).map(r => r.copy(input = r.input.copy(gasLimit = Option(1L << 40))))
+      ).map(r => r.copy(input = r.input.copy(gasLimit = Option(1L << 26))))
     }
     // `v`, 255 levels deep, weighs 2^24: beside its key it is past the weight bound, and in the result too deep
     val entries = {

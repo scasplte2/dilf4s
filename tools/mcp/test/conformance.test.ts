@@ -141,15 +141,13 @@ function admissionOf(r: Called): Admission | undefined {
 
 /**
  * The rows the server refuses before the JLVM reads them, each with its refusal: two whose texts are past its measure
- * (their exponents pass core's 2^24 budget, so they pass the measure, which counts exponents, by far); three whose limit,
- * 2^40 or 2^53 - 1, is past the server's highest cap; and those whose limit is past 2^53 - 1, which no integer argument the
+ * (their exponents pass core's 2^24 budget, so they pass the measure, which counts exponents, by far); one whose limit,
+ * 2^53 - 1, is past the server's highest cap; and those whose limit is past 2^53 - 1, which no integer argument the
  * server reads exactly reaches, refused as such, whatever else they hold.
  */
 const ADMITTED: ReadonlyMap<string, Admission> = new Map<string, Admission>([
   ["dilf4s JSON exponent budget: a program past it is refused", { kind: "InputTooLarge", where: { argument: "program" } }],
   ["dilf4s JSON exponent budget: a binding past it is refused", { kind: "InputTooLarge", where: { argument: "bindings", binding: "x" } }],
-  ["dilf4s rules: a program of size 2^18, its one key counted by its length and one more", { kind: "GasLimitOutOfRange", where: { argument: "gasLimit" } }],
-  ["dilf4s rules: a program of size 2^18 + 1 is Limit", { kind: "GasLimitOutOfRange", where: { argument: "gasLimit" } }],
   ["dilf4s gas limit: 2^53 - 1, the largest, is metered like any other", { kind: "GasLimitOutOfRange", where: { argument: "gasLimit" } }],
   ["dilf4s gas limit: 2^53 is Limit, with no gas used", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
   ["dilf4s gas limit: 2^53 is Limit before the program is compiled", { kind: "InvalidArguments", where: { argument: "gasLimit" } }],
@@ -233,8 +231,8 @@ describe("jlvm_v8.json through jlvm_evaluate", { timeout: 600_000 }, () => {
     // every textual case the vectors record as an error holds the row's error as its reason, but the seven of those
     // the server refuses before the JLVM reads them
     expect(textual.filter((c) => "error" in c.outcome).length, "the textual error cases").toBe(2421);
-    expect([...ADMITTED.keys()].filter((name) => committed.get(name) !== undefined).length, "the error rows refused before the JLVM").toBe(8);
-    expect(reasoned, "the cases whose result holds the row's error as its typed reason").toBe(2413);
+    expect([...ADMITTED.keys()].filter((name) => committed.get(name) !== undefined).length, "the error rows refused before the JLVM").toBe(7);
+    expect(reasoned, "the cases whose result holds the row's error as its typed reason").toBe(2414);
   });
 
   it("each case whose bindings are built with shared parts has a binding no text within the cap can carry", () => {

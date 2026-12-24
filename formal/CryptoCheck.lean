@@ -1718,12 +1718,90 @@ def checkZkJlvm (dir : String) : Run Bool := do
   let a ← report "zk_jlvm_v8.json groth16_verify" 3 checks
   pure (named && count && a)
 
+/-! ### Sections left out -/
+
+/-- A file's sections: those the checks here or VectorCheck.lean read, and those left out in whole or in part, pinned by
+the SHA-256 of the canonical CBOR of their values, in this order. -/
+structure Sections where
+  file : String
+  read : List String
+  leftOut : List String
+  digest : String
+
+/-- Every file read here but `zk_jlvm_v8.json`, whose other fields describe the guest's build. Left out are each file's
+heading, the typed encoders' and the registry's rows, key derivation and the VRF's signing keys. -/
+def allSections : List Sections := [
+  ⟨"canonical_encoding_v5.json",
+    ["contentHashTag", "json", "model", "renderRejections", "limits", "cborRejections", "taggedHash", "digests",
+      "domainTags"],
+    ["spec", "version", "contentHashAlgorithm", "typedMaps", "algorithms", "digestHex", "expansions"],
+    "4d8fef29b520821eb95bfcc3a7cafc0e5483ebb75f665a895eff7b1809a76ee6"⟩,
+  ⟨"merkle_v3.json",
+    ["hash", "leaves", "leafHashes", "trees", "valueCommitments", "commitmentLimits", "malformed"],
+    ["spec", "version"],
+    "e01cfc79ab999b21fa1696c13603b51000fde26fd25fd58bf0d54f4698845370"⟩,
+  ⟨"trie_v4.json",
+    ["hash", "emptyRoot", "nodeHashes", "fixtures", "malformed"],
+    ["spec", "version"],
+    "0627af84d37e5947ef9bfb0ca0be3c137721fa884c5a185edbee423a91add4c2"⟩,
+  ⟨"poseidon_v1.json",
+    ["poseidon", "merkle", "builds"],
+    ["spec", "version"],
+    "eaa65b68990ff0f1ff806d69547b0f55cdfb274191142fbe4d2b65107a5cf2f7"⟩,
+  ⟨"refusals_v4.json",
+    ["hash", "cases"],
+    ["spec", "version"],
+    "1e46be06e213e41b0361f5b4353081f82abb25139ea6d5e324f683da2acea331"⟩,
+  ⟨"signing_v4.json",
+    ["signing", "ed25519Bip32", "blsPop", "blsFastAggregate", "verification", "keyDecoding", "ecrecover"],
+    ["spec", "version", "randomness", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "paths",
+      "keyRefusals", "eip2333"],
+    "d6d07be69bfde4e0c430450e19b1262b752c634db383ccea9bb55b2c6496f3f0"⟩,
+  ⟨"vrf_v4.json",
+    ["suites", "rejections"],
+    ["spec", "version", "keyDecoding"],
+    "6936db82aa98f2e90bd6b503f6efc66212b8253477f31ff28bdfc3d7d54b82d2"⟩,
+  ⟨"zk_v4.json",
+    ["add", "mul", "pairing", "sp1Groth16", "groth16"],
+    ["spec", "version", "source"],
+    "17d7ea5bdf1dbf8c0b2fe3151d2a35738b3d1df737a72e201328149379579ace"⟩,
+  ⟨"sigma_v1.json",
+    ["cases"],
+    ["spec", "version", "source"],
+    "0d596a7a82fd8caa1e943f1824d951f1b0221b4c87c56bc6108deb542ee40652"⟩,
+  ⟨"sigma_dilf4s_v2.json",
+    ["cases"],
+    ["spec", "version", "source"],
+    "ccecb8d5ef562e39d4a8ef56dba36d10b7cbd8a7a7a1567131a4118a64a1119b"⟩,
+  ⟨"sigma_refusals_v4.json",
+    ["cases", "ergoCases", "dilf4sCases"],
+    ["spec", "version"],
+    "eb9d2c5776fb1083f8eba6d01dfe40d747eebaaf4bc2794e7e89d0b78c381a04"⟩]
+
+def checkSections (dir : String) : Run Bool := do
+  let mut ok := true
+  for s in allSections do
+    let file ← readFile s!"{dir}/{s.file}"
+    -- a file that is no object, or lacks a section, fails below
+    let fields := match file with
+      | .obj fields => fields
+      | _ => []
+    let unlisted := fields.filterMap fun (k, _) => if (s.read ++ s.leftOut).contains k then none else some k
+    ok := (← exactNames s!"{s.file}, sections no list names" unlisted []) && ok
+    for k in s.read do
+      if (field file k).isNone then
+        IO.println s!"  FAIL {s.file}: no section {k}"
+        ok := false
+    let values := s.leftOut.map fun k => (field file k).getD .null
+    ok := (← leftOut s!"{s.file}, sections" values s.leftOut.length s.digest) && ok
+  pure ok
+
 def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
   let start ← IO.monoMsNow
   let results ← [checkPublished, checkRules, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir,
     checkRefusals dir, checkBip340, checkEdwards, checkBls, checkCurveRules, checkSigning dir, checkVrf dir, checkZk dir,
-    checkSigma dir, checkZkJlvm dir].mapM fun check => do
+    checkSigma dir, checkZkJlvm dir, checkSections dir].mapM fun check => do
       let ok ← match ← check.run with
         | .ok ok => pure ok
         | .error e => IO.println s!"  FAIL {e.render}"; pure false

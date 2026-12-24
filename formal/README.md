@@ -330,7 +330,8 @@ The run takes 15 to 20 seconds and 300 MB.
 
 `cryptocheck` runs `Jlvm/Crypto` against published digests, against cases for rules no vector pins, and against the
 vectors that call it outside a program. It compares each value and each whole refusal, typed reason included.
-The rows it leaves out are counted and pinned whole, by a digest or by name and outcome.
+The rows and sections it leaves out are pinned whole, by a digest or by name and outcome, and a section no list names
+fails.
 `vectorcheck` alone runs `jlvm_v8.json`.
 
 - `canonical_encoding_v5.json`: the 32-byte digests, tagged hashes and content hashes, the domain tags, and the
@@ -345,8 +346,8 @@ The rows it leaves out are counted and pinned whole, by a digest or by name and 
   three signatures of the Ed25519-BIP32 key, the proofs of possession, the fast aggregate verifications and the signer recoveries. P-256, ristretto255,
   signing keys and the addresses of given public keys are left out. Signing and key derivation are not
   modelled.
-- `vrf_v4.json`: the 9 proofs and 16 rejections of the try-and-increment suite. The two Elligator 2 suites are counted
-  and left out.
+- `vrf_v4.json`: the 9 proofs and 16 rejections of the try-and-increment suite. The two Elligator 2 suites and
+  the signing keys are left out.
 - `zk_v4.json`: every row (127).
 - `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v4.json`: every verification, with Ergo's verdict where it
   must agree.
