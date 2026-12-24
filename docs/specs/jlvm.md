@@ -558,7 +558,8 @@ metakit refused in every callback but `all` (§8 #24). Anything else is a `Type`
 
 ### 4.4 Lookups
 
-`missing [keys...]` (or `missing [[keys...]]`) returns the keys whose data path is absent. A key is text, split at each
+`missing [keys...]` (or `missing [[keys...]]`) returns the keys whose data path is absent. A key is text. The empty
+key is the empty path: it reads the whole data, so it is absent when the data is null alone. Any other is split at each
 `.` and read as it is written: one that is no path of a `var`, with an empty segment (`a..b`) or a leading `$`, is never
 refused, and names the data's keys of those exact segments.
 

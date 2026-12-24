@@ -610,14 +610,14 @@ public class ProofVectorsTest {
           cases.stream().map(c -> str(c, "name")).filter(EXCLUDED::containsKey).collect(Collectors.toSet()),
           "every case left out names a case"
         ),
-        () -> assertEquals(64, cases.size() - bound.size(), "the cases left out"),
+        () -> assertEquals(64, cases.size() - bound.size(), "the cases whose recorded outcome it does not give"),
         () -> assertEquals(
           cases.stream().filter(c -> NO_CALL_CHECKS.contains(refusalCheck(c))).map(c -> str(c, "name")).collect(Collectors.toSet()),
           EXCLUDED.entrySet().stream().filter(e -> e.getValue().why() == Unbound.NO_CALL).map(Map.Entry::getKey).collect(Collectors.toSet()),
           "every case of a check the binding has no call for is left out as such, and no other"
         ),
         () -> assertEquals(16, cases.stream().filter(c -> opt(c, "holds").isPresent()).count(), "the verdicts the rows record"),
-        () -> assertEquals(78, bound.size(), "the cases the binding calls")
+        () -> assertEquals(78, bound.size(), "the cases whose recorded outcome the binding gives")
       ),
       Stream.concat(
         cases.stream()

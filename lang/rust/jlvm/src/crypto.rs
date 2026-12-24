@@ -671,9 +671,9 @@ fn mode(op: Op, v: &Value) -> Result<KeyMode> {
     let Value::Map(m) = v else {
         return Err(JlvmError::expected(op, Role::Mode, &[ValueKind::Map], v));
     };
-    let mut entries = m.entries();
-    match (entries.next(), entries.next()) {
-        (Some((k, Value::Int(n))), None) => {
+    let only = if m.len() == 1 { m.entries().next() } else { None };
+    match only {
+        Some((k, Value::Int(n))) => {
             // an integer past 64 bits is out of either range, as -1 is
             let n = n.to_i64().unwrap_or(-1);
             match k.as_str() {

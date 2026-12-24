@@ -7800,21 +7800,6 @@
     },
     {
       "scheme" : "P-256-ECDSA",
-      "name" : "x-plus-p",
-      "part" : "verifyingKey",
-      "bytes" : "02ffffffff00000001000000000000000000000001000000000000000000000004",
-      "result" : {
-        "error" : {
-          "kind" : "InvalidKey",
-          "reason" : {
-            "kind" : "NotAPoint",
-            "scheme" : "P-256-ECDSA"
-          }
-        }
-      }
-    },
-    {
-      "scheme" : "P-256-ECDSA",
       "name" : "tag-00",
       "part" : "verifyingKey",
       "bytes" : "007a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2",
@@ -7928,6 +7913,21 @@
           "kind" : "InvalidKey",
           "reason" : {
             "kind" : "NotCompressed",
+            "scheme" : "P-256-ECDSA"
+          }
+        }
+      }
+    },
+    {
+      "scheme" : "P-256-ECDSA",
+      "name" : "x-plus-p",
+      "part" : "verifyingKey",
+      "bytes" : "02ffffffff00000001000000000000000000000001000000000000000000000004",
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
             "scheme" : "P-256-ECDSA"
           }
         }
@@ -8158,21 +8158,6 @@
     },
     {
       "scheme" : "secp256k1-ECDSA",
-      "name" : "x-plus-p",
-      "part" : "verifyingKey",
-      "bytes" : "02fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc30",
-      "result" : {
-        "error" : {
-          "kind" : "InvalidKey",
-          "reason" : {
-            "kind" : "NotAPoint",
-            "scheme" : "secp256k1-ECDSA"
-          }
-        }
-      }
-    },
-    {
-      "scheme" : "secp256k1-ECDSA",
       "name" : "tag-00",
       "part" : "verifyingKey",
       "bytes" : "006d6caac248af96f6afa7f904f550253a0f3ef3f5aa2fe6838a95b216691468e2",
@@ -8286,6 +8271,21 @@
           "kind" : "InvalidKey",
           "reason" : {
             "kind" : "NotCompressed",
+            "scheme" : "secp256k1-ECDSA"
+          }
+        }
+      }
+    },
+    {
+      "scheme" : "secp256k1-ECDSA",
+      "name" : "x-plus-p",
+      "part" : "verifyingKey",
+      "bytes" : "02fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc30",
+      "result" : {
+        "error" : {
+          "kind" : "InvalidKey",
+          "reason" : {
+            "kind" : "NotAPoint",
             "scheme" : "secp256k1-ECDSA"
           }
         }
