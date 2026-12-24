@@ -354,6 +354,29 @@ final class Labels {
     }
   }
 
+  /** The schemes of {@code keyDecoding}: those whose keys have a decoding of their own. */
+  enum KeyScheme implements V.Wire {
+    ED25519("Ed25519"),
+    ED25519_BIP32("Ed25519-BIP32"),
+    P256("P-256-ECDSA"),
+    RISTRETTO255("ristretto255-Schnorr"),
+    SECP256K1("secp256k1-ECDSA"),
+    BIP340("BIP-340"),
+    TAGGED_SCHNORR("secp256k1-tagged-Schnorr"),
+    BLS_POP("BLS12-381-PoP");
+
+    private final String wire;
+
+    KeyScheme(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
   /** The key a {@code keyDecoding} row holds ({@code key-part} of signing-vectors.cddl). */
   enum KeyPart implements V.Wire {
     SIGNING_KEY("signingKey"),

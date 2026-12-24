@@ -330,19 +330,20 @@ The run takes 15 to 20 seconds and 300 MB.
 
 `cryptocheck` runs `Jlvm/Crypto` against published digests, against cases for rules no vector pins, and against the
 vectors that call it outside a program. It compares each value and each whole refusal, typed reason included.
+The rows it leaves out are counted and pinned whole, by a digest or by name and outcome.
 `vectorcheck` alone runs `jlvm_v8.json`.
 
 - `canonical_encoding_v5.json`: the 32-byte digests, tagged hashes and content hashes, the domain tags, and the
   encodings and content hashes within a limit. The 64-byte functions' rows and the JSON renderings within a limit are
-  counted and left out.
+  left out.
 - `merkle_v3.json`, `trie_v4.json` and `poseidon_v1.json`. A Merkle proof's index and sizes are compared with its
   tree's, and its path with the one the completeness theorems are about (`inclusionPath`, `consistencyPath`), and a trie
   proof answers every query it covers as its fixture's entries do, whose root is that of the trie `Trie.build` makes of
   them.
-- `refusals_v4.json`: 99 proof checks. The 43 rows of the versioned trie are counted and left out.
+- `refusals_v4.json`: 99 proof checks. The 43 rows of the versioned trie are left out.
 - `signing_v4.json`: verification, signatures and verifying keys of the schemes defined here (694, 45 and 39 rows), the
   three signatures of the Ed25519-BIP32 key, the proofs of possession, the fast aggregate verifications and the signer recoveries. P-256, ristretto255,
-  signing keys and the addresses of given public keys are counted and left out. Signing and key derivation are not
+  signing keys and the addresses of given public keys are left out. Signing and key derivation are not
   modelled.
 - `vrf_v4.json`: the 9 proofs and 16 rejections of the try-and-increment suite. The two Elligator 2 suites are counted
   and left out.

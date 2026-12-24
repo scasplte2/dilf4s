@@ -171,23 +171,92 @@ public class SigningVectorsTest {
     assertAll(cases.stream().map(c -> () -> assertEquals(c.expected(), WireViews.of(err(c.got(), c.what())), c.what())));
   }
 
+  /** The binding's decoder of a scheme's key, or none: a signing key is decoded as its public key is derived. */
+  private static Optional<Function<byte[], Result<byte[], CryptoError>>> decoder(Labels.KeyScheme scheme, Labels.KeyPart part) {
+    final Backends b = V.backends();
+    return switch (part) {
+      case SIGNING_KEY -> switch (scheme) {
+        case ED25519 -> Optional.of(Ed25519::publicKey);
+        case ED25519_BIP32 -> Optional.of(Icarus::publicKey);
+        case P256 -> Optional.of(P256::publicKey);
+        case RISTRETTO255 -> Optional.of(Ristretto255::publicKey);
+        case SECP256K1 -> Optional.of(k -> Secp256k1.ecdsaPublicKey(b, k));
+        case BIP340 -> Optional.of(k -> Secp256k1.schnorrPublicKey(b, k));
+        case BLS_POP -> Optional.of(k -> Bls.publicKey(b, k));
+        case TAGGED_SCHNORR -> Optional.empty();
+      };
+      case VERIFYING_KEY -> switch (scheme) {
+        case ED25519 -> Optional.of(Ed25519::checkVerifyingKey);
+        case P256 -> Optional.of(P256::checkVerifyingKey);
+        case RISTRETTO255 -> Optional.of(Ristretto255::checkVerifyingKey);
+        case SECP256K1 -> Optional.of(k -> Secp256k1.ecdsaCheckVerifyingKey(b, k));
+        case BIP340 -> Optional.of(k -> Secp256k1.schnorrCheckVerifyingKey(b, k));
+        case BLS_POP -> Optional.of(k -> Bls.checkVerifyingKey(b, k));
+        case ED25519_BIP32, TAGGED_SCHNORR -> Optional.empty();
+      };
+    };
+  }
+
+  /** A {@code keyDecoding} row the binding has no decoder for, with its whole outcome. */
+  private record Undecoded(Labels.KeyScheme scheme, Labels.KeyPart part, String name, Value result) {}
+
+  private static Undecoded tagged(Labels.KeyPart part, String name, Optional<CryptoError> refusal) {
+    return new Undecoded(
+      Labels.KeyScheme.TAGGED_SCHNORR,
+      part,
+      name,
+      refusal.map(SigningVectorsTest::refusal).orElseGet(() -> textValue(Labels.KeyDecoding.ACCEPTED.wire()))
+    );
+  }
+
+  /** Every such row, in file order: tagged Schnorr's keys, which the binding decodes as BIP-340's. */
+  private static List<Undecoded> undecoded() {
+    final CryptoError.Scheme scheme = CryptoError.Scheme.TAGGED_SCHNORR;
+    final Function<Long, Optional<CryptoError>> signingWidth = actual -> Optional.of(
+      new CryptoError.InvalidEncoding(new CryptoError.Subject.SigningKey(scheme), new CryptoError.EncodingReason.Length(32, actual))
+    );
+    final Function<Long, Optional<CryptoError>> verifyingWidth = actual -> Optional.of(
+      new CryptoError.InvalidEncoding(new CryptoError.Subject.VerifyingKey(scheme), new CryptoError.EncodingReason.Length(32, actual))
+    );
+    final Optional<CryptoError> range = Optional.of(new CryptoError.InvalidKey(new CryptoError.KeyReason.ScalarRange(scheme)));
+    final Optional<CryptoError> notAPoint = Optional.of(new CryptoError.InvalidKey(new CryptoError.KeyReason.InvalidPoint(scheme)));
+    return List.of(
+      tagged(Labels.KeyPart.SIGNING_KEY, "valid", Optional.empty()),
+      tagged(Labels.KeyPart.SIGNING_KEY, "short", signingWidth.apply(31L)),
+      tagged(Labels.KeyPart.SIGNING_KEY, "long", signingWidth.apply(33L)),
+      tagged(Labels.KeyPart.SIGNING_KEY, "empty", signingWidth.apply(0L)),
+      tagged(Labels.KeyPart.SIGNING_KEY, "zero", range),
+      tagged(Labels.KeyPart.SIGNING_KEY, "n", range),
+      tagged(Labels.KeyPart.VERIFYING_KEY, "valid", Optional.empty()),
+      tagged(Labels.KeyPart.VERIFYING_KEY, "short", verifyingWidth.apply(31L)),
+      tagged(Labels.KeyPart.VERIFYING_KEY, "long", verifyingWidth.apply(33L)),
+      tagged(Labels.KeyPart.VERIFYING_KEY, "off-curve", notAPoint),
+      tagged(Labels.KeyPart.VERIFYING_KEY, "x-is-p", notAPoint),
+      tagged(Labels.KeyPart.VERIFYING_KEY, "x-plus-p", notAPoint)
+    );
+  }
+
   /**
-   * The P-256 verifying keys of {@code keyDecoding} through {@code P256.checkVerifyingKey}: each is accepted or refused
-   * with the row's whole error. A key at {@code x = 0} is accepted under both tags.
+   * Every {@code keyDecoding} row the binding has a decoder for is accepted or refused with the row's whole error. The
+   * others are {@link #undecoded}, and no more.
    */
   @Test
-  void p256VerifyingKeyDecoding() {
-    final List<Value.Map> all = rows(signing, "keyDecoding");
-    assertEquals(109, all.size());
-    final List<Value.Map> rows = all.stream()
-      .filter(r -> label(Labels.KeyPart.values(), str(r, "part")) == Labels.KeyPart.VERIFYING_KEY)
-      .filter(r -> find(Labels.Scheme.values(), str(r, "scheme")).filter(s -> s == Labels.Scheme.P256).isPresent())
-      .toList();
-    assertEquals(17, rows.size());
-    assertAll(rows.stream().map(r -> () -> assertEquals(
-      get(r, "result"),
-      decoded(P256.checkVerifyingKey(hexAt(r, "bytes"))),
-      str(r, "name")
+  void keyDecoding() {
+    final List<Value.Map> rows = rows(signing, "keyDecoding");
+    assertEquals(109, rows.size());
+    final Function<Value.Map, Labels.KeyScheme> scheme = r -> label(Labels.KeyScheme.values(), str(r, "scheme"));
+    final Function<Value.Map, Labels.KeyPart> part = r -> label(Labels.KeyPart.values(), str(r, "part"));
+    final Map<Boolean, List<Value.Map>> run = rows.stream()
+      .collect(Collectors.partitioningBy(r -> decoder(scheme.apply(r), part.apply(r)).isPresent()));
+    assertEquals(97, run.get(true).size());
+    assertEquals(
+      undecoded(),
+      run.get(false).stream().map(r -> new Undecoded(scheme.apply(r), part.apply(r), str(r, "name"), get(r, "result"))).toList()
+    );
+    assertAll(run.get(true).stream().map(r -> () -> assertEquals(
+      Optional.of(get(r, "result")),
+      decoder(scheme.apply(r), part.apply(r)).map(d -> decoded(d.apply(hexAt(r, "bytes")))),
+      str(r, "scheme") + " " + str(r, "part") + " " + str(r, "name")
     )));
   }
 
