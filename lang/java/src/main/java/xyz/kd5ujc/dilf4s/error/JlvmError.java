@@ -225,10 +225,6 @@ public sealed interface JlvmError
     EQ("=="),
     /** Structural inequality. */
     NE("!="),
-    /** Structural equality (the same as `==`: there is no coercion). */
-    STRICT_EQ("==="),
-    /** Structural inequality (the same as `!=`). */
-    STRICT_NE("!=="),
     /** Less than. */
     LT("<"),
     /** Less than or equal. */
@@ -514,7 +510,7 @@ public sealed interface JlvmError
   }
 
   /** Why a {@code var} path is none (the schema's {@code jlvm-path-refusal}). */
-  sealed interface PathRefusal permits PathRefusal.EmptyPathSegment, PathRefusal.EmptyBindingName {
+  sealed interface PathRefusal permits PathRefusal.EmptyPathSegment, PathRefusal.EmptyBindingName, PathRefusal.ComputedBinding {
     /**
      * A path with an empty segment.
      *
@@ -528,6 +524,13 @@ public sealed interface JlvmError
      * @param path the path
      */
     record EmptyBindingName(Preview path) implements PathRefusal {}
+
+    /**
+     * A computed path that starts with {@code $}: only a written path names a binding.
+     *
+     * @param path the path
+     */
+    record ComputedBinding(Preview path) implements PathRefusal {}
   }
 
   /** Why a program is malformed (the schema's {@code jlvm-malformed-reason}). */

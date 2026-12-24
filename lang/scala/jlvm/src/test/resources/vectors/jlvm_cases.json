@@ -303,7 +303,7 @@
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: map: transform array",
-   "program": "{\"map\":[[1,2,3],{\"*\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"map\":[[1,2,3],{\"*\":[{\"var\":\"$current\"},2]}]}",
    "data": "null"
   },
   {
@@ -313,22 +313,22 @@
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: filter: filter array",
-   "program": "{\"filter\":[[1,2,3,4],{\">\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"filter\":[[1,2,3,4],{\">\":[{\"var\":\"$current\"},2]}]}",
    "data": "null"
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: filter: empty result",
-   "program": "{\"filter\":[[1,2,3,4],{\">\":[{\"var\":\"\"},5]}]}",
+   "program": "{\"filter\":[[1,2,3,4],{\">\":[{\"var\":\"$current\"},5]}]}",
    "data": "null"
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: reduce: reduce array",
-   "program": "{\"reduce\":[[1,2,3],{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]},0]}",
+   "program": "{\"reduce\":[[1,2,3],{\"+\":[{\"var\":\"$current\"},{\"var\":\"$accumulator\"}]},0]}",
    "data": "null"
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: reduce: empty array",
-   "program": "{\"reduce\":[[],{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]},0]}",
+   "program": "{\"reduce\":[[],{\"+\":[{\"var\":\"$current\"},{\"var\":\"$accumulator\"}]},0]}",
    "data": "null"
   },
   {
@@ -343,42 +343,42 @@
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: all: all match",
-   "program": "{\"all\":[[1,2,3],{\">\":[{\"var\":\"\"},0]}]}",
+   "program": "{\"all\":[[1,2,3],{\">\":[{\"var\":\"$current\"},0]}]}",
    "data": "null"
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: all: some do not match",
-   "program": "{\"all\":[[1,-2,3],{\">\":[{\"var\":\"\"},0]}]}",
+   "program": "{\"all\":[[1,-2,3],{\">\":[{\"var\":\"$current\"},0]}]}",
    "data": "null"
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: some: some match",
-   "program": "{\"some\":[[1,2,3],{\">\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"some\":[[1,2,3],{\">\":[{\"var\":\"$current\"},2]}]}",
    "data": "null"
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: some: none match",
-   "program": "{\"some\":[[1,2,3],{\">\":[{\"var\":\"\"},5]}]}",
+   "program": "{\"some\":[[1,2,3],{\">\":[{\"var\":\"$current\"},5]}]}",
    "data": "null"
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: none: none match",
-   "program": "{\"none\":[[1,2,3],{\"<\":[{\"var\":\"\"},0]}]}",
+   "program": "{\"none\":[[1,2,3],{\"<\":[{\"var\":\"$current\"},0]}]}",
    "data": "null"
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: none: some match",
-   "program": "{\"none\":[[1,2,3],{\"<\":[{\"var\":\"\"},1]}]}",
+   "program": "{\"none\":[[1,2,3],{\"<\":[{\"var\":\"$current\"},1]}]}",
    "data": "null"
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: find: find first",
-   "program": "{\"find\":[[1,2,3,4],{\">\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"find\":[[1,2,3,4],{\">\":[{\"var\":\"$current\"},2]}]}",
    "data": "null"
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: find: not found",
-   "program": "{\"find\":[[1,2,3,4],{\">\":[{\"var\":\"\"},5]}]}",
+   "program": "{\"find\":[[1,2,3,4],{\">\":[{\"var\":\"$current\"},5]}]}",
    "data": "null"
   },
   {
@@ -388,7 +388,7 @@
   },
   {
    "name": "metakit AllOperatorsComparisonSuite: count: count with predicate",
-   "program": "{\"count\":[[1,2,3,4],{\">\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"count\":[[1,2,3,4],{\">\":[{\"var\":\"$current\"},2]}]}",
    "data": "null"
   },
   {
@@ -723,7 +723,7 @@
   },
   {
    "name": "metakit EvaluationStrategyComparisonSuite: complex fizzbuzz with lazy evaluation: both strategies should produce same result",
-   "program": "{\"map\":[{\"var\":\"list\"},{\"if\":[{\"==\":[{\"%\":[{\"var\":\"\"},15]},0]},\"fizzbuzz\",{\"==\":[{\"%\":[{\"var\":\"\"},3]},0]},\"fizz\",{\"==\":[{\"%\":[{\"var\":\"\"},5]},0]},\"buzz\",{\"var\":\"\"}]}]}",
+   "program": "{\"map\":[{\"var\":\"list\"},{\"if\":[{\"==\":[{\"%\":[{\"var\":\"$current\"},15]},0]},\"fizzbuzz\",{\"==\":[{\"%\":[{\"var\":\"$current\"},3]},0]},\"fizz\",{\"==\":[{\"%\":[{\"var\":\"$current\"},5]},0]},\"buzz\",{\"var\":\"$current\"}]}]}",
    "data": "{\"list\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]}"
   },
   {
@@ -733,17 +733,17 @@
   },
   {
    "name": "metakit EvaluationStrategyComparisonSuite: count with predicate: both strategies should produce same result",
-   "program": "{\"count\":[[1,2,3,4,5],{\">\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"count\":[[1,2,3,4,5],{\">\":[{\"var\":\"$current\"},2]}]}",
    "data": "null"
   },
   {
    "name": "metakit EvaluationStrategyComparisonSuite: reduce operation: both strategies should produce same result",
-   "program": "{\"reduce\":[{\"var\":\"integers\"},{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]},0]}",
+   "program": "{\"reduce\":[{\"var\":\"integers\"},{\"+\":[{\"var\":\"$current\"},{\"var\":\"$accumulator\"}]},0]}",
    "data": "{\"integers\":[1,2,3,4,5]}"
   },
   {
    "name": "metakit EvaluationStrategyComparisonSuite: map operation: both strategies should produce same result",
-   "program": "{\"map\":[{\"var\":\"integers\"},{\"*\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"map\":[{\"var\":\"integers\"},{\"*\":[{\"var\":\"$current\"},2]}]}",
    "data": "{\"integers\":[1,2,3,4,5]}"
   },
   {
@@ -763,7 +763,7 @@
   },
   {
    "name": "metakit EvaluationStrategyComparisonSuite: let with complex nested operations: both strategies should have same gas cost",
-   "program": "{\"let\":[[[\"items\",{\"var\":\"data\"}],[\"total\",{\"reduce\":[{\"var\":\"$items\"},{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]},0]}],[\"len\",{\"count\":[{\"var\":\"$items\"}]}]],{\"/\":[{\"var\":\"$total\"},{\"var\":\"$len\"}]}]}",
+   "program": "{\"let\":[[[\"items\",{\"var\":\"data\"}],[\"total\",{\"reduce\":[{\"var\":\"$items\"},{\"+\":[{\"var\":\"$current\"},{\"var\":\"$accumulator\"}]},0]}],[\"len\",{\"count\":[{\"var\":\"$items\"}]}]],{\"/\":[{\"var\":\"$total\"},{\"var\":\"$len\"}]}]}",
    "data": "{\"data\":[10,20,30,40]}"
   },
   {
@@ -1108,32 +1108,32 @@
   },
   {
    "name": "metakit JsonLogicSpec: `map` can apply an expr over every element of an array of floats",
-   "program": "{\"map\":[{\"var\":\"floats\"},{\"*\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"map\":[{\"var\":\"floats\"},{\"*\":[{\"var\":\"$current\"},2]}]}",
    "data": "{\"floats\":[1.1,2.2,3.3,4.4,5.5]}"
   },
   {
    "name": "metakit JsonLogicSpec: `filter` can keep only elements of an array that pass a test",
-   "program": "{\"filter\":[{\"var\":\"integers\"},{\"%\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"filter\":[{\"var\":\"integers\"},{\"%\":[{\"var\":\"$current\"},2]}]}",
    "data": "{\"integers\":[1,2,3,4,5]}"
   },
   {
    "name": "metakit JsonLogicSpec: `reduce` can use expressions in the initial condition arg",
-   "program": "{\"reduce\":[{\"var\":\"integers\"},{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]},{\"var\":\"initial\"}]}",
+   "program": "{\"reduce\":[{\"var\":\"integers\"},{\"+\":[{\"var\":\"$current\"},{\"var\":\"$accumulator\"}]},{\"var\":\"initial\"}]}",
    "data": "{\"integers\":[1,2,3,4,5],\"initial\":5}"
   },
   {
    "name": "metakit JsonLogicSpec: `some` expects a test to succeed for some threshold number of elements",
-   "program": "{\"some\":[[-1,0,1],{\">\":[{\"var\":\"\"},0]}]}",
+   "program": "{\"some\":[[-1,0,1],{\">\":[{\"var\":\"$current\"},0]}]}",
    "data": "null"
   },
   {
    "name": "metakit JsonLogicSpec: `none` expects a test to fail for every element of an array",
-   "program": "{\"none\":[[-3,-2,-1],{\">\":[{\"var\":\"\"},0]}]}",
+   "program": "{\"none\":[[-3,-2,-1],{\">\":[{\"var\":\"$current\"},0]}]}",
    "data": "null"
   },
   {
    "name": "metakit JsonLogicSpec: `some` can be used to test an objects properties",
-   "program": "{\"some\":[{\"var\":\"pies\"},{\"==\":[{\"var\":\"filling\"},\"apple\"]}]}",
+   "program": "{\"some\":[{\"var\":\"pies\"},{\"==\":[{\"var\":\"$current.filling\"},\"apple\"]}]}",
    "data": "{\"pies\":[{\"filling\":\"pumpkin\",\"temp\":110},{\"filling\":\"rhubarb\",\"temp\":210},{\"filling\":\"apple\",\"temp\":310}]}"
   },
   {
@@ -1188,7 +1188,7 @@
   },
   {
    "name": "metakit JsonLogicSpec: impl can process fizzbuzz logic accurately",
-   "program": "{\"map\":[{\"var\":\"list\"},{\"if\":[{\"==\":[{\"%\":[{\"var\":\"\"},15]},0]},\"fizzbuzz\",{\"==\":[{\"%\":[{\"var\":\"\"},3]},0]},\"fizz\",{\"==\":[{\"%\":[{\"var\":\"\"},5]},0]},\"buzz\",{\"var\":\"\"}]}]}",
+   "program": "{\"map\":[{\"var\":\"list\"},{\"if\":[{\"==\":[{\"%\":[{\"var\":\"$current\"},15]},0]},\"fizzbuzz\",{\"==\":[{\"%\":[{\"var\":\"$current\"},3]},0]},\"fizz\",{\"==\":[{\"%\":[{\"var\":\"$current\"},5]},0]},\"buzz\",{\"var\":\"$current\"}]}]}",
    "data": "{\"list\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30]}"
   },
   {
@@ -1228,22 +1228,22 @@
   },
   {
    "name": "metakit JsonLogicSpec: reduce with empty array and no initial value should return null",
-   "program": "{\"reduce\":[[],{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]}]}",
+   "program": "{\"reduce\":[[],{\"+\":[{\"var\":\"$current\"},{\"var\":\"$accumulator\"}]}]}",
    "data": "null"
   },
   {
    "name": "metakit JsonLogicSpec: reduce with empty array and initial value should return initial value",
-   "program": "{\"reduce\":[[],{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]},42]}",
+   "program": "{\"reduce\":[[],{\"+\":[{\"var\":\"$current\"},{\"var\":\"$accumulator\"}]},42]}",
    "data": "null"
   },
   {
    "name": "metakit JsonLogicSpec: reduce with non-empty array and no initial value should use first element",
-   "program": "{\"reduce\":[[1,2,3,4],{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]}]}",
+   "program": "{\"reduce\":[[1,2,3,4],{\"+\":[{\"var\":\"$current\"},{\"var\":\"$accumulator\"}]}]}",
    "data": "null"
   },
   {
    "name": "metakit JsonLogicSpec: reduce with single element array and no initial value should return that element",
-   "program": "{\"reduce\":[[42],{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]}]}",
+   "program": "{\"reduce\":[[42],{\"+\":[{\"var\":\"$current\"},{\"var\":\"$accumulator\"}]}]}",
    "data": "null"
   },
   {
@@ -1318,12 +1318,12 @@
   },
   {
    "name": "metakit JsonLogicSpec: `count` with predicate returns zero when no elements match",
-   "program": "{\"count\":[[1,2,3],{\">\":[{\"var\":\"\"},10]}]}",
+   "program": "{\"count\":[[1,2,3],{\">\":[{\"var\":\"$current\"},10]}]}",
    "data": "null"
   },
   {
    "name": "metakit JsonLogicSpec: `count` can count complex objects matching a predicate",
-   "program": "{\"count\":[{\"var\":\"users\"},{\"==\":[{\"var\":\"status\"},\"active\"]}]}",
+   "program": "{\"count\":[{\"var\":\"users\"},{\"==\":[{\"var\":\"$current.status\"},\"active\"]}]}",
    "data": "{\"users\":[{\"name\":\"Alice\",\"status\":\"active\"},{\"name\":\"Bob\",\"status\":\"inactive\"},{\"name\":\"Charlie\",\"status\":\"active\"}]}"
   },
   {
@@ -1343,12 +1343,12 @@
   },
   {
    "name": "metakit JsonLogicSpec: `find` can find first element matching a predicate",
-   "program": "{\"find\":[[1,2,3,4,5],{\">\":[{\"var\":\"\"},3]}]}",
+   "program": "{\"find\":[[1,2,3,4,5],{\">\":[{\"var\":\"$current\"},3]}]}",
    "data": "null"
   },
   {
    "name": "metakit JsonLogicSpec: `find` returns null when no element matches",
-   "program": "{\"find\":[[1,2,3],{\">\":[{\"var\":\"\"},10]}]}",
+   "program": "{\"find\":[[1,2,3],{\">\":[{\"var\":\"$current\"},10]}]}",
    "data": "null"
   },
   {
@@ -1653,12 +1653,12 @@
   },
   {
    "name": "metakit JsonLogicSpec: filter propagates predicate errors",
-   "program": "{\"filter\":[[1,0,2],{\"/\":[1,{\"var\":\"\"}]}]}",
+   "program": "{\"filter\":[[1,0,2],{\"/\":[1,{\"var\":\"$current\"}]}]}",
    "data": "null"
   },
   {
    "name": "metakit JsonLogicSpec: all propagates predicate errors",
-   "program": "{\"all\":[[1,0,2],{\"/\":[1,{\"var\":\"\"}]}]}",
+   "program": "{\"all\":[[1,0,2],{\"/\":[1,{\"var\":\"$current\"}]}]}",
    "data": "null"
   },
   {
@@ -1668,22 +1668,22 @@
   },
   {
    "name": "metakit JsonLogicSpec: none propagates predicate errors",
-   "program": "{\"none\":[[1,0,2],{\"/\":[1,{\"var\":\"\"}]}]}",
+   "program": "{\"none\":[[1,0,2],{\"/\":[1,{\"var\":\"$current\"}]}]}",
    "data": "null"
   },
   {
    "name": "metakit JsonLogicSpec: some propagates predicate errors",
-   "program": "{\"some\":[[1,0,2],{\"/\":[1,{\"var\":\"\"}]}]}",
+   "program": "{\"some\":[[1,0,2],{\"/\":[1,{\"var\":\"$current\"}]}]}",
    "data": "null"
   },
   {
    "name": "metakit JsonLogicSpec: count propagates predicate errors",
-   "program": "{\"count\":[[1,0,2],{\"/\":[1,{\"var\":\"\"}]}]}",
+   "program": "{\"count\":[[1,0,2],{\"/\":[1,{\"var\":\"$current\"}]}]}",
    "data": "null"
   },
   {
    "name": "metakit JsonLogicSpec: find propagates predicate errors",
-   "program": "{\"find\":[[0,1,2],{\"/\":[1,{\"var\":\"\"}]}]}",
+   "program": "{\"find\":[[0,1,2],{\"/\":[1,{\"var\":\"$current\"}]}]}",
    "data": "null"
   },
   {
@@ -2373,32 +2373,32 @@
   },
   {
    "name": "metakit json_logic vector 83",
-   "program": "{\"map\":[{\"var\":\"items\"},{\"*\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"map\":[{\"var\":\"items\"},{\"*\":[{\"var\":\"$current\"},2]}]}",
    "data": "{\"items\":[1,2,3]}"
   },
   {
    "name": "metakit json_logic vector 84",
-   "program": "{\"filter\":[{\"var\":\"items\"},{\">\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"filter\":[{\"var\":\"items\"},{\">\":[{\"var\":\"$current\"},2]}]}",
    "data": "{\"items\":[1,2,3,4]}"
   },
   {
    "name": "metakit json_logic vector 85",
-   "program": "{\"reduce\":[{\"var\":\"items\"},{\"+\":[{\"var\":\"accumulator\"},{\"var\":\"current\"}]},0]}",
+   "program": "{\"reduce\":[{\"var\":\"items\"},{\"+\":[{\"var\":\"$accumulator\"},{\"var\":\"$current\"}]},0]}",
    "data": "{\"items\":[1,2,3,4]}"
   },
   {
    "name": "metakit json_logic vector 86",
-   "program": "{\"all\":[{\"var\":\"items\"},{\">\":[{\"var\":\"\"},0]}]}",
+   "program": "{\"all\":[{\"var\":\"items\"},{\">\":[{\"var\":\"$current\"},0]}]}",
    "data": "{\"items\":[1,2,3]}"
   },
   {
    "name": "metakit json_logic vector 87",
-   "program": "{\"some\":[{\"var\":\"items\"},{\">\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"some\":[{\"var\":\"items\"},{\">\":[{\"var\":\"$current\"},2]}]}",
    "data": "{\"items\":[1,2,3]}"
   },
   {
    "name": "metakit json_logic vector 88",
-   "program": "{\"none\":[{\"var\":\"items\"},{\"<\":[{\"var\":\"\"},0]}]}",
+   "program": "{\"none\":[{\"var\":\"items\"},{\"<\":[{\"var\":\"$current\"},0]}]}",
    "data": "{\"items\":[1,2,3]}"
   },
   {
@@ -2518,27 +2518,27 @@
   },
   {
    "name": "metakit json_logic vector 115",
-   "program": "{\"reduce\":[{\"var\":\"items\"},{\"+\":[{\"var\":\"accumulator\"},{\"var\":\"current\"}]}]}",
+   "program": "{\"reduce\":[{\"var\":\"items\"},{\"+\":[{\"var\":\"$accumulator\"},{\"var\":\"$current\"}]}]}",
    "data": "{\"items\":[1,2,3,4]}"
   },
   {
    "name": "metakit json_logic vector 116",
-   "program": "{\"reduce\":[{\"var\":\"items\"},{\"+\":[{\"var\":\"accumulator\"},{\"var\":\"current\"}]}]}",
+   "program": "{\"reduce\":[{\"var\":\"items\"},{\"+\":[{\"var\":\"$accumulator\"},{\"var\":\"$current\"}]}]}",
    "data": "{\"items\":[]}"
   },
   {
    "name": "metakit json_logic vector 117",
-   "program": "{\"map\":[{\"var\":\"items\"},{\"*\":[{\"var\":\"\"},{\"var\":\"factor\"}]}]}",
+   "program": "{\"map\":[{\"var\":\"items\"},{\"*\":[{\"var\":\"$current\"},{\"var\":\"factor\"}]}]}",
    "data": "{\"items\":[1,2,3],\"factor\":10}"
   },
   {
    "name": "metakit json_logic vector 118",
-   "program": "{\"filter\":[{\"var\":\"items\"},{\">\":[{\"var\":\"\"},{\"var\":\"threshold\"}]}]}",
+   "program": "{\"filter\":[{\"var\":\"items\"},{\">\":[{\"var\":\"$current\"},{\"var\":\"threshold\"}]}]}",
    "data": "{\"items\":[1,5,10],\"threshold\":4}"
   },
   {
    "name": "metakit json_logic vector 119",
-   "program": "{\"reduce\":[{\"var\":\"items\"},{\"+\":[{\"var\":\"accumulator\"},{\"*\":[{\"var\":\"current\"},{\"var\":\"factor\"}]}]},0]}",
+   "program": "{\"reduce\":[{\"var\":\"items\"},{\"+\":[{\"var\":\"$accumulator\"},{\"*\":[{\"var\":\"$current\"},{\"var\":\"factor\"}]}]},0]}",
    "data": "{\"items\":[1,2,3],\"factor\":10}"
   },
   {
@@ -2763,7 +2763,7 @@
   },
   {
    "name": "metakit json_logic vector 165",
-   "program": "{\"map\":[{\"var\":\"users\"},{\"cat\":[{\"var\":\"name\"},\" (\",{\"var\":\"age\"},\")\"]}]}",
+   "program": "{\"map\":[{\"var\":\"users\"},{\"cat\":[{\"var\":\"$current.name\"},\" (\",{\"var\":\"$current.age\"},\")\"]}]}",
    "data": "{\"users\":[{\"name\":\"Alice\",\"age\":30},{\"name\":\"Bob\",\"age\":25}]}"
   },
   {
@@ -2813,22 +2813,22 @@
   },
   {
    "name": "metakit gas vector 186",
-   "program": "{\"map\":[[1,2,3],{\"+\":[{\"var\":\"\"},1]}]}",
+   "program": "{\"map\":[[1,2,3],{\"+\":[{\"var\":\"$current\"},1]}]}",
    "data": "{}"
   },
   {
    "name": "metakit gas vector 187",
-   "program": "{\"filter\":[[1,2,3,4],{\">\":[{\"var\":\"\"},2]}]}",
+   "program": "{\"filter\":[[1,2,3,4],{\">\":[{\"var\":\"$current\"},2]}]}",
    "data": "{}"
   },
   {
    "name": "metakit gas vector 188",
-   "program": "{\"reduce\":[[1,2,3],{\"+\":[{\"var\":\"current\"},{\"var\":\"accumulator\"}]},0]}",
+   "program": "{\"reduce\":[[1,2,3],{\"+\":[{\"var\":\"$current\"},{\"var\":\"$accumulator\"}]},0]}",
    "data": "{}"
   },
   {
    "name": "metakit gas vector 189",
-   "program": "{\"all\":[[1,2,3],{\">\":[{\"var\":\"\"},0]}]}",
+   "program": "{\"all\":[[1,2,3],{\">\":[{\"var\":\"$current\"},0]}]}",
    "data": "{}"
   },
   {
@@ -2953,7 +2953,7 @@
   },
   {
    "name": "metakit gas vector 224",
-   "program": "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"\"},1]}]}",
+   "program": "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"$current\"},1]}]}",
    "data": "{}"
   },
   {

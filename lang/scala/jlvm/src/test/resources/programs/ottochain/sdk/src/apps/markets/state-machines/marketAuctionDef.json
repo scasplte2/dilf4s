@@ -3,7 +3,10 @@
   "expressions": [
     {
       "path": "$.transitions[0].guard",
-      "program": {"in": [{"var": "state.seller"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]},
+      "program": {"in": [{"var": "state.seller"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/markets/state-machines/index.ts#marketAuctionDef $.transitions[1].guard"
       ]
@@ -34,9 +37,10 @@
     },
     {
       "path": "$.transitions[2].guard",
-      "program": {"and": [{"!": [{"in": [{"var": "state.seller"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}]}, {">=": [{"var": "event.amount"}, {"var": "state.minBid"}]}, {"or": [{"!": [{"var": "state.highBid"}]}, {">=": [{"var": "event.amount"}, {"+": [{"var": "state.highBid"}, {"var": "state.bidIncrement"}]}]}]}, {"or": [{"!": [{"var": "state.deadline"}]}, {"<=": [{"var": "$ordinal"}, {"var": "state.deadline"}]}]}]},
+      "program": {"and": [{"!": [{"in": [{"var": "state.seller"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}, {">=": [{"var": "event.amount"}, {"var": "state.minBid"}]}, {"or": [{"!": [{"var": "state.highBid"}]}, {">=": [{"var": "event.amount"}, {"+": [{"var": "state.highBid"}, {"var": "state.bidIncrement"}]}]}]}, {"or": [{"!": [{"var": "state.deadline"}]}, {"<=": [{"var": "$ordinal"}, {"var": "state.deadline"}]}]}]},
       "changes": [
-        "BND: $ordinal: a host binding"
+        "BND: $ordinal: a host binding",
+        "EL: a callback's element: \"address\" -> $current.address"
       ]
     },
     {
@@ -48,9 +52,10 @@
     },
     {
       "path": "$.transitions[3].guard",
-      "program": {"or": [{"in": [{"var": "state.seller"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"and": [{"var": "state.deadline"}, {">=": [{"var": "$ordinal"}, {"var": "state.deadline"}]}]}]},
+      "program": {"or": [{"in": [{"var": "state.seller"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"and": [{"var": "state.deadline"}, {">=": [{"var": "$ordinal"}, {"var": "state.deadline"}]}]}]},
       "changes": [
-        "BND: $ordinal: a host binding"
+        "BND: $ordinal: a host binding",
+        "EL: a callback's element: \"address\" -> $current.address"
       ]
     },
     {

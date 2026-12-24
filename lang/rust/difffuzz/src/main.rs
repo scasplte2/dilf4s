@@ -2,7 +2,7 @@
 //! lines, from a file named as its one argument or from standard input, and writes one record line per case to
 //! standard output, flushed per record, so a driver can stream to it.
 //!
-//! A case is a `jlvm_v6.json` input case, every text as the hex of its UTF-8 (so no transport parser reads it before
+//! A case is a `jlvm_v7.json` input case, every text as the hex of its UTF-8 (so no transport parser reads it before
 //! the JLVM's own parser does): `name`; `program` (surface text) or `form` (a canonical form's CBOR, read by
 //! [`decode`]); `data`; `dataCbor`, the data's canonical encoding given in place of its text; `env`, `[name, text]`
 //! pairs; `built`, `[name, built-value]` pairs; `gasLimit`. It is run as the reference's `JlvmVectors.run` runs a
@@ -13,7 +13,7 @@
 //!
 //! A record holds what the vectors pin, and what is as normative: `program`, the canonical CBOR of the program, if it
 //! reads, whatever the outcome (its identity, jlvm.md section 1); `outcome`, the vectors' `jlvm-outcome` (a value's
-//! CBOR, or the whole typed error, jlvm-errors.cddl); `gasUsed`; and `warnings`, each path preview as `[head, length]`.
+//! CBOR, or the whole typed error, jlvm-errors.cddl); and `gasUsed`.
 //! A line that cannot be read is a [`Fault`]: the runner says why on standard error, the only place a fault is
 //! rendered, and exits non-zero.
 
@@ -30,8 +30,7 @@ use dilf4s_core::hash::HashError;
 use dilf4s_core::json::RenderError;
 use dilf4s_core::{CanonicalError, DecodeFailure, cbor, hex, json};
 use dilf4s_jlvm::{
-    Config, Gas, GasLimit, GasSchedule, Input, Jlvm, JlvmError, Native, Outcome, Value, Warning, decode, parse,
-    parse_value,
+    Config, Gas, GasLimit, GasSchedule, Input, Jlvm, JlvmError, Native, Outcome, Value, decode, parse, parse_value,
 };
 
 /// A field of a case line.
@@ -259,7 +258,7 @@ fn build(binding: &str, b: &BuiltValue) -> Result<Value, Fault> {
 
 /// The record of one case: `Err` only for a broken recipe.
 fn run(jlvm: &Jlvm<Native>, case: &Case) -> Result<(Option<String>, Outcome), Fault> {
-    let failed = |e: JlvmError| Outcome { gas_used: Gas::ZERO, result: Err(e), warnings: Vec::new() };
+    let failed = |e: JlvmError| Outcome { gas_used: Gas::ZERO, result: Err(e) };
     let (program, given) = match &case.source {
         Source::Surface(t) => (parse(t), Input::Text(t)),
         Source::Form(b) => (decode(b), Input::Cbor(b)),
@@ -296,19 +295,10 @@ fn record(name: &str, form: Option<String>, o: &Outcome) -> Result<String, Fault
         }),
         Err(e) => JlvmOutcome::JlvmError(VectorError { error: e.view() }),
     };
-    let warnings = o
-        .warnings
-        .iter()
-        .map(|w| match w {
-            Warning::AmbiguousPath { path } => Value::array(vec![Value::text(path.head()), Value::int(path.length())]),
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(Fault::Record)?;
     let mut fields = vec![
         ("name".to_owned(), Value::text(name)),
         ("outcome".to_owned(), outcome.to_value().map_err(Fault::Outcome)?),
         ("gasUsed".to_owned(), Value::int(o.gas_used.value())),
-        ("warnings".to_owned(), Value::array(warnings).map_err(Fault::Record)?),
     ];
     if let Some(f) = form {
         fields.push(("program".to_owned(), Value::text(f)));
@@ -381,9 +371,9 @@ mod tests {
     /// data's 8 (208 × 36 + 53 × 8).
     const CUT_FORM_RECORD: &str = concat!(
         r#"{"gasUsed":7912,"name":"d","outcome":{"error":{"kind":"Malformed","reason":"#,
-        r#"{"cause":{"kind":"UnexpectedEnd","offset":36},"kind":"Canonical"}}},"warnings":[]}"#
+        r#"{"cause":{"kind":"UnexpectedEnd","offset":36},"kind":"Canonical"}}}}"#
     );
-    /// A one-byte key: the signing family's refusal, whole, as `jlvm_v6.json` holds it for the row
+    /// A one-byte key: the signing family's refusal, whole, as `jlvm_v7.json` holds it for the row
     /// `dilf4s ed25519_verify: 3 × bytes`. The gas is this text's: the run's 20,036, the program's 44 bytes and the
     /// data's 4 (208 × 44 + 53 × 4).
     const ED25519_RECORD: &str = concat!(
@@ -391,8 +381,7 @@ mod tests {
         r#"{"actual":1,"expected":32,"kind":"Width"},"subject":{"kind":"VerifyingKey","scheme":"Ed25519"}},"#,
         r#""kind":"Signing"},"kind":"Crypto","op":"ed25519_verify","reason":{"kind":"Refused","role":"#,
         r#"{"kind":"Argument"}}}},"#,
-        r#""program":"a26465787072a2626f706e656432353531395f766572696679646172677383a1636c69744100a1636c69744101a1636c69744102646a6c766d01","#,
-        r#""warnings":[]}"#
+        r#""program":"a26465787072a2626f706e656432353531395f766572696679646172677383a1636c69744100a1636c69744101a1636c69744102646a6c766d01"}"#
     );
 
     #[test]
@@ -400,12 +389,11 @@ mod tests {
         let jlvm = Jlvm::new(Native::new().unwrap());
         let done = line(&jlvm, &case("a", SUM, r#"{"x": 2}"#, "")).unwrap();
         // The run's 311, the program's 24 bytes, the data's 8 and the result's 1: 208 × 24 + 53 × 8 + 27.
-        let want =
-            format!(r#"{{"gasUsed":5754,"name":"a","outcome":{{"cbor":"03"}},"program":"{SUM_FORM}","warnings":[]}}"#);
+        let want = format!(r#"{{"gasUsed":5754,"name":"a","outcome":{{"cbor":"03"}},"program":"{SUM_FORM}"}}"#);
         assert_eq!(done, want);
         let starved = line(&jlvm, &case("b", SUM, r#"{"x": 2}"#, r#","gasLimit":5"#)).unwrap();
         let want = format!(
-            r#"{{"gasUsed":5,"name":"b","outcome":{{"error":{{"available":5,"kind":"OutOfGas"}}}},"program":"{SUM_FORM}","warnings":[]}}"#
+            r#"{{"gasUsed":5,"name":"b","outcome":{{"error":{{"available":5,"kind":"OutOfGas"}}}},"program":"{SUM_FORM}"}}"#
         );
         assert_eq!(starved, want);
     }
@@ -416,8 +404,7 @@ mod tests {
         let data = hex::encode(br#"{"x": 2}"#);
         let decoded = line(&jlvm, &format!(r#"{{"name":"c","form":"{SUM_FORM}","data":"{data}"}}"#)).unwrap();
         // The run's 311, the form's 37 bytes, the data's 8 and the result's 1: 208 × 37 + 53 × 8 + 27.
-        let want =
-            format!(r#"{{"gasUsed":8458,"name":"c","outcome":{{"cbor":"03"}},"program":"{SUM_FORM}","warnings":[]}}"#);
+        let want = format!(r#"{{"gasUsed":8458,"name":"c","outcome":{{"cbor":"03"}},"program":"{SUM_FORM}"}}"#);
         assert_eq!(decoded, want);
         let cut = SUM_FORM.get(..SUM_FORM.len() - 2).unwrap();
         let refused = line(&jlvm, &format!(r#"{{"name":"d","form":"{cut}","data":"{data}"}}"#)).unwrap();
@@ -425,11 +412,8 @@ mod tests {
     }
 
     #[test]
-    fn a_warning_is_its_preview_and_a_crypto_refusal_holds_its_whole_cause() {
+    fn a_crypto_refusal_holds_its_whole_cause() {
         let jlvm = Jlvm::new(Native::new().unwrap());
-        let warned =
-            line(&jlvm, &case("e", r#"{"map": [{"literal": [{"x": 1}]}, {"var": "x"}]}"#, r#"{"x": 2}"#, "")).unwrap();
-        assert!(warned.ends_with(r#""warnings":[["x",1]]}"#), "{warned}");
         let refused = line(&jlvm, &case("f", r#"{"ed25519_verify": ["0x00", "0x01", "0x02"]}"#, "null", "")).unwrap();
         assert_eq!(refused, ED25519_RECORD);
     }

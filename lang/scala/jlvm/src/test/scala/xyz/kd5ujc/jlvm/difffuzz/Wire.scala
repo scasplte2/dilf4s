@@ -36,7 +36,7 @@ object WireError {
 /**
  * One case of a differential batch: a program (its JSON surface text, or a canonical form's CBOR read by `decode`), the
  * input data and host bindings as JSON surface text, host bindings built with shared parts (`built-value` recipes,
- * `jlvm-vectors.cddl`), and the gas limit (the default, 2^24, when absent). It is a `jlvm_v6.json` input case, plus the
+ * `jlvm-vectors.cddl`), and the gas limit (the default, 2^24, when absent). It is a `jlvm_v7.json` input case, plus the
  * canonical-bytes mode.
  */
 /**
@@ -135,7 +135,7 @@ object FuzzCase {
     }
 
   /**
-   * The case as a `jlvm_v6.json` input row (`jlvm-vectors.cddl` `jlvm-case`, without its outcome), with `form` (hex)
+   * The case as a `jlvm_v7.json` input row (`jlvm-vectors.cddl` `jlvm-case`, without its outcome), with `form` (hex)
    * in place of `program` for a canonical form: what a finding is written as, and what `--replay` reads.
    */
   def row(c: FuzzCase): Json =
@@ -153,7 +153,7 @@ object FuzzCase {
     )
 
   /**
-   * A `jlvm_v6.json` case, or a finding row, as a case; extra fields (an outcome, gas) are ignored. A vector row's
+   * A `jlvm_v7.json` case, or a finding row, as a case; extra fields (an outcome, gas) are ignored. A vector row's
    * `programCbor` is its program as given, a canonical form, in place of its text.
    */
   def fromRow(c: HCursor): Either[WireError, FuzzCase] =
@@ -186,16 +186,14 @@ object FuzzCase {
  * What a runner reports for one case: exactly the fields the vectors pin (docs/specs/jlvm.md section 3), and the ones
  * as normative that they leave out. `program` is the canonical CBOR of the program the text parsed to (or the form
  * decoded to), which is its identity (section 1); `outcome` is a value's canonical CBOR, or the whole typed error
- * (jlvm-errors.cddl), as the vectors record it; `gasUsed`; and `warnings`, each warning's path preview by its two
- * normative fields (conformance.md section 8), in the order recorded. The vectors pin the warning kinds and complete
- * previews. Messages and `OutOfGas.required` are informative and never reported.
+ * (jlvm-errors.cddl), as the vectors record it; and `gasUsed`. Messages and `OutOfGas.required` are informative and
+ * never reported.
  */
 final case class Record(
-  name:     String,
-  program:  Option[String],
-  outcome:  Record.Outcome,
-  gasUsed:  Long,
-  warnings: Vector[(String, Long)]
+  name:    String,
+  program: Option[String],
+  outcome: Record.Outcome,
+  gasUsed: Long
 )
 
 object Record {
@@ -205,11 +203,6 @@ object Record {
 
     /** The whole error, every field of which is normative. */
     case Error(error: views.JlvmError)
-  }
-
-  /** A recorded warning as a runner reports it: its path preview's two normative fields (a family of one kind). */
-  def warning(w: views.JlvmWarning): (String, Long) = w match {
-    case views.JlvmWarning.AmbiguousPath(path) => path.head -> path.length
   }
 
   def outcomeJson(o: Outcome): Json = o match {
@@ -242,9 +235,8 @@ object Record {
   def json(r: Record): Json =
     Json.fromFields(
       List("name" -> r.name.asJson) ++ r.program.map("program" -> _.asJson) ++ List(
-        "outcome"  -> outcomeJson(r.outcome),
-        "gasUsed"  -> r.gasUsed.asJson,
-        "warnings" -> r.warnings.map { case (h, l) => Json.arr(h.asJson, l.asJson) }.asJson
+        "outcome" -> outcomeJson(r.outcome),
+        "gasUsed" -> r.gasUsed.asJson
       )
     )
 
@@ -280,13 +272,12 @@ object Record {
     io.circe.parser.parse(line).leftMap(WireError.Json(_)).flatMap { j =>
       val c = j.hcursor
       for {
-        _           <- exactly(c, Set("name", "outcome", "gasUsed", "warnings"), Set("program"))
+        _           <- exactly(c, Set("name", "outcome", "gasUsed"), Set("program"))
         name        <- c.get[String]("name").leftMap(WireError.Json(_))
         program     <- c.get[Option[String]]("program").leftMap(WireError.Json(_))
         outcomeJson <- c.get[Json]("outcome").leftMap(WireError.Json(_))
         outcome     <- readOutcome(outcomeJson.hcursor)
         gas         <- c.get[Long]("gasUsed").leftMap(WireError.Json(_))
-        warnings    <- c.get[Vector[(String, Long)]]("warnings").leftMap(WireError.Json(_))
-      } yield Record(name, program, outcome, gas, warnings)
+      } yield Record(name, program, outcome, gas)
     }
 }

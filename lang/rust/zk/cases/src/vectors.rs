@@ -45,9 +45,7 @@ pub use dilf4s_signing::{SchemeId, vrf::SuiteId};
 use num_bigint::{BigInt, BigUint};
 
 use crate::leaves::Leaf;
-use crate::{
-    Case, Failure, Family, KesScheme, Outcome, Output, Recipe, RecipeStep, Refusal, Unencodable, Warning, Wire, wire,
-};
+use crate::{Case, Failure, Family, KesScheme, Outcome, Output, Recipe, RecipeStep, Refusal, Unencodable, Wire, wire};
 
 /// Why the vectors could not be read as cases: a file that does not load, or a row that does not fit what the harness
 /// reads from it. A broken vector, never a case's outcome.
@@ -107,11 +105,11 @@ pub enum VectorError {
     Encode(cbor::TooLarge),
     /// A committed secp256k1 key that has no address.
     Address(CryptoError),
-    /// No `jlvm_v6.json` row has this error kind (the coverage gate, conformance.md section 6).
+    /// No `jlvm_v7.json` row has this error kind (the coverage gate, conformance.md section 6).
     UncoveredKind(JlvmErrorKind),
-    /// No `jlvm_v6.json` row has an error whose `op` is `var`.
+    /// No `jlvm_v7.json` row has an error whose `op` is `var`.
     UncoveredVar,
-    /// A picked `jlvm_v6.json` row past the file's end.
+    /// A picked `jlvm_v7.json` row past the file's end.
     NoRow(usize),
     /// A refusal or view a row expects that its family's codec does not encode, so it cannot be compared with what
     /// crosses the guest's boundary.
@@ -152,9 +150,9 @@ impl fmt::Display for VectorError {
             Self::PoseidonProof(e) => write!(f, "a Poseidon Merkle proof of poseidon_v1.json: {e}"),
             Self::Encode(e) => write!(f, "a vector's value: {e}"),
             Self::Address(e) => write!(f, "a committed secp256k1 key has no address: {e}"),
-            Self::UncoveredKind(k) => write!(f, "jlvm_v6.json: no row has error {k}"),
-            Self::UncoveredVar => f.write_str("jlvm_v6.json: no row has op var"),
-            Self::NoRow(i) => write!(f, "jlvm_v6.json: no row {i}"),
+            Self::UncoveredKind(k) => write!(f, "jlvm_v7.json: no row has error {k}"),
+            Self::UncoveredVar => f.write_str("jlvm_v7.json: no row has op var"),
+            Self::NoRow(i) => write!(f, "jlvm_v7.json: no row {i}"),
             Self::Unencodable(e) => write!(f, "a row's expected outcome: {e}"),
             Self::Program(e) => write!(f, "a value row's program: {e}"),
             Self::ProgramForm(e) => write!(f, "a program's canonical form: {e}"),
@@ -200,15 +198,12 @@ pub enum Expect {
     Failure(Failure),
     /// Some bytes: a verified output the vector does not give.
     Verified,
-    /// A JLVM outcome: the value's canonical CBOR or the whole error the row records, the gas and the ordered warning
-    /// contents.
+    /// A JLVM outcome: the value's canonical CBOR or the whole error the row records, and the gas.
     Jlvm {
         /// The canonical CBOR, or the error's wire view (every normative field) as it crosses the boundary.
         result: Result<Vec<u8>, Wire<JlvmErrorView>>,
         /// The gas used.
         gas: u64,
-        /// The warnings with every field, in order.
-        warnings: Vec<Warning>,
     },
     /// One parity of a signature from the signing vectors: some address or none. The pair's two cases together must
     /// recover the signer exactly once ([`Expect::signer_pairs_hold`]).
@@ -225,10 +220,10 @@ impl Expect {
             Self::Output(want) => outcome.as_ref().is_ok_and(|got| got == want),
             Self::Failure(want) => outcome.as_ref().err() == Some(want),
             Self::Verified => matches!(outcome, Ok(Output::Bytes(_))),
-            Self::Jlvm { result, gas, warnings } => match outcome {
-                Ok(Output::Jlvm { result: got, gas: g, warnings: w }) => {
+            Self::Jlvm { result, gas } => match outcome {
+                Ok(Output::Jlvm { result: got, gas: g }) => {
                     // the corpus records the view; what the native error keeps beyond it is compared guest to native
-                    got.as_ref().map_err(|r| &r.view) == result.as_ref() && g == gas && w == warnings
+                    got.as_ref().map_err(|r| &r.view) == result.as_ref() && g == gas
                 }
                 Ok(_) | Err(_) => false,
             },
@@ -813,7 +808,7 @@ fn root_op(program: &str) -> Result<Option<JlvmOp>, VectorError> {
     })
 }
 
-/// What a `jlvm_v6.json` row shows of one operation, read exactly: from the typed site of the row's error, or from the
+/// What a `jlvm_v7.json` row shows of one operation, read exactly: from the typed site of the row's error, or from the
 /// operation at the root of its program and the value it returned. A row shows nothing of an operation called deeper
 /// down, which may not have run (a branch not taken), nor of one whose name is only text in the row. Ordered by the
 /// schema's order of its kinds and causes ([`Shows::rank`]).
@@ -910,7 +905,7 @@ fn sweep(c: &JlvmCase) -> bool {
     c.sweep.is_some()
 }
 
-/// A `jlvm_v6.json` row the guest runs.
+/// A `jlvm_v7.json` row the guest runs.
 #[derive(Debug, Clone)]
 pub struct JlvmRow {
     /// What it shows, of which operation ([`shows`]).
@@ -919,7 +914,7 @@ pub struct JlvmRow {
     pub named: Named,
 }
 
-/// The `jlvm_v6.json` rows the SP1 guest runs ([`jlvm`]), and what they show of each operation.
+/// The `jlvm_v7.json` rows the SP1 guest runs ([`jlvm`]), and what they show of each operation.
 #[derive(Debug, Clone)]
 pub struct JlvmSample {
     /// The rows, in file order.
@@ -957,10 +952,9 @@ struct Rows {
 ///   sweeps;
 /// - and of those with real inputs, the first `real(op)`;
 /// - every 50th row, whatever it calls;
-/// - every row carrying warnings, including order, previews, deduplication and the cap;
 /// - the first row of each error kind, of the `var` site and of each cause ([`first_errors`]).
 pub fn jlvm(real: impl Fn(JlvmOp) -> usize) -> Result<JlvmSample, VectorError> {
-    let v: JlvmVectors = load("jlvm_v6.json")?;
+    let v: JlvmVectors = load("jlvm_v7.json")?;
     let shown = v.cases.iter().map(shows).collect::<Result<Vec<_>, VectorError>>()?;
     let mut groups: BTreeMap<&(JlvmOp, Shows), Rows> = BTreeMap::new();
     for (i, (c, s)) in v.cases.iter().zip(&shown).enumerate() {
@@ -984,7 +978,6 @@ pub fn jlvm(real: impl Fn(JlvmOp) -> usize) -> Result<JlvmSample, VectorError> {
         .collect();
     picked.extend((0..v.cases.len()).step_by(50));
     picked.extend(first_errors(&v)?);
-    picked.extend(v.cases.iter().enumerate().filter(|(_, c)| !c.warnings.is_empty()).map(|(i, _)| i));
     let rows = picked
         .iter()
         .map(|&i| {
@@ -1019,11 +1012,7 @@ fn jlvm_named(v: &JlvmVectors, c: &JlvmCase) -> Result<Named, VectorError> {
             .collect::<Result<_, VectorError>>()?,
         gas_limit: c.gas_limit.unwrap_or(v.gas_limit),
     };
-    Ok(named(
-        format!("jlvm {}", c.name),
-        case,
-        Expect::Jlvm { result, gas: c.gas_used, warnings: c.warnings.iter().map(Warning::from).collect() },
-    ))
+    Ok(named(format!("jlvm {}", c.name), case, Expect::Jlvm { result, gas: c.gas_used }))
 }
 
 /// A `built` binding's recipe, its leaf and templates decoded from hex: built where the case runs.

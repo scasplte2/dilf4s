@@ -116,7 +116,7 @@ object Fault {
 
 /** Where a runner's record differs from the reference's: one of the record's fields, or the runner's own fault. */
 enum Field {
-  case Program, Outcome, Gas, Warnings, Fault, Invariant
+  case Program, Outcome, Gas, Fault, Invariant
 }
 
 final case class Diff(lang: String, field: Field) {
@@ -202,8 +202,7 @@ object DiffFuzz extends IOApp {
         Set(
           Option.when(a.program != b.program)(Diff(lang, Field.Program)),
           Option.when(a.outcome != b.outcome)(Diff(lang, Field.Outcome)),
-          Option.when(a.gasUsed != b.gasUsed)(Diff(lang, Field.Gas)),
-          Option.when(a.warnings != b.warnings)(Diff(lang, Field.Warnings))
+          Option.when(a.gasUsed != b.gasUsed)(Diff(lang, Field.Gas))
         ).flatten
     }
   }
@@ -532,7 +531,7 @@ object DiffFuzz extends IOApp {
     IO.monotonic.flatMap(loop(0, Stats(), _))
   }
 
-  /** The `jlvm_v6.json` cases, each record checked against its row as well as the reference's against the others'. */
+  /** The `jlvm_v7.json` cases, each record checked against its row as well as the reference's against the others'. */
   private def vectors(runners: Runners): IO[Stats] =
     IO.blocking(new String(Files.readAllBytes(xyz.kd5ujc.jlvm.JlvmVectors.path), UTF_8))
       .flatMap(text =>
@@ -549,7 +548,7 @@ object DiffFuzz extends IOApp {
           .flatMap(CanonicalCirce.toCirce)
           .leftMap(e => WireError.Failure(WireError.Canonical(e)))
           .liftTo[IO]
-          .map(out => row.name -> (out.mapObject(_.remove("json")), row.gasUsed, row.warnings))
+          .map(out => row.name -> (out.mapObject(_.remove("json")), row.gasUsed))
       }.map(_.toMap))
       .flatMap { expected =>
         Corpus.cases.flatMap { cases =>
@@ -560,8 +559,8 @@ object DiffFuzz extends IOApp {
                   val against = (r.others.map { case (peer, x) => peer.label -> x } :+ ("scala" -> r.scala)).flatMap {
                     case (lang, rec) =>
                       val ok = rec.toOption.zip(expected.get(c.name)).exists {
-                        case (x, (out, g, w)) =>
-                          Record.outcomeJson(x.outcome) == out && BigInt(x.gasUsed) == g && x.warnings == w.map(Record.warning)
+                        case (x, (out, g)) =>
+                          Record.outcomeJson(x.outcome) == out && BigInt(x.gasUsed) == g
                       }
                       Option.unless(ok)(Diff(lang, Field.Outcome))
                   }.toSet

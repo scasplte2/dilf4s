@@ -15,10 +15,10 @@ theorem initial_inv (limit : Nat) : Inv (initial limit) := ⟨Nat.zero_le _, Nat
 /-- The evaluation's soundness, read off the meter it ends with. -/
 theorem evaluate_sound (root : Node) (data : Value) (env : List (String × Value)) (limit : Nat)
     (hl : limit < satMax) :
-    let r := (eval root ⟨data, env, []⟩).run (initial limit)
+    let r := (eval root ⟨data, env⟩).run (initial limit)
     Inv r.meter ∧ r.meter.limit = limit ∧
       (∀ q a m', r = .fail (.outOfGas q a) m' → m'.used = m'.limit) :=
-  let h := (eval root ⟨data, env, []⟩).sound (initial limit) (initial_inv limit) hl
+  let h := (eval root ⟨data, env⟩).sound (initial limit) (initial_inv limit) hl
   ⟨h.1, h.2.1, h.2.2.2⟩
 
 /-- The largest gas limit lies below the saturation point, so a limit an evaluation accepts never saturates. -/
@@ -109,8 +109,8 @@ theorem gas_within_limit_text (program data : String) (env : List (String × Val
 /-- **Theorem 3 (node count).** A value's node count is its weight with every payload term removed (`Value.nodes`,
 `Value.payload`). Every value is at least one node and weighs at least its node count. Its weight is its node count
 plus its payload units, added as weights add, saturating at `2^63 - 1`, and exactly that sum below the saturation
-point. An array's or map's node count is the saturating sum, from 1, of its parts' counts, as its weight is. The
-equality family's size charge and the result charge read the node count (`rates`, `inputEv`). -/
+point. An array's or map's node count is the saturating sum, from 1, of its parts' counts, as its weight is. Equality's
+size charge and the result charge read the node count (`rates`, `inputEv`). -/
 theorem node_count :
     (∀ v : Value, 1 ≤ v.nodes) ∧
     (∀ v : Value, v.nodes ≤ v.weight) ∧
@@ -123,8 +123,8 @@ theorem node_count :
     Value.weight_eq_nodes_add_payload, Value.nodes_arr, Value.nodes_map⟩
 
 /-- **Theorem 4 (a split charge is a lowering).** Charging `rn` per node and `rw` per unit of weight never exceeds
-charging `rn + rw` per unit of weight, and never falls below `rw` per unit of weight. Schedule 4 charges the equality
-family 14 per node and 1 per unit of weight (`rates`), so no value pays more for `==`, `!=`, `===` or `!==` than 15 per
+charging `rn + rw` per unit of weight, and never falls below `rw` per unit of weight. Schedule 5 charges equality
+ 14 per node and 1 per unit of weight (`rates`), so no value pays more for `==` or `!=` than 15 per
 unit of weight (`eq_size_le`). -/
 theorem mixed_le (rn rw : Nat) (v : Value) :
     rn * v.nodes + rw * v.weight ≤ (rn + rw) * v.weight ∧ rw * v.weight ≤ rn * v.nodes + rw * v.weight := by
@@ -132,7 +132,7 @@ theorem mixed_le (rn rw : Nat) (v : Value) :
   refine ⟨?_, Nat.le_add_left _ _⟩
   rw [Nat.add_mul]; exact Nat.add_le_add_right (Nat.mul_le_mul_left rn this) _
 
-/-- The equality family's size charge on one argument, as `sized` takes it, is at most 15 per unit of weight, the sum
+/-- Equality's size charge on one argument, as `sized` takes it, is at most 15 per unit of weight, the sum
 of its two rates, saturation included. -/
 theorem eq_size_le (v : Value) (argument : Nat) :
     (rates .eq argument).foldl (fun t (r, u) => gasAdd t (gasMul r (units u v))) 0 ≤ gasMul 15 v.weight := by

@@ -1387,8 +1387,6 @@ object Errors {
       case SOp.Let                     => J.Op.LET
       case SOp.Eq                      => J.Op.EQ
       case SOp.Ne                      => J.Op.NE
-      case SOp.StrictEq                => J.Op.STRICT_EQ
-      case SOp.StrictNe                => J.Op.STRICT_NE
       case SOp.Lt                      => J.Op.LT
       case SOp.Le                      => J.Op.LE
       case SOp.Gt                      => J.Op.GT
@@ -1552,6 +1550,7 @@ object Errors {
     r match {
       case S.EmptyPathSegment(p) => new J.EmptyPathSegment(preview(p))
       case S.EmptyBindingName(p) => new J.EmptyBindingName(preview(p))
+      case S.ComputedBinding(p)  => new J.ComputedBinding(preview(p))
     }
   }
 

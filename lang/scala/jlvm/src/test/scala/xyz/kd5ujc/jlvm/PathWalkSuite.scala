@@ -4,10 +4,9 @@ import cats.Show
 import cats.effect.{IO, Resource}
 
 import scala.annotation.tailrec
-import scala.collection.immutable.SortedMap
 
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue, Preview, ValueKind}
+import xyz.kd5ujc.core.canonical.{CanonicalGens, CanonicalValue, ValueKind}
 import xyz.kd5ujc.test.fixture
 
 import org.scalacheck.Gen
@@ -159,31 +158,26 @@ object PathWalkSuite extends IOSuite with Checkers {
   }
 
   private def outcome(json: String, data: String)(using jlvm: Jlvm): Outcome =
-    jlvm.evaluate(Parser.parse(json).fixture, JsonSurface.parse(data).fixture, Map.empty, Config(schedule = GasSchedule.V4.copy(io = None)))
+    jlvm.evaluate(Parser.parse(json).fixture, JsonSurface.parse(data).fixture, Map.empty, Config(schedule = GasSchedule.V5.copy(io = None)))
 
   private def result(json: String, data: String)(using Jlvm): Either[JlvmError, CanonicalValue] = outcome(json, data).result
 
-  test("a computed path inside a callback reads, and notes an ambiguous read, as the written path does") { jlvm =>
+  test("a written or computed path inside a callback reads the data, whatever the element holds") { jlvm =>
     given Jlvm = jlvm
     val data = """{"0": "data", "a": {"0": "data a"}, "xs": [{"0": "element", "a": {"0": "element a"}}, ["element 1"]]}"""
-    def both(written: String, computed: String, expected: String, warned: Vector[String], over: String = """{"var": "xs"}""") =
-      List(s"""{"var": "$written"}""", s"""{"var": [$computed]}""").map { read =>
-        val o = outcome(s"""{"map": [$over, $read]}""", data)
-        expect
-          .same((read, Right(JsonSurface.parse(expected).fixture)), (read, o.result))
-          .and(expect.same((read, warned.map(p => Warning.AmbiguousPath(Preview.of(p)))), (read, o.warnings)))
+    def both(written: String, computed: String, read: String) =
+      List(s"""{"var": "$written"}""", s"""{"var": [$computed]}""").map { body =>
+        expect.same(
+          (body, Right(JsonSurface.parse(s"[$read, $read]").fixture)),
+          (body, result(s"""{"map": [{"var": "xs"}, $body]}""", data))
+        )
       }.reduce(_ and _)
     IO(
-      both("0", "[0]", """["element", "data"]""", Vector("0"))
-        .and(both("a.0", """["a", 0]""", """["element a", "data a"]""", Vector("a.0")))
-        .and(both("a.0", """["a", "0"]""", """["element a", "data a"]""", Vector("a.0")))
-        .and(both("", "[]", "[7]", Vector.empty, over = "[7]"))
-        .and(
-          expect.same(
-            Vector(Warning.AmbiguousPath(Preview.of("a.0"))),
-            outcome("""{"map": [{"var": "xs"}, {"var": [["a", 0]]}]}""", """{"a": 1, "xs": [{"a": [5]}, {"a": [6]}]}""").warnings
-          )
-        )
+      both("0", "[0]", "\"data\"")
+        .and(both("a.0", """["a", 0]""", "\"data a\""))
+        .and(both("a.0", """["a", "0"]""", "\"data a\""))
+        .and(both("absent", """["absent"]""", "null"))
+        .and(both("", "[]", data))
     )
   }
 
@@ -218,7 +212,7 @@ object PathWalkSuite extends IOSuite with Checkers {
     )
   }
 
-  // ---- resolution and the computed read, against their first definitions
+  // ---- the read and what it pays, against their definitions
 
   /** The search charge of each map the path is looked up in from `v` on, by its definition: `get`'s rates, its levels. */
   private def searchesBefore[S](v: CanonicalValue, path: Vector[S])(using segment: PathSegment[S]): List[Gas] =
@@ -236,84 +230,43 @@ object PathWalkSuite extends IOSuite with Checkers {
       })
     }
 
-  /**
-   * [[Scope.resolve]] as first written: every frame's binding listed, then the innermost one read. It pays for the data's
-   * search for the first key, wherever that is found, then for each map after it.
-   */
-  private def resolvedBefore[S](data: CanonicalValue, frames: List[Frame], path: Vector[S])(using segment: PathSegment[S]): Resolved = {
-    def paid(searches: List[Gas]): Gas = searches.foldLeft(Gas.Zero)(_ + _)
-    path.headOption match {
-      case Some(first) =>
-        val key = segment.key(first)
-        frames.flatMap(_.lookup(key).toList) match {
-          case inner :: outer =>
-            Resolved(
-              Values.at(inner, path, 1),
-              outer.nonEmpty || Values.step(data, first) != CNull,
-              paid(searchesBefore(data, path.take(1)) ++ searchesBefore(inner, path.drop(1)))
-            )
-          case Nil => Resolved(Values.at(data, path), ambiguous = false, paid(searchesBefore(data, path)))
-        }
-      case None => Resolved(frames.headOption.fold(data)(_.element), ambiguous = false, Gas.Zero)
-    }
-  }
-
-  private given Show[Frame] = Show.fromToString
-
   private def keysOf(v: CanonicalValue): List[String] = v match {
     case CMap(m) => m.keys.toList
     case _       => Nil
   }
 
-  private val frame: Gen[Frame] =
-    Gen.frequency(3 -> data(2).map(Frame.Element(_)), 1 -> Gen.zip(data(2), data(2)).map { case (c, a) => Frame.Accumulating(c, a) })
-
-  /** A scope over `data` inside `frames`, innermost first. */
-  private def scoped(data: CanonicalValue, frames: List[Frame]): Scope =
-    frames.reverse.foldLeft(Scope(data, SortedMap.empty[String, CanonicalValue]))(_.enter(_))
-
-  /**
-   * Data, frames (none to three, innermost first) and a path whose first key a frame or the data usually binds, going
-   * on into what it binds: so reads resolve in an inner frame, an outer one, the data, more than one of them, or none.
-   */
-  private val resolutions: Gen[(CanonicalValue, List[Frame], List[String])] =
-    for {
-      d      <- data(3)
-      frames <- Gen.choose(0, 3).flatMap(Gen.listOfN(_, frame))
-      names = ("current" :: "accumulator" :: keysOf(d) ++ frames.flatMap(f => keysOf(f.element))).distinct
-      first <- Gen.frequency(4 -> Gen.oneOf(names), 1 -> key)
-      start = frames.flatMap(_.lookup(first).toList).headOption.getOrElse(Values.step(d, first))
-      rest  <- Gen.choose(0, 4).flatMap(pathInto(start, _))
-      empty <- Gen.frequency(1 -> true, 9 -> false)
-    } yield (d, frames, if (empty) Nil else first :: rest)
-
-  test("a written or computed path resolves in the frames and the data as the first definition resolved it") {
+  test("a written or computed path reads its value by the definition, paying each map it is looked up in") {
     val gen = for {
-      (d, frames, path) <- resolutions
-      segments          <- Gen.sequence[List[CText | CInt], CText | CInt](path.map(computed))
-    } yield (d, frames, path.toVector, segments.toVector)
+      (d, path) <- walks
+      segments  <- Gen.sequence[List[CText | CInt], CText | CInt](path.map(computed))
+    } yield (d, path.toVector, segments.toVector)
+    def paid(searches: List[Gas]): Gas = searches.foldLeft(Gas.Zero)(_ + _)
     forall(gen) {
-      case (d, frames, path, segments) =>
+      case (d, path, segments) =>
+        val limit = GasLimit.Max.amount
         expect
-          .same[Resolved | Unpaid](resolvedBefore(d, frames, path), scoped(d, frames).resolve(path, GasLimit.Max.amount, GasSchedule.V4))
+          .same[Walk | Unpaid](
+            Walk(paid(searchesBefore(d, path)), reference(d, path.toList)),
+            Values.walk(d, path, 0, Gas.Zero, limit, GasSchedule.V5)
+          )
           .and(
-            expect.same[Resolved | Unpaid](
-              resolvedBefore(d, frames, segments),
-              scoped(d, frames).resolve(segments, GasLimit.Max.amount, GasSchedule.V4)
+            expect.same[Walk | Unpaid](
+              Walk(paid(searchesBefore(d, segments)), reference(d, segments.map(rendered).toList)),
+              Values.walk(d, segments, 0, Gas.Zero, limit, GasSchedule.V5)
             )
           )
     }
   }
 
   test("a walk stops before the first map search the gas left cannot pay for, at the cost of that search and those before") {
-    val gen = resolutions.map { case (d, _, path) => (d, path.toVector) }
+    val gen = walks.map { case (d, path) => (d, path.toVector) }
     forall(gen) {
       case (d, path) =>
         val sums = searchesBefore(d, path).scanLeft(Gas.Zero)(_ + _).drop(1)
         sums.zipWithIndex.map {
           case (sum, i) =>
-            val short = Values.walk(d, path, 0, Gas.Zero, sum - Gas(1L), GasSchedule.V4)
-            val enough = Values.walk(d, path, 0, Gas.Zero, sum, GasSchedule.V4)
+            val short = Values.walk(d, path, 0, Gas.Zero, sum - Gas(1L), GasSchedule.V5)
+            val enough = Values.walk(d, path, 0, Gas.Zero, sum, GasSchedule.V5)
             // paid for exactly, the walk ends there or stops at the next search
             val reached = enough match {
               case Walk(cost, _)  => (cost, true)
@@ -367,7 +320,7 @@ object PathWalkSuite extends IOSuite with Checkers {
       spoiled.fold(values) { case (at, bad) => values.patch(at, Vector(bad), if (at < n) 1 else 0) }
     }
 
-  private def config = Config(schedule = GasSchedule.V4.copy(io = None))
+  private def config = Config(schedule = GasSchedule.V5.copy(io = None))
 
   private def array(vs: Vector[CanonicalValue]): CanonicalValue = CanonicalValue.array(vs).fixture
 
@@ -380,59 +333,41 @@ object PathWalkSuite extends IOSuite with Checkers {
       })
       .fixture
 
-  /** An element binding no `ys`. */
-  private val element: Gen[CanonicalValue] = data(2).map {
-    case x @ CMap(_) => without(x, Set("ys"))
-    case x           => x
-  }
-
-  test("a computed path's read inside no, one or two callbacks is its first definition's: value, refusal and warning") { jlvm =>
-    val gen = for {
-      d <- data(3).map(without(_, Set("xs", "ys")))
-      // the elements bind no `ys`, so the inner callback's collection is always the data's
-      xs     <- Gen.choose(0, 3).flatMap(Gen.listOfN(_, element)).map(_.toVector)
-      ys     <- Gen.choose(0, 2).flatMap(Gen.listOfN(_, data(2))).map(_.toVector)
-      target <- Gen.oneOf(Vector(d) ++ xs ++ ys)
-      path   <- computedInto(target)
-      dflt   <- Gen.option(Gen.const[CanonicalValue](CanonicalGens.int(7)))
-    } yield (d, xs, ys, path, dflt)
-    forall(gen) {
-      case (d, xs, ys, ss, dflt) =>
-        val body = dflt.fold("""{"var": {"var": "$path"}}""")(_ => """{"var": [{"var": "$path"}, 7]}""")
-        val whole = CanonicalValue.map(keysOf(d).map(k => k -> Values.step(d, k)) ++ List("xs" -> array(xs), "ys" -> array(ys))).fixture
-        def run(program: String) = jlvm.evaluate(Parser.parse(program).fixture, whole, Map("path" -> array(ss)), config)
-        def value(frames: List[Frame], p: Vector[CText | CInt]): CanonicalValue =
-          resolvedBefore(whole, frames, p).value match {
-            case CNull => dflt.getOrElse(CNull)
-            case v     => v
+  test("a computed path reads the same inside no, one or two callbacks, whatever their elements: the data's value, or its refusal") {
+    jlvm =>
+      val gen = for {
+        d  <- data(3).map(without(_, Set("xs", "ys")))
+        xs <- Gen.choose(0, 3).flatMap(Gen.listOfN(_, data(2))).map(_.toVector)
+        ys <- Gen.choose(0, 2).flatMap(Gen.listOfN(_, data(2))).map(_.toVector)
+        // paths into an element too, whose keys the data may lack or share
+        target <- Gen.oneOf(Vector(d) ++ xs ++ ys)
+        path   <- computedInto(target)
+        dflt   <- Gen.option(Gen.const[CanonicalValue](CanonicalGens.int(7)))
+      } yield (d, xs, ys, path, dflt)
+      forall(gen) {
+        case (d, xs, ys, ss, dflt) =>
+          val body = dflt.fold("""{"var": {"var": "$path"}}""")(_ => """{"var": [{"var": "$path"}, 7]}""")
+          val whole = CanonicalValue.map(keysOf(d).map(k => k -> Values.step(d, k)) ++ List("xs" -> array(xs), "ys" -> array(ys))).fixture
+          def run(program: String) = jlvm.evaluate(Parser.parse(program).fixture, whole, Map("path" -> array(ss)), config).result
+          val read = convertedBefore(ss).map { p =>
+            reference(whole, p.map(rendered).toList) match {
+              case CNull => dflt.getOrElse(CNull)
+              case v     => v
+            }
           }
-        // one distinct warning at most: every read is of the same path
-        def warned(scopes: List[List[Frame]], p: Vector[CText | CInt]): Vector[Warning] =
-          Vector(Warning.AmbiguousPath(Preview.of(PathSegment.render(p)))).filter(_ => scopes.exists(resolvedBefore(whole, _, p).ambiguous))
-        val converted = convertedBefore(ss)
-        val (top, inMap, inMaps) =
-          (run(body), run(s"""{"map": [{"var": "xs"}, $body]}"""), run(s"""{"map": [{"var": "xs"}, {"map": [{"var": "ys"}, $body]}]}"""))
-        val pairs = for {
-          x <- xs.toList
-          y <- ys.toList
-        } yield List(Frame.Element(y), Frame.Element(x))
-        // a refusal is met only where a body runs
-        val (mapResult, mapWarnings) = converted.fold(
-          e => (if (xs.isEmpty) Right(array(Vector.empty)) else Left(e), Vector.empty[Warning]),
-          p => (Right(array(xs.map(x => value(List(Frame.Element(x)), p)))), warned(xs.toList.map(x => List(Frame.Element(x))), p))
-        )
-        val (mapsResult, mapsWarnings) = converted.fold(
-          e => (if (pairs.isEmpty) Right(array(xs.map(_ => array(Vector.empty)))) else Left(e), Vector.empty[Warning]),
-          p => (Right(array(xs.map(x => array(ys.map(y => value(List(Frame.Element(y), Frame.Element(x)), p)))))), warned(pairs, p))
-        )
-        expect
-          .same(converted.map(value(Nil, _)), top.result)
-          .and(expect.same(Vector.empty[Warning], top.warnings))
-          .and(expect.same(mapResult, inMap.result))
-          .and(expect.same(mapWarnings, inMap.warnings))
-          .and(expect.same(mapsResult, inMaps.result))
-          .and(expect.same(mapsWarnings, inMaps.warnings))
-    }
+          // a refusal is met only where a body runs
+          def mapped(n: Int, one: Either[JlvmError, CanonicalValue]): Either[JlvmError, CanonicalValue] =
+            if (n == 0) Right(array(Vector.empty)) else one.map(v => array(Vector.fill(n)(v)))
+          expect
+            .same(read, run(body))
+            .and(expect.same(mapped(xs.size, read), run(s"""{"map": [{"var": "xs"}, $body]}""")))
+            .and(
+              expect.same(
+                mapped(xs.size, mapped(ys.size, read)),
+                run(s"""{"map": [{"var": "xs"}, {"map": [{"var": "ys"}, $body]}]}""")
+              )
+            )
+      }
   }
 
   private def text(s: String): CanonicalValue = CanonicalValue.text(s).fixture
@@ -448,12 +383,11 @@ object PathWalkSuite extends IOSuite with Checkers {
     val zeros = Vector.fill[CanonicalValue](depth)(CInt(0))
     val ks = Vector.fill(depth)(text("k"))
     val wide = CanonicalGens.int(BigInt(Long.MaxValue) + 1)
-    // inside a callback whose element holds `a` too, a chain ending in 2: the walk starts in the frame, at the second
-    // segment, and reads the frame's chain, not the data's
-    val inFrame = """{"map": [{"var": "xs"}, {"var": {"var": "$path"}}]}"""
+    // inside a callback whose element holds `a` too, a chain ending in 2: the walk reads the data's chain, not the element's
+    val inCallback = """{"map": [{"var": "xs"}, {"var": {"var": "$path"}}]}"""
     val twos = (1 to depth).foldLeft[CanonicalValue](CInt(2))((x, _) => array(Vector(x)))
-    val framed = CanonicalValue.map(Vector("a" -> arrays, "xs" -> array(Vector(CanonicalValue.map(Vector("a" -> twos)).fixture)))).fixture
-    val framedRead = read(path("a", zeros), inFrame, framed)
+    val both = CanonicalValue.map(Vector("a" -> arrays, "xs" -> array(Vector(CanonicalValue.map(Vector("a" -> twos)).fixture)))).fixture
+    val shadowed = read(path("a", zeros), inCallback, both)
     IO(
       expect
         .same(Right(CInt(1)), read(path("a", zeros)).result)
@@ -467,30 +401,22 @@ object PathWalkSuite extends IOSuite with Checkers {
         .and(expect.same(Left(segmentWidth), read(path("m", ks.init :+ wide)).result))
         .and(expect.same(Left(segmentKind), read(path("a", CInt(5) +: zeros.tail.init :+ True)).result))
         .and(expect.same(Right(CNull), read(path("a", CInt(5) +: zeros.tail)).result))
-        .and(expect.same(Right(array(Vector(CInt(2)))), framedRead.result))
-        .and(expect.same(Vector(Warning.AmbiguousPath(Preview.of(("a" +: Vector.fill(depth)("0")).mkString(".")))), framedRead.warnings))
-        .and(expect.same(Left(segmentKind), read(path("a", zeros.init :+ True), inFrame, framed).result))
-        .and(expect.same(Vector.empty[Warning], read(path("a", zeros.init :+ True), inFrame, framed).warnings))
+        .and(expect.same(Right(array(Vector(CInt(1)))), shadowed.result))
+        .and(expect.same(Left(segmentKind), read(path("a", zeros.init :+ True), inCallback, both).result))
     )
   }
 
-  test("an empty computed path reads the data outside callbacks and the element inside one, null being the default") { jlvm =>
-    val d = CanonicalValue.map(Vector("xs" -> array(Vector(CInt(1), CNull, text("x"))))).fixture
-    def read(body: String) = jlvm.evaluate(Parser.parse(body).fixture, d, Map("path" -> array(Vector.empty)), config)
+  test("an empty computed path reads the whole data, inside a callback too, null being the default") { jlvm =>
+    val d = CanonicalValue.map(Vector("xs" -> array(Vector(CInt(1), CNull)))).fixture
+    def read(body: String, over: CanonicalValue = d) =
+      jlvm.evaluate(Parser.parse(body).fixture, over, Map("path" -> array(Vector.empty)), config).result
     IO(
       expect
-        .same(Right(d), read("""{"var": {"var": "$path"}}""").result)
+        .same(Right(d), read("""{"var": {"var": "$path"}}"""))
+        .and(expect.same(Right(array(Vector(d, d))), read("""{"map": [{"var": "xs"}, {"var": {"var": "$path"}}]}""")))
         .and(
-          expect
-            .same(Right(array(Vector(CInt(1), CNull, text("x")))), read("""{"map": [{"var": "xs"}, {"var": {"var": "$path"}}]}""").result)
+          expect.same(Right(array(Vector(CanonicalGens.int(7)))), read("""{"map": [[1], {"var": [{"var": "$path"}, 7]}]}""", CNull))
         )
-        .and(
-          expect.same(
-            Right(array(Vector(CInt(1), CanonicalGens.int(7), text("x")))),
-            read("""{"map": [{"var": "xs"}, {"var": [{"var": "$path"}, 7]}]}""").result
-          )
-        )
-        .and(expect.same(Vector.empty[Warning], read("""{"map": [{"var": "xs"}, {"var": {"var": "$path"}}]}""").warnings))
     )
   }
 }

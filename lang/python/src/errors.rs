@@ -1251,7 +1251,9 @@ impl Refusal for JlvmPathRefusal {
         let k = self.kind().index();
         let m = Module::JlvmPathRefusal;
         match self {
-            Self::EmptyPathSegment { path } | Self::EmptyBindingName { path } => kind!(py, m, k, path),
+            Self::EmptyPathSegment { path } | Self::EmptyBindingName { path } | Self::ComputedBinding { path } => {
+                kind!(py, m, k, path)
+            }
         }
     }
 }

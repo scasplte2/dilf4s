@@ -34,7 +34,10 @@
     },
     {
       "path": "$.transitions[4].guard",
-      "program": {"in": [{"var": "state.registrar"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}
+      "program": {"in": [{"var": "state.registrar"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[4].effect",
@@ -71,30 +74,36 @@
     },
     {
       "path": "$.transitions[10].effect",
-      "program": {"merge": [{"var": "state"}, {"status": "VOTING", "sessionInfo": {"merge": [{"var": "state.sessionInfo"}, {"object": {"pollsOpenedAt": {"var": "event.pollsOpenedAt"}}}]}, "agenda": {"map": [{"var": "state.agenda"}, {"merge": [{"var": ""}, {"object": {"status": "VOTING"}}]}]}}]},
+      "program": {"merge": [{"var": "state"}, {"status": "VOTING", "sessionInfo": {"merge": [{"var": "state.sessionInfo"}, {"object": {"pollsOpenedAt": {"var": "event.pollsOpenedAt"}}}]}, "agenda": {"map": [{"var": "state.agenda"}, {"merge": [{"var": "$current"}, {"object": {"status": "VOTING"}}]}]}}]},
       "changes": [
         "K: single-key map \"pollsOpenedAt\" written as {\"object\": ...}",
-        "K: single-key map \"status\" written as {\"object\": ...}"
+        "K: single-key map \"status\" written as {\"object\": ...}",
+        "EL: a callback's element: \"\" -> $current"
       ]
     },
     {
       "path": "$.transitions[11].guard",
-      "program": {"and": [{"some": [{"var": "state.eligibleVoters"}, {"and": [{"==": [{"var": "shareholderId"}, {"var": "event.shareholderId"}]}, {"in": [{"var": "address"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}]}]}, {"!": {"some": [{"var": "state.votes"}, {"and": [{"==": [{"var": "shareholderId"}, {"var": "event.shareholderId"}]}, {"==": [{"var": "agendaItemId"}, {"var": "event.agendaItemId"}]}]}]}}]}
+      "program": {"and": [{"some": [{"var": "state.eligibleVoters"}, {"and": [{"==": [{"var": "$current.shareholderId"}, {"var": "event.shareholderId"}]}, {"in": [{"var": "$current.address"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]}]}, {"!": {"some": [{"var": "state.votes"}, {"and": [{"==": [{"var": "$current.shareholderId"}, {"var": "event.shareholderId"}]}, {"==": [{"var": "$current.agendaItemId"}, {"var": "event.agendaItemId"}]}]}]}}]},
+      "changes": [
+        "EL: a callback's element: \"shareholderId\" -> $current.shareholderId, \"address\" -> $current.address, \"agendaItemId\" -> $current.agendaItemId"
+      ]
     },
     {
       "path": "$.transitions[11].effect",
-      "program": {"merge": [{"var": "state"}, {"votes": {"merge": [{"var": "state.votes"}, [{"voteId": {"var": "event.voteId"}, "agendaItemId": {"var": "event.agendaItemId"}, "voterId": {"var": "event.voterId"}, "shareholderId": {"var": "event.shareholderId"}, "shareClass": {"var": "event.shareClass"}, "votesFor": {"var": "event.votesFor"}, "votesAgainst": {"var": "event.votesAgainst"}, "votesAbstain": {"var": "event.votesAbstain"}, "votesWithhold": {"var": "event.votesWithhold"}, "cumulativeVoteAllocation": {"var": "event.cumulativeVoteAllocation"}, "viaProxy": {"var": "event.viaProxy"}, "timestamp": {"var": "$ordinal"}}]]}, "eligibleVoters": {"map": [{"var": "state.eligibleVoters"}, {"if": [{"==": [{"var": "shareholderId"}, {"var": "event.shareholderId"}]}, {"merge": [{"var": ""}, {"object": {"hasVoted": true}}]}, {"var": ""}]}]}}]},
+      "program": {"merge": [{"var": "state"}, {"votes": {"merge": [{"var": "state.votes"}, [{"voteId": {"var": "event.voteId"}, "agendaItemId": {"var": "event.agendaItemId"}, "voterId": {"var": "event.voterId"}, "shareholderId": {"var": "event.shareholderId"}, "shareClass": {"var": "event.shareClass"}, "votesFor": {"var": "event.votesFor"}, "votesAgainst": {"var": "event.votesAgainst"}, "votesAbstain": {"var": "event.votesAbstain"}, "votesWithhold": {"var": "event.votesWithhold"}, "cumulativeVoteAllocation": {"var": "event.cumulativeVoteAllocation"}, "viaProxy": {"var": "event.viaProxy"}, "timestamp": {"var": "$ordinal"}}]]}, "eligibleVoters": {"map": [{"var": "state.eligibleVoters"}, {"if": [{"==": [{"var": "$current.shareholderId"}, {"var": "event.shareholderId"}]}, {"merge": [{"var": "$current"}, {"object": {"hasVoted": true}}]}, {"var": "$current"}]}]}}]},
       "changes": [
         "BND: $ordinal: a host binding",
-        "K: single-key map \"hasVoted\" written as {\"object\": ...}"
+        "K: single-key map \"hasVoted\" written as {\"object\": ...}",
+        "EL: a callback's element: \"shareholderId\" -> $current.shareholderId, \"\" -> $current"
       ]
     },
     {
       "path": "$.transitions[12].effect",
-      "program": {"merge": [{"var": "state"}, {"status": "IN_SESSION", "sessionInfo": {"merge": [{"var": "state.sessionInfo"}, {"object": {"pollsClosedAt": {"var": "event.pollsClosedAt"}}}]}, "agenda": {"map": [{"var": "state.agenda"}, {"merge": [{"var": ""}, {"object": {"status": "CLOSED"}}]}]}}]},
+      "program": {"merge": [{"var": "state"}, {"status": "IN_SESSION", "sessionInfo": {"merge": [{"var": "state.sessionInfo"}, {"object": {"pollsClosedAt": {"var": "event.pollsClosedAt"}}}]}, "agenda": {"map": [{"var": "state.agenda"}, {"merge": [{"var": "$current"}, {"object": {"status": "CLOSED"}}]}]}}]},
       "changes": [
         "K: single-key map \"pollsClosedAt\" written as {\"object\": ...}",
-        "K: single-key map \"status\" written as {\"object\": ...}"
+        "K: single-key map \"status\" written as {\"object\": ...}",
+        "EL: a callback's element: \"\" -> $current"
       ]
     },
     {

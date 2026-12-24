@@ -232,9 +232,13 @@ object JlvmError {
   enum PathRefusal {
     case EmptyPathSegment(path: Preview)
     case EmptyBindingName(path: Preview)
+
+    /** Only a written path names a binding. */
+    case ComputedBinding(path: Preview)
     def message: String = this match {
       case EmptyPathSegment(p) => s"empty segment in var path $p"
       case EmptyBindingName(p) => s"empty binding name in $p"
+      case ComputedBinding(p)  => s"a computed path may not name a binding: $p"
     }
   }
 
@@ -444,6 +448,7 @@ object JlvmError {
   given WireProjection[PathRefusal, views.JlvmPathRefusal] = {
     case PathRefusal.EmptyPathSegment(p) => views.JlvmPathRefusal.EmptyPathSegment(p)
     case PathRefusal.EmptyBindingName(p) => views.JlvmPathRefusal.EmptyBindingName(p)
+    case PathRefusal.ComputedBinding(p)  => views.JlvmPathRefusal.ComputedBinding(p)
   }
 
   private def path(r: PathRefusal): views.JlvmPathRefusal = WireProjection[PathRefusal, views.JlvmPathRefusal].wire(r)

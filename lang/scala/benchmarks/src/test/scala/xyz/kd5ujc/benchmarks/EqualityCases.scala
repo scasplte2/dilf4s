@@ -17,7 +17,7 @@ import scodec.bits.ByteVector
 import GasCases.GasCase
 
 /**
- * Structural equality (`==`, `!=`, `===`), array membership (`in`) and deduplication (`unique`, `intersect`) on nested
+ * Structural equality (`==`, `!=`), array membership (`in`) and deduplication (`unique`, `intersect`) on nested
  * values: the shapes behind their per-`Weight` rates (docs/specs/jlvm.md §7). Values a program builds share their parts
  * (DAGs whose expanded weight, which the charges count, is far beyond their memory); values decoded from the data share
  * nothing, so every node is walked; near-copies differ only in their last leaf, so every element is walked in full; and
@@ -35,7 +35,7 @@ import GasCases.GasCase
  */
 object EqualityCases {
 
-  private val schedule = GasSchedule.V4
+  private val schedule = GasSchedule.V5
 
   /** An array expression of `n` reads, which a baseline evaluates in place of an operation over `n` arguments. */
   private def array(n: Int): Long = schedule.literal.value + schedule.element.value * n
@@ -170,11 +170,11 @@ object EqualityCases {
   /** `k` copies, or `1 copy`. */
   private def copies(k: Int, adjective: String = ""): String = if (k == 1) s"1 ${adjective}copy" else s"$k ${adjective}copies"
 
-  /** `==`, `!=` and `===`: R7's equal DAGs (red-team finding R7), its shapes that do the most work per gas, and data. */
+  /** `==` and `!=`: R7's equal DAGs (red-team finding R7), its shapes that do the most work per gas, and data. */
   private lazy val equality: List[GasCase] =
     List(12, 20, 21).map(d => two(s"==: [acc, acc] x$d from [1], built twice", "==", twice(doubled(d, one)), v("$x"), v("$y"))) ++
-    List("!=", "===").map(op => two(s"$op: [acc, acc] x20 from [1], built twice", op, twice(doubled(20, one)), v("$x"), v("$y"))) ++
     List(
+      two("!=: [acc, acc] x20 from [1], built twice", "!=", twice(doubled(20, one)), v("$x"), v("$y")),
       // a full walk to a difference in the last leaf
       two(
         "==: [acc, acc] x20 against one differing in the last leaf",
@@ -318,14 +318,16 @@ object EqualityCases {
     }
   }
 
-  /** Each parent of a level `[[i, j], ...]` (paths into the level below) as `[child i, child j]`. */
-  private val levelBody: Json =
-    call("map", v("$current"), Json.arr(Json.obj("var" -> v("$current.0")), Json.obj("var" -> v("$current.1"))))
+  /** The node of the level below, `$accumulator`, at the index `$current.<side>`. */
+  private def child(side: Int): Json = call("get", v("$accumulator"), v(s"$$current.$side"))
+
+  /** Each parent of a level `[[i, j], ...]` (indices into the level below) as `[child i, child j]`. */
+  private val levelBody: Json = call("map", v("$current"), Json.arr(child(0), child(1)))
 
   /**
    * A binary tree of depth `depth` a program builds a level at a time: `[tree(depth)]`, the root in the last level's
    * one-element array. The data holds its lowest level of `[1, 1]` arrays (decoded in order) and, for each level above,
-   * its parents' children as paths into the level below (`$accumulator.<i>`), in `layout`'s order; `reduce` builds each
+   * its parents' children as indices into the level below, in `layout`'s order; `reduce` builds each
    * level by a `map` over them. In order, a walk meets the nodes in the order they lie. In a shuffled order, it meets
    * them in an order unrelated to where they lie, with no spatial locality, as memory reused out of order can leave a
    * value of any origin. Trees of one depth and layout share `levels`; each is built from a lowest level of its own.
@@ -339,7 +341,7 @@ object EqualityCases {
     def levels: String =
       list((depth - 2 to 0 by -1).map { level =>
         val c = children(level)
-        list((0 until (1 << level)).map(p => list(List(c(2 * p), c(2 * p + 1)).map(i => text(s"$$accumulator.$i")))))
+        list((0 until (1 << level)).map(p => list(List(c(2 * p), c(2 * p + 1)).map(_.toString))))
       })
 
     /** Where the last leaf a walk meets lies in the lowest level: each parent's second child's, from the root down. */
@@ -363,7 +365,7 @@ object EqualityCases {
 
   /** Each parent of a level `[[i, j], ...]` as `{a: child i, b: child j}`: a map's walk meets `a`, then `b`. */
   private val mapLevelBody: Json =
-    call("map", v("$current"), Json.obj("a" -> Json.obj("var" -> v("$current.0")), "b" -> Json.obj("var" -> v("$current.1"))))
+    call("map", v("$current"), Json.obj("a" -> child(0), "b" -> child(1)))
 
   /**
    * How a level-built case evaluates its operation `times` times over trees built once. [[Kept]] maps over them and
@@ -660,8 +662,8 @@ object EqualityCases {
     /** The source index of each element, in the array's order. */
     def order: Vector[Int] = layout.order(n)
 
-    /** The data's `paths`: one level of paths into the source, in the array's order. */
-    def paths: String = list(List(list(order.map(i => text(s"$$accumulator.$i")))))
+    /** The data's `paths`: the source index of each element, in the array's order. */
+    def paths: String = list(order.map(_.toString))
 
     /** Each source index's place in the array: the inverse of [[order]]. */
     def places: Vector[Int] = order.zipWithIndex.sortBy(_._1).map(_._2)
@@ -671,7 +673,7 @@ object EqualityCases {
 
     /** The array, gathered from the source the data holds at `from`. */
     def build(from: String): Json =
-      call("reduce", v("paths"), call("map", v("$current"), Json.obj("var" -> v("$current"))), v(from))
+      call("map", v("paths"), Json.obj("var" -> call("cat", Json.fromString(s"$from."), v("$current"))))
   }
 
   /**

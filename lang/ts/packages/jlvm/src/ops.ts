@@ -561,15 +561,24 @@ function listing(op: "keys" | "values" | "entries", args: readonly Value[]): Out
   });
 }
 
+/** The element at `i`, if `i` is inside the array: compared as the integer it is, so converted only once it is small. */
+const elementAt = (vs: readonly Value[], i: bigint): Value | undefined => (i >= 0n && i < BigInt(vs.length) ? vs[Number(i)] : undefined);
+
+/** The value at a map's key, or the element at an array's index; the default replaces an absent one or a null element. */
 function get(args: readonly Value[]): Out {
   const op = "get";
   const [m, k, d] = args;
   if (args.length < 2 || args.length > 3 || m === undefined || k === undefined) return bad(arity(op, range(2, 3), args.length));
-  const o = obj(op, m);
-  if (!o.ok) return o;
+  if (m.kind === "array") {
+    const i = index(op, k);
+    if (!i.ok) return i;
+    const v = elementAt(m.items, i.value);
+    return good(v === undefined || v.kind === "null" ? (d ?? NULL) : v);
+  }
+  if (m.kind !== "map") return expected(op, KINDS.mapOrArray, m);
   const key = str(op, k);
   if (!key.ok) return key;
-  return good(o.value.get(key.value) ?? d ?? NULL);
+  return good(m.get(key.value) ?? d ?? NULL);
 }
 
 /** Setting a key to null removes it: canonical maps never hold nulls. */
@@ -660,9 +669,7 @@ export const STRICT: Readonly<Record<StrictOp, Handler>> = Object.freeze({
   "!": (args) => unary("!", args, (v) => good(bool(!truthy(v)))),
   "!!": (args) => unary("!!", args, (v) => good(bool(truthy(v)))),
   "==": (args) => binary("==", args, (a, b) => good(bool(equal(a, b)))),
-  "===": (args) => binary("===", args, (a, b) => good(bool(equal(a, b)))),
   "!=": (args) => binary("!=", args, (a, b) => good(bool(!equal(a, b)))),
-  "!==": (args) => binary("!==", args, (a, b) => good(bool(!equal(a, b)))),
   "<": (args) => ordering("<", args, (c) => c < 0, true),
   "<=": (args) => ordering("<=", args, (c) => c <= 0, true),
   ">": (args) => ordering(">", args, (c) => c > 0, false),

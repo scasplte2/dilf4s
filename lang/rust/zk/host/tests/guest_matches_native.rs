@@ -36,7 +36,7 @@ use dilf4s_jlvm::{ArithmeticReason, JlvmError as NativeJlvmError, LimitReason, M
 use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SignerPairMiss, SuiteId, VectorError};
 use dilf4s_zk_cases::{
     Body, Case, Failure, Family, Informative, JlvmRefusal, Outcome, Output, Refusal, Request, Response, Unwired,
-    UnwiredCause, Warning, Wire, run,
+    UnwiredCause, Wire, run,
 };
 use dilf4s_zk_host::execute;
 use sp1_core_executor::SyscallCode;
@@ -328,8 +328,6 @@ const fn gives(op: JlvmOp) -> Gives {
         | JlvmOp::Truthy
         | JlvmOp::Eq
         | JlvmOp::Ne
-        | JlvmOp::StrictEq
-        | JlvmOp::StrictNe
         | JlvmOp::Lt
         | JlvmOp::Le
         | JlvmOp::Gt
@@ -471,8 +469,6 @@ const fn patched(op: JlvmOp) -> Patched {
         | JlvmOp::Let
         | JlvmOp::Eq
         | JlvmOp::Ne
-        | JlvmOp::StrictEq
-        | JlvmOp::StrictNe
         | JlvmOp::Lt
         | JlvmOp::Le
         | JlvmOp::Gt
@@ -578,7 +574,7 @@ async fn jlvm() {
 }
 
 /// Every operation of the closed list runs in the guest: with a value, with a negative verdict where it gives one, and
-/// with a refusal where it refuses (`gives`); with every outcome `jlvm_v6.json` has of it; and an operation said never
+/// with a refusal where it refuses (`gives`); with every outcome `jlvm_v7.json` has of it; and an operation said never
 /// to refuse has no refusal in the file.
 #[test]
 fn every_operation_runs_in_the_guest() {
@@ -596,7 +592,7 @@ fn every_operation_runs_in_the_guest() {
     assert!(failures.is_empty(), "{} failures:\n{failures:#?}", failures.len());
 }
 
-/// What the rows run in the guest lack of an operation, beside what it gives and what `jlvm_v6.json` shows of it.
+/// What the rows run in the guest lack of an operation, beside what it gives and what `jlvm_v7.json` shows of it.
 #[derive(Debug, PartialEq)]
 enum Uncovered {
     /// No row run in the guest returns a value.
@@ -605,9 +601,9 @@ enum Uncovered {
     NoNegativeVerdict,
     /// It refuses, and no row run in the guest refuses.
     NoRefusal,
-    /// It is said never to refuse, yet `jlvm_v6.json` has these refusals at its site.
+    /// It is said never to refuse, yet `jlvm_v7.json` has these refusals at its site.
     RefusesInFile { refusals: Vec<Shows> },
-    /// `jlvm_v6.json` shows this of it, and no row run in the guest does.
+    /// `jlvm_v7.json` shows this of it, and no row run in the guest does.
     Unrun(Shows),
 }
 
@@ -618,7 +614,7 @@ struct CoverageMiss {
     uncovered: Uncovered,
 }
 
-/// What the rows run in the guest (`run`) lack of `op`, given what it gives and what `jlvm_v6.json` shows of it
+/// What the rows run in the guest (`run`) lack of `op`, given what it gives and what `jlvm_v7.json` shows of it
 /// (`file`), each counted by what it shows.
 fn coverage(
     op: JlvmOp,
@@ -675,12 +671,12 @@ fn an_operation_the_guest_rows_miss_is_a_typed_miss() {
     );
 }
 
-/// The rows the guest runs of `jlvm_v6.json`, exactly (`README.md`, "The JLVM rows"): a row the picks gain or
+/// The rows the guest runs of `jlvm_v7.json`, exactly (`README.md`, "The JLVM rows"): a row the picks gain or
 /// lose shows here, and the README's count moves with this one.
 #[test]
 fn the_jlvm_sample_is_exact() {
     let sample = vectors::jlvm(real_inputs).unwrap();
-    assert_eq!(sample.rows.len(), 791, "the JLVM rows the guest runs");
+    assert_eq!(sample.rows.len(), 771, "the JLVM rows the guest runs");
 }
 
 /// A value that does not encode crosses SP1's public values with its codec's refusal whole, as that refusal's own
@@ -714,21 +710,6 @@ fn an_unencodable_value_crosses_the_boundary_with_its_cause() {
         panic!("the codec's refusal, in its family: {:?}", read.cause)
     };
     assert_eq!(wired.decode(), Ok(cause), "its cause, decoded whole");
-}
-
-#[test]
-fn the_jlvm_sample_keeps_every_warning_row() {
-    let sample = vectors::jlvm(real_inputs).unwrap();
-    let warnings: Vec<_> = sample
-        .rows
-        .iter()
-        .filter_map(|row| match &row.named.expect {
-            Expect::Jlvm { warnings, .. } if !warnings.is_empty() => Some(warnings),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(warnings.len(), 8, "every warning-bearing row is executed");
-    assert_eq!(warnings.iter().map(|w| w.len()).sum::<usize>(), 72, "all warning entries are checked");
 }
 
 /// What a native JLVM error keeps beyond its view makes a guest outcome differ from a native one, while a row, which
@@ -768,9 +749,9 @@ fn a_jlvm_refusal_keeps_what_its_view_leaves_out() {
         assert_eq!(a, JlvmRefusal { view: Wire::new(&one.view()).unwrap(), informative }, "{one:?}");
         assert_eq!(a.view, b.view, "{one:?}: the same view");
         assert_ne!(a, b, "{one:?}: a different outcome");
-        let expected = Expect::Jlvm { result: Err(Wire::new(&one.view()).unwrap()), gas: 10, warnings: Vec::new() };
+        let expected = Expect::Jlvm { result: Err(Wire::new(&one.view()).unwrap()), gas: 10 };
         for refusal in [a, b] {
-            let outcome = Output::Jlvm { result: Err(Box::new(refusal)), gas: 10, warnings: Vec::new() };
+            let outcome = Output::Jlvm { result: Err(Box::new(refusal)), gas: 10 };
             assert!(expected.holds(&Ok(outcome)));
         }
     }
@@ -787,23 +768,7 @@ fn a_jlvm_refusal_keeps_what_its_view_leaves_out() {
     assert_eq!(JlvmRefusal::of(&shallow).unwrap().informative, Informative::DecodePath(Vec::new()));
 }
 
-#[test]
-fn warning_expectations_reject_changed_contents_with_the_same_count() {
-    let warning = |head: &str, length| Warning::AmbiguousPath { head: head.into(), length };
-    let wanted = vec![warning("x", 1), warning("y", 1)];
-    let expected = Expect::Jlvm { result: Ok(Vec::new()), gas: 1, warnings: wanted.clone() };
-    let outcome = |warnings| Ok(Output::Jlvm { result: Ok(Vec::new()), gas: 1, warnings });
-    assert!(expected.holds(&outcome(wanted)));
-    for altered in [
-        vec![warning("z", 1), warning("y", 1)],
-        vec![warning("x", 2), warning("y", 1)],
-        vec![warning("y", 1), warning("x", 1)],
-    ] {
-        assert!(!expected.holds(&outcome(altered)));
-    }
-}
-
-/// A row as `jlvm_v6.json` has it, of the given program and data texts.
+/// A row as `jlvm_v7.json` has it, of the given program and data texts.
 fn row(program: &str, data: &str, outcome: JlvmOutcome) -> JlvmCase {
     JlvmCase {
         name: String::from("a row"),
@@ -817,7 +782,6 @@ fn row(program: &str, data: &str, outcome: JlvmOutcome) -> JlvmCase {
         sweep: None,
         outcome,
         gas_used: 0,
-        warnings: Vec::new(),
     }
 }
 
@@ -841,11 +805,16 @@ fn the_selector_reads_operations_not_names() {
             failures.extend(select(&program, &data, value(), Selected::Op(Some(outer))));
         }
     }
-    // 43 pairs, among them `if` in `ed25519_verify_strict` and `ed25519_verify` in `ed25519_verify_strict`
-    assert_eq!(pairs, 43, "operations' names inside another's");
-    for (alias, op) in
-        [("getKey", JlvmOp::Get), ("setKey", JlvmOp::Set), ("deleteKey", JlvmOp::Unset), ("size", JlvmOp::Length)]
-    {
+    // 39 pairs, among them `if` in `ed25519_verify_strict` and `ed25519_verify` in `ed25519_verify_strict`
+    assert_eq!(pairs, 39, "operations' names inside another's");
+    for (alias, op) in [
+        ("getKey", JlvmOp::Get),
+        ("setKey", JlvmOp::Set),
+        ("deleteKey", JlvmOp::Unset),
+        ("size", JlvmOp::Length),
+        ("===", JlvmOp::Eq),
+        ("!==", JlvmOp::Ne),
+    ] {
         let program = format!(r#"{{"{alias}": [{{"var": "m"}}, "k"]}}"#);
         failures.extend(select(&program, "null", value(), Selected::Op(Some(op))));
     }

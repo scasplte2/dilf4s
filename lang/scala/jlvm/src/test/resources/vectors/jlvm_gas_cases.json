@@ -39,9 +39,9 @@
     },
     {
       "name" : "metakit gas oog: inside a map callback at 55",
-      "program" : "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"\"},1]}]}",
+      "program" : "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"$current\"},1]}]}",
       "data" : "{}",
-      "gasLimit" : 8897
+      "gasLimit" : 10561
     },
     {
       "name" : "metakit gas oog: sigma_verify dlog at 90004",
@@ -81,15 +81,15 @@
     },
     {
       "name" : "dilf4s gas boundary: map callback: at its cost",
-      "program" : "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"\"},1]}]}",
+      "program" : "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"$current\"},1]}]}",
       "data" : "{}",
-      "gasLimit" : 10379
+      "gasLimit" : 12388
     },
     {
       "name" : "dilf4s gas boundary: map callback: one short",
-      "program" : "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"\"},1]}]}",
+      "program" : "{\"map\":[[1,2,3,4,5],{\"+\":[{\"var\":\"$current\"},1]}]}",
       "data" : "{}",
-      "gasLimit" : 10378
+      "gasLimit" : 12387
     },
     {
       "name" : "dilf4s gas boundary: a 100-character text, its result charged last: at its cost",
@@ -129,15 +129,15 @@
     },
     {
       "name" : "dilf4s gas boundary: map callback, the fifth refused after its spread's element and size charges: at its cost, refused",
-      "program" : "{\"map\":[[[1],[2],[3],[4],[5,\"a\"]],{\"+\":{\"var\":\"\"}}]}",
+      "program" : "{\"map\":[[[1],[2],[3],[4],[5,\"a\"]],{\"+\":{\"var\":\"$current\"}}]}",
       "data" : "null",
-      "gasLimit" : 12373
+      "gasLimit" : 14382
     },
     {
       "name" : "dilf4s gas boundary: map callback, the fifth refused after its spread's element and size charges: one short, OutOfGas",
-      "program" : "{\"map\":[[[1],[2],[3],[4],[5,\"a\"]],{\"+\":{\"var\":\"\"}}]}",
+      "program" : "{\"map\":[[[1],[2],[3],[4],[5,\"a\"]],{\"+\":{\"var\":\"$current\"}}]}",
       "data" : "null",
-      "gasLimit" : 12372
+      "gasLimit" : 14381
     },
     {
       "name" : "dilf4s input charges: a program's text is charged per byte: compact",
@@ -434,10 +434,10 @@
       "gasLimit" : 9038
     },
     {
-      "name" : "dilf4s path search: one gas short, a key the element binds is OutOfGas at the data's search for it",
+      "name" : "dilf4s path search: one gas short, a key in a callback is OutOfGas at the data's search for it",
       "program" : "{\"map\":[{\"var\":\"xs\"},{\"var\":\"k\"}]}",
       "data" : "{\"a\":{\"b\":1},\"k\":0,\"xs\":[{\"k\":1}]}",
-      "gasLimit" : 9434
+      "gasLimit" : 9329
     },
     {
       "name" : "dilf4s path search: one gas short, a computed path is OutOfGas at its last map",

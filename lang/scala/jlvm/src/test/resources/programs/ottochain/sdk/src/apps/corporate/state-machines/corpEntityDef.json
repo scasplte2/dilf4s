@@ -14,7 +14,10 @@
     },
     {
       "path": "$.transitions[1].guard",
-      "program": {"in": [{"var": "state.charterAuthority"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}
+      "program": {"in": [{"var": "state.charterAuthority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[1].effect",
@@ -27,7 +30,10 @@
     },
     {
       "path": "$.transitions[2].guard",
-      "program": {"and": [{"in": [{"var": "state.charterAuthority"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"==": [{"var": "state.pendingAmendCharter.amendmentId"}, {"var": "event.amendmentId"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingAmendCharter.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingAmendCharter.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]}
+      "program": {"and": [{"in": [{"var": "state.charterAuthority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"==": [{"var": "state.pendingAmendCharter.amendmentId"}, {"var": "event.amendmentId"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingAmendCharter.ref"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingAmendCharter.ref"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[2].effect",
@@ -38,19 +44,26 @@
     },
     {
       "path": "$.transitions[3].guard",
-      "program": {"some": [{"var": "state.charterAmendments"}, {"==": [{"var": "amendmentId"}, {"var": "event.charterAmendmentRef"}]}]}
+      "program": {"some": [{"var": "state.charterAmendments"}, {"==": [{"var": "$current.amendmentId"}, {"var": "event.charterAmendmentRef"}]}]},
+      "changes": [
+        "EL: a callback's element: \"amendmentId\" -> $current.amendmentId"
+      ]
     },
     {
       "path": "$.transitions[3].effect",
-      "program": {"merge": [{"var": "state"}, {"object": {"shareStructure": {"merge": [{"var": "state.shareStructure"}, {"object": {"classes": {"map": [{"var": "state.shareStructure.classes"}, {"if": [{"==": [{"var": "classId"}, {"var": "event.classId"}]}, {"classId": {"var": "event.classId"}, "className": {"var": "event.className"}, "authorized": {"var": "event.authorized"}, "issued": 0, "outstanding": 0, "treasury": 0, "parValue": {"var": "event.parValue"}, "votingRights": {"var": "event.votingRights"}, "votesPerShare": {"var": "event.votesPerShare"}, "liquidationPreference": {"var": "event.liquidationPreference"}, "dividendRate": {"var": "event.dividendRate"}, "convertible": {"var": "event.convertible"}}, {"var": ""}]}]}}}]}}}]},
+      "program": {"merge": [{"var": "state"}, {"object": {"shareStructure": {"merge": [{"var": "state.shareStructure"}, {"object": {"classes": {"map": [{"var": "state.shareStructure.classes"}, {"if": [{"==": [{"var": "$current.classId"}, {"var": "event.classId"}]}, {"classId": {"var": "event.classId"}, "className": {"var": "event.className"}, "authorized": {"var": "event.authorized"}, "issued": 0, "outstanding": 0, "treasury": 0, "parValue": {"var": "event.parValue"}, "votingRights": {"var": "event.votingRights"}, "votesPerShare": {"var": "event.votesPerShare"}, "liquidationPreference": {"var": "event.liquidationPreference"}, "dividendRate": {"var": "event.dividendRate"}, "convertible": {"var": "event.convertible"}}, {"var": "$current"}]}]}}}]}}}]},
       "changes": [
         "K: single-key map \"shareStructure\" written as {\"object\": ...}",
-        "K: single-key map \"classes\" written as {\"object\": ...}"
+        "K: single-key map \"classes\" written as {\"object\": ...}",
+        "EL: a callback's element: \"classId\" -> $current.classId, \"\" -> $current"
       ]
     },
     {
       "path": "$.transitions[4].guard",
-      "program": {"in": [{"var": "state.boardAuthority"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]},
+      "program": {"in": [{"var": "state.boardAuthority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/corporate/state-machines/index.ts#corpEntityDef $.transitions[6].guard"
       ]
@@ -64,7 +77,10 @@
     },
     {
       "path": "$.transitions[5].guard",
-      "program": {"in": [{"var": "state.stateAuthority"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]},
+      "program": {"in": [{"var": "state.stateAuthority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/corporate/state-machines/index.ts#corpEntityDef $.transitions[9].guard"
       ]
@@ -79,7 +95,10 @@
     },
     {
       "path": "$.transitions[7].guard",
-      "program": {"and": [{"in": [{"var": "state.boardAuthority"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"in": [{"var": "state.shareholderAuthority"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}]}
+      "program": {"and": [{"in": [{"var": "state.boardAuthority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.shareholderAuthority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[7].effect",
@@ -92,7 +111,10 @@
     },
     {
       "path": "$.transitions[8].guard",
-      "program": {"and": [{"in": [{"var": "state.boardAuthority"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"in": [{"var": "state.shareholderAuthority"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {"==": [{"var": "state.pendingDissolveVoluntary.dissolutionDate"}, {"var": "event.dissolutionDate"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingDissolveVoluntary.boardRef"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingDissolveVoluntary.boardRef"}]}, "currentStateId"]}, "EXECUTED"]}, false]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingDissolveVoluntary.shareholderRef"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingDissolveVoluntary.shareholderRef"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]}
+      "program": {"and": [{"in": [{"var": "state.boardAuthority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"in": [{"var": "state.shareholderAuthority"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {"==": [{"var": "state.pendingDissolveVoluntary.dissolutionDate"}, {"var": "event.dissolutionDate"}]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingDissolveVoluntary.boardRef"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingDissolveVoluntary.boardRef"}]}, "currentStateId"]}, "EXECUTED"]}, false]}, {"if": [{"has": [{"var": "machines"}, {"var": "state.pendingDissolveVoluntary.shareholderRef"}]}, {"==": [{"get": [{"get": [{"var": "machines"}, {"var": "state.pendingDissolveVoluntary.shareholderRef"}]}, "currentStateId"]}, "EXECUTED"]}, false]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[8].effect",

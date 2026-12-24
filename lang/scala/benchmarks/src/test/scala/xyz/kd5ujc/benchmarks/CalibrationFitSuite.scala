@@ -17,7 +17,7 @@ object CalibrationFitSuite extends SimpleIOSuite {
   private def map(n: Int): CanonicalValue =
     FixtureFailure.get(CanonicalValue.map(Vector.tabulate(n)(i => s"k$i" -> (CInt(i.toLong): CanonicalValue))))
 
-  private val in = GasSchedule.V4.cost(Op.In)
+  private val in = GasSchedule.V5.cost(Op.In)
 
   pureTest("in's substring cases hold its nodes and elements fixed, so their weight alone varies") {
     val terms = CalibrationFit.terms(in, Vector(t("zz"), t("a" * 16)), Vector(t("zz"), t("a" * 64000)))
@@ -76,7 +76,7 @@ object CalibrationFitSuite extends SimpleIOSuite {
   }
 
   pureTest("get's search grows with the map's levels while no size rate does, so the search alone has a slope") {
-    val terms = CalibrationFit.terms(GasSchedule.V4.cost(Op.Get), Vector(map(4), t("k1")), Vector(map(8000), t("k1")))
+    val terms = CalibrationFit.terms(GasSchedule.V5.cost(Op.Get), Vector(map(4), t("k1")), Vector(map(8000), t("k1")))
     val search = Searched(Search(Gas(17), Gas(1)), 68L, 238L)
     expect
       .same(Vector(Sized(rate(0, SizeUnit.None), 0L, 0L), search), terms)
@@ -84,7 +84,7 @@ object CalibrationFitSuite extends SimpleIOSuite {
   }
 
   pureTest("merge's weight rate and its merge charge vary together, so no slope is fitted") {
-    val terms = CalibrationFit.terms(GasSchedule.V4.cost(Op.Merge), Vector(map(4), map(4)), Vector(map(8000), map(8000)))
+    val terms = CalibrationFit.terms(GasSchedule.V5.cost(Op.Merge), Vector(map(4), map(4)), Vector(map(8000), map(8000)))
     expect.same(
       Fit.Underdetermined(
         Vector(Sized(rate(8, SizeUnit.Weight), 34L, 109782L), Merged(Merging(Gas(12), Gas(2)), 240L, 1452840L))

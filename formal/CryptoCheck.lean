@@ -1643,14 +1643,14 @@ def checkSigma (dir : String) : Run Bool := do
         Json.toCanonical (← field r "outcome"))
   pure (ok && refusals)
 
-/-! ### zk_jlvm_v6.json -/
+/-! ### zk_jlvm_v7.json -/
 
 /-- The calls whose proof is pinned. -/
 def provedCalls : List String := ["contract multisig_wallet: 2 of 3 owners sign"]
 
 /-- Each pinned proof of the guest verifies under the guest's key, and only for its own public values. -/
 def checkZkJlvm (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/zk_jlvm_v6.json"
+  let file ← readFile s!"{dir}/zk_jlvm_v7.json"
   let calls := (rows file "calls").getD []
   let proved := calls.filter fun c => (field c "proofBytes").isSome
   let named ← exactNames "calls with a proof" (proved.map fun c => (text c "name").getD "(unnamed)") provedCalls
@@ -1663,7 +1663,7 @@ def checkZkJlvm (dir : String) : Run Bool := do
       pure (outcome id id got, wanted "value" (.bool holds))
     [verify "the guest's proof" id id true, verify "other public values" id flipped false,
       verify "another key" flipped id false]
-  let a ← report "zk_jlvm_v6.json groth16_verify" 3 checks
+  let a ← report "zk_jlvm_v7.json groth16_verify" 3 checks
   pure (named && count && a)
 
 def main (args : List String) : IO UInt32 := do

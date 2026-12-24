@@ -10,7 +10,7 @@ import { argumentType, decodeMetered, encodedLengthUpTo, ownCopy, parseMetered, 
 
 import { canonicalError, fromCanonicalValue, type Program } from "./ast.js";
 import { malformed, type JlvmError } from "./error.js";
-import type { Checked } from "./node.js";
+import type { Node } from "./node.js";
 import { plus, times, type IoCharges } from "./gas.js";
 import { exponentCharge, rationalsCharge, rationalUnits } from "./io-charges.js";
 import { fromCanonicalJson, surfaceProgram } from "./surface.js";
@@ -194,10 +194,10 @@ export class Meter implements Allowance<Exhausted> {
 export type GivenProgram =
   | { readonly t: "source"; readonly given: Given }
   | { readonly t: "value"; readonly program: Program }
-  | { readonly t: "ready"; readonly basis: ChargeBasis; readonly checked: Checked };
+  | { readonly t: "ready"; readonly basis: ChargeBasis; readonly checked: Node };
 
 /** What a read of a program ends in before it is compiled: a program, or a compiled one's checked form. */
-export type ProgramRead = { readonly t: "read"; readonly program: Program } | { readonly t: "ready"; readonly checked: Checked };
+export type ProgramRead = { readonly t: "read"; readonly program: Program } | { readonly t: "ready"; readonly checked: Node };
 
 /** Data as given to an evaluation. */
 export type GivenData = { readonly t: "source"; readonly given: Given } | { readonly t: "value"; readonly value: Value };

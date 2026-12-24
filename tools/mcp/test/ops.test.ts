@@ -3,7 +3,7 @@
  * costs; every example runs; and every arity outside an operation's range is refused as the engine refuses it, every
  * arity inside it is not.
  */
-import { ALL_OPS, FORM_OPS, SCHEDULE_V4, type JlvmOp } from "@kd5ujc/dilf4s-jlvm";
+import { ALL_OPS, FORM_OPS, SCHEDULE_V5, type JlvmOp } from "@kd5ujc/dilf4s-jlvm";
 import { describe, expect, it } from "vitest";
 
 import { CATALOGUE, evaluateCall, type Entry } from "../src/index.js";
@@ -40,9 +40,9 @@ const TOO_MANY: Readonly<Partial<Record<JlvmOp, string>>> = { merkle_verify: "Do
 describe("the operation catalogue", { timeout: 120_000 }, () => {
   it("is exactly the closed op list, in the schema's order, with the schedule's costs", () => {
     expect(CATALOGUE.map((e) => e.op)).toEqual([...ALL_OPS]);
-    expect(CATALOGUE).toHaveLength(94);
+    expect(CATALOGUE).toHaveLength(92);
     for (const e of CATALOGUE) {
-      const c = SCHEDULE_V4.costs[e.op];
+      const c = SCHEDULE_V5.costs[e.op];
       expect([e.cost.base, e.cost.perUnit, e.cost.unit, e.cost.extra.length], e.op).toEqual([c.base, c.perUnit, c.unit, c.extra.length]);
     }
   });
@@ -76,9 +76,17 @@ describe("the operation catalogue", { timeout: 120_000 }, () => {
     expect(wrong).toEqual([]);
   });
 
+  it("get's kinds are the engine's: text for an object, an integer for an array", () => {
+    const get = CATALOGUE.find((e) => e.op === "get");
+    expect(get?.params.map((q) => q.kinds)).toEqual([["object", "array"], ["string", "integer"], ["any"]]);
+    const data = '{"o": {"a": 5}, "xs": [6]}';
+    expect(['[{"var": "o"}, "a"]', '[{"var": "xs"}, 0]'].map((a) => run(`{"get": ${a}}`, data).outcome?.value)).toEqual([{ json: "5", weight: 1, cbor: "05" }, { json: "6", weight: 1, cbor: "06" }]);
+    expect(['[{"var": "o"}, 0]', '[{"var": "xs"}, "0"]', '["a", 0]'].map((a) => verdict(run(`{"get": ${a}}`, data)))).toEqual(["Type get", "Type get", "Type get"]);
+  });
+
   it("aliases name their operations, and only the variadic ones are marked so", () => {
     const aliased = Object.fromEntries(CATALOGUE.filter((e) => e.aliases.length > 0).map((e) => [e.op, e.aliases]));
-    expect(aliased).toEqual({ get: ["getKey"], set: ["setKey"], unset: ["deleteKey"], length: ["size"] });
+    expect(aliased).toEqual({ get: ["getKey"], set: ["setKey"], unset: ["deleteKey"], length: ["size"], "==": ["==="], "!=": ["!=="] });
     expect(CATALOGUE.filter((e) => e.variadic).map((e) => e.op)).toEqual(["+", "*", "min", "max", "merge", "cat"] satisfies JlvmOp[]);
   });
 });

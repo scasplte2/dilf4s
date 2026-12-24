@@ -71,7 +71,7 @@ object GasVectorCases extends IOApp {
     ("between the arguments of + at 20", """{"+":[{"*":[3,4]},{"*":[5,6]}]}""", "{}", 20L),
     ("cat size pre-charge at 50", """{"cat":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}""", "{}", 50L),
     ("var lookup at 2 (metakit gave null for 0 gas)", """{"var":"x"}""", """{"x":42}""", 2L),
-    ("inside a map callback at 55", """{"map":[[1,2,3,4,5],{"+":[{"var":""},1]}]}""", "{}", 55L),
+    ("inside a map callback at 55", """{"map":[[1,2,3,4,5],{"+":[{"var":"$current"},1]}]}""", "{}", 55L),
     (
       "sigma_verify dlog at 90004",
       """{"sigma_verify":[{"type":"dlog","pk":"0x14e2946f9ea29efcd6c8d3bc8ebce97aff2267495f19207d83a5a278b3d1b6750d6d60e75a6a4aef02b7c664972665bbdfa16ef85493ca2cc449eea611b9ed31"},{"type":"dlog","e":"0xc96165908da06f904b1a9daac294f7da4130bf3ed75e21a94b6baaf90a6d9e","z":"0x00f5311178e486968e899fc065809d9d77c44b1377ec18be8bd25be121546888"},"0x617574686f72697a65207369676d61"]}""",
@@ -119,7 +119,7 @@ object GasVectorCases extends IOApp {
       Row(s"${GasCase.Boundary.prefix}var lookup of an unbound host name, refused after its charge", """{"var":"$h"}""", "null"),
       Row(
         s"${GasCase.Boundary.prefix}map callback, the fifth refused after its spread's element and size charges",
-        """{"map":[[[1],[2],[3],[4],[5,"a"]],{"+":{"var":""}}]}""",
+        """{"map":[[[1],[2],[3],[4],[5,"a"]],{"+":{"var":"$current"}}]}""",
         "null"
       )
     ).flatMap(pair(jlvm, _, "at its cost, refused", "one short, OutOfGas"))
@@ -128,13 +128,13 @@ object GasVectorCases extends IOApp {
     List(
       Row(s"${GasCase.Boundary.prefix}nested +", """{"+":[1,{"+":[2,3]}]}""", "{}"),
       Row(s"${GasCase.Boundary.prefix}var lookup", """{"var":"x"}""", """{"x":42}"""),
-      Row(s"${GasCase.Boundary.prefix}map callback", """{"map":[[1,2,3,4,5],{"+":[{"var":""},1]}]}""", "{}"),
+      Row(s"${GasCase.Boundary.prefix}map callback", """{"map":[[1,2,3,4,5],{"+":[{"var":"$current"},1]}]}""", "{}"),
       Row(s"${GasCase.Boundary.prefix}a 100-character text, its result charged last", "\"" + "a" * 100 + "\"", "null")
     ).flatMap(pair(jlvm, _, "at its cost", "one short")) ++ refusedAtTheMachine(jlvm)
 
   /**
    * Runs whose last charge before the result's is a path's last map search (jlvm.md §7, "Map searches"), each at one gas
-   * short of it: `missing`'s last key, the data's search for a key the element binds, and the map a computed path ends
+   * short of it: `missing`'s last key, the data's search for a key in a callback, whatever the element holds, and the map a computed path ends
    * in. The result's charge is taken off the row's cost by its rates: [[IoCharges.result]] of its nodes and bytes.
    */
   private def lastSearches(jlvm: Jlvm): List[Row] = {
@@ -143,12 +143,12 @@ object GasVectorCases extends IOApp {
       // [] and [1]: 1 node and 1 byte, 2 nodes and 2 bytes
       ("missing is OutOfGas at its last key's last search", """{"missing":["k","a.b"]}""", 1L, 1L),
       ("missing_some is OutOfGas at its last key's last search", """{"missing_some":[1,["k","a.b"]]}""", 1L, 1L),
-      ("a key the element binds is OutOfGas at the data's search for it", """{"map":[{"var":"xs"},{"var":"k"}]}""", 2L, 2L),
+      ("a key in a callback is OutOfGas at the data's search for it", """{"map":[{"var":"xs"},{"var":"k"}]}""", 2L, 2L),
       ("a computed path is OutOfGas at its last map", """{"var":[["a","b"]]}""", 1L, 1L)
     ).map {
       case (name, program, nodes, bytes) =>
         val row = Row(s"dilf4s path search: one gas short, $name", program, data)
-        row.copy(gasLimit = Some(cost(jlvm, row) - IoCharges.V4.result(nodes, bytes).value - 1L))
+        row.copy(gasLimit = Some(cost(jlvm, row) - IoCharges.V5.result(nodes, bytes).value - 1L))
     }
   }
 

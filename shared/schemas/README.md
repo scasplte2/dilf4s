@@ -39,7 +39,7 @@ After changing a schema, regenerate them with
 
 Every vector file in `shared/vectors/` must have a schema here. `VectorSchemasSuite` checks this, and checks that each
 file round-trips through its schema without loss. A vector schema's `"version"` literal is its file's version, the
-number in the file's name (`jlvm_v6.json`, `"version": 6`); each file counts its own versions.
+number in the file's name (`jlvm_v7.json`, `"version": 6`); each file counts its own versions.
 `docs/guides/vectors-v2.md`, `-v3.md`, `-v4.md`, `-v5.md` and `-v6.md` say what versions 2 to 6
 change.
 
@@ -80,8 +80,8 @@ change.
   - **error families**: a choice of inline maps, each led by a distinct `"kind"` text literal in PascalCase
     (`kes-error = { "kind": "Malformed", "reason": kes-malformed-reason // "kind": "Exhausted", ... }`), beside a rule
     `kes-error-kind` that lists the same kinds in order; or **a family of one kind**, one such map beside a kind rule
-    of its one literal (`jlvm-warning = { "kind": "AmbiguousPath", "path": hash.preview }`,
-    `jlvm-warning-kind = "AmbiguousPath"`), so a kind added later is one more alternative. Without that kind rule, a
+    of its one literal (`lint = { "kind": "Unused", "path": hash.preview }`,
+    `lint-kind = "Unused"`), so a kind added later is one more alternative. Without that kind rule, a
     map led by a `"kind"` literal is a record. A family is an error type (Scala a sealed trait, Rust an enum with
     `kind()`, `Display` and `Error`, TypeScript a union on `kind`, Go a sealed interface with `Kind()`, Python a
     union of frozen dataclasses and `CLASSES`, every kind's class in the family's order, which the native binding
@@ -97,7 +97,7 @@ change.
     the families it implements natively as wire views, onto which each native type projects (`WireProjection`);
   - **named texts**: a choice of rules that are each one text literal (`jlvm-op = op-not / op-eq`, `op-not = "!"`) is a
     closed type whose members are named by their rules, the prefix they all share up to a `-` removed and the rest
-    split at `-` (`op-strict-eq` is `StrictEq`, `op-sha3_256` `Sha3_256`), so a text need not be an identifier: Scala an
+    split at `-` (`op-starts-with` is `StartsWith`, `op-sha3_256` `Sha3_256`), so a text need not be an identifier: Scala an
     `enum` carrying `wire` (and `fromWire`), Rust an enum with `wire()`, `from_wire` and `ALL`, TypeScript a union of
     the texts. A choice mixing such rules with anything else is refused; a field naming one of the rules is its
     literal. Nothing is emitted for the member rules themselves;

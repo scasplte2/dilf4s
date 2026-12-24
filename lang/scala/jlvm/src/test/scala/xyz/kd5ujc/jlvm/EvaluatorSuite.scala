@@ -2,6 +2,7 @@ package xyz.kd5ujc.jlvm
 
 import cats.Show
 import cats.effect.{IO, Resource}
+import cats.syntax.all._
 
 import scala.collection.immutable.TreeMap
 
@@ -27,10 +28,10 @@ object EvaluatorSuite extends IOSuite with Checkers {
   private def value(json:   String): CanonicalValue = JsonSurface.parse(json).fixture
 
   /**
-   * Schedule v4's operation costs without its input and result charges: this suite pins what the operations charge,
+   * Schedule v5's operation costs without its input and result charges: this suite pins what the operations charge,
    * which the inputs' and the result's charges (IoChargesSuite, and the vectors) would only add to.
    */
-  private val OpsOnly = GasSchedule.V4.copy(io = None)
+  private val OpsOnly = GasSchedule.V5.copy(io = None)
 
   private def eval(
     json:   String,
@@ -322,62 +323,88 @@ object EvaluatorSuite extends IOSuite with Checkers {
       .and(expect.same(ok("""["x", "y"]"""), result("""{"missing_some": [2, ["a", "x", "y"]]}""", data)))
   }
 
-  // ---- callback scope (decision C1): the element first, then the data
+  // ---- callback scope: a plain path reads the data, and `$current` the element
 
-  check("inside a callback a plain path reads the element first, then the data; \"\" is the element") {
+  check("inside a callback a plain path reads the data, whatever keys the element holds or lacks; \"\" is the whole data") {
     val data = """{"x": 1, "k": 2, "proofs": [{"address": "a"}, {"address": "b"}], "items": [{"x": 2}, {"y": 3}]}"""
     expect
-      .same(ok("""["a", "b"]"""), result("""{"map": [{"var": "proofs"}, {"var": "address"}]}""", data))
-      .and(expect.same(ok("[2, 1]"), result("""{"map": [{"var": "items"}, {"var": "x"}]}""", data)))
-      .and(expect.same(ok("[1, 2]"), result("""{"map": [[1, 2], {"var": ""}]}""", data)))
-      .and(expect.same(ok("[3]"), result("""{"filter": [[2, 3], {"!==": [{"var": ""}, {"var": "k"}]}]}""", data)))
+      .same(ok("[null, null]"), result("""{"map": [{"var": "proofs"}, {"var": "address"}]}""", data))
+      .and(expect.same(ok("""["a", "b"]"""), result("""{"map": [{"var": "proofs"}, {"var": "$current.address"}]}""", data)))
+      .and(expect.same(ok("[1, 1]"), result("""{"map": [{"var": "items"}, {"var": "x"}]}""", data)))
+      .and(expect.same(ok("[2, null]"), result("""{"map": [{"var": "items"}, {"var": "$current.x"}]}""", data)))
+      .and(expect.same(ok(s"[$data, $data]"), result("""{"map": [[1, 2], {"var": ""}]}""", data)))
+      .and(expect.same(ok("[3]"), result("""{"filter": [[2, 3], {"!==": [{"var": "$current"}, {"var": "k"}]}]}""", data)))
       .and(expect.same(ok("1"), result("""{"var": "x"}""", data)))
   }
 
-  check("nested callbacks: the innermost element, then the enclosing ones, then the data") {
-    val data = """{"z": 0, "rows": [{"a": 1, "cells": [{"b": 10}, {"a": 5, "b": 20}]}]}"""
+  check("nested callbacks: $current is the inner element, the outer one is read through a let, and a plain path the data") {
+    val data = """{"b": 0, "z": 100, "rows": [{"a": 1, "cells": [{"b": 10}, {"a": 5, "b": 20}]}]}"""
     expect.same(
-      ok("[[11, 25]]"),
-      result("""{"map": [{"var": "rows"}, {"map": [{"var": "cells"}, {"+": [{"var": "a"}, {"var": "b"}, {"var": "z"}]}]}]}""", data)
+      ok("[[111, 121]]"),
+      result(
+        """{"map": [{"var": "rows"}, {"let": [[["row", {"var": "$current"}]], {"map": [{"var": "$row.cells"},
+          |{"+": [{"var": "$row.a"}, {"var": "$current.b"}, {"var": "z"}, {"var": "b"}]}]}]}]}""".stripMargin,
+        data
+      )
     )
   }
 
-  check("reduce exposes current and accumulator as plain paths, as metakit merged them") {
-    val data = """{"votes": [{"vote": 2}, {"vote": 3}]}"""
-    expect
-      .same(ok("5"), result("""{"reduce": [{"var": "votes"}, {"+": [{"var": "accumulator"}, {"var": "current.vote"}]}, 0]}""", data))
+  check("a callback's names are bindings of its body: a plain path headed by one is BindingShadow, there alone") {
+    def shadow(path: String, name: String) =
+      Left(JlvmError.Malformed(JlvmError.MalformedReason.BindingShadow(Preview.of(path), Preview.of(name))))
+    def read(path: String) = s"""{"var": "$path"}"""
+    val callbacks =
+      List(Op.Map, Op.Filter, Op.All, Op.Some, Op.None, Op.Find, Op.Count).map(op => (body: String) => s"""{"${op.wire}": [[], $body]}""")
+    val reduce = (body: String) => s"""{"reduce": [[], $body, 0]}"""
+    val inBody = (reduce :: callbacks).foldMap { form =>
+      expect
+        .same(shadow("current.x", "current"), result(form(read("current.x"))))
+        .and(expect.same(shadow("index", "index"), result(form(read("index")))))
+        // the exact-segment form is a computed path, which reads the data
+        .and(expect(result(form("""{"var": [["current"]]}""")).isRight, "a computed path compiles"))
+    }
+    val data = """{"current": [1, 2], "index": 1, "accumulator": 5}"""
+    inBody
+      .and(expect.same(shadow("accumulator", "accumulator"), result(reduce(read("accumulator")))))
+      .and(callbacks.foldMap(form => expect(result(form(read("accumulator"))).isRight, "only reduce binds accumulator")))
+      .and(expect.same(shadow("accumulator", "accumulator"), result(reduce(s"""{"map": [[], ${read("accumulator")}]}"""))))
+      // the collection, some's minimum and reduce's initial value are outside the body
+      .and(expect.same(ok("[1, 2]"), result("""{"map": [{"var": "current"}, {"var": "$current"}]}""", data)))
+      .and(expect.same(ok("true"), result("""{"some": [[7], true, {"var": "index"}]}""", data)))
       .and(
-        expect
-          .same(ok("5"), result("""{"reduce": [{"var": "votes"}, {"+": [{"var": "$accumulator"}, {"var": "$current.vote"}]}, 0]}""", data))
+        expect.same(
+          ok("6"),
+          result("""{"reduce": [[1], {"+": [{"var": "$accumulator"}, {"var": "$current"}]}, {"var": "accumulator"}]}""", data)
+        )
       )
+      .and(expect.same(ok("[[1, 2]]"), result("""{"map": [[0], {"var": [["current"]]}]}""", data)))
+      // a nested collection is inside the outer body
+      .and(expect.same(shadow("current", "current"), result(s"""{"map": [[], {"map": [${read("current")}, 1]}]}""")))
   }
 
-  check("missing resolves like a plain path: inside a callback, the element first") {
+  check("missing and missing_some read the data inside a callback too") {
     val data = """{"top": 1, "xs": [{"a": 1}, {}]}"""
-    expect.same(ok("""[[], ["a"]]"""), result("""{"map": [{"var": "xs"}, {"missing": ["a", "top"]}]}""", data))
+    expect
+      .same(ok("""[["a"], ["a"]]"""), result("""{"map": [{"var": "xs"}, {"missing": ["a", "top"]}]}""", data))
+      .and(expect.same(ok("""[["a"], ["a"]]"""), result("""{"map": [{"var": "xs"}, {"missing_some": [2, ["a", "top"]]}]}""", data)))
+      .and(expect.same(ok("[[], []]"), result("""{"map": [{"var": "xs"}, {"missing": [""]}]}""", data)))
   }
 
-  check("a path the element and the data both hold is flagged, once; unambiguous reads are not, and cost the same") {
-    val data = """{"x": 1, "items": [{"x": 2}, {"x": 3}], "ys": [{"y": 1}]}"""
-    val plain = """{"map": [{"var": "items"}, {"var": "x"}]}"""
-    val explicit = """{"map": [{"var": "items"}, {"var": "$current.x"}]}"""
-    expect
-      .same(Vector(Warning.AmbiguousPath(Preview.of("x"))), eval(plain, data).warnings)
-      .and(expect.same(Vector.empty[Warning], eval("""{"map": [{"var": "ys"}, {"var": "y"}]}""", data).warnings))
-      .and(expect.same(Vector.empty[Warning], eval(explicit, data).warnings))
-      .and(expect.same(eval(plain, data, driver = Config.Driver.Recursive), eval(plain, data)))
-      .and {
-        // conformance.md §8: a long ambiguous path is held as a preview
-        val k = "x" * 4096
-        val long = eval(s"""{"map": [{"var": "items"}, {"var": "$k"}]}""", s"""{"$k": 1, "items": [{"$k": 2}]}""").warnings
-        expect.same(Vector(Warning.AmbiguousPath(Preview.of(k))), long).and(expect(long.toString.length <= 256, long.toString))
-      }
-      .and(expect.same(ok("[2, 3]"), eval(plain, data).result))
+  check("a read costs the same at every callback depth, whatever the elements hold") {
+    val data = """{"x": 1, "wide": [{"a": 1, "b": 2, "c": 3, "x": 4}], "flat": [0]}"""
+    def used(read: String, over: String, depth: Int): Long =
+      eval((1 to depth).foldLeft(read)((body, _) => s"""{"map": [{"var": "$over"}, $body]}"""), data).gasUsed.value
+    val literal = S.literal.value
+    val read = S.varAccess.value + S.perPathSegment.value + PathSearch.of(S, 3)
+    (for {
+      over  <- List("wide", "flat")
+      depth <- 0 to 3
+    } yield expect.same(read - literal, used("""{"var": "x"}""", over, depth) - used("1", over, depth))).reduce(_ and _)
   }
 
   // ---- computed paths (H1)
 
-  check("a computed text path is read as a var path; an array path is exact segments, so a key may hold a dot") {
+  check("a computed text path is read as a data path; an array path is exact segments, so a key may hold a dot") {
     val data = """{"balances": {"alice": 5}, "who": "alice", "m": {"x.y": 1, "x": {"y": 2}}, "xs": [7, 8]}"""
     val env = Map("ordinal" -> CInt(9))
     expect
@@ -387,8 +414,31 @@ object EvaluatorSuite extends IOSuite with Checkers {
       .and(expect.same(ok("2"), result("""{"var": {"literal": "m.x.y"}}""", data)))
       .and(expect.same(ok("8"), result("""{"var": [["xs", 1]]}""", data)))
       .and(expect.same(ok("0"), result("""{"var": [{"cat": ["balances.", "bob"]}, 0]}""", data)))
-      .and(expect.same(ok("9"), result("""{"var": {"cat": ["$", "ordinal"]}}""", data, env)))
       .and(expect.same(ok("null"), result("""{"var": [["$ordinal"]]}""", data, env)))
+      .and(expect.same(ok("1"), result("""{"var": [["$ordinal"]]}""", """{"$ordinal": 1}""", env)))
+  }
+
+  check("only a written path names a binding: computed text starting with $ is ComputedBinding, before any other fault") {
+    val env = Map("limit" -> CInt(9))
+    def refused(path: String) =
+      Left(JlvmError.Domain(Site.Var, JlvmError.DomainReason.ComputedPath(JlvmError.PathRefusal.ComputedBinding(Preview.of(path)))))
+    val inCallbacks =
+      List("$limit", "$current", "$", "$a..b", "$nope").foldMap { path =>
+        val data = s"""{"xs": [{"key": "$path"}]}"""
+        expect
+          .same(refused(path), result("""{"map": [{"var": "xs"}, {"var": {"var": "$current.key"}}]}""", data, env))
+          .and(expect.same(refused(path), result("""{"map": [{"var": "xs"}, {"var": [{"var": "$current.key"}, 1]}]}""", data, env)))
+      }
+    // refused after the charge for the path's text, which is the last
+    val spent = eval("""{"var": {"literal": "$limit"}}""", env = env).gasUsed.value
+    inCallbacks
+      .and(expect.same(S.literal.value + S.pathText(CanonicalValue.text("$limit").fixture).value, spent))
+      .and(
+        expect.same(
+          Left(JlvmError.OutOfGas(spent, spent - 1)),
+          eval("""{"var": {"literal": "$limit"}}""", env = env, limit = spent - 1).result
+        )
+      )
   }
 
   check("cat and join name a rational with no decimal form by its size, never its digits (conformance.md §2)") {
@@ -565,7 +615,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
 
   // ---- gas
 
-  private val S = GasSchedule.V4
+  private val S = GasSchedule.V5
   private def add = S.cost(Op.Add)
 
   /** `+`'s size charge on these arguments: per unit of weight, and per operand. */
@@ -629,7 +679,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
 
   check("running out inside a callback: the per-element charge is taken before any body runs") {
     val data = s"""{"xs": ${List.fill(100)("1").mkString("[", ", ", "]")}}"""
-    // {"var": "xs"}: one segment, no enclosing frame, and the data's one entry searched
+    // {"var": "xs"}: one segment, and the data's one entry searched
     val read = S.varAccess.value + S.perPathSegment.value + PathSearch.of(S, 1)
     def starve(op: Op, program: String): Expectations = {
       val upfront = S.cost(op).base.value + read + S.cost(op).perUnit.value * 100
@@ -789,8 +839,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
       JlvmVectors.run(summon[Jlvm], JlvmVectors.Input("deep", bracketed(128), "null", scala.None, scala.None, Some(limit), scala.None))
     // jlvm.md section 7: the program's and the data's lengths are charged before either is read, so a limit short of
     // them is OutOfGas, the whole limit used; within them the text is read and refused, with no operation's charge
-    val programBytes = IoCharges.V4.program(bracketed(128).length.toLong)
-    val lengths = programBytes + IoCharges.V4.data("null".length.toLong)
+    val programBytes = IoCharges.V5.program(bracketed(128).length.toLong)
+    val lengths = programBytes + IoCharges.V5.data("null".length.toLong)
     expect(Program.from(mapBody(126)).isRight, "a callback body at the bound")
       .and(expect(isLimit(Program.from(mapBody(127))), "one deeper"))
       .and(expect(Program.from(letBinding(124)).isRight, "a let binding at the bound"))
@@ -801,7 +851,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
       .and(expect(isLimit(Parser.parse(bracketed(128))), "128: the canonical form does not fit"))
       .and(expect(isLimit(Parser.parse(bracketed(200))), "200: the text itself is too deep"))
       // a length is measured only as far as the gas left pays for: `required` names one byte past it, 208 at 1 gas
-      .and(expect.same(Outcome(Gas(1L), Left(JlvmError.OutOfGas(IoCharges.V4.programByte.value, 1L))), deep(1L)))
+      .and(expect.same(Outcome(Gas(1L), Left(JlvmError.OutOfGas(IoCharges.V5.programByte.value, 1L))), deep(1L)))
       .and(
         expect.same(Outcome(Gas(lengths.value - 1L), Left(JlvmError.OutOfGas(lengths.value, lengths.value - 1L))), deep(lengths.value - 1L))
       )
@@ -848,7 +898,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
           .map { case (o, a) => Expr.Spread(o, a) },
         1 -> sub.map(i => Expr.VarAt(Expr.Arr(Vector(Expr.Lit(CanonicalValue.text("xs").fixture), i)), scala.None)),
         // the charge points of the metering fixes: folds of three or more operands, rendering and separators, paths
-        // parsed at run time (inside callbacks too, where they search the frames)
+        // parsed at run time (inside callbacks too)
         1 -> Gen.zip(Gen.oneOf(Op.Add, Op.Mul), sub, sub, sub).map { case (o, a, b, c) => ap(o, a, b, c) },
         1 -> Gen.zip(sub, sub).map { case (a, b) => ap(Op.Length, ap(Op.Join, Expr.Arr(Vector(a, b, Expr.Lit(CNull))), text(", "))) },
         1 -> Gen
@@ -868,7 +918,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
 
   private val limits: Gen[Long] = Gen.frequency(1 -> Gen.choose(0L, 300L), 1 -> Gen.const(GasLimit.Default.amount.value))
 
-  test("all three drivers agree on value, error, gas and warnings, at every gas limit") { jlvm =>
+  test("all three drivers agree on value, error and gas, at every gas limit") { jlvm =>
     given Jlvm = jlvm
     val data = value(dataJson)
     forall(Gen.zip(programs, limits)) {

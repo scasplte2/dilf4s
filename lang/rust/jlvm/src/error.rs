@@ -573,6 +573,8 @@ pub enum PathRefusal {
     EmptyPathSegment(Preview),
     /// An empty binding name: `$` alone or `$` before a `.`.
     EmptyBindingName(Preview),
+    /// A path computed at run time that starts with `$`: only a written path names a binding.
+    ComputedBinding(Preview),
 }
 
 impl PathRefusal {
@@ -581,6 +583,7 @@ impl PathRefusal {
         match self {
             Self::EmptyPathSegment(path) => views::JlvmPathRefusal::EmptyPathSegment { path: path.clone() },
             Self::EmptyBindingName(path) => views::JlvmPathRefusal::EmptyBindingName { path: path.clone() },
+            Self::ComputedBinding(path) => views::JlvmPathRefusal::ComputedBinding { path: path.clone() },
         }
     }
 }
@@ -590,6 +593,7 @@ impl fmt::Display for PathRefusal {
         match self {
             Self::EmptyPathSegment(p) => write!(f, "empty segment in var path {p}"),
             Self::EmptyBindingName(p) => write!(f, "empty binding name in {p}"),
+            Self::ComputedBinding(p) => write!(f, "a computed path cannot name a binding: {p}"),
         }
     }
 }

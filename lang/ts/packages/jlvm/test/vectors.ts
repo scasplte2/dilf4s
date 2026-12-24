@@ -142,7 +142,7 @@ export function shown(c: Compared): string {
 /** A text input's refusal: a JLVM error, never a TypeMismatch (a vector's text is text). */
 export const jlvmError = (e: JlvmError | TypeMismatch): JlvmError => (e.kind === "TypeMismatch" ? expect.unreachable("a vector's text is text") : e);
 
-const failed = (e: JlvmError | TypeMismatch): Outcome => ({ gasUsed: 0, result: { ok: false, error: jlvmError(e) }, warnings: [] });
+const failed = (e: JlvmError | TypeMismatch): Outcome => ({ gasUsed: 0, result: { ok: false, error: jlvmError(e) } });
 
 /** A case's program or data as given: its canonical CBOR where the case gives it, else its text. */
 function given(text: string, hex: string | undefined, what: string): Input {
@@ -151,7 +151,7 @@ function given(text: string, hex: string | undefined, what: string): Input {
 }
 
 /**
- * A `jlvm_v6.json` case run as the reference's `JlvmVectors.run` runs it: the first binding's parse failure, in
+ * A `jlvm_v7.json` case run as the reference's `JlvmVectors.run` runs it: the first binding's parse failure, in
  * code-point order of their names (`jlvm-vectors.cddl` `env`), is the outcome, with no gas; else the bindings built
  * with shared parts are added and the program and the data, as given (text, or `programCbor` and `dataCbor`), are
  * evaluated with the case's gas limit, or `defaultLimit` when it has none.

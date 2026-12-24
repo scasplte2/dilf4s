@@ -95,11 +95,6 @@ export interface JlvmCase {
   readonly sweep?: JlvmSweep;
   readonly outcome: JlvmOutcome;
   readonly gasUsed: bigint;
-  /**
-   * The warnings (jlvm-errors.cddl's jlvm-warning), in first-observed order, after preview-based deduplication and
-   * the warning cap; every field of each is normative.
-   */
-  readonly warnings: readonly jlvmErrors.JlvmWarning[];
 }
 
 export const JlvmCase: c.Codec<JlvmCase> = c.record<JlvmCase>({
@@ -114,7 +109,6 @@ export const JlvmCase: c.Codec<JlvmCase> = c.record<JlvmCase>({
   sweep: c.optional("sweep", c.defer(() => JlvmSweep)),
   outcome: c.required("outcome", c.defer(() => JlvmOutcome)),
   gasUsed: c.required("gasUsed", c.uint),
-  warnings: c.required("warnings", c.vector(c.defer(() => jlvmErrors.JlvmWarning), 0, null)),
 });
 
 /**
@@ -207,11 +201,11 @@ export const JlvmValue: c.Codec<JlvmValue> = c.record<JlvmValue>({
 /** `jlvm-vectors` (`shared/schemas/jlvm-vectors.cddl`). */
 export interface JlvmVectors {
   readonly spec: "docs/specs/jlvm.md";
-  readonly version: 6n;
+  readonly version: 7n;
   /** the JLVM language version the cases run under (jlvm.md) */
   readonly language: 1n;
   /** the gas schedule version the cases run under (jlvm.md section 7) */
-  readonly schedule: 4n;
+  readonly schedule: 5n;
   readonly gasLimit: bigint;
   readonly source: string;
   readonly cases: readonly JlvmCase[];
@@ -221,9 +215,9 @@ export interface JlvmVectors {
 
 export const JlvmVectors: c.Codec<JlvmVectors> = c.record<JlvmVectors>({
   spec: c.required("spec", c.literalText("docs/specs/jlvm.md")),
-  version: c.required("version", c.literalInt(6n)),
+  version: c.required("version", c.literalInt(7n)),
   language: c.required("language", c.literalInt(1n)),
-  schedule: c.required("schedule", c.literalInt(4n)),
+  schedule: c.required("schedule", c.literalInt(5n)),
   gasLimit: c.required("gasLimit", c.uint),
   source: c.required("source", c.text),
   cases: c.required("cases", c.vector(c.defer(() => JlvmCase), 0, null)),

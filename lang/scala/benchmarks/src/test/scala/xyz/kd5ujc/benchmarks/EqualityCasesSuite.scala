@@ -29,7 +29,6 @@ object EqualityCasesSuite extends SimpleIOSuite {
       ("==: [acc, acc] x20 from [1], built twice", "==", 32L, 94371860L, Ok),
       ("==: [acc, acc] x21 from [1], built twice", "==", 32L, 188743700L, Ok),
       ("!=: [acc, acc] x20 from [1], built twice", "!=", 32L, 94371860L, False),
-      ("===: [acc, acc] x20 from [1], built twice", "===", 32L, 94371860L, Ok),
       ("==: [acc, acc] x20 against one differing in the last leaf", "==", 32L, 94371860L, False),
       ("==: [acc x16] x5 from [1], built twice", "==", 32L, 65011760L, Ok),
       ("==: [acc, acc] x20 from [[]], built twice", "==", 32L, 94371860L, Ok),
@@ -387,11 +386,11 @@ object EqualityCasesSuite extends SimpleIOSuite {
         }
         .map { (baselines, got) =>
           expect
-            .same(129, EqualityCases.all.size)
+            .same(128, EqualityCases.all.size)
             .and(expect.same(EqualityCases.all.map(_.name -> Some(Shown.Ok)), baselines))
             .and(expect.same(Right(expected), got))
             // each an evaluation of the operation it names, over plain data: no deduplication recipe
-            .and(expect.same(List.fill(129)(Work.Evaluate), EqualityCases.all.map(_.work)))
+            .and(expect.same(List.fill(128)(Work.Evaluate), EqualityCases.all.map(_.work)))
             .and(expect.same(Nil, EqualityCases.all.filter(c => DedupInputs.isRecipe(c.data)).map(_.name)))
         }
     }
@@ -469,7 +468,6 @@ object EqualityCasesSuite extends SimpleIOSuite {
       (s"encode result: ${built(17, how, "a binary tree")}" -> 17))
         .map((name, d) => (name, d, how))
     }
-    val prefix = "$accumulator."
     // each level's children, from the lowest level's parents' up to the root's, as indices into the level below
     def levels(c: GasCase): Option[List[Vector[Int]]] =
       JsonSurface
@@ -486,8 +484,8 @@ object EqualityCasesSuite extends SimpleIOSuite {
                 parents.flatTraverse {
                   case CanonicalValue.CArray(children) =>
                     children.traverse {
-                      case CanonicalValue.CText(path) if path.startsWith(prefix) => path.drop(prefix.length).toIntOption
-                      case _                                                     => None
+                      case CanonicalValue.CInt(i) if i.isValidInt => Some(i.toInt)
+                      case _                                      => None
                     }
                   case _ => None
                 }
@@ -582,22 +580,17 @@ object EqualityCasesSuite extends SimpleIOSuite {
       how                  <- Layout.values.toList
       (what, times, value) <- ops
     } yield (s"$what of 32,768 ${scalars.what} gathered ${how.how}, $times times", value, scalars, how)
-    // the case's data, the arrays gathered from its sources, the data's levels of paths, each as the source index of each
-    // element (a path not one into the source, None), and the program's value
-    type Gotten = Option[Either[JlvmError | CanonicalError, (Outcome, Outcome, Outcome, Vector[Vector[Option[Int]]], Outcome)]]
-    import CanonicalValue.{CArray, CMap, CText}
-    // a path into the source: "$accumulator.i", as index i
-    def index(path: CanonicalValue): Option[Int] = path match {
-      case CText(t) if t.startsWith("$accumulator.") => t.stripPrefix("$accumulator.").toIntOption
-      case _                                         => None
-    }
-    def levels(d: CanonicalValue): Vector[Vector[Option[Int]]] = d match {
+    // the case's data, the arrays gathered from its sources, the source index of each element (None where the data holds
+    // no index) and the program's value
+    type Gotten = Option[Either[JlvmError | CanonicalError, (Outcome, Outcome, Outcome, Vector[Option[Int]], Outcome)]]
+    import CanonicalValue.{CArray, CInt, CMap}
+    def indices(d: CanonicalValue): Vector[Option[Int]] = d match {
       case m: CMap =>
         m.entries.get("paths") match {
-          case Some(CArray(ls)) =>
-            ls.map {
-              case CArray(ps) => ps.map(index)
-              case _          => Vector(None)
+          case Some(CArray(ps)) =>
+            ps.map {
+              case CInt(i) if i.isValidInt => Some(i.toInt)
+              case _                       => None
             }
           case _ => Vector.empty
         }
@@ -619,13 +612,13 @@ object EqualityCasesSuite extends SimpleIOSuite {
             val g = Gathered(n, how)
             JsonSurface
               .parse(c.data)
-              .map(d => (Right(d), run(g.build("sx").noSpaces, d), run(g.build("sy").noSpaces, d), levels(d), run(c.program, d)))
+              .map(d => (Right(d), run(g.build("sx").noSpaces, d), run(g.build("sy").noSpaces, d), indices(d), run(c.program, d)))
           }
       }
       val wanted: List[(String, Gotten)] = all.map {
         case (name, value, scalars, how) =>
           val g = Gathered(n, how)
-          // one level of paths, in order or in the shuffled layout's order
+          // the indices, in order or in the shuffled layout's order
           val order = how match {
             case Layout.InOrder  => Vector.range(0, n)
             case Layout.Shuffled => Layout.Shuffled.order(n)
@@ -638,7 +631,7 @@ object EqualityCasesSuite extends SimpleIOSuite {
                 JsonSurface.parse(data(g, g.source(scalars), g.source(scalars))),
                 gathered,
                 gathered,
-                Vector(order.map(Some(_))),
+                order.map(Some(_)),
                 value(gathered)
               )
             )

@@ -119,7 +119,7 @@ export function depth(entries: number): number {
 }
 
 /** The levels a search of a map of `entries` entries pays for: its {@link depth}, plus one for the key itself. */
-export const levels = (entries: number): number => depth(entries) + 1;
+const levels = (entries: number): number => depth(entries) + 1;
 
 /** A {@link Search}'s charge on a map and a key: 0 unless they are a map and text. */
 function searchCharge(s: Search, map: Value, key: Value): number {
@@ -190,10 +190,10 @@ const searching = (cost: OpCost, perLevel: number, perBlock: number): OpCost => 
 const mergingMaps = (cost: OpCost, perLevel: number, perBlock: number): OpCost => ({ ...cost, merging: { perLevel, perBlock } });
 
 /**
- * Schedule version 4, operation by operation (`Gas.scala` `GasSchedule.V4`, jlvm.md section 7's table). Keyed by
+ * Schedule version 5, operation by operation (`Gas.scala` `GasSchedule.V5`, jlvm.md section 7's table). Keyed by
  * every generated operation, so an operation without a cost does not compile.
  */
-const V4: Readonly<Record<JlvmOp, OpCost>> = {
+const V5: Readonly<Record<JlvmOp, OpCost>> = {
   if: c(20, 0, "None"),
   and: c(15, 0, "None"),
   or: c(15, 0, "None"),
@@ -205,8 +205,6 @@ const V4: Readonly<Record<JlvmOp, OpCost>> = {
   // for the payload it compares (jlvm.md §7, "Walks")
   "==": and(c(50, 14, "Nodes"), 1, "Weight"),
   "!=": and(c(50, 14, "Nodes"), 1, "Weight"),
-  "===": and(c(50, 14, "Nodes"), 1, "Weight"),
-  "!==": and(c(50, 14, "Nodes"), 1, "Weight"),
   "<": and(c(65, 1, "Weight"), 14, "RationalWeight"),
   "<=": and(c(65, 1, "Weight"), 14, "RationalWeight"),
   ">": and(c(65, 1, "Weight"), 14, "RationalWeight"),
@@ -354,28 +352,28 @@ export interface IoCharges {
   readonly resultByte: number;
 }
 
-/** Schedule v4's (`IoCharges.V4`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, `inputRationalLimbs2` in those of 2026-12-10, rounded up (the JVM is the higher backend for each); the result's 27 a byte of 2026-12-05 split into `resultNode` and `resultByte`, so a result of one byte per node pays as before (jlvm.md section 7, "Inputs and results"). */
-export const IO_CHARGES_V4: IoCharges = Object.freeze({ programByte: 208, dataByte: 53, inputRationalLimbs2: 5, literalExponent: 6, resultNode: 25, resultByte: 2 });
+/** Schedule v5's (`IoCharges.V5`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, `inputRationalLimbs2` in those of 2026-12-10, rounded up (the JVM is the higher backend for each); the result's 27 a byte of 2026-12-05 split into `resultNode` and `resultByte`, so a result of one byte per node pays as before (jlvm.md section 7, "Inputs and results"). */
+export const IO_CHARGES_V5: IoCharges = Object.freeze({ programByte: 208, dataByte: 53, inputRationalLimbs2: 5, literalExponent: 6, resultNode: 25, resultByte: 2 });
 
 /**
- * Version 4 (`GasSchedule.V4`): the operations' costs, and the charges for what an evaluation reads and returns.
+ * Version 5 (`GasSchedule.V5`): the operations' costs, and the charges for what an evaluation reads and returns.
  * Frozen throughout, its costs, rates, searches and merges included. `evaluate` takes only a published schedule, by
  * identity, so a schedule a caller builds, or copies, is refused.
  */
-export const SCHEDULE_V4: GasSchedule = frozen({
-  version: 4,
-  costs: V4,
+export const SCHEDULE_V5: GasSchedule = frozen({
+  version: 5,
+  costs: V5,
   literal: 10,
   element: 11,
   varAccess: 70,
   perPathSegment: 69,
   callbackRun: 18,
   rendering: 2,
-  io: IO_CHARGES_V4,
+  io: IO_CHARGES_V5,
 });
 
 /** The latest schedule. */
-export const LATEST_SCHEDULE: GasSchedule = SCHEDULE_V4;
+export const LATEST_SCHEDULE: GasSchedule = SCHEDULE_V5;
 
 /** The rate of argument `position`. */
 function rate(cost: OpCost, position: number): Rate {
@@ -415,7 +413,7 @@ export const sized = (s: GasSchedule, op: JlvmOp, args: readonly Value[]): numbe
  * {@link sized}, stopping as soon as the sum exceeds `cap` (the gas left): the sum so far, already more than can be
  * paid, is then the charge. Every argument's size is O(1), and an argument list a caller supplies (a spread's array)
  * is walked only as far as the gas left can pay for. A {@link Search} is charged with the second argument, on the
- * first two; {@link Merging} after the last.
+ * first two, as is `get`'s step into an array; {@link Merging} after the last.
  */
 export function sizedWithin(s: GasSchedule, op: JlvmOp, args: readonly Value[], cap: number): number {
   const cost = s.costs[op];
@@ -430,6 +428,8 @@ export function sizedWithin(s: GasSchedule, op: JlvmOp, args: readonly Value[], 
     sum = plus(sum, times(own.perUnit, units(own.unit, v)));
     for (const r of cost.extra) sum = plus(sum, times(r.perUnit, units(r.unit, v)));
     if (cost.search !== undefined && i === 1 && first !== undefined) sum = plus(sum, searchCharge(cost.search, first, v));
+    // an array's element is reached by its index, as a path's segment reaches it: no search
+    if (op === "get" && i === 1 && first?.kind === "array" && v.kind === "int") sum = plus(sum, s.perPathSegment);
     if (sum > cap) return sum;
     const [isMap, n] = v.kind === "map" ? [true, v.size] : [false, 0];
     const later = first !== undefined;

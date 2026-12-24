@@ -19,7 +19,7 @@ pub mod wire;
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::OnceCell;
 use core::fmt;
@@ -291,15 +291,13 @@ pub enum Output {
     Address(Option<Vec<u8>>),
     /// Success with nothing to return.
     Unit,
-    /// A JLVM outcome: the value's canonical CBOR or the error, the gas and the ordered warning contents.
+    /// A JLVM outcome: the value's canonical CBOR or the error, and the gas.
     Jlvm {
         /// The value's canonical CBOR, or the error: its wire view (`jlvm-errors.cddl`, every normative field) and what
         /// the native error keeps beyond it (boxed: the other outcomes are small).
         result: Result<Vec<u8>, Box<JlvmRefusal>>,
         /// The gas used.
         gas: u64,
-        /// The warnings, including their full preview contents, in order.
-        warnings: Vec<Warning>,
     },
 }
 
@@ -387,29 +385,6 @@ impl JlvmRefusal {
             | JlvmError::Limit(_) => Informative::Nothing,
         };
         Ok(Self { view: wire(Family::JlvmError, &e.view())?, informative })
-    }
-}
-
-/// An ordered JLVM warning (`jlvm-errors.cddl`'s `jlvm-warning`) with every normative field, committed by the
-/// conformance guest: the generated type's fields, carried as plain data across the guest's boundary.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub enum Warning {
-    /// A plain path in a callback also names a key in an enclosing frame or the data.
-    AmbiguousPath {
-        /// The first 32 Unicode code points of the path.
-        head: String,
-        /// The full path's UTF-8 length.
-        length: u64,
-    },
-}
-
-impl From<&dilf4s_jlvm::Warning> for Warning {
-    fn from(warning: &dilf4s_jlvm::Warning) -> Self {
-        match warning {
-            dilf4s_jlvm::Warning::AmbiguousPath { path } => {
-                Self::AmbiguousPath { head: path.head().to_string(), length: path.length() }
-            }
-        }
     }
 }
 
@@ -753,16 +728,16 @@ fn jlvm_case(
         Ok(built) => built,
         Err(e) => return settle(Err(Refusal::Build(e))),
     };
-    let (result, gas, warnings) = match parse_bindings(env) {
-        Err(e) => (Err(e), Gas::ZERO, Vec::new()),
+    let (result, gas) = match parse_bindings(env) {
+        Err(e) => (Err(e), Gas::ZERO),
         Ok(mut env) => match GasLimit::requested(gas_limit) {
             // a limit past the largest, named by its own bit length (a Gas would saturate it), with no gas used
-            Err(reason) => (Err(JlvmError::Limit(reason)), Gas::ZERO, Vec::new()),
+            Err(reason) => (Err(JlvmError::Limit(reason)), Gas::ZERO),
             Ok(limit) => {
                 env.extend(built);
                 let config = Config { limit, schedule: GasSchedule::LATEST };
                 let o = jlvm.evaluate_input(given.program(), given.data(), &env, &config);
-                (o.result, o.gas_used, o.warnings.iter().map(Warning::from).collect())
+                (o.result, o.gas_used)
             }
         },
     };
@@ -773,7 +748,7 @@ fn jlvm_case(
         },
         Err(e) => Err(Box::new(JlvmRefusal::of(&e)?)),
     };
-    Ok(Ok(Output::Jlvm { result, gas: gas.value(), warnings }))
+    Ok(Ok(Output::Jlvm { result, gas: gas.value() }))
 }
 
 fn groth16_case(

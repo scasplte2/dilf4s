@@ -672,7 +672,10 @@ export type JlvmMalformedReason =
       /** The argument's kind. */
       readonly actual: codecErrors.ValueKind;
     }
-  /** A data path starting with a name `let` binds. */
+  /**
+   * A data path starting with a name bound where it stands: one `let` binds, or in a callback's body one the callback
+   * does (`current` and `index`, and `accumulator` in `reduce`).
+   */
   | {
       readonly kind: "BindingShadow";
       /** The path, previewed. */
@@ -800,7 +803,8 @@ export const JlvmOperationForm: c.Codec<JlvmOperationForm> = c.union<JlvmOperati
 /**
  * `jlvm-path-refusal` (`shared/schemas/jlvm-errors.cddl`): an error family, by `kind` (`JlvmPathRefusalKind`).
  *
- * Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, or a `$` with no binding name.
+ * Why a `var` path does not parse (jlvm.md section 4.1): an empty segment, a `$` with no binding name, or
+ * a binding named by a computed path.
  */
 export type JlvmPathRefusal =
   /** An empty segment. */
@@ -814,17 +818,24 @@ export type JlvmPathRefusal =
       readonly kind: "EmptyBindingName";
       /** The path, previewed. */
       readonly path: Preview;
+    }
+  /** A computed path starting `$`: only a written path names a binding. Found before any other fault of the path. */
+  | {
+      readonly kind: "ComputedBinding";
+      /** The path, previewed. */
+      readonly path: Preview;
     };
 
 export const JlvmPathRefusal: c.Codec<JlvmPathRefusal> = c.family<JlvmPathRefusal>("JlvmPathRefusal", {
   EmptyPathSegment: c.record<Extract<JlvmPathRefusal, { readonly kind: "EmptyPathSegment" }>>({ kind: c.required("kind", c.literalText("EmptyPathSegment")), path: c.required("path", c.preview) }),
   EmptyBindingName: c.record<Extract<JlvmPathRefusal, { readonly kind: "EmptyBindingName" }>>({ kind: c.required("kind", c.literalText("EmptyBindingName")), path: c.required("path", c.preview) }),
+  ComputedBinding: c.record<Extract<JlvmPathRefusal, { readonly kind: "ComputedBinding" }>>({ kind: c.required("kind", c.literalText("ComputedBinding")), path: c.required("path", c.preview) }),
 });
 
 /** `jlvm-path-refusal-kind` (`shared/schemas/jlvm-errors.cddl`). */
-export type JlvmPathRefusalKind = "EmptyPathSegment" | "EmptyBindingName";
+export type JlvmPathRefusalKind = "EmptyPathSegment" | "EmptyBindingName" | "ComputedBinding";
 
-export const JlvmPathRefusalKind: c.Codec<JlvmPathRefusalKind> = c.union<JlvmPathRefusalKind>("JlvmPathRefusalKind", [], ["EmptyPathSegment", "EmptyBindingName"]);
+export const JlvmPathRefusalKind: c.Codec<JlvmPathRefusalKind> = c.union<JlvmPathRefusalKind>("JlvmPathRefusalKind", [], ["EmptyPathSegment", "EmptyBindingName", "ComputedBinding"]);
 
 /**
  * `jlvm-removed-op` (`shared/schemas/jlvm-errors.cddl`).
@@ -984,7 +995,7 @@ export const JlvmRoleKind: c.Codec<JlvmRoleKind> = c.union<JlvmRoleKind>("JlvmRo
  */
 export type JlvmSite = "var" | jlvm.JlvmOp;
 
-export const JlvmSite: c.Codec<JlvmSite> = c.union<JlvmSite>("JlvmSite", [], ["var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"]);
+export const JlvmSite: c.Codec<JlvmSite> = c.union<JlvmSite>("JlvmSite", [], ["var", "if", "and", "or", "!", "!!", "default", "let", "==", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "min", "max", "abs", "round", "round_half_up", "floor", "ceil", "pow", "map", "filter", "reduce", "all", "some", "none", "find", "count", "merge", "in", "intersect", "unique", "slice", "reverse", "flatten", "length", "cat", "substr", "lower", "upper", "join", "split", "trim", "startsWith", "endsWith", "keys", "values", "entries", "get", "has", "set", "unset", "exists", "missing", "missing_some", "typeof", "hex", "unhex", "hex_to_int", "bytes_to_int", "int_to_bytes", "sha256", "sha3_256", "keccak256", "blake2b256", "ed25519_verify", "ed25519_verify_strict", "secp256k1_verify", "bip340_verify", "ecrecover", "bls_verify", "bls_aggregate_verify", "poseidon", "pmt_verify", "groth16_verify", "ecvrf_verify", "bn254_add", "bn254_mul", "bn254_pairing", "schnorr_verify", "sigma_verify", "merkle_verify", "merkle_consistency_verify", "trie_verify", "trie_prefix_verify", "trie_range_verify"]);
 
 /**
  * `jlvm-tree-head` (`shared/schemas/jlvm-errors.cddl`).
@@ -1062,28 +1073,3 @@ export const JlvmTypeReason: c.Codec<JlvmTypeReason> = c.family<JlvmTypeReason>(
 export type JlvmTypeReasonKind = "Expected" | "Ordering" | "Length" | "TextRendering" | "Membership" | "ResultText" | "Entry";
 
 export const JlvmTypeReasonKind: c.Codec<JlvmTypeReasonKind> = c.union<JlvmTypeReasonKind>("JlvmTypeReasonKind", [], ["Expected", "Ordering", "Length", "TextRendering", "Membership", "ResultText", "Entry"]);
-
-/**
- * `jlvm-warning` (`shared/schemas/jlvm-errors.cddl`): an error family, by `kind` (`JlvmWarningKind`).
- *
- * An evaluation's lint finding (jlvm.md section 2, "Inside a callback"), recorded beside its outcome: never a failure,
- * it changes no result and no gas, and the SP1 statement commits none (zk-jlvm.md). A family of one kind: its one map
- * is led by its kind, as a family of several is, so a kind added later is one more alternative. Two warnings are the
- * same when their previews are; every field is normative.
- */
-export type JlvmWarning =
-  /** Inside a callback, a plain path resolved in one frame while an outer frame or the data binds its first segment too. */
-  | {
-      readonly kind: "AmbiguousPath";
-      /** The path, previewed. */
-      readonly path: Preview;
-    };
-
-export const JlvmWarning: c.Codec<JlvmWarning> = c.family<JlvmWarning>("JlvmWarning", {
-  AmbiguousPath: c.record<Extract<JlvmWarning, { readonly kind: "AmbiguousPath" }>>({ kind: c.required("kind", c.literalText("AmbiguousPath")), path: c.required("path", c.preview) }),
-});
-
-/** `jlvm-warning-kind` (`shared/schemas/jlvm-errors.cddl`). */
-export type JlvmWarningKind = "AmbiguousPath";
-
-export const JlvmWarningKind: c.Codec<JlvmWarningKind> = c.union<JlvmWarningKind>("JlvmWarningKind", [], ["AmbiguousPath"]);

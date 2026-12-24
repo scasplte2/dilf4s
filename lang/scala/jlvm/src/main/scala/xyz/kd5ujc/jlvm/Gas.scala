@@ -178,16 +178,24 @@ final case class GasSchedule(
    */
   def sized(op: Op, args: Vector[CanonicalValue]): Gas = sizedWithin(op, args, Gas.Max)
 
+  /** What `get` pays to read an array (argument 0) at an integer (argument 1): one step of a path; 0 for anything else. */
+  private[jlvm] def indexed(op: Op, args: Vector[CanonicalValue]): Gas =
+    (op, args) match {
+      case (Op.Get, CanonicalValue.CArray(_) +: CanonicalValue.CInt(_) +: _) => perPathSegment
+      case _                                                                 => Gas.Zero
+    }
+
   /**
    * [[sized]], stopping as soon as the sum exceeds `cap` (the gas left): the sum so far, already more than can be paid,
    * is then the charge. Every argument's size is O(1), so an argument list a caller supplies (a spread's array) is
    * walked only as far as the gas left can pay for.
    *
-   * A [[Search]] is charged with the second argument, on the first two; [[Merging]] after the last.
+   * A [[Search]] is charged with the second argument, on the first two, as [[indexed]] is; [[Merging]] after the last.
    */
   def sizedWithin(op: Op, args: Vector[CanonicalValue], cap: Gas): Gas = {
     val c = cost(op)
-    def searched(i: Int, sum: Gas): Gas = if (i == 1) c.search.fold(sum)(s => sum + GasSchedule.searched(s, args)) else sum
+    def searched(i: Int, sum: Gas): Gas =
+      if (i == 1) c.search.fold(sum)(s => sum + GasSchedule.searched(s, args)) + indexed(op, args) else sum
     GasSchedule
       .within(Gas.Zero, args.size, cap) { (total, i) =>
         searched(i, (c.rate(i) +: c.extra).foldLeft(total)((t, r) => t + r.perUnit * GasSchedule.units(r.unit, args(i))))
@@ -284,7 +292,8 @@ object GasSchedule {
   import SizeUnit.{Arguments, Elements, Limbs2, Nodes, RationalLimbs2, RationalWeight, Weight}
 
   /**
-   * Version 4. Each rate follows its work: reading content pays by weight (ordering, arithmetic, text, bytes, hashing,
+   * Version 5: version 4 without the charges for the frames a plain path searched inside callbacks, and without `===` and
+   * `!==`, which are `==` and `!=`; every rate is version 4's (docs/specs/jlvm.md §7). Each rate follows its work: reading content pays by weight (ordering, arithmetic, text, bytes, hashing,
    * signature messages), a callback over a collection pays per element (`map`, `filter`, `find`), a structural walk pays
    * per node besides its weight (equality, `in`, the keys of `unique` and `intersect`), and `pow` is priced at its worst
    * case.
@@ -294,8 +303,8 @@ object GasSchedule {
    * JVM's and Rust's), measured with `benchmarks` GasRatios (docs/specs/jlvm.md §7). A per-unit rate of 1 is the floor
    * for work that grows with its input, even where the measured rate is lower.
    */
-  val V4: GasSchedule = GasSchedule(
-    version = 4,
+  val V5: GasSchedule = GasSchedule(
+    version = 5,
     ops = scala.collection.immutable.Map(
       If      -> c(20),
       And     -> c(15),
@@ -305,14 +314,12 @@ object GasSchedule {
       Default -> c(15),
       Let     -> c(30),
       // a structural walk, priced at its slowest memory layout: a tree whose nodes lie scattered (jlvm.md §7, "Walks")
-      Eq       -> c(50, 14, Nodes).plus(1, Weight),
-      Ne       -> c(50, 14, Nodes).plus(1, Weight),
-      StrictEq -> c(50, 14, Nodes).plus(1, Weight),
-      StrictNe -> c(50, 14, Nodes).plus(1, Weight),
-      Lt       -> c(65, 1, Weight).plus(14, RationalWeight),
-      Le       -> c(65, 1, Weight).plus(14, RationalWeight),
-      Gt       -> c(65, 1, Weight).plus(14, RationalWeight),
-      Ge       -> c(65, 1, Weight).plus(14, RationalWeight),
+      Eq -> c(50, 14, Nodes).plus(1, Weight),
+      Ne -> c(50, 14, Nodes).plus(1, Weight),
+      Lt -> c(65, 1, Weight).plus(14, RationalWeight),
+      Le -> c(65, 1, Weight).plus(14, RationalWeight),
+      Gt -> c(65, 1, Weight).plus(14, RationalWeight),
+      Ge -> c(65, 1, Weight).plus(14, RationalWeight),
       // integer sums and products are linear; rational ones, and every quotient, normalise through a quadratic gcd
       Add         -> c(40, 4, Weight).plus(7, RationalLimbs2).plus(40, Elements),
       Sub         -> c(40, 3, Weight).plus(7, RationalLimbs2).plus(60, Elements),
@@ -433,10 +440,10 @@ object GasSchedule {
     // per unit of (6 + bits/64)^2 of a decimal expansion: about 1 gas a unit for the widest numbers (Rust's 1/5^1700
     // the most), and the 6 limbs pay for a small integer's ~100
     rendering = Gas(2),
-    io = Some(IoCharges.V4)
+    io = Some(IoCharges.V5)
   )
 
-  val Latest: GasSchedule = V4
+  val Latest: GasSchedule = V5
 }
 
 /**
@@ -478,4 +485,4 @@ object GasLimit {
 }
 
 /** The result of an evaluation: the gas it used, **whether it succeeded or failed**, and the value or the error. */
-final case class Outcome(gasUsed: Gas, result: Either[JlvmError, CanonicalValue], warnings: Vector[Warning] = Vector.empty)
+final case class Outcome(gasUsed: Gas, result: Either[JlvmError, CanonicalValue])

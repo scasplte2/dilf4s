@@ -104,9 +104,6 @@ final val JlvmMaxProgramSize = 262144
 /** `jlvm-max-value-weight` (`shared/schemas/limits.cddl`). */
 final val JlvmMaxValueWeight = 16777216
 
-/** `jlvm-max-warnings` (`shared/schemas/limits.cddl`). */
-final val JlvmMaxWarnings = 64
-
 /**
  * `kes-max-height` (`shared/schemas/limits.cddl`).
  *

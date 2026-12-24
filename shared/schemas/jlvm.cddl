@@ -15,10 +15,11 @@ jlvm-null = {}
 
 jlvm-lit = { "lit": any }
 
-; "$name.path" reads a binding (host, let or callback); any other path reads the input data.
+; "$name.path" reads a binding (host, let or callback); any other path reads the input data, inside a callback too.
 jlvm-var = { "var": text, ? "default": any }
 
-; A path computed at run time: text is read as a var path, an array as the exact segments of a data path.
+; A path computed at run time: text is read as a data path, refused if it starts with "$"; an array as the exact
+; segments of one.
 jlvm-var-at = { "path": jlvm-expr, ? "default": any }
 
 jlvm-apply = { "op": jlvm-op, "args": [* jlvm-expr] }
@@ -35,17 +36,16 @@ jlvm-map = { "map": jlvm-fields }
 jlvm-fields = { * tstr => jlvm-expr }
 
 ; The operations of language version 1, by wire name (jlvm.md section 5): a closed list, each named by its own rule, so a
-; name that is not an identifier (`!`, `===`) is still a typed member (`Not`, `StrictEq`). Grouped as the spec groups
-; them.
-jlvm-op = op-if / op-and / op-or / op-not / op-truthy / op-default / op-let / op-eq / op-ne / op-strict-eq /
-  op-strict-ne / op-lt / op-le / op-gt / op-ge / op-add / op-sub / op-mul / op-div / op-mod / op-min / op-max / op-abs /
-  op-round / op-round-half-up / op-floor / op-ceil / op-pow / op-map / op-filter / op-reduce / op-all / op-some /
-  op-none / op-find / op-count / op-merge / op-in / op-intersect / op-unique / op-slice / op-reverse / op-flatten /
-  op-length / op-cat / op-substr / op-lower / op-upper / op-join / op-split / op-trim / op-starts-with / op-ends-with /
-  op-keys / op-values / op-entries / op-get / op-has / op-set / op-unset / op-exists / op-missing / op-missing-some /
-  op-type-of / op-hex / op-unhex / op-hex-to-int / op-bytes-to-int / op-int-to-bytes / op-sha256 / op-sha3_256 /
-  op-keccak256 / op-blake2b256 / op-ed25519-verify / op-ed25519-verify-strict / op-secp256k1-verify / op-bip340-verify /
-  op-ecrecover / op-bls-verify / op-bls-aggregate-verify / op-poseidon / op-pmt-verify / op-groth16-verify / op-ecvrf-verify /
+; name that is not an identifier (`!`, `==`) is still a typed member (`Not`, `Eq`). Grouped as the spec groups them.
+jlvm-op = op-if / op-and / op-or / op-not / op-truthy / op-default / op-let / op-eq / op-ne / op-lt / op-le / op-gt /
+  op-ge / op-add / op-sub / op-mul / op-div / op-mod / op-min / op-max / op-abs / op-round / op-round-half-up /
+  op-floor / op-ceil / op-pow / op-map / op-filter / op-reduce / op-all / op-some / op-none / op-find / op-count /
+  op-merge / op-in / op-intersect / op-unique / op-slice / op-reverse / op-flatten / op-length / op-cat / op-substr /
+  op-lower / op-upper / op-join / op-split / op-trim / op-starts-with / op-ends-with / op-keys / op-values /
+  op-entries / op-get / op-has / op-set / op-unset / op-exists / op-missing / op-missing-some / op-type-of / op-hex /
+  op-unhex / op-hex-to-int / op-bytes-to-int / op-int-to-bytes / op-sha256 / op-sha3_256 / op-keccak256 /
+  op-blake2b256 / op-ed25519-verify / op-ed25519-verify-strict / op-secp256k1-verify / op-bip340-verify / op-ecrecover /
+  op-bls-verify / op-bls-aggregate-verify / op-poseidon / op-pmt-verify / op-groth16-verify / op-ecvrf-verify /
   op-bn254-add / op-bn254-mul / op-bn254-pairing / op-schnorr-verify / op-sigma-verify / op-merkle-verify /
   op-merkle-consistency-verify / op-trie-verify / op-trie-prefix-verify / op-trie-range-verify
 
@@ -74,17 +74,11 @@ op-let = "let"
 
 ;; comparison
 
-; Structural equality.
+; Structural equality: there is no coercion. The surface also accepts `===` for it (jlvm.md section 1, "Aliases").
 op-eq = "=="
 
-; Structural inequality.
+; Structural inequality. The surface also accepts `!==` for it.
 op-ne = "!="
-
-; Structural equality (the same as `==`: there is no coercion).
-op-strict-eq = "==="
-
-; Structural inequality (the same as `!=`).
-op-strict-ne = "!=="
 
 ; Less than.
 op-lt = "<"

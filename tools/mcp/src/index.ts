@@ -1,7 +1,7 @@
 /**
  * The dilf4s JLVM as a Model Context Protocol server (`@kd5ujc/dilf4s-mcp`): any MCP-capable agent can check,
  * evaluate and look up JLVM programs (docs/specs/jlvm.md) through its tools, run by the TypeScript JLVM, which gives
- * the conformance vectors' outcome, gas and warnings on every case.
+ * the conformance vectors' outcome and gas on every case.
  *
  * - {@link createServer} makes a server to connect to a transport; the package's `bin` serves it over stdio.
  * - {@link callTool} and the tools themselves are pure functions of their arguments: bounded, deterministic, and with

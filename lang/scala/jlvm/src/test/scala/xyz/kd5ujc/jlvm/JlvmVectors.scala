@@ -27,7 +27,7 @@ import weaver.IOSuite
  */
 object JlvmVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "jlvm_v6.json")
+  val path: Path = Paths.get("shared", "vectors", "jlvm_v7.json")
   val parseRefusalsPath: Path = Paths.get("shared", "vectors", "jlvm_parse_refusals_v3.tsv")
 
   def renderParseRefusals(in: Inputs): String =
@@ -73,7 +73,7 @@ object JlvmVectors {
 
   /**
    * The metakit-derived cases, then the example contracts' (ContractVectorCases), then metakit's out-of-gas cases at
-   * their own gas limits, then the per-operation coverage (OpCoverageCases), the warnings', and one case for each typed
+   * their own gas limits, then the per-operation coverage (OpCoverageCases), the names', and one case for each typed
    * reason no other case reaches.
    */
   val files: List[String] =
@@ -82,7 +82,7 @@ object JlvmVectors {
       "jlvm_contract_cases.json",
       "jlvm_gas_cases.json",
       "jlvm_op_cases.json",
-      "jlvm_warning_cases.json",
+      "jlvm_names_cases.json",
       "jlvm_reason_cases.json"
     )
 
@@ -165,7 +165,7 @@ object JlvmVectors {
   /** An error's view as JSON, through its generated codec. */
   def wire(e: JlvmError): Json = views.JlvmError.codec.encode(view(e)).flatMap(CanonicalCirce.toCirce).fixture
 
-  /** A committed error as `zk_jlvm_v6.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
+  /** A committed error as `zk_jlvm_v7.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
   def committedJson(c: zkModel.ZkJlvmError): Json =
     Json.fromFields(
       List("error" -> c.error.wire.asJson) ++ c.op.map(s => "op" -> s.wire.asJson) ++ c.cause.map(x => "cause" -> committedCause(x))
@@ -186,6 +186,8 @@ object JlvmVectors {
 
   /** The arguments each aliased operation's row applies it to. */
   private def aliasArgs(op: Op): String = op match {
+    case Op.Eq     => """[{"var": "a"}, 1]"""
+    case Op.Ne     => """[{"var": "a"}, 1]"""
     case Op.Get    => """[{"var": "m"}, "k"]"""
     case Op.Set    => """[{"var": "m"}, "k", 1]"""
     case Op.Unset  => """[{"var": "m"}, "k"]"""
@@ -239,6 +241,8 @@ object JlvmVectors {
       BuiltValues.of(surface("""{"op": "+", "args": []}""")).copies(3).wrap(surface("""{"jlvm": 1, "expr": {"arr": "$"}}""")),
       "a spread of an operation that does not spread is Malformed SpreadUnsupported" ->
       BuiltValues.of(surface("""{"jlvm": 1, "expr": {"spread": "!", "arg": {"var": "a"}}}""")),
+      "an alias is no operation of the canonical form: Malformed Decode" ->
+      BuiltValues.of(surface("""{"jlvm": 1, "expr": {"op": "===", "args": [{"lit": 1}, {"lit": 1}]}}""")),
       "a spread given an argument list is Malformed SpreadArgumentList" ->
       BuiltValues.of(surface("""{"jlvm": 1, "expr": {"spread": "+", "arg": {"arr": []}}}""")),
       "a null var default reads as none: the canonical form drops null" ->
@@ -347,15 +351,11 @@ object JlvmVectors {
         )
     }
 
-  /** A warning as the vectors record it: `jlvm-warning`, through its generated codec. */
-  def warningJson(warning: Warning): Json =
-    views.JlvmWarning.codec.encode(WireProjection[Warning, views.JlvmWarning].wire(warning)).flatMap(CanonicalCirce.toCirce).fixture
-
   def render(jlvm: Jlvm, in: Inputs): String =
     Json
       .obj(
         "spec"     -> "docs/specs/jlvm.md".asJson,
-        "version"  -> 6.asJson,
+        "version"  -> 7.asJson,
         "language" -> Program.Version.asJson,
         "schedule" -> GasSchedule.Latest.version.asJson,
         "gasLimit" -> GasLimit.Default.amount.value.asJson,
@@ -370,7 +370,7 @@ object JlvmVectors {
             i.sweep.map(w => "sweep" -> JlvmSweep.codec.encode(w).flatMap(CanonicalCirce.toCirce).fixture) ++
             i.programCbor.map(h => "programCbor" -> h.asJson) ++
             i.dataCbor.map(h => "dataCbor" -> h.asJson) ++
-            List("outcome" -> outcome(o), "gasUsed" -> o.gasUsed.value.asJson, "warnings" -> o.warnings.map(warningJson).asJson)
+            List("outcome" -> outcome(o), "gasUsed" -> o.gasUsed.value.asJson)
           )
         }.asJson,
         "aliases"   -> aliases.asJson,
@@ -403,33 +403,8 @@ object JlvmVectorsSuite extends IOSuite {
   type Res = (Jlvm, JlvmVectors.Inputs)
   def sharedResource: Resource[IO, Res] = Resource.eval((Jlvm.reference[IO], JlvmVectors.inputs).tupled)
 
-  test("warning cases pin exact contents, order, deduplication, truncation and the cap") {
-    case (jlvm, in) =>
-      IO {
-        val x = Vector(("x", 1L, false))
-        val expected = Map(
-          "warning: a plain path shadows the root"               -> x,
-          "warning: explicit current avoids ambiguity"           -> Vector.empty[(String, Long, Boolean)],
-          "warning: repeated ambiguity is recorded once"         -> x,
-          "warning: warnings follow evaluation order"            -> Vector(("b", 1L, false), ("a", 1L, false)),
-          "warning: a long Unicode path has an exact preview"    -> Vector(("😀" * 32, 160L, true)),
-          "warning: distinct paths sharing a preview warn once"  -> Vector(("x" * 32, 33L, true)),
-          "warning: the cap retains the first 64 distinct paths" -> Vector.tabulate(64)(i => (f"p$i%02d", 3L, false)),
-          "warning: warnings survive a later type refusal"       -> x
-        )
-        val cases = in.cases.map(c => c.name -> c).toMap
-        expected.toVector.foldMap {
-          case (name, warnings) =>
-            val actual = cases
-              .get(name)
-              .map(c =>
-                JlvmVectors.run(jlvm, c).warnings.map {
-                  case Warning.AmbiguousPath(p) => (p.head, p.length, p.truncated)
-                }
-              )
-            expect.same(name -> Some(warnings), name -> actual)
-        }.and(expect.same(3615, in.cases.size))
-      }
+  test("the committed file holds every input case, each once") {
+    case (_, in) => IO(expect.same(3630, in.cases.size).and(expect.same(3630, in.cases.map(_.name).distinct.size)))
   }
 
   test("the values the JSON surface does not show, each with its exact reason") {
@@ -476,7 +451,7 @@ object JlvmVectorsSuite extends IOSuite {
       val backend = ZkError.InvalidPoint(ZkError.PointReason.Backend(ZkError.Operation.Pairing, 4, 192L))
       Jlvm.load[IO].map { gnark =>
         // compared as rows: each evaluation allocates its own foreign causes, which no row records
-        val row = (o: Outcome) => (JlvmVectors.outcome(o), o.gasUsed, o.warnings)
+        val row = (o: Outcome) => (JlvmVectors.outcome(o), o.gasUsed)
         val differing = in.cases.flatMap { c =>
           val (reference, production) = (JlvmVectors.run(jlvm, c), JlvmVectors.run(gnark, c))
           Option.when(row(reference) != row(production))(c.name -> (reference, production))
@@ -693,7 +668,6 @@ object JlvmVectorsSuite extends IOSuite {
             }
             a.and(sameResult)
               .and(expect.same(reference.gasUsed, o.gasUsed))
-              .and(expect.same(reference.warnings, o.warnings))
           }
         }
       }
@@ -714,7 +688,7 @@ object JlvmVectorsSuite extends IOSuite {
           "dilf4s gas boundary: var lookup of an unbound host name, refused after its charge: at its cost, refused",
           "dilf4s gas boundary: map callback, the fifth refused after its spread's element and size charges: at its cost, refused"
         )
-        val read = GasSchedule.V4.varAccess.value + GasSchedule.V4.perPathSegment.value
+        val read = GasSchedule.V5.varAccess.value + GasSchedule.V5.perPathSegment.value
         def named(name: String): Option[(JlvmVectors.Input, Outcome)] =
           in.cases.find(_.name == name).map(i => (i, JlvmVectors.run(jlvm, i)))
         // each metakit row's limit is metakit's offset by the row's input charges, so it runs out where metakit's did
@@ -754,7 +728,7 @@ object JlvmVectorsSuite extends IOSuite {
   private val oneGasShort = List(
     ", missing is OutOfGas at its last key's last search",
     ", missing_some is OutOfGas at its last key's last search",
-    ", a key the element binds is OutOfGas at the data's search for it",
+    ", a key in a callback is OutOfGas at the data's search for it",
     ", a computed path is OutOfGas at its last map",
     " of the first map's search is OutOfGas at it",
     " of the second map's search is OutOfGas at it",
@@ -778,7 +752,7 @@ object JlvmVectorsSuite extends IOSuite {
   test("a run its own refusal ends pays no result charge: its last charge is the machine's, exactly at the limit") {
     case (jlvm, in) =>
       IO {
-        val s = GasSchedule.V4
+        val s = GasSchedule.V5
         val notANumber = JlvmError.Type(Op.Add, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
         val a = CanonicalValue.text("a").fixture
         // each pair's refusal; the charge that ends its run; and what that charge asks of a limit it leaves no gas
@@ -818,7 +792,7 @@ object JlvmVectorsSuite extends IOSuite {
       }
   }
 
-  test("each driver gives every gas row its committed outcome, gas and warnings, under the row's limit and the published schedule") {
+  test("each driver gives every gas row its committed outcome and gas, under the row's limit and the published schedule") {
     case (jlvm, in) =>
       import xyz.kd5ujc.models.{jlvm_vectors => model}
       IO.blocking(new String(Files.readAllBytes(JlvmVectors.path), UTF_8)).map { text =>
@@ -843,9 +817,6 @@ object JlvmVectorsSuite extends IOSuite {
               val o = JlvmVectors.run(jlvm, i, d)
               a.and(expect.same((i.name, d, row.outcome), (i.name, d, recorded(o))))
                 .and(expect.same((i.name, d, row.gasUsed), (i.name, d, BigInt(o.gasUsed.value))))
-                .and(
-                  expect.same((i.name, d, row.warnings), (i.name, d, o.warnings.map(WireProjection[Warning, views.JlvmWarning].wire)))
-                )
             }
           }
         }
@@ -934,6 +905,16 @@ object JlvmVectorsSuite extends IOSuite {
             Left(JlvmError.Limit(JlvmError.LimitReason.ProgramSize(Program.MaxSize))),
             Right(()),
             Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadUnsupported(Op.Not))),
+            Left(
+              JlvmError.Malformed(
+                JlvmError.MalformedReason.Decode(
+                  DecodeFailure(
+                    List("expr", "op").map(k => PathSegment.Key(Preview.of(k))),
+                    DecodeReason.UnknownTextAlternative(Preview.of("==="))
+                  )
+                )
+              )
+            ),
             Left(JlvmError.Malformed(JlvmError.MalformedReason.SpreadArgumentList(Op.Add))),
             Right(()),
             // 254 arrays, the default's quoting array and the var's map: the surface is 257 deep

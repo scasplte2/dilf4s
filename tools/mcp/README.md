@@ -48,8 +48,7 @@ gives:
   past the output bound, is left out and said to be: `"omitted": {"reason": "NotEncodable"}` or `"TooLarge"`.
   A value with no surface JSON (it holds `0x`-hex text, or a non-terminating rational) says so in `omitted`, and so
   does one past the output bound;
-- `gasUsed`, `gasLimit` and the `warnings`, each its wire form as the conformance vectors record it
-  (`shared/schemas/jlvm-errors.cddl`, `jlvm-warning`): its kind, and the path as a preview, `head` and `length`;
+- `gasUsed` and `gasLimit`;
 - the call's `statement` (`docs/specs/zk-jlvm.md` section 2) and its canonical CBOR, `statementCbor`. The statement
   holds the program's identity (`program`), the input commitment (`input`), the bindings commitment (`bindings`),
   and the outcome or its digest, so an agent can cite exactly what it ran. A proved call's public values are this
@@ -69,7 +68,7 @@ anything runs, naming the binding and the offset of a JSON error.
 
 The closed list of operations, or the one named (`{"op": "merkle_verify"}`; an alias names its operation). Each entry
 gives its summary, aliases, class (`form`, `strict` or `crypto`), arity, argument kinds (`typeof`'s names, `integer`
-and `any`), an example program and data that run, and its gas cost from schedule v4. The result also gives the
+and `any`), an example program and data that run, and its gas cost from schedule v5. The result also gives the
 schedule's scalar charges, its charges for what an evaluation reads and returns (`programByte`, `dataByte`,
 `resultNode`, `resultByte`, `literalExponent`, `inputRationalLimbs2`), the default limit and the server's gas cap.
 
@@ -97,10 +96,10 @@ A host embedding the server calls `createServer({ gasCap })` and connects it to 
 
 ## What it guarantees
 
-- **The nodes' outcomes.** The TS JLVM gives the value, error, gas and warnings of `shared/vectors/jlvm_v6.json` on
+- **The nodes' outcomes.** The TS JLVM gives the value, error and gas of `shared/vectors/jlvm_v7.json` on
   every case, as the Scala and Rust nodes do. This package's tests run every case a text can carry through
-  `jlvm_evaluate` from an MCP client, and every call of `shared/vectors/zk_jlvm_v6.json`, whose statements and public
-  values it reproduces. The 31 cases whose bindings are built with shared parts are heavier than any text the server
+  `jlvm_evaluate` from an MCP client, and every call of `shared/vectors/zk_jlvm_v7.json`, whose statements and public
+  values it reproduces. The 33 cases whose bindings are built with shared parts are heavier than any text the server
   accepts, and the 22 that give their program or data as canonical CBOR are not texts.
 - **Bounded.** Each text (a program, data, a binding) measures at most 1 MiB, the bindings 1 MiB together (names
   included) and at most 256 of them, all refused by their measure before anything is parsed. A text's measure is its

@@ -87,13 +87,25 @@ pub fn key_order(a: &str, b: &str) -> Result<(), Broken> {
     }
 }
 
+/// The surface's aliases and the operation each reads as (`jlvm.md` section 1).
+pub const ALIASES: [(&str, Op); 6] = [
+    ("getKey", Op::Get),
+    ("setKey", Op::Set),
+    ("deleteKey", Op::Unset),
+    ("size", Op::Length),
+    ("===", Op::Eq),
+    ("!==", Op::Ne),
+];
+
 /// `Op::from_wire(name)` is the operation whose wire name is `name`, if any, and `OpClass::from_name` reads the same
-/// but for its four aliases. (That every operation's wire name reads back as it is a finite claim: `tests/` checks it.)
+/// but for the names of [`ALIASES`], each of which is no wire name and reads as its operation. (That every operation's
+/// wire name reads back as it is a finite claim: `tests/` checks it.)
 pub fn op_wire(name: &str) -> Result<(), Broken> {
     let wire = Op::from_wire(name);
     holds(wire.is_none_or(|op| op.wire() == name), Broken::OpWire)?;
-    let alias = matches!(name, "getKey" | "setKey" | "deleteKey" | "size");
-    holds(alias || <Op as OpClass>::from_name(name) == wire, Broken::OpWire)
+    let alias = ALIASES.iter().find(|(alias, _)| *alias == name).map(|(_, op)| *op);
+    holds(alias.is_none() || wire.is_none(), Broken::OpWire)?;
+    holds(<Op as OpClass>::from_name(name) == alias.or(wire), Broken::OpWire)
 }
 
 /// Whether a map record with these `required` and `allowed` keys fits `value`.

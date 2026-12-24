@@ -89,9 +89,6 @@ pub const JLVM_MAX_PROGRAM_SIZE: u64 = 262_144;
 /// `jlvm-max-value-weight` (`shared/schemas/limits.cddl`).
 pub const JLVM_MAX_VALUE_WEIGHT: u64 = 16_777_216;
 
-/// `jlvm-max-warnings` (`shared/schemas/limits.cddl`).
-pub const JLVM_MAX_WARNINGS: u64 = 64;
-
 /// `kes-max-height` (`shared/schemas/limits.cddl`).
 ///
 /// KES (kes.md)
@@ -215,9 +212,6 @@ pub mod as_u16 {
     /// [`super::JLVM_MAX_PROGRAM_DEPTH`] as a `u16`.
     pub const JLVM_MAX_PROGRAM_DEPTH: u16 = 256;
 
-    /// [`super::JLVM_MAX_WARNINGS`] as a `u16`.
-    pub const JLVM_MAX_WARNINGS: u16 = 64;
-
     /// [`super::KES_MAX_HEIGHT`] as a `u16`.
     pub const KES_MAX_HEIGHT: u16 = 30;
 
@@ -334,9 +328,6 @@ pub mod as_u32 {
 
     /// [`super::JLVM_MAX_VALUE_WEIGHT`] as a `u32`.
     pub const JLVM_MAX_VALUE_WEIGHT: u32 = 16_777_216;
-
-    /// [`super::JLVM_MAX_WARNINGS`] as a `u32`.
-    pub const JLVM_MAX_WARNINGS: u32 = 64;
 
     /// [`super::KES_MAX_HEIGHT`] as a `u32`.
     pub const KES_MAX_HEIGHT: u32 = 30;
@@ -466,9 +457,6 @@ pub mod as_usize {
 
     /// [`super::JLVM_MAX_VALUE_WEIGHT`] as a `usize`.
     pub const JLVM_MAX_VALUE_WEIGHT: usize = 16_777_216;
-
-    /// [`super::JLVM_MAX_WARNINGS`] as a `usize`.
-    pub const JLVM_MAX_WARNINGS: usize = 64;
 
     /// [`super::KES_MAX_HEIGHT`] as a `usize`.
     pub const KES_MAX_HEIGHT: usize = 30;

@@ -282,8 +282,7 @@ object JlvmNull {
 
 /**
  * The operations of language version 1, by wire name (jlvm.md section 5): a closed list, each named by its own rule, so a
- * name that is not an identifier (`!`, `===`) is still a typed member (`Not`, `StrictEq`). Grouped as the spec groups
- * them.
+ * name that is not an identifier (`!`, `==`) is still a typed member (`Not`, `Eq`). Grouped as the spec groups them.
  */
 enum JlvmOp(val wire: String) {
   /** The first branch whose condition is truthy, else the last argument (or null): lazy. */
@@ -300,14 +299,10 @@ enum JlvmOp(val wire: String) {
   case Default extends JlvmOp("default")
   /** Binds names to values for its body. */
   case Let extends JlvmOp("let")
-  /** Structural equality. */
+  /** Structural equality: there is no coercion. The surface also accepts `===` for it (jlvm.md section 1, "Aliases"). */
   case Eq extends JlvmOp("==")
-  /** Structural inequality. */
+  /** Structural inequality. The surface also accepts `!==` for it. */
   case Ne extends JlvmOp("!=")
-  /** Structural equality (the same as `==`: there is no coercion). */
-  case StrictEq extends JlvmOp("===")
-  /** Structural inequality (the same as `!=`). */
-  case StrictNe extends JlvmOp("!==")
   /** Less than. */
   case Lt extends JlvmOp("<")
   /** Less than or equal. */
@@ -488,7 +483,7 @@ object JlvmOp {
 
   lazy val codec: Codec[JlvmOp] = Codec.leveled(
     (m, level) => Codec.text.encodeAt(m.wire, level),
-    Codec.choice[JlvmOp](List(), List(("if", JlvmOp.If), ("and", JlvmOp.And), ("or", JlvmOp.Or), ("!", JlvmOp.Not), ("!!", JlvmOp.Truthy), ("default", JlvmOp.Default), ("let", JlvmOp.Let), ("==", JlvmOp.Eq), ("!=", JlvmOp.Ne), ("===", JlvmOp.StrictEq), ("!==", JlvmOp.StrictNe), ("<", JlvmOp.Lt), ("<=", JlvmOp.Le), (">", JlvmOp.Gt), (">=", JlvmOp.Ge), ("+", JlvmOp.Add), ("-", JlvmOp.Sub), ("*", JlvmOp.Mul), ("/", JlvmOp.Div), ("%", JlvmOp.Mod), ("min", JlvmOp.Min), ("max", JlvmOp.Max), ("abs", JlvmOp.Abs), ("round", JlvmOp.Round), ("round_half_up", JlvmOp.RoundHalfUp), ("floor", JlvmOp.Floor), ("ceil", JlvmOp.Ceil), ("pow", JlvmOp.Pow), ("map", JlvmOp.Map), ("filter", JlvmOp.Filter), ("reduce", JlvmOp.Reduce), ("all", JlvmOp.All), ("some", JlvmOp.Some), ("none", JlvmOp.None), ("find", JlvmOp.Find), ("count", JlvmOp.Count), ("merge", JlvmOp.Merge), ("in", JlvmOp.In), ("intersect", JlvmOp.Intersect), ("unique", JlvmOp.Unique), ("slice", JlvmOp.Slice), ("reverse", JlvmOp.Reverse), ("flatten", JlvmOp.Flatten), ("length", JlvmOp.Length), ("cat", JlvmOp.Cat), ("substr", JlvmOp.Substr), ("lower", JlvmOp.Lower), ("upper", JlvmOp.Upper), ("join", JlvmOp.Join), ("split", JlvmOp.Split), ("trim", JlvmOp.Trim), ("startsWith", JlvmOp.StartsWith), ("endsWith", JlvmOp.EndsWith), ("keys", JlvmOp.Keys), ("values", JlvmOp.Values), ("entries", JlvmOp.Entries), ("get", JlvmOp.Get), ("has", JlvmOp.Has), ("set", JlvmOp.Set), ("unset", JlvmOp.Unset), ("exists", JlvmOp.Exists), ("missing", JlvmOp.Missing), ("missing_some", JlvmOp.MissingSome), ("typeof", JlvmOp.TypeOf), ("hex", JlvmOp.Hex), ("unhex", JlvmOp.Unhex), ("hex_to_int", JlvmOp.HexToInt), ("bytes_to_int", JlvmOp.BytesToInt), ("int_to_bytes", JlvmOp.IntToBytes), ("sha256", JlvmOp.Sha256), ("sha3_256", JlvmOp.Sha3_256), ("keccak256", JlvmOp.Keccak256), ("blake2b256", JlvmOp.Blake2b256), ("ed25519_verify", JlvmOp.Ed25519Verify), ("ed25519_verify_strict", JlvmOp.Ed25519VerifyStrict), ("secp256k1_verify", JlvmOp.Secp256k1Verify), ("bip340_verify", JlvmOp.Bip340Verify), ("ecrecover", JlvmOp.Ecrecover), ("bls_verify", JlvmOp.BlsVerify), ("bls_aggregate_verify", JlvmOp.BlsAggregateVerify), ("poseidon", JlvmOp.Poseidon), ("pmt_verify", JlvmOp.PmtVerify), ("groth16_verify", JlvmOp.Groth16Verify), ("ecvrf_verify", JlvmOp.EcvrfVerify), ("bn254_add", JlvmOp.Bn254Add), ("bn254_mul", JlvmOp.Bn254Mul), ("bn254_pairing", JlvmOp.Bn254Pairing), ("schnorr_verify", JlvmOp.SchnorrVerify), ("sigma_verify", JlvmOp.SigmaVerify), ("merkle_verify", JlvmOp.MerkleVerify), ("merkle_consistency_verify", JlvmOp.MerkleConsistencyVerify), ("trie_verify", JlvmOp.TrieVerify), ("trie_prefix_verify", JlvmOp.TriePrefixVerify), ("trie_range_verify", JlvmOp.TrieRangeVerify)))
+    Codec.choice[JlvmOp](List(), List(("if", JlvmOp.If), ("and", JlvmOp.And), ("or", JlvmOp.Or), ("!", JlvmOp.Not), ("!!", JlvmOp.Truthy), ("default", JlvmOp.Default), ("let", JlvmOp.Let), ("==", JlvmOp.Eq), ("!=", JlvmOp.Ne), ("<", JlvmOp.Lt), ("<=", JlvmOp.Le), (">", JlvmOp.Gt), (">=", JlvmOp.Ge), ("+", JlvmOp.Add), ("-", JlvmOp.Sub), ("*", JlvmOp.Mul), ("/", JlvmOp.Div), ("%", JlvmOp.Mod), ("min", JlvmOp.Min), ("max", JlvmOp.Max), ("abs", JlvmOp.Abs), ("round", JlvmOp.Round), ("round_half_up", JlvmOp.RoundHalfUp), ("floor", JlvmOp.Floor), ("ceil", JlvmOp.Ceil), ("pow", JlvmOp.Pow), ("map", JlvmOp.Map), ("filter", JlvmOp.Filter), ("reduce", JlvmOp.Reduce), ("all", JlvmOp.All), ("some", JlvmOp.Some), ("none", JlvmOp.None), ("find", JlvmOp.Find), ("count", JlvmOp.Count), ("merge", JlvmOp.Merge), ("in", JlvmOp.In), ("intersect", JlvmOp.Intersect), ("unique", JlvmOp.Unique), ("slice", JlvmOp.Slice), ("reverse", JlvmOp.Reverse), ("flatten", JlvmOp.Flatten), ("length", JlvmOp.Length), ("cat", JlvmOp.Cat), ("substr", JlvmOp.Substr), ("lower", JlvmOp.Lower), ("upper", JlvmOp.Upper), ("join", JlvmOp.Join), ("split", JlvmOp.Split), ("trim", JlvmOp.Trim), ("startsWith", JlvmOp.StartsWith), ("endsWith", JlvmOp.EndsWith), ("keys", JlvmOp.Keys), ("values", JlvmOp.Values), ("entries", JlvmOp.Entries), ("get", JlvmOp.Get), ("has", JlvmOp.Has), ("set", JlvmOp.Set), ("unset", JlvmOp.Unset), ("exists", JlvmOp.Exists), ("missing", JlvmOp.Missing), ("missing_some", JlvmOp.MissingSome), ("typeof", JlvmOp.TypeOf), ("hex", JlvmOp.Hex), ("unhex", JlvmOp.Unhex), ("hex_to_int", JlvmOp.HexToInt), ("bytes_to_int", JlvmOp.BytesToInt), ("int_to_bytes", JlvmOp.IntToBytes), ("sha256", JlvmOp.Sha256), ("sha3_256", JlvmOp.Sha3_256), ("keccak256", JlvmOp.Keccak256), ("blake2b256", JlvmOp.Blake2b256), ("ed25519_verify", JlvmOp.Ed25519Verify), ("ed25519_verify_strict", JlvmOp.Ed25519VerifyStrict), ("secp256k1_verify", JlvmOp.Secp256k1Verify), ("bip340_verify", JlvmOp.Bip340Verify), ("ecrecover", JlvmOp.Ecrecover), ("bls_verify", JlvmOp.BlsVerify), ("bls_aggregate_verify", JlvmOp.BlsAggregateVerify), ("poseidon", JlvmOp.Poseidon), ("pmt_verify", JlvmOp.PmtVerify), ("groth16_verify", JlvmOp.Groth16Verify), ("ecvrf_verify", JlvmOp.EcvrfVerify), ("bn254_add", JlvmOp.Bn254Add), ("bn254_mul", JlvmOp.Bn254Mul), ("bn254_pairing", JlvmOp.Bn254Pairing), ("schnorr_verify", JlvmOp.SchnorrVerify), ("sigma_verify", JlvmOp.SigmaVerify), ("merkle_verify", JlvmOp.MerkleVerify), ("merkle_consistency_verify", JlvmOp.MerkleConsistencyVerify), ("trie_verify", JlvmOp.TrieVerify), ("trie_prefix_verify", JlvmOp.TriePrefixVerify), ("trie_range_verify", JlvmOp.TrieRangeVerify)))
   )
 }
 
@@ -555,7 +550,7 @@ object JlvmSpread {
   given CanonicalDecoder[JlvmSpread] = codec.decoder
 }
 
-/** "$name.path" reads a binding (host, let or callback); any other path reads the input data. */
+/** "$name.path" reads a binding (host, let or callback); any other path reads the input data, inside a callback too. */
 final case class JlvmVar(`var`: String, default: Option[CanonicalValue])
 
 object JlvmVar {
@@ -576,7 +571,10 @@ object JlvmVar {
   given CanonicalDecoder[JlvmVar] = codec.decoder
 }
 
-/** A path computed at run time: text is read as a var path, an array as the exact segments of a data path. */
+/**
+ * A path computed at run time: text is read as a data path, refused if it starts with "$"; an array as the exact
+ * segments of one.
+ */
 final case class JlvmVarAt(path: JlvmExpr, default: Option[CanonicalValue]) {
 
   /** The derived equality, compared from a worklist: a `JlvmExpr` holds itself as deep as a caller builds it. */

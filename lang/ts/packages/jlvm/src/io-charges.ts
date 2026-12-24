@@ -1,5 +1,5 @@
 /**
- * Schedule v4's charges for what an evaluation reads and what it returns (`IoCharges.scala`, jlvm.md section 7,
+ * Schedule v5's charges for what an evaluation reads and what it returns (`IoCharges.scala`, jlvm.md section 7,
  * "Inputs and results"). Each is taken before the work it pays for, from a size known before that work. Priced from
  * the hosted-runner calibration campaign of 2026-12-02, the result's from those of 2026-12-05 and
  * `inputRationalLimbs2` from those of 2026-12-10.
@@ -9,7 +9,7 @@ import { cbor, type Value } from "@kd5ujc/dilf4s-core";
 import { amount, GCD_LIMBS, plus, times, type IoCharges } from "./gas.js";
 
 // the rates are the schedule's data, defined beside it (gas.ts): this module computes the charges from them
-export { IO_CHARGES_V4, type IoCharges } from "./gas.js";
+export { IO_CHARGES_V5, type IoCharges } from "./gas.js";
 
 /** No charge: a schedule without input and result charges reads and returns for nothing. */
 export const IO_FREE: IoCharges = Object.freeze({ programByte: 0, dataByte: 0, inputRationalLimbs2: 0, literalExponent: 0, resultNode: 0, resultByte: 0 });

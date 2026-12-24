@@ -6,25 +6,25 @@ import { ArrayValue, fromHex, MapValue, models, Value, type Value as V } from "@
 import { treeStats, unsharedNodes } from "@kd5ujc/dilf4s-core/internal";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, DEFAULT_GAS_LIMIT, evaluate, Input, IO_CHARGES_V4, MAX_GAS_LIMIT, parse, SCHEDULE_V4, type JlvmError } from "../src/index.js";
+import { Bindings, DEFAULT_GAS_LIMIT, evaluate, Input, IO_CHARGES_V5, MAX_GAS_LIMIT, parse, SCHEDULE_V5, type JlvmError } from "../src/index.js";
 import { run } from "../src/machine.js";
 import { compile } from "../src/node.js";
 import { data as readData, dataBytes, given, Meter, program as readProgram, programBytes, type GivenData, type GivenProgram } from "../src/reading.js";
 import { built, expected, expectOk, loadVectors, readBindings, refused as refusalOf } from "./vectors.js";
 
-const vectors = loadVectors("jlvm_v6.json", models.jlvmVectors.JlvmVectors);
+const vectors = loadVectors("jlvm_v7.json", models.jlvmVectors.JlvmVectors);
 
 const int = (n: number): V => expectOk(Value.int(BigInt(n)), "an integer");
 
 /** The machine's steps and gas for a program on data. */
 function counted(program: string, data: V, gasLimit = DEFAULT_GAS_LIMIT, env?: MapValue): { readonly steps: number; readonly gas: number; readonly ok: boolean } {
   const root = expectOk(compile(expectOk(parse(program), program.slice(0, 60))), "compiles");
-  const r = run(SCHEDULE_V4, root, data, env, gasLimit, 0);
+  const r = run(SCHEDULE_V5, root, data, env, gasLimit, 0);
   return { steps: r.steps, gas: r.used, ok: r.result.ok };
 }
 
 /**
- * Every step either takes a charge or is an evaluation, a value returned, or a warning noted; each evaluation charges
+ * Every step either takes a charge or is an evaluation or a value returned; each evaluation charges
  * before its node does anything, so a run's steps are bounded by a small multiple of its charges, and each charge is
  * at least 1. The bound: four steps per unit of gas, plus the few uncharged steps an evaluation starts and ends with.
  */
@@ -39,7 +39,6 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
       const error = e.kind === "TypeMismatch" ? expect.unreachable(`${c.name}: a vector's text is text`) : e;
       expect(refusalOf(error), `${c.name}: the refused case must expect this refusal`).toEqual(expected(c.outcome));
       expect(c.gasUsed, `${c.name}: the charges before the refusal`).toBe(BigInt(gasUsed));
-      expect(c.warnings, `${c.name}: refused before warnings`).toEqual([]);
       refused++;
     };
     const input = (text: string, hex: string | undefined, what: string): Input =>
@@ -60,7 +59,7 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
         continue;
       }
       // the inputs read as an evaluation reads them, their charges taken, so the run starts from them
-      const meter = new Meter(IO_CHARGES_V4, Number(exact));
+      const meter = new Meter(IO_CHARGES_V5, Number(exact));
       const gp: GivenProgram = { t: "source", given: given(programGiven) };
       const gd: GivenData = { t: "source", given: given(dataGiven) };
       const programBytesRead = programBytes(meter, gp);
@@ -73,15 +72,15 @@ describe("steps are linear in gas", { timeout: 600_000 }, () => {
       if (!d.ok) { refusal(c, d.error.error, d.error.gasUsed); continue; }
       const root = p.value.t === "read" ? compile(p.value.program) : expect.unreachable(`${c.name}: a source is read`);
       if (!root.ok) { refusal(c, root.error, meter.used); continue; }
-      const r = run(SCHEDULE_V4, root.value, d.value, bound, Number(exact), meter.used);
+      const r = run(SCHEDULE_V5, root.value, d.value, bound, Number(exact), meter.used);
       expect(r.used, `${c.name}: the vector's gas`).toBe(Number(c.gasUsed));
       const runGas = r.used - meter.used;
       expect(r.steps, `${c.name}: ${r.steps.toString()} steps for ${runGas.toString()} gas of the run`).toBeLessThanOrEqual(STEPS_PER_GAS * runGas + 2);
       worst = Math.max(worst, r.steps / Math.max(runGas, 1));
       checked++;
     }
-    expect(checked, "evaluated cases").toBe(3367);
-    expect(refused, "cases refused before their run").toBe(248);
+    expect(checked, "evaluated cases").toBe(3370);
+    expect(refused, "cases refused before their run").toBe(260);
     expect(checked + refused).toBe(vectors.cases.length);
     expect(worst).toBeLessThan(1);
   });

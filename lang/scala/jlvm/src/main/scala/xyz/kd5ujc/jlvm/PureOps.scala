@@ -51,12 +51,12 @@ object PureOps {
       case Not    => Option(unary(op, args)(v => bool(!truthy(v)).asRight))
       case Truthy => Option(unary(op, args)(v => bool(truthy(v)).asRight))
 
-      case Eq | StrictEq => Option(binary(op, args)((a, b) => bool(equal(a, b)).asRight))
-      case Ne | StrictNe => Option(binary(op, args)((a, b) => bool(!equal(a, b)).asRight))
-      case Lt            => Option(ordering(op, args, _ < 0, between = true))
-      case Le            => Option(ordering(op, args, _ <= 0, between = true))
-      case Gt            => Option(ordering(op, args, _ > 0, between = false))
-      case Ge            => Option(ordering(op, args, _ >= 0, between = false))
+      case Eq => Option(binary(op, args)((a, b) => bool(equal(a, b)).asRight))
+      case Ne => Option(binary(op, args)((a, b) => bool(!equal(a, b)).asRight))
+      case Lt => Option(ordering(op, args, _ < 0, between = true))
+      case Le => Option(ordering(op, args, _ <= 0, between = true))
+      case Gt => Option(ordering(op, args, _ > 0, between = false))
+      case Ge => Option(ordering(op, args, _ >= 0, between = false))
 
       case Add         => Option(total(op, args, Ratio.Zero)(_ + _))
       case Mul         => Option(total(op, args, Ratio.One)(_ * _))
@@ -555,8 +555,16 @@ object PureOps {
 
   private def get(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
-      case Vector(m, k, rest*) if rest.sizeIs <= 1 =>
-        (obj(op, m), str(op, k)).mapN((o, key) => o.getOrElse(key, rest.headOption.getOrElse(CNull)))
+      case Vector(collection, at, rest*) if rest.sizeIs <= 1 =>
+        val found = collection match {
+          case CMap(entries) => str(op, at).map(entries.getOrElse(_, CNull))
+          case CArray(vs)    => index(op, at).map(i => if (i >= 0 && i < vs.size) vs(i.toInt) else CNull)
+          case other         => tpe(op, TypeReason.Expected(Vector(ValueKind.Map, ValueKind.Array), ValueKind.of(other)))
+        }
+        found.map {
+          case CNull => rest.headOption.getOrElse(CNull)
+          case v     => v
+        }
       case _ => arity(op, ArgumentCount.Between(2, 3), args.size)
     }
 

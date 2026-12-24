@@ -14,7 +14,10 @@
     },
     {
       "path": "$.transitions[1].guard",
-      "program": {"in": [{"var": "state.address"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]},
+      "program": {"in": [{"var": "state.address"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ],
       "alsoAt": [
         "ottochain-sdk@a53a6e0:src/apps/identity/state-machines/index.ts#identityOracleDef $.transitions[6].guard",
         "ottochain-sdk@a53a6e0:src/apps/identity/state-machines/index.ts#identityOracleDef $.transitions[7].guard"
@@ -22,7 +25,10 @@
     },
     {
       "path": "$.transitions[2].guard",
-      "program": {"and": [{"in": [{"var": "state.address"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {">": [{"var": "event.amount"}, 0]}]}
+      "program": {"and": [{"in": [{"var": "state.address"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {">": [{"var": "event.amount"}, 0]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[2].effect",
@@ -44,7 +50,10 @@
     },
     {
       "path": "$.transitions[4].guard",
-      "program": {"and": [{"in": [{"var": "state.slasher"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {">": [{"var": "event.amount"}, 0]}, {"<=": [{"var": "event.amount"}, {"var": "state.stake"}]}]}
+      "program": {"and": [{"in": [{"var": "state.slasher"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {">": [{"var": "event.amount"}, 0]}, {"<=": [{"var": "event.amount"}, {"var": "state.stake"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[4].effect",
@@ -55,7 +64,10 @@
     },
     {
       "path": "$.transitions[5].guard",
-      "program": {"and": [{"in": [{"var": "state.address"}, {"map": [{"var": "proofs"}, {"var": "address"}]}]}, {">=": [{"var": "state.stake"}, {"var": "state.minStake"}]}]}
+      "program": {"and": [{"in": [{"var": "state.address"}, {"map": [{"var": "proofs"}, {"var": "$current.address"}]}]}, {">=": [{"var": "state.stake"}, {"var": "state.minStake"}]}]},
+      "changes": [
+        "EL: a callback's element: \"address\" -> $current.address"
+      ]
     },
     {
       "path": "$.transitions[5].effect",

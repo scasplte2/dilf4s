@@ -1,4 +1,4 @@
-//! Schedule v4's charges for what an evaluation reads and what it returns (`IoCharges.scala`, jlvm.md section 7,
+//! Schedule v5's charges for what an evaluation reads and what it returns (`IoCharges.scala`, jlvm.md section 7,
 //! "Inputs and results"). Priced from the hosted-runner calibration campaign of 2026-12-02, the result's charge from
 //! those of 2026-12-05 and `input_rational_limbs2` from those of 2026-12-10.
 
@@ -26,11 +26,11 @@ pub struct IoCharges {
 }
 
 impl IoCharges {
-    /// Schedule v4's (`IoCharges.V4`): the highest JVM process's gas per unit in the hosted-runner campaign of
+    /// Schedule v5's (`IoCharges.V5`): the highest JVM process's gas per unit in the hosted-runner campaign of
     /// 2026-12-02, the result's in those of 2026-12-05 and `input_rational_limbs2` in those of 2026-12-10, rounded up
     /// (the JVM is the higher backend for each). The result's 27 per byte of schedule v2 is split as `result_node` 25
     /// per node and `result_byte` 2 per byte: a result with one byte per node pays as before, and no result more.
-    pub const V4: Self = Self {
+    pub const V5: Self = Self {
         program_byte: Gas::new(208),
         data_byte: Gas::new(53),
         input_rational_limbs2: Gas::new(5),
@@ -167,17 +167,17 @@ mod tests {
     use super::IoCharges;
     use crate::{Config, Gas, GasLimit, GasSchedule, Jlvm, JlvmError, Native, Outcome, parse};
 
-    /// Schedule v4's operations with no input or result charge: the baseline the result charge is measured against.
-    const NO_IO: GasSchedule = GasSchedule { io: None, ..GasSchedule::V4 };
+    /// Schedule v5's operations with no input or result charge: the baseline the result charge is measured against.
+    const NO_IO: GasSchedule = GasSchedule { io: None, ..GasSchedule::V5 };
 
-    /// Schedule v4's operations with its result charge alone, so the inputs' charges do not move the gas compared.
+    /// Schedule v5's operations with its result charge alone, so the inputs' charges do not move the gas compared.
     const WITH_IO: GasSchedule = GasSchedule {
         io: Some(IoCharges {
-            result_node: IoCharges::V4.result_node,
-            result_byte: IoCharges::V4.result_byte,
+            result_node: IoCharges::V5.result_node,
+            result_byte: IoCharges::V5.result_byte,
             ..IoCharges::FREE
         }),
-        ..GasSchedule::V4
+        ..GasSchedule::V5
     };
 
     /// 60 texts, then `[acc, acc]` `doublings` times: shared, so cheap to build, and its node count and encoding double
@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn the_rates_are_schedule_v4s() {
         assert_eq!(
-            IoCharges::V4,
+            IoCharges::V5,
             IoCharges {
                 program_byte: Gas::new(208),
                 data_byte: Gas::new(53),
@@ -219,7 +219,7 @@ mod tests {
                 result_byte: Gas::new(2),
             }
         );
-        assert_eq!(GasSchedule::V4.io, Some(IoCharges::V4));
+        assert_eq!(GasSchedule::V5.io, Some(IoCharges::V5));
     }
 
     #[test]

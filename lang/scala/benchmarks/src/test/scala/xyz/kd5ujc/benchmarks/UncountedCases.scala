@@ -32,7 +32,7 @@ import GasCases.{GasCase, op, pair, prefixed, prefixedMap, word}
  */
 object UncountedCases {
 
-  private val schedule = GasSchedule.V4
+  private val schedule = GasSchedule.V5
   private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
   private def t(s:                                 String): CanonicalValue = get(CanonicalValue.text(s))
   private def a(vs:                                Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))
@@ -160,8 +160,8 @@ object UncountedCases {
         pair(
           s"var: $Reads computed ${Depth + 2}-segment paths into $chains chains of $Depth nested ${chain.what}",
           "perPathSegment",
-          each("p", Json.obj("var" -> v(""))),
-          each("p", v("")),
+          each("p", Json.obj("var" -> v("$current"))),
+          each("p", v("$current")),
           m(
             "c" -> a(Vector.fill(chains)(chain.value(Depth))),
             "p" -> a(order.map(i => segments("c", CInt(i.toLong) +: Vector.fill(Depth)(chain.segment))))
@@ -214,8 +214,8 @@ object UncountedCases {
         pair(
           s"${o.wire}: $Reads ${Depth + 2}-segment text ${o.text}s into $Reads chains of $Depth nested ${chain.what}",
           "perPathSegment",
-          each("p", o.read("")),
-          each("p", v("")),
+          each("p", o.read("$current")),
+          each("p", v("$current")),
           m(
             "c" -> a(Vector.fill(Reads)(chain.value(Depth))),
             "p" -> a(EqualityCases.shuffled(Reads, 0x9e3779b97f4a7c15L).map(i => t(("c" +: i.toString +: down).mkString("."))))
@@ -248,8 +248,8 @@ object UncountedCases {
       pair(
         s"${o.wire}: 65,536 lookups of $which in $n keys, 1-character prefix",
         o.wire,
-        reduced("ks", Json.obj(o.wire -> Json.arr(v("m"), v("")))),
-        reduced("ks", Json.arr(v("m"), v(""))),
+        reduced("ks", Json.obj(o.wire -> Json.arr(v("m"), v("$current")))),
+        reduced("ks", Json.arr(v("m"), v("$current"))),
         m("m" -> mp, "ks" -> a(ks.map(t))),
         array(2) * Lookups
       )
@@ -259,8 +259,8 @@ object UncountedCases {
       pair(
         s"var: 65,536 computed paths [m, key] of varying keys in $n keys, 1-character prefix",
         "var",
-        reduced("ps", Json.obj("var" -> v(""))),
-        reduced("ps", v("")),
+        reduced("ps", Json.obj("var" -> v("$current"))),
+        reduced("ps", v("$current")),
         m("m" -> mp, "ps" -> a(keys.map(k => a(Vector(t("m"), t(k))))))
       )
     ) ++ Option.when(n == (1 << 20))(searched(Op.Get, "one key", Vector.fill(Lookups)(prefixed(1, n - 1)))).toList

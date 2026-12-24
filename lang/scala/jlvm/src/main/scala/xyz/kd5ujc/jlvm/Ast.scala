@@ -41,10 +41,18 @@ object Ops {
 
   /**
    * Other names for operations, accepted by the parser and normalised to the operation's own name, so they never
-   * change a program's identity. They are the names the SDK and documentation apps use.
+   * change a program's identity: the names the SDK and documentation apps use, and JavaScript's strict equality, which
+   * is this language's only one.
    */
   val Aliases: scala.collection.immutable.Map[String, Op] =
-    scala.collection.immutable.Map("getKey" -> Op.Get, "setKey" -> Op.Set, "deleteKey" -> Op.Unset, "size" -> Op.Length)
+    scala.collection.immutable.Map(
+      "getKey"    -> Op.Get,
+      "setKey"    -> Op.Set,
+      "deleteKey" -> Op.Unset,
+      "size"      -> Op.Length,
+      "==="       -> Op.Eq,
+      "!=="       -> Op.Ne
+    )
 
   /** The operation a surface name denotes: its own name, or an alias. */
   def named(name: String): Option[Op] = Op.fromWire(name).orElse(Aliases.get(name))
@@ -56,7 +64,7 @@ object Ops {
   val Variadic: scala.collection.immutable.Set[Op] = scala.collection.immutable.Set(Op.Add, Op.Mul, Op.Min, Op.Max, Op.Cat, Op.Merge)
 }
 
-/** A `var` path: `$name.path` reads a binding (host, `let` or callback); any other path reads the data (§4.1). */
+/** A `var` path: `$name.path` reads a binding (host, `let` or callback); any other path reads the data, inside a callback too (§4.1). */
 enum VarRef {
   case Data(path: Vector[String])
   case Bound(name: String, path: Vector[String])
@@ -67,19 +75,11 @@ enum VarRef {
   }
 }
 
-/**
- * A path and what its segments count ([[Values.segmentCount]]), counted once from the path itself: `all` of them, a
- * binding's name as one, and the `first` of a plain path, which the frames compare (0 when it searches none: a binding,
- * or the empty path).
- */
+/** A path and what its segments count ([[Values.segmentCount]]), counted once from the path itself, a binding's name as one. */
 final case class CountedPath(ref: VarRef) {
-  val all: Long = ref match {
+  val count: Long = ref match {
     case VarRef.Data(p)     => Values.pathCount(p)
     case VarRef.Bound(n, p) => Values.segmentCount(n) + Values.pathCount(p)
-  }
-  val first: Long = ref match {
-    case VarRef.Data(p)     => p.headOption.fold(0L)(Values.segmentCount)
-    case VarRef.Bound(_, _) => 0L
   }
 }
 
@@ -96,18 +96,25 @@ object VarRef {
     go(0, Vector.empty)
   }
 
+  /** A written path. */
   def parse(s: String): Either[PathRefusal, VarRef] =
-    if (s.isEmpty) Right(Data(Vector.empty))
+    split(s).flatMap { segments =>
+      segments.headOption.filter(_.startsWith("$")).map(_.drop(1)) match {
+        case scala.Some(name) => Either.cond(name.nonEmpty, Bound(name, segments.drop(1)), PathRefusal.EmptyBindingName(Preview.of(s)))
+        case scala.None       => Right(Data(segments))
+      }
+    }
+
+  /** A path a program computed as text, which reads the data alone: naming a binding is refused before any other fault. */
+  def computed(s: String): Either[PathRefusal, Data] =
+    if (s.startsWith("$")) Left(PathRefusal.ComputedBinding(Preview.of(s))) else split(s).map(Data(_))
+
+  /** The segments of a path, none of them empty; the empty path has none. */
+  private def split(s: String): Either[PathRefusal, Vector[String]] =
+    if (s.isEmpty) Right(Vector.empty)
     else {
-      val segments = VarRef.segments(s)
-      if (segments.exists(_.isEmpty)) Left(PathRefusal.EmptyPathSegment(Preview.of(s)))
-      else
-        segments.headOption match {
-          case scala.Some(h) if h.startsWith("$") =>
-            val name = h.drop(1)
-            Either.cond(name.nonEmpty, Bound(name, segments.drop(1)), PathRefusal.EmptyBindingName(Preview.of(s)))
-          case _ => Right(Data(segments))
-        }
+      val all = segments(s)
+      Either.cond(!all.exists(_.isEmpty), all, PathRefusal.EmptyPathSegment(Preview.of(s)))
     }
 
   /** [[parse]], a refusal being the program's: `Malformed`. */
@@ -119,7 +126,7 @@ enum Expr {
   case Lit(value: CanonicalValue)
   case Var(ref: VarRef, default: Option[CanonicalValue])
 
-  /** A path computed at run time: text is read as a `var` path; an array is the exact segments of a data path. */
+  /** A path computed at run time: text is read as a data path; an array is the exact segments of a data path. */
   case VarAt(path: Expr, default: Option[CanonicalValue])
   case Apply(op: Op, args: Vector[Expr])
 

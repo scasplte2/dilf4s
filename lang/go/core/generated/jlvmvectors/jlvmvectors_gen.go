@@ -409,10 +409,6 @@ type JlvmCase struct {
 
 	// GasUsed is the `gasUsed` entry.
 	GasUsed uint64
-
-	// The warnings (jlvm-errors.cddl's jlvm-warning), in first-observed order, after preview-based deduplication and
-	// the warning cap; every field of each is normative.
-	Warnings []jlvmerrors.JlvmWarning
 }
 
 // EncodeJlvmCase is the canonical value of x, encoded at at.
@@ -465,16 +461,12 @@ func EncodeJlvmCase(x JlvmCase, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f11, err := core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: core.None[int](), Elem: jlvmerrors.JlvmWarningCodec{}}.Encode(x.Warnings, inner)
-	if err != nil {
-		return core.Value{}, err
-	}
-	return inner.Record(core.Req("name", f0), core.Req("program", f1), core.Req("data", f2), core.Opt("programCbor", f3), core.Opt("dataCbor", f4), core.Opt("env", f5), core.Opt("built", f6), core.Opt("gasLimit", f7), core.Opt("sweep", f8), core.Req("outcome", f9), core.Req("gasUsed", f10), core.Req("warnings", f11))
+	return inner.Record(core.Req("name", f0), core.Req("program", f1), core.Req("data", f2), core.Opt("programCbor", f3), core.Opt("dataCbor", f4), core.Opt("env", f5), core.Opt("built", f6), core.Opt("gasLimit", f7), core.Opt("sweep", f8), core.Req("outcome", f9), core.Req("gasUsed", f10))
 }
 
 // DecodeJlvmCase is the JlvmCase of v.
 func DecodeJlvmCase(v core.Value) (JlvmCase, error) {
-	f, err := core.RecordFields(v, "name", "program", "data", "programCbor", "dataCbor", "env", "built", "gasLimit", "sweep", "outcome", "gasUsed", "warnings")
+	f, err := core.RecordFields(v, "name", "program", "data", "programCbor", "dataCbor", "env", "built", "gasLimit", "sweep", "outcome", "gasUsed")
 	if err != nil {
 		return JlvmCase{}, err
 	}
@@ -522,11 +514,7 @@ func DecodeJlvmCase(v core.Value) (JlvmCase, error) {
 	if err != nil {
 		return JlvmCase{}, err
 	}
-	f11, err := core.Required(f, "warnings", core.VecOf[jlvmerrors.JlvmWarning]{Lo: 0, Hi: core.None[int](), Elem: jlvmerrors.JlvmWarningCodec{}})
-	if err != nil {
-		return JlvmCase{}, err
-	}
-	return JlvmCase{Name: f0, Program: f1, Data: f2, ProgramCbor: f3, DataCbor: f4, Env: f5, Built: f6, GasLimit: f7, Sweep: f8, Outcome: f9, GasUsed: f10, Warnings: f11}, nil
+	return JlvmCase{Name: f0, Program: f1, Data: f2, ProgramCbor: f3, DataCbor: f4, Env: f5, Built: f6, GasLimit: f7, Sweep: f8, Outcome: f9, GasUsed: f10}, nil
 }
 
 // JlvmCaseCodec is JlvmCase's codec (EncodeJlvmCase, DecodeJlvmCase), as composites and entry points take it.
@@ -983,7 +971,7 @@ func EncodeJlvmVectors(x JlvmVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(6, inner)
+	f1, err := core.EncodeLiteralInt(7, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -991,7 +979,7 @@ func EncodeJlvmVectors(x JlvmVectors, at core.Encoding) (core.Value, error) {
 	if err != nil {
 		return core.Value{}, err
 	}
-	f3, err := core.EncodeLiteralInt(4, inner)
+	f3, err := core.EncodeLiteralInt(5, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1027,13 +1015,13 @@ func DecodeJlvmVectors(v core.Value) (JlvmVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/jlvm.md"}); err != nil {
 		return JlvmVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 6}); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 7}); err != nil {
 		return JlvmVectors{}, err
 	}
 	if _, err := core.Required(f, "language", core.LiteralInt{Lit: 1}); err != nil {
 		return JlvmVectors{}, err
 	}
-	if _, err := core.Required(f, "schedule", core.LiteralInt{Lit: 4}); err != nil {
+	if _, err := core.Required(f, "schedule", core.LiteralInt{Lit: 5}); err != nil {
 		return JlvmVectors{}, err
 	}
 	f4, err := core.Required(f, "gasLimit", core.UintCodec{})

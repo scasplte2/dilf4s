@@ -33,9 +33,9 @@ These are deliberately above the default evaluation gas budget: measurement uses
 A calibration job times one shape, written as a token (`shape.py`): `dedup:<kind>:<count>:<order>:<op>` is one such
 input, and `suite:<name>` a fixed list of named cases of the export, timed one after another in each process: the
 shapes behind schedule v2's campaign prices and its input and result rates (docs/specs/jlvm.md §7). `io-decode`, `io-parse`, `io-rational`,
-`io-exponent`, `io-value` and `io-result` time a node's work on an evaluation's inputs and result (`IoCases`); `extrema`, `frames`
-and `map-bound` the `min`/`max` accumulator, the frame search of a plain path inside callbacks and `map`'s running
-weight; `ed25519` strict and ZIP-215 verification; `equality`, `membership` and `dedup-nested` `==`/`!=`/`===`, `in`,
+`io-exponent`, `io-value` and `io-result` time a node's work on an evaluation's inputs and result (`IoCases`); `extrema`, `elements`
+and `map-bound` the `min`/`max` accumulator, a read of a key of `$current` inside callbacks and `map`'s running
+weight; `ed25519` strict and ZIP-215 verification; `equality`, `membership` and `dedup-nested` `==`/`!=`, `in`,
 `unique` and `intersect` on nested values (`EqualityCases`: shared DAGs a program builds, unshared values decoded from
 the data, near-copies differing only in their last leaf, and the ownership patterns Rust's equality memo meets), each
 after two flat calibration rows that settle the process, and `walk-order` equal trees laid out in a walk's order or out
@@ -63,6 +63,11 @@ tree for its spread between processes), and its copying collector re-lays the tr
 which survives from its one evaluation to its encodings, so it never encodes a shuffled layout. In that run, the
 highest reading of any process stayed under the charge on both backends: on Rust 0.83 of it for the level-built
 chains and 0.61 for the shuffled tree, on the JVM 0.96 for the chains and 0.20 for the tree.
+Under schedule 5 a computed path reads the data alone, so the programs that build a tree a level at a time take each
+child from the level below with `get`, where they read it by a path before, and those that gather an array read
+its source from the data. Their baselines do the same, and each row's value and charge are unchanged. But the memory
+around the timed operation is not what it was: new readings of these rows (`walk-order`, `layout`, `layout-result`,
+`layout-proofs`, `gathered`) are not comparable with those recorded before.
 `layout-proofs` times `merkle_verify`, `trie_verify`, `trie_prefix_verify` and `trie_range_verify` committing a
 binary tree of depth 16 built a level at a time, shuffled and in order, under proofs of it that verify (`true`), 192
 times each after the two flat rows: each streams the claim's encoding into its hash, the walk the result encoding
@@ -106,7 +111,7 @@ suite's control `node: a 32-segment path, against 2` reads 31 levels down its da
 key the data does not hold, so both its reads ended at the first segment).
 `shape.py --verify` checks that every suite's names are in an export, each once, that every line after the anchor and
 the reference is a case, that `proofs`, `layout-proofs` or `payload` names every case of those operations the export
-holds (`pmt_verify`, the Poseidon Merkle tree's, is not one of them), and that `REST` lists exactly the export's 290
+holds (`pmt_verify`, the Poseidon Merkle tree's, is not one of them), and that `REST` lists exactly the export's 286
 cases no suite names, each with its group, work and outcome: an export case in neither is refused (`UnlistedCase`), so
 a new export row is placed in a suite or in `REST` before any campaign runs. Each suite or `rest` case names the
 outcome its check must print (`shape.py --outcomes`): `ok`, or `false` for a comparison whose answer is false by
@@ -263,7 +268,7 @@ separately assess duplicate-heavy inputs before setting prices.
 `.github/workflows/gas-calibration.yml` runs a campaign when a branch named `calibration/<name>` is pushed, and never
 otherwise. `plan.py` expands that branch's `campaign.json` into independent jobs: `measure` groups (backends × kinds ×
 counts × orders × operations, `jobs` runner VMs each, `processes` processes of `rounds` rounds, JVM `heap` GiB),
-`suites` groups (backends × suites, with the same fields), `rest` groups (each backend's job times `REST`, the 290
+`suites` groups (backends × suites, with the same fields), `rest` groups (each backend's job times `REST`, the 286
 export cases no suite names, with the same fields) and `capacity` groups (one JVM check per operation and heap). A
 `rest` process at 201 rounds took about 15 minutes on the JVM and 10 on Rust locally, so 2 processes a job leave each
 well inside its timeout (`(330 - 40) × 60 / processes` seconds). A plan may set `max-parallel`, a positive count of at
@@ -298,8 +303,7 @@ its artifacts are downloaded.
 ## Deciding a rate
 
 A rate is decided from `campaign.py --decisions`, never from the summary, which rounds `highest/charged` to two decimals
-and flags convergence per cohort of processes: `docs/specs/jlvm.md` §7's rules 1 and 3 are per process, per case and
-strict. Download each hosted run's job artifacts into a directory of its own, as the summary job does (`gh run download
+and flags convergence per cohort of processes: `docs/specs/jlvm.md` §7's rules 1 and 3 are per case and strict. Download each hosted run's job artifacts into a directory of its own, as the summary job does (`gh run download
 <run id> --pattern 'gas-[0-9]*' --dir <run directory>`), and give every hosted run of the code the rate's cases time
 (rule 3's runs):
 
@@ -317,16 +321,14 @@ id and the attempt positive integers, the commit 40 lowercase hexadecimal digits
 one commit (attempts may differ: a re-run job's is its own), and every `plan.json` must be the same bytes, a plan
 `plan.py` accepts; and two run directories that record one run id are refused, as one run counted twice. Each is checked
 before any job.json is read. Each row says where its job ran: `hosting`, and for a hosted job its `run`, `attempt` and
-`commit`. A local run's rows are written to be read, and decide nothing: they trigger no raise, count as no run for T2
-and bound no raise.
+`commit`. A local run's rows are written to be read, and decide nothing: they enter no reading.
 
 `<out>/decisions.tsv` holds one row per case of each process its job vouches for, each value unrounded. Its `identity`
 is the case's: the SHA-256 of its program's, baseline's and data's digests and its adjustment, from the cases file the
 job uploaded, so rows of one name and two identities are two cases, and `identities.tsv` lists every name that has more
 than one among the jobs with rows, with each run and job that holds each (a job with no confirmed process has no row to
 read by identity, and its gaps say why). Read rows by identity, never by name alone. A case with no accepted round in a
-process, or with a nonpositive one, has a row with its reason (`unpriced`) and no reading: it neither triggers a raise
-nor bounds one. Each `condition` column says whether that process passes that condition of convergence
+process, or with a nonpositive one, has a row with its reason (`unpriced`) and no reading: it enters no reading. Each `condition` column says whether that process passes that condition of convergence
 (`ratios.Condition`), and `converged` whether it passes all.
 
 `<out>/gaps.tsv` reconciles each run with its plan. A hosted run's plan is its `plan.json`: each job's job.json must be
@@ -343,20 +345,16 @@ excused only by naming it (`--excuse job <run directory> <job> <missing>`, `--ex
 `nonpositive-round`; an `unread-job` gap's job is its directory, any other's its id), and an excuse that names no gap is
 refused. A local job's cases file holds the cases' texts: digest it first (`shape.py --digest`), as the workflow does.
 
-Then, case by case (one identity), over the hosted rows (`hosting` hosted) of every run given, each backend's rows of
-the case decide on their own whether it rises (rule 1):
+Then, case by case (one `case` and `identity`: two cases of other names can share one) and backend by backend, take the case's **reading** (rule 1) from the hosted rows
+(`hosting` hosted) whose `cpu` is the reference model, AMD EPYC 7763, and whose `commit` holds the code in force:
 
-- **T1.** Some hosted row of the case whose `converged` is `converged` has `gas/charge` above 1.05 (strictly: 1.05
-  itself stays).
-- **T2.** On some backend, no hosted row of the case has converged, in any run, and that backend's hosted rows above
-  1.05 come from two independent runs: two `run` values. Unconverged rows of a case on a backend that has converged
-  rows of it trigger nothing.
+- take the median `gas` of each job's processes, converged or not, then the median over the jobs. A job is one `run`
+  and `job`: the same `job` in another run is another job. Fewer than three jobs
+  give no reading: run more before deciding;
+- the case's reading is the higher backend's. The charge rises only if the reading is more than 1.25 times `charge`
+  (strictly: 1.25 itself stays), and it rises to the reading, rounded up (rule 3).
 
-Once T1 or T2 holds on either backend, rule 3 sets the raise, over both: the highest `gas` of the case's hosted rows on
-either backend in every run of the code it prices (each row's `commit` is its run's), at any heap, converged or not,
-rounded up. A backend's unconverged readings that triggered nothing still bound the raise. Which coefficient of the
-charge rises is a fitting choice made against the rate's other cases and their highest readings, and a new unit or a
-split is rule 5's lowering, never a raise. Rule 1's exception stands: the result's chains of nested arrays raise neither
-`resultNode` nor `resultByte`. A case `shape.py` excludes (`excluded.tsv`: those of each shape the run's jobs measure,
+Rows of other CPU models are reported and decide nothing. Which coefficient of the charge rises is a fitting choice made
+against the readings of the rate's other cases, and a new unit or a split is rule 5's lowering, never a raise. A case `shape.py` excludes (`excluded.tsv`: those of each shape the run's jobs measure,
 and in a hosted run those of every planned measuring job's, read or not) is never timed, so it has no row and decides
 nothing.

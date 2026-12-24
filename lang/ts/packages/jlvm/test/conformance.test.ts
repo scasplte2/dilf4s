@@ -1,10 +1,9 @@
 /**
- * The conformance vectors `shared/vectors/jlvm_v6.json`, run as the reference's `JlvmVectors.run` runs them: parse the
+ * The conformance vectors `shared/vectors/jlvm_v7.json`, run as the reference's `JlvmVectors.run` runs them: parse the
  * program, the data and the host bindings in code-point order of their names (the first failure is the outcome, with no
  * gas, and nothing after it is read), add the bindings built with shared parts, then evaluate with the case's gas
  * limit (the file's when absent) and the latest schedule. Every case must give the same value (canonical CBOR) or the
- * same whole error (its wire form, `jlvm-errors.cddl`, every field of which is normative), the same gas and the same
- * warnings in order. Every case runs, and every one is compared.
+ * same whole error (its wire form, `jlvm-errors.cddl`, every field of which is normative) and the same gas. Every case runs, and every one is compared.
  *
  * `JLVM_CASE=<substring>` runs only the matching cases and prints each outcome.
  */
@@ -14,12 +13,12 @@ import { describe, expect, it } from "vitest";
 import { fromCanonical, opNamed, parse, render } from "../src/index.js";
 import { built, compared, expected, expectOk, hex, jlvmError, loadVectors, readRepoFile, refused, run, same, shown } from "./vectors.js";
 
-const vectors = loadVectors("jlvm_v6.json", models.jlvmVectors.JlvmVectors);
+const vectors = loadVectors("jlvm_v7.json", models.jlvmVectors.JlvmVectors);
 
-describe("jlvm_v6.json", { timeout: 600_000 }, () => {
-  it("every case gives the vector's outcome, whole, its gas and its warnings", () => {
-    expect(vectors.cases).toHaveLength(3615);
-    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2392);
+describe("jlvm_v7.json", { timeout: 600_000 }, () => {
+  it("every case gives the vector's outcome, whole, and its gas", () => {
+    expect(vectors.cases).toHaveLength(3630);
+    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2385);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];
@@ -31,12 +30,10 @@ describe("jlvm_v6.json", { timeout: 600_000 }, () => {
       if (!same(want, got)) failures.push(`outcome ${c.name}: want ${shown(want)}, got ${shown(got)}`);
       else if (BigInt(o.gasUsed) !== c.gasUsed) failures.push(`gas ${c.name}: want ${c.gasUsed.toString()}, got ${o.gasUsed.toString()} (${shown(got)})`);
       else {
-        // each warning is the generated type the row decodes to, compared whole: its kind and its preview's head and length
-        expect(o.warnings, `${c.name}: warnings in order`).toEqual(c.warnings);
         passed++;
       }
     }
-    console.log(`jlvm_v6.json: ${passed.toString()} of ${vectors.cases.length.toString()} cases pass`);
+    console.log(`jlvm_v7.json: ${passed.toString()} of ${vectors.cases.length.toString()} cases pass`);
     for (const f of failures.slice(0, 60)) console.log(`  ${f}`);
     expect(failures, `${failures.length.toString()} cases differ`).toEqual([]);
     const selected = vectors.cases.filter(c => filter === undefined || c.name.includes(filter)).length;
@@ -57,8 +54,8 @@ describe("jlvm_v6.json", { timeout: 600_000 }, () => {
   });
 
   it("every canonical form is read as its row says, its refusals whole and in the normative order (jlvm.md section 1)", () => {
-    expect(vectors.decodings.length).toBe(37);
-    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(32);
+    expect(vectors.decodings.length).toBe(38);
+    expect(vectors.decodings.filter((d) => "error" in d.outcome)).toHaveLength(33);
     const rendered: string[] = [];
     for (const row of vectors.decodings) {
       const r = fromCanonical(built(row.form));
@@ -81,7 +78,7 @@ describe("jlvm_v6.json", { timeout: 600_000 }, () => {
   });
 
   it("every alias parses to the program its own name writes, with the row's canonical form and identity", () => {
-    expect(vectors.aliases).toHaveLength(4);
+    expect(vectors.aliases).toHaveLength(6);
     for (const row of vectors.aliases) {
       const alias = expectOk(parse(row.program), row.alias);
       const own = expectOk(parse(row.own), row.op);
@@ -108,6 +105,6 @@ describe("jlvm_v6.json", { timeout: 600_000 }, () => {
       OutOfGas: "OutOfGas",
     };
     expect(Object.values(kinds).filter((k) => !errors.some((e) => e.kind === k)), "kinds without a row").toEqual([]);
-    expect(errors.filter((e) => "op" in e && e.op === "var").length, "rows with op var").toBe(4);
+    expect(errors.filter((e) => "op" in e && e.op === "var").length, "rows with op var").toBe(9);
   });
 });

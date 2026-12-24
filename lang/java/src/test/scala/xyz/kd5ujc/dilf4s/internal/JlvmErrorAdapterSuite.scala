@@ -56,6 +56,18 @@ object JlvmErrorAdapterSuite extends FunSuite {
       .and(expect.same(JError.Kind.values.toVector.filterNot(_ == JError.Kind.TYPE_MISMATCH), cases.map(_._2.kind)))
   }
 
+  test("every computed path's refusal keeps its path's preview") {
+    val cases: Vector[(PathRefusal, JError.PathRefusal)] = Vector(
+      PathRefusal.EmptyPathSegment(ab) -> new JError.PathRefusal.EmptyPathSegment(jab),
+      PathRefusal.EmptyBindingName(ab) -> new JError.PathRefusal.EmptyBindingName(jab),
+      PathRefusal.ComputedBinding(ab)  -> new JError.PathRefusal.ComputedBinding(jab)
+    )
+    expect.same(
+      cases.map(c => new JError.Domain(new JError.Site.Var(), new JError.DomainReason.ComputedPath(c._2))),
+      cases.map(c => Errors.jlvmError(JlvmError.Domain(Site.Var, DomainReason.ComputedPath(c._1))))
+    )
+  }
+
   test("reasons that retain a codec or trie refusal keep it typed, the decode path whole") {
     val path = List.tabulate(20)(i => PathSegment.Index(i.toLong))
     val failure = DecodeFailure(path, DecodeReason.MissingKey(Preview.of("jlvm")))

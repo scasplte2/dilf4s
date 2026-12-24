@@ -9,8 +9,8 @@ import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
 import xyz.kd5ujc.jlvm.JlvmError._
 
 /**
- * `missing` and `missing_some`: which data paths are absent (null). Paths resolve as plain `var` paths do (inside a
- * callback, the element first), never as bindings.
+ * `missing` and `missing_some`: which data paths are absent (null). Paths read the data, as plain `var` paths do,
+ * inside a callback too, never bindings.
  */
 object Lookups {
 

@@ -384,15 +384,24 @@ def pairsOf (v : Value) : Except Err Value :=
   refusalOf (pairsOf (.map [("a", heavy), ("b", deep)])) == some (tooHeavy (.operation .entries)) &&
     refusalOf (pairsOf (.map [("a", deep)])) == some (.limit (.canonical (.operation .entries) (.depthExceeded 256)))
 
-/-- `get`: the map's and the key's kinds, first then second; what it holds is returned as it is. -/
+/-- The element at an integer index, or the default for a null: an index outside the array names nothing, whatever its
+width. -/
+def elementAt (xs : List Value) (i : Int) (dflt : Value) : Value :=
+  let x := if i < 0 then .null else xs[i.toNat]?.getD .null
+  if x = .null then dflt else x
+
+/-- `get`: the first argument's kind, a map or an array, and then the second's, text for the one and an integer for the
+other; what it holds is returned as it is. -/
 def get (vs : List Value) : Except Err Value :=
-  let read (m k dflt : Value) : Except Err Value := do
-    let es ← entriesOf .get m
-    let key ← textOf .get k
-    pure ((Value.lookup es key).getD dflt)
+  let read (o k dflt : Value) : Except Err Value :=
+    match o, k with
+    | .map es, k => do pure ((Value.lookup es (← textOf .get k)).getD dflt)
+    | .arr xs, .num q => if q.den = 1 then .ok (elementAt xs q.num dflt) else wrongKind .get [.int] (.num q)
+    | .arr _, k => wrongKind .get [.int] k
+    | o, _ => wrongKind .get [.map, .array] o
   match vs with
-  | [m, k] => read m k .null
-  | [m, k, dflt] => read m k dflt
+  | [o, k] => read o k .null
+  | [o, k, dflt] => read o k dflt
   | _ => .error (.arity (.op .get) (.between 2 3) vs.length)
 
 def has (m k : Value) : Except Err Value := do

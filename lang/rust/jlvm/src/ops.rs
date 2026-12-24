@@ -47,8 +47,8 @@ pub(crate) fn apply(op: Op, args: Vec<Value>) -> Result<Value> {
     match op {
         Op::Not => unary(op, args, |v| Ok(Value::Bool(!truthy(&v)))),
         Op::Truthy => unary(op, args, |v| Ok(Value::Bool(truthy(&v)))),
-        Op::Eq | Op::StrictEq => binary(op, args, |a, b| Ok(Value::Bool(a == b))),
-        Op::Ne | Op::StrictNe => binary(op, args, |a, b| Ok(Value::Bool(a != b))),
+        Op::Eq => binary(op, args, |a, b| Ok(Value::Bool(a == b))),
+        Op::Ne => binary(op, args, |a, b| Ok(Value::Bool(a != b))),
         Op::Lt => ordering(op, &args, Ordering::is_lt, true),
         Op::Le => ordering(op, &args, Ordering::is_le, true),
         Op::Gt => ordering(op, &args, Ordering::is_gt, false),
@@ -243,6 +243,14 @@ fn spread_all(vs: Vec<Value>) -> Vec<Value> {
         }
     }
     out
+}
+
+/// The element an integer index names, counted from 0: none if it is negative or not below the length, however large.
+fn element<'v>(op: Op, items: &'v [Value], k: &Value) -> Result<Option<&'v Value>> {
+    match k {
+        Value::Int(i) => Ok(i.to_usize().and_then(|i| items.get(i))),
+        other => mismatch(op, &[ValueKind::Int], other),
+    }
 }
 
 /// JavaScript `slice` bounds: a negative index counts from the end; the result is clamped to `[0, n]`.
@@ -652,12 +660,17 @@ fn listing(op: Op, args: Vec<Value>) -> Result<Value> {
     })
 }
 
+/// The value at a map's key or an array's index, else the default, which replaces a null element too. The first argument
+/// is checked first, then the second against it.
 fn get(op: Op, args: &[Value]) -> Result<Value> {
     match args {
-        [m, k, rest @ ..] if rest.len() <= 1 => {
-            let o = obj(op, m)?;
-            let key = str_ref(op, k)?;
-            Ok(o.get(key).or_else(|| rest.first()).cloned().unwrap_or(Value::Null))
+        [from, k, rest @ ..] if rest.len() <= 1 => {
+            let found = match from {
+                Value::Map(m) => m.get(str_ref(op, k)?),
+                Value::Array(a) => element(op, a.items(), k)?,
+                other => return mismatch(op, &[ValueKind::Map, ValueKind::Array], other),
+            };
+            Ok(found.filter(|v| **v != Value::Null).or_else(|| rest.first()).cloned().unwrap_or(Value::Null))
         }
         _ => Err(JlvmError::arity(op, ArgumentCount::Between(2, 3), args.len())),
     }

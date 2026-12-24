@@ -62,7 +62,7 @@ class Suite(enum.Enum):
     IO_VALUE = 'io-value'
     IO_RESULT = 'io-result'
     EXTREMA = 'extrema'
-    FRAMES = 'frames'
+    ELEMENTS = 'elements'
     MAP_BOUND = 'map-bound'
     ED25519 = 'ed25519'
     EQUALITY = 'equality'
@@ -143,7 +143,7 @@ ORDINARY = ('a map of 46,656 3-character keys', 'a map of 1024 keys sharing a 10
             '512 4096-bit integers', '1024 chains of 250 nested arrays', '1 MiB of text', '1 MiB of bytes')
 PROGRAMS = ('100,000 integer literals', '40,000 var reads', '20,000 additions', 'a map expression of 32,768 3-character keys',
             '2000 chains of 100 negations')
-FRAME_SHAPES = ((8, 1, 1), (8, 4096, 1), (1024, 1, 1), (1024, 1, 4), (65536, 1, 1), (65536, 1, 4), (1048576, 1, 1),
+ELEMENT_SHAPES = ((8, 1, 1), (8, 4096, 1), (1024, 1, 1), (1024, 1, 4), (65536, 1, 1), (65536, 1, 4), (1048576, 1, 1),
                 (1024, 4096, 2))
 # the ground challenge GasCases finds for its fixed Ed25519 key, of 2^14 messages
 GROUND = 'a ground challenge (99 Euclidean steps)'
@@ -319,9 +319,9 @@ SUITES = {
         ('max', 'a 4096-bit rational accumulator over 999 smaller 4096-bit rationals'),
         ('max', 'a spread of 10,000 ones'), ('min', 'a spread of 10,000 ones'),
         ('max', 'a spread of 1000 1000-bit rationals'), ('min', 'a spread of 1000 1000-bit rationals'))),
-    Suite.FRAMES: named('var', Work.EVALUATE, (
-        f'var: 16 reads of an absent key in {d} map frames of {n} keys, {p}-character prefix, 256 times'
-        for n, p, d in FRAME_SHAPES)),
+    Suite.ELEMENTS: named('var', Work.EVALUATE, (
+        f'var: 16 reads of an absent key of $current, a map of {n} keys, {p}-character prefix, in {d} callbacks, 256 times'
+        for n, p, d in ELEMENT_SHAPES)),
     Suite.MAP_BOUND: named('map', Work.EVALUATE, ('map: 1000 bodies returning a 16,001-weight array',
                                                   'map: 1000 bodies returning an integer', 'map: 4000 elements, a literal body')),
     Suite.ED25519: ok(Case(f'{op}: {what}', op, Work.EVALUATE) for op in ('ed25519_verify_strict', 'ed25519_verify')
@@ -331,9 +331,9 @@ SUITES = {
     # Structural equality on nested values (EqualityCases): R7's DAGs and the shapes that do the most work per gas,
     # values decoded from the data (unshared), and the ownership patterns Rust's memo is sensitive to
     Suite.EQUALITY: evaluated(
-        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        ('==', 'equal 8000-int arrays'), ('!=', 'equal 8000-int arrays', Outcome.FALSE),
         *(('==', f'[acc, acc] x{d} from [1], built twice') for d in (12, 20, 21)),
-        ('!=', '[acc, acc] x20 from [1], built twice', Outcome.FALSE), ('===', '[acc, acc] x20 from [1], built twice'),
+        ('!=', '[acc, acc] x20 from [1], built twice', Outcome.FALSE),
         ('==', '[acc, acc] x20 against one differing in the last leaf', Outcome.FALSE),
         ('==', '[acc x16] x5 from [1], built twice'), ('==', '[acc, acc] x20 from [[]], built twice'),
         ('==', '[acc, acc] x20 from a literal one-text array, built twice'), ('==', '{a: acc, b: acc} x19 from [1], built twice'),
@@ -379,12 +379,12 @@ SUITES = {
     # at any heap a runner has. A collection inside a program batch also copies the trees it finds in its own order, so
     # the JVM's shuffled ratio may read low
     Suite.WALK_ORDER: evaluated(
-        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'), ('==', 'data binary trees of depth 17, unshared'),
+        ('==', 'equal 8000-int arrays'), ('!=', 'equal 8000-int arrays', Outcome.FALSE), ('==', 'data binary trees of depth 17, unshared'),
         *(('==', f'{built(17, how)}, compared 64 times') for how in (Layout.IN_ORDER, Layout.SHUFFLED))),
     # the two held rows whose one comparison is too little to time against building their arguments, which the
     # baseline builds too: each now compares them many times
     Suite.HELD_REPEATED: evaluated(
-        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        ('==', 'equal 8000-int arrays'), ('!=', 'equal 8000-int arrays', Outcome.FALSE),
         ('==', '64 brooms of 255 arrays over a 65,535-byte text, built twice, compared 64 times'),
         ('==', 'a spine of 250 arrays a list also holds, node by node, compared 4096 times')),
     # the walk-order layouts at depths 14 to 16 and under `in` (the needle's walk again for every near-copy), `unique`
@@ -394,7 +394,7 @@ SUITES = {
     # are indicative only, as walk-order's are: every evaluation builds its trees, and their young collections land in
     # the baselines
     Suite.LAYOUT: evaluated(
-        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        ('==', 'equal 8000-int arrays'), ('!=', 'equal 8000-int arrays', Outcome.FALSE),
         *(('==', f'{built(d, how)}, compared {n} times') for d, n in LAYOUT_COMPARISONS for how in Layout),
         *(('in', f'{built(14, how, "binary tree")}, against {copies(k)} differing in the last leaf, {n} times',
            Outcome.FALSE) for k, n in LAYOUT_MEMBERSHIPS for how in Layout),
@@ -415,14 +415,14 @@ SUITES = {
     # under proofs that verify, after the two flat rows that settle the process: each streams the claim's encoding into
     # its hash, the walk the result encoding takes. Indicative on the JVM, as the layout suite is
     Suite.LAYOUT_PROOFS: evaluated(
-        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        ('==', 'equal 8000-int arrays'), ('!=', 'equal 8000-int arrays', Outcome.FALSE),
         *((op.value, f'{what} {built(16, how, "a binary tree")}, {LAYOUT_COMMITTED} times')
           for how in Layout for op, what in LAYOUT_COMMITMENTS)),
     # every case of the proof-verification operations, in the export's order, after the two flat rows that settle the
     # process: Merkle inclusion and consistency, a present key and the 16 entries under a prefix and in a range by key
     # width, the whole trie by the empty prefix and its middle half by a range, and chains of branches along one key
     Suite.PROOFS: evaluated(
-        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        ('==', 'equal 8000-int arrays'), ('!=', 'equal 8000-int arrays', Outcome.FALSE),
         *(c for n in MERKLE_LEAVES for c in ((Proof.MERKLE.value, f'leaf 2 of {n}'),
                                              (Proof.MERKLE_CONSISTENCY.value, f'{n // 2 + 1} to {n}'))),
         *(c for w in TRIE_WIDTHS for c in ((Proof.TRIE.value, f'present, {w}-byte keys'),
@@ -440,7 +440,7 @@ SUITES = {
     # arrays the baseline gathers too. Then map trees built a level at a time, in order and shuffled, as the layout
     # suite's arrays are. Indicative on the JVM, as the layout suite is: every evaluation gathers or builds its values
     Suite.GATHERED: evaluated(
-        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        ('==', 'equal 8000-int arrays'), ('!=', 'equal 8000-int arrays', Outcome.FALSE),
         *(c for s in GATHERED_SCALARS for how in Layout for c in (
             ('==', f'x and y, {gathered(s, how)}, {GATHERED_WALKS} times'),
             ('in', f'x in [y], {gathered(s, how)}, {GATHERED_WALKS} times'),
@@ -454,7 +454,7 @@ SUITES = {
     # one node each, arrays of 64 integers of 33,219 bits and of 64 wide rationals (deduplicated whole and element by
     # element), then the Merkle and trie verifications committing that text
     Suite.PAYLOAD: evaluated(
-        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        ('==', 'equal 8000-int arrays'), ('!=', 'equal 8000-int arrays', Outcome.FALSE),
         *(c for what in PAYLOADS for c in over_data(what, PAYLOAD_WALKS, PAYLOAD_DEDUPLICATIONS)),
         *(c for what in NUMBER_ARRAYS for c in over_data(what, PAYLOAD_WALKS, PAYLOAD_DEDUPLICATIONS)
           + elementwise(what, PAYLOAD_DEDUPLICATIONS)),
@@ -463,7 +463,7 @@ SUITES = {
     # maps of many short keys, whose bytes Weight counts as payload and the map walk compares: the equality and dedup
     # suites' flat maps of 16,384 keys, then maps of 8192 keys each holding a nested value
     Suite.KEYED_MAPS: evaluated(
-        ('==', 'equal 8000-int arrays'), ('===', 'equal 8000-int arrays'),
+        ('==', 'equal 8000-int arrays'), ('!=', 'equal 8000-int arrays', Outcome.FALSE),
         ('==', 'data maps of 16,384 short keys, unshared'),
         ('unique', 'data [x, y], maps of 16,384 keys of 1-3 characters, unshared'),
         *over_data(KEYED_MAP, KEYED_WALKS, KEYED_DEDUPLICATIONS)),
@@ -565,7 +565,7 @@ RATIONAL_WIDTHS = (256, 1000, 2000)
 UNARY = (('!', FALSE), ('!!', OK), ('typeof', OK), ('exists', OK))
 # each integer operation's outcome on two different integers of each width
 INTEGER_OPS = (('+', OK), ('-', OK), ('/', OK), ('%', OK), ('min', OK), ('max', OK), ('<', FALSE), ('<=', FALSE),
-               ('>', OK), ('>=', OK), ('==', FALSE), ('!=', OK), ('===', FALSE), ('!==', OK))
+               ('>', OK), ('>=', OK), ('==', FALSE), ('!=', OK))
 # each rational operation, the widths it has rows at and its outcome on them (`*` has no 2000-bit row of its own: it
 # is `products`')
 RATIONAL_OPS = (('+', RATIONAL_WIDTHS, OK), ('-', RATIONAL_WIDTHS, OK), ('*', (256, 1000), OK), ('/', RATIONAL_WIDTHS, OK),
@@ -602,7 +602,7 @@ REST = (Expected(Case('node: map over 1000 elements, against 10', 'callbackRun',
     *(('pow', p) for p in ('a 64-bit integer to the 2nd', 'a 64-bit integer to the 60th', 'a 64-bit integer to the -60th',
                            '3 to the 999th', 'a 4-bit integer to the 999th', '1.5 to the 999th',
                            'a 4-bit rational to the -999th')),
-    ('==', 'equal 64,000-character texts'), ('===', 'equal 64,000-character texts'),
+    ('==', 'equal 64,000-character texts'), ('!=', 'equal 64,000-character texts', FALSE),
     ('<', 'equal 64,000-character texts', FALSE),
     *(('+', f'a spread of {w}') for w in ('10,000 ones', '10,000 64-bit integers', '1000 1000-bit rationals',
                                           '5000 ones, 5000 halves')),
@@ -984,7 +984,7 @@ def selftest():
     for shape in (Dedup(Kind.SHORT, 5, Order.REPEATED, Operation.UNIQUE), Named(Suite.ED25519)):
         assert parse(shape.token()) == shape, shape
     assert Dedup(Kind.SHORT, 5, Order.REPEATED, Operation.UNIQUE).render() == 'short-5-repeated-unique'
-    assert Named(Suite.FRAMES).render() == 'suite-frames'
+    assert Named(Suite.ELEMENTS).render() == 'suite-elements'
     assert parse('rest') == Remainder() and (Remainder().token(), Remainder().render()) == ('rest', 'rest')
     assert Rest.REST.value not in {s.value for s in Suite}
     refusals = [('dedup:int:65536:permuted', Malformed('dedup:int:65536:permuted')),
@@ -1057,15 +1057,14 @@ def selftest():
     # rest: every case of REST, in its order, each with its outcome
     assert lines(export, Remainder()) == export[:2] + unnamed
     assert outcomes(Remainder()) == [Outcome.OK] * 2 + [e.outcome for e in REST]
-    # REST: exactly 290 cases, each once and none a suite's (so none excluded), all evaluations, these 25 printing false
-    assert len(REST) == 290 and len({e.case.name for e in REST}) == 290, len(REST)
+    # REST: exactly 286 cases, each once and none a suite's (so none excluded), all evaluations, these 24 printing false
+    assert len(REST) == 286 and len({e.case.name for e in REST}) == 286, len(REST)
     assert not {e.case.name for e in REST} & {e.case.name for s in Suite for e in SUITES[s]}
     assert all(e.case.work == Work.EVALUATE for e in REST)
     assert [e.case.name for e in REST if e.outcome == Outcome.FALSE] == [
         '!: size 1', '!: size 8000', '<: 64-bit integers', '<: 4000-bit integers', '<=: 64-bit integers',
-        '<=: 4000-bit integers', '==: 64-bit integers', '==: 4000-bit integers', '===: 64-bit integers',
-        '===: 4000-bit integers', '<: 256-bit rationals', '<: 1000-bit rationals', '<: 2000-bit rationals',
-        '<: equal 64,000-character texts', 'in: substring, size 16', "in: substring, a ^32000 b in a^64000 (KMP's worst)",
+        '<=: 4000-bit integers', '==: 64-bit integers', '==: 4000-bit integers', '<: 256-bit rationals', '<: 1000-bit rationals', '<: 2000-bit rationals',
+        '!=: equal 64,000-character texts', '<: equal 64,000-character texts', 'in: substring, size 16', "in: substring, a ^32000 b in a^64000 (KMP's worst)",
         'in: bytes, a 32,000-byte needle in 64,000', 'in: array membership, 4', 'bn254_pairing: 1 pairs',
         'bn254_pairing: 2 pairs', 'bn254_pairing: 8 pairs', 'bn254_pairing: 64 pairs', 'pmt_verify: 8 siblings',
         'pmt_verify: 64 siblings', 'pmt_verify: 256 siblings']
@@ -1136,7 +1135,7 @@ def selftest():
         'a binary tree of depth 17 built a level at a time, children taken in order')], results
     assert [[s for s in Suite for e in SUITES[s] if e.case.name == n] for n in results] == [
         [Suite.IO_RESULT, Suite.LAYOUT_RESULT]] * 4 + [[Suite.LAYOUT_RESULT]] * 2
-    assert [e.case.group for e in SUITES[Suite.LAYOUT]] == ['==', '==='] + ['=='] * 6 + ['in'] * 6 + ['unique'] * 2 + \
+    assert [e.case.group for e in SUITES[Suite.LAYOUT]] == ['==', '!='] + ['=='] * 6 + ['in'] * 6 + ['unique'] * 2 + \
         ['intersect'] * 2
     # each level-built row, shuffled, beside its counterpart, the same but for the order its children are taken in
     twins = [[f'==: {built(d, how)}, compared {n} times' for how in Layout]
@@ -1151,7 +1150,7 @@ def selftest():
     # rows other suites share
     proofs = [e.case.name for e in SUITES[Suite.PROOFS]]
     assert proofs == [
-        '==: equal 8000-int arrays', '===: equal 8000-int arrays',
+        '==: equal 8000-int arrays', '!=: equal 8000-int arrays',
         'merkle_verify: leaf 2 of 16', 'merkle_consistency_verify: 9 to 16',
         'merkle_verify: leaf 2 of 65536', 'merkle_consistency_verify: 32769 to 65536',
         'trie_verify: present, 32-byte keys', 'trie_prefix_verify: 16 entries, 32-byte keys',
@@ -1183,12 +1182,12 @@ def selftest():
                                           ('trie_prefix_verify', '1 entry, 32-byte keys, its value'),
                                           ('trie_range_verify', '1 entry, 32-byte keys, its value'))], committed
     assert [[s for s in Suite for e in SUITES[s] if e.case.name == n] for n in committed] == [[Suite.LAYOUT_PROOFS]] * 8
-    assert [e.case.group for e in SUITES[Suite.LAYOUT_PROOFS]] == ['==', '==='] + [
+    assert [e.case.group for e in SUITES[Suite.LAYOUT_PROOFS]] == ['==', '!='] + [
         p.value for p in (Proof.MERKLE, Proof.TRIE, Proof.TRIE_PREFIX, Proof.TRIE_RANGE)] * 2
-    assert outcomes(Named(Suite.LAYOUT_PROOFS)) == [Outcome.OK] * 12
+    assert outcomes(Named(Suite.LAYOUT_PROOFS)) == [Outcome.OK] * 3 + [Outcome.FALSE] + [Outcome.OK] * 8
     assert {p: [e.case.group for e in SUITES[Suite.PROOFS]].count(p.value) for p in Proof} == {
         Proof.MERKLE: 2, Proof.MERKLE_CONSISTENCY: 2, Proof.TRIE: 7, Proof.TRIE_PREFIX: 7, Proof.TRIE_RANGE: 7}
-    assert outcomes(Named(Suite.PROOFS)) == [Outcome.OK] * 29
+    assert outcomes(Named(Suite.PROOFS)) == [Outcome.OK] * 3 + [Outcome.FALSE] + [Outcome.OK] * 25
     # nodes against payload units, by exact name after the flat rows: each gathered array's four operations, shuffled
     # then in order, small integers, 64-bit integers, then texts; each payload's four operations, then its two commitments; the shared flat maps,
     # then the keyed maps' four operations
@@ -1225,14 +1224,15 @@ def selftest():
     assert [[s for s in Suite for e in SUITES[s] if e.case.name == n] for n in gathered_rows + payload_rows + keyed_rows] == \
         [[Suite.GATHERED]] * 28 + [[Suite.PAYLOAD]] * 22 + [[Suite.EQUALITY, Suite.KEYED_MAPS],
                                                              [Suite.DEDUP_NESTED, Suite.KEYED_MAPS]] + [[Suite.KEYED_MAPS]] * 4
-    assert [e.case.group for e in SUITES[Suite.GATHERED]] == ['==', '==='] + ['==', 'in', 'unique', 'intersect'] * 6 + \
+    assert [e.case.group for e in SUITES[Suite.GATHERED]] == ['==', '!='] + ['==', 'in', 'unique', 'intersect'] * 6 + \
         ['==', 'in'] * 2
-    assert [e.case.group for e in SUITES[Suite.PAYLOAD]] == ['==', '==='] + ['==', 'in', 'unique', 'intersect'] * 2 + \
+    assert [e.case.group for e in SUITES[Suite.PAYLOAD]] == ['==', '!='] + ['==', 'in', 'unique', 'intersect'] * 2 + \
         ['==', 'in', 'unique', 'intersect', 'unique', 'intersect'] * 2 + [Proof.MERKLE.value, Proof.TRIE.value]
-    assert [e.case.group for e in SUITES[Suite.KEYED_MAPS]] == ['==', '===', '==', 'unique', '==', 'in', 'unique', 'intersect']
-    # the units and every case print ok, but the level-built map trees' `in` against near-copies, false
+    assert [e.case.group for e in SUITES[Suite.KEYED_MAPS]] == ['==', '!=', '==', 'unique', '==', 'in', 'unique', 'intersect']
+    # the units and every case print ok, but the flat `!=` row and the level-built map trees' `in` against near-copies, false
+    flat = ['ok'] * 3 + ['false']
     assert [o.value for s in (Suite.GATHERED, Suite.PAYLOAD, Suite.KEYED_MAPS) for o in outcomes(Named(s))] == \
-        ['ok'] * 29 + ['false', 'ok', 'false'] + ['ok'] * 26 + ['ok'] * 10
+        flat + ['ok'] * 25 + ['false', 'ok', 'false'] + flat + ['ok'] * 22 + flat + ['ok'] * 6
     # UncountedCases' suites: each exactly its rows, in order, after the export's rows they are charged beside
     uncounted = {
         Suite.PATHS: [
@@ -1371,24 +1371,28 @@ def selftest():
         assert error == MismatchedCase(named), repr(error)
     else:
         raise AssertionError('expected MismatchedCase')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 6, 17, 8, 8, 3, 6, 21, 16, 18, 5, 4, 18, 6, 10, 27, 30, 24,
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 6, 17, 8, 8, 3, 6, 20, 16, 18, 5, 4, 18, 6, 10, 27, 30, 24,
                                                8, 22, 7, 12, 28, 9, 6, 4], [
         len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)
     # the cases whose answer is false by design, each an evaluation (other work prints ok once it completes)
     falses = {s: [e.case.name for e in SUITES[s] if e.outcome == Outcome.FALSE] for s in Suite}
+    flat_ne = ['!=: equal 8000-int arrays']
     assert falses == {s: [] for s in Suite} | {
-        Suite.EQUALITY: ['!=: [acc, acc] x20 from [1], built twice', '==: [acc, acc] x20 against one differing in the last leaf'],
+        s: flat_ne for s in (Suite.WALK_ORDER, Suite.HELD_REPEATED, Suite.LAYOUT_PROOFS, Suite.PROOFS, Suite.PAYLOAD,
+                             Suite.KEYED_MAPS)} | {
+        Suite.EQUALITY: flat_ne + ['!=: [acc, acc] x20 from [1], built twice',
+                                   '==: [acc, acc] x20 against one differing in the last leaf'],
         Suite.MEMBERSHIP: ['in: array membership, 8000', 'in: substring, size 64000',
                            'in: [acc, acc] x19 against 8 copies differing in the last leaf']
         + [f'in: [acc, acc] x18 against {copies(k)} differing in the last leaf' for k in SWEEP]
         + [f'in: data tree of depth 14 against {copies(k, "unshared ")} differing in the last leaf' for k in SWEEP],
         Suite.DEDUP_NESTED: ['intersect: [x16] in 8 copies differing in the last leaf'],
-        Suite.LAYOUT: [f'in: binary tree of depth 14 built a level at a time, children taken {how}, against {c} '
+        Suite.LAYOUT: flat_ne + [f'in: binary tree of depth 14 built a level at a time, children taken {how}, against {c} '
                        f'differing in the last leaf, {n} times'
                        for c, n in (('1 copy', 512), ('4 copies', 256), ('16 copies', 192))
                        for how in ('in a shuffled order', 'in order')],
-        Suite.GATHERED: [f'in: map tree {{a, b}} of depth 14 built a level at a time, children taken {how}, against 4 '
+        Suite.GATHERED: flat_ne + [f'in: map tree {{a, b}} of depth 14 built a level at a time, children taken {how}, against 4 '
                          'copies differing in the last leaf, 256 times' for how in ('in a shuffled order', 'in order')]}, falses
     assert all(e.case.work == Work.EVALUATE for s in Suite for e in SUITES[s] if e.outcome == Outcome.FALSE)
     assert [copies(k) for k in SWEEP] == ['1 copy', '2 copies', '4 copies', '8 copies', '16 copies']

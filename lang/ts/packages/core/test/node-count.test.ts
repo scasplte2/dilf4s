@@ -23,7 +23,7 @@ const VECTOR_FILES: readonly string[] = [
   "bloom_v1.json",
   "canonical_encoding_v4.json",
   "diagnostics_v1.json",
-  "jlvm_v6.json",
+  "jlvm_v7.json",
   "kes_v2.json",
   "merkle_v3.json",
   "poseidon_v1.json",
@@ -35,12 +35,12 @@ const VECTOR_FILES: readonly string[] = [
   "trie_v4.json",
   "versioned_trie_v3.json",
   "vrf_v3.json",
-  "zk_jlvm_v6.json",
+  "zk_jlvm_v7.json",
   "zk_v3.json",
 ];
 const VECTOR_MODEL_ROWS = 11;
-const VECTOR_PARTS = 90019;
-const JLVM_VALUES = 9642;
+const VECTOR_PARTS = 86097;
+const JLVM_VALUES = 9716;
 const JLVM_REFUSED: readonly (readonly [string, CanonicalError])[] = [
   ["metakit ParityWave2Suite: string coercion accepts |scale| == 10000 (both bound edges) #2: data json", { kind: "JsonSyntax", offset: 0, reason: "expectedValue" }],
   ["metakit ParityWave2Suite: string coercion rejects |scale| == 10001 (one past the bound) #2: data json", { kind: "JsonSyntax", offset: 0, reason: "expectedValue" }],
@@ -84,7 +84,7 @@ const JLVM_REFUSED: readonly (readonly [string, CanonicalError])[] = [
   ["dilf4s gas limit: 2^53 is Limit before the program is read: an encoding cut short: program cbor", { kind: "UnexpectedEnd", offset: 35n }],
   ["dilf4s JSON exponent budget: a program past it is refused: program json", { bound: { exponents: 16778322, kind: "Exponents", limit: 16777216 }, kind: "InvalidNumber", length: 6, offset: 11740 }],
 ];
-const JLVM_PARTS = 78590;
+const JLVM_PARTS = 78705;
 const JLVM_RENDERED = 74;
 
 const text = (s: string): V => expectOk(Value.text(s), "text");
@@ -312,7 +312,7 @@ describe("nodes", { timeout: 120_000 }, () => {
   });
 
   it("is the reference count on every JLVM case's program, data and result, read as JSON and as CBOR alike", () => {
-    const cases = loadVectors("jlvm_v6.json", models.jlvmVectors.JlvmVectors).cases;
+    const cases = loadVectors("jlvm_v7.json", models.jlvmVectors.JlvmVectors).cases;
     const roots: (readonly [string, V])[] = [];
     const refused: (readonly [string, CanonicalError])[] = [];
     const disagreements: string[] = [];
@@ -354,7 +354,7 @@ describe("nodes", { timeout: 120_000 }, () => {
     expect(
       [cases.length, cases.filter((c) => c.programCbor !== undefined).length, roots.length, rendered],
       "cases, programs given as encodings, values read, JSON and CBOR of other values",
-    ).toEqual([3615, 8, JLVM_VALUES, JLVM_RENDERED]);
+    ).toEqual([3630, 8, JLVM_VALUES, JLVM_RENDERED]);
     expect(c.parts, "distinct parts checked").toBe(JLVM_PARTS);
   });
 

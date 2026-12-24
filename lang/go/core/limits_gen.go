@@ -91,9 +91,6 @@ const JlvmMaxProgramSize = 262144
 // JlvmMaxValueWeight is `jlvm-max-value-weight` (shared/schemas/limits.cddl).
 const JlvmMaxValueWeight = 16777216
 
-// JlvmMaxWarnings is `jlvm-max-warnings` (shared/schemas/limits.cddl).
-const JlvmMaxWarnings = 64
-
 // KesMaxHeight is `kes-max-height` (shared/schemas/limits.cddl).
 //
 // KES (kes.md)

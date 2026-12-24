@@ -112,7 +112,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
       val declaration = """export (?:interface|type) .*|export \* as [A-Za-z][A-Za-z0-9]* from .*""".r
       val loose = exported.filterNot { case (_, line) => constant.matches(line) || declaration.matches(line) }
       expect(loose.isEmpty, s"exports neither a combinator's codec, a number nor a type: ${loose.take(5).mkString(", ")}")
-        .and(expect.same(588, exported.count { case (_, line) => constant.matches(line) }))
+        .and(expect.same(585, exported.count { case (_, line) => constant.matches(line) }))
     }
   }
 
@@ -121,7 +121,7 @@ object SdkSourcesSuite extends SimpleIOSuite {
   }
 
   test("committed Python error modules match shared/schemas: a module per family and the package's __init__.py") {
-    generated.flatMap(g => compare("Python", SdkSources.PythonDir, ".py", g.python).map(_.and(expect.same(81, g.python.size))))
+    generated.flatMap(g => compare("Python", SdkSources.PythonDir, ".py", g.python).map(_.and(expect.same(80, g.python.size))))
   }
 
   test("committed Rust emitter fixtures match their schemas") {

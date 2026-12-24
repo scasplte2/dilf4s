@@ -59,7 +59,7 @@ object Programs {
   def read(program: Input, gasLimit: Long): Result[Compiled, xyz.kd5ujc.dilf4s.Jlvm.Refused] =
     xyz.kd5ujc.dilf4s.internal.Values.result(
       Compiled
-        .read(program, GasLimit.of(gasLimit), GasSchedule.V4)
+        .read(program, GasLimit.of(gasLimit), GasSchedule.V5)
         .left
         .map(r => new xyz.kd5ujc.dilf4s.Jlvm.Refused(Errors.jlvmError(r.error), r.gasUsed.value))
     )
@@ -81,17 +81,11 @@ object Programs {
 
   /** An evaluation's outcome, its value still the reference's: the Java API wraps it. */
   final class Evaluated private[Programs] (
-    val gasUsed:  Long,
-    val result:   Result[CanonicalValue, JJlvmError],
-    val warnings: java.util.List[xyz.kd5ujc.dilf4s.Jlvm.Warning]
+    val gasUsed: Long,
+    val result:  Result[CanonicalValue, JJlvmError]
   )
 
-  private def warning(w: Warning): xyz.kd5ujc.dilf4s.Jlvm.Warning =
-    w match {
-      case Warning.AmbiguousPath(path) => new xyz.kd5ujc.dilf4s.Jlvm.Warning.AmbiguousPath(Errors.preview(path))
-    }
-
-  private def evaluated(o: Outcome): Evaluated = new Evaluated(o.gasUsed.value, jlvm(o.result), o.warnings.map(warning).asJava)
+  private def evaluated(o: Outcome): Evaluated = new Evaluated(o.gasUsed.value, jlvm(o.result))
 
   /**
    * The bindings, read once through the shared reader ([[xyz.kd5ujc.dilf4s.internal.Values.readEntries]]), from the
@@ -120,8 +114,8 @@ object Programs {
   ): Result[Vector[(String, CanonicalValue)], SchemaReason.ArgumentType] =
     GasLimit.refusal(c.limit).fold(bindings(env, wrap))(_ => Result.ok(Vector.empty[(String, CanonicalValue)]))
 
-  /** `schedule` 4, the only one published (`GasSchedule.Latest`). The limit as given, so one outside 0 to `MaxGasLimit` is `Limit`. */
-  private def config(gasLimit: Long): Config = Config(limit = GasLimit.of(gasLimit), schedule = GasSchedule.V4)
+  /** `schedule` 5, the only one published (`GasSchedule.Latest`). The limit as given, so one outside 0 to `MaxGasLimit` is `Limit`. */
+  private def config(gasLimit: Long): Config = Config(limit = GasLimit.of(gasLimit), schedule = GasSchedule.V5)
 
   /**
    * Compiles and evaluates, the limit checked before the bindings are read once ([[admitted]]): the reader's refusal for
@@ -181,5 +175,4 @@ object Programs {
 
   val DefaultGasLimit: Long = GasLimit.Default.amount.value
   val MaxGasLimit: Long = GasLimit.Max.amount.value
-  val MaxWarnings: Int = Warning.Max
 }

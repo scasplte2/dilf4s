@@ -1,9 +1,9 @@
 # @kd5ujc/dilf4s-jlvm
 
 The dilf4s JLVM in TypeScript: the strict, deterministic, gas-metered expression language of
-[`docs/specs/jlvm.md`](../../../../docs/specs/jlvm.md) (language version 1, gas schedule version 4), giving the same
+[`docs/specs/jlvm.md`](../../../../docs/specs/jlvm.md) (language version 1, gas schedule version 5), giving the same
 values, errors and gas as the Scala reference (`lang/scala/jlvm/`) and the Rust crate (`lang/rust/jlvm`). The conformance vectors
-`shared/vectors/jlvm_v6.json` are its gate.
+`shared/vectors/jlvm_v7.json` are its gate.
 
 ```ts
 import { Input, evaluate } from "@kd5ujc/dilf4s-jlvm";
@@ -12,7 +12,7 @@ const program = Input.text('{"+": [1, {"var": "x"}]}');
 const data = Input.text('{"x": 2}');
 if (program.ok && data.ok) {
   const outcome = evaluate(program.value, data.value, { gasLimit: 10_000 });
-  // { ok: true, value: { gasUsed: 5623, result: { ok: true, value: 3 }, warnings: [] } }
+  // { ok: true, value: { gasUsed: 5623, result: { ok: true, value: 3 } } }
 }
 ```
 
@@ -94,9 +94,11 @@ The package's tests are in `test/`:
 
 - `conformance.test.ts`: the vectors, the alias rows and the error-kind coverage.
 - `dispatch.test.ts`: one handler per operation, each running, and the spec's gas table.
-- `zk-jlvm.test.ts`: `shared/vectors/zk_jlvm_v6.json`: each call's statement and public values, and the pinned SP1
+- `zk-jlvm.test.ts`: `shared/vectors/zk_jlvm_v7.json`: each call's statement and public values, and the pinned SP1
   Groth16 proof through `groth16_verify`.
 - `crypto.test.ts`: the section 6 vectors rerun on arguments the machine built (maps and arrays from expressions).
+- `names.test.ts`: what a plain path, a `$name` and an alias read, with their exact gas and refusals.
+- `get.test.ts`: `get` of an array and an integer index, and of a map, with their exact gas and refusals.
 - `metering.test.ts`: the denial-of-service regressions.
 - `depth.test.ts`: no native stack growth at the depth limit.
 - `linear.test.ts`: steps linear in gas, and an update's nodes against the map's size.

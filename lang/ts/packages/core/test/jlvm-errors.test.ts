@@ -26,23 +26,23 @@ const hasSite: Sited = {
 
 /**
  * The coverage gate (conformance.md section 6) for the JLVM's errors. This SDK has no JLVM evaluator, so it checks the
- * schema's side: every kind has a row of jlvm_v6.json, each row's error whole, and its `op` is present exactly for the
+ * schema's side: every kind has a row of jlvm_v7.json, each row's error whole, and its `op` is present exactly for the
  * kinds that carry one, with rows for the `var` site.
  */
 describe("every JLVM error kind has a vector row", { timeout: 60_000 }, () => {
-  const vectors = loadVectors("jlvm_v6.json", models.jlvmVectors.JlvmVectors);
+  const vectors = loadVectors("jlvm_v7.json", models.jlvmVectors.JlvmVectors);
   const errors = vectors.cases.flatMap((c) => ("error" in c.outcome ? [{ name: c.name, error: c.outcome.error }] : []));
 
   it("every kind the schema names has a row", () => {
-    expect(vectors.cases).toHaveLength(3615);
-    expect(errors).toHaveLength(2392);
+    expect(vectors.cases).toHaveLength(3630);
+    expect(errors).toHaveLength(2385);
     const pinned = new Set<string>(errors.map((e) => e.error.kind));
     expect(Object.keys(hasSite).filter((k) => !pinned.has(k))).toEqual([]);
   });
 
   it("a row's op is present exactly for the kinds that carry one", () => {
     expect(errors.filter((e) => hasSite[e.error.kind] !== "op" in e.error).map((e) => e.name)).toEqual([]);
-    expect(errors.filter((e) => "op" in e.error && e.error.op === "var").length, "rows with op var").toBe(4);
+    expect(errors.filter((e) => "op" in e.error && e.error.op === "var").length, "rows with op var").toBe(9);
   });
 
   it("a row's cause is present only for Crypto, and some Crypto rows record one", () => {
@@ -64,7 +64,7 @@ describe("every JLVM error kind has a vector row", { timeout: 60_000 }, () => {
    */
   it("each alias row's canonical form names the operation, and its identity is that form's", () => {
     const tag = expectOk(DomainTag.of("dilf4s/jlvm/program/v1"), "the program tag");
-    expect(vectors.aliases.map((a) => a.alias).sort()).toEqual(["deleteKey", "getKey", "setKey", "size"]);
+    expect(vectors.aliases.map((a) => a.alias).sort()).toEqual(["!==", "===", "deleteKey", "getKey", "setKey", "size"]);
     for (const a of vectors.aliases) {
       const form = expectOk(fromHex(a.cbor), "hex");
       const program = expectOk(codec.fromCbor(models.jlvm.JlvmProgram, form), a.alias);

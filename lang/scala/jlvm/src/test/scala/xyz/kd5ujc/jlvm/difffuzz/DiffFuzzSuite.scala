@@ -27,13 +27,13 @@ import weaver.IOSuite
  */
 object DiffFuzzSuite extends IOSuite {
 
-  final case class Res(jlvm: Jlvm, corpus: Corpus, rows: Map[String, (Json, BigInt, Vector[views.JlvmWarning])]) {
+  final case class Res(jlvm: Jlvm, corpus: Corpus, rows: Map[String, (Json, BigInt)]) {
     def attempt(c:   FuzzCase): Either[Fault, Record] = Evaluate.record(jlvm, c).leftMap(Fault.Evaluation(_))
     def reference(c: FuzzCase): Record = attempt(c).fold(e => throw Fault.Failure(e), identity)
     def generator: Generator = new Generator(corpus, attempt)
   }
 
-  private val rows: IO[Map[String, (Json, BigInt, Vector[views.JlvmWarning])]] =
+  private val rows: IO[Map[String, (Json, BigInt)]] =
     IO.blocking(new String(Files.readAllBytes(JlvmVectors.path), UTF_8))
       .flatMap(text =>
         CanonicalJson
@@ -49,7 +49,7 @@ object DiffFuzzSuite extends IOSuite {
           .flatMap(CanonicalCirce.toCirce)
           .leftMap(e => WireError.Failure(WireError.Canonical(e)))
           .liftTo[IO]
-          .map(out => row.name -> (out.mapObject(_.remove("json")), row.gasUsed, row.warnings))
+          .map(out => row.name -> (out.mapObject(_.remove("json")), row.gasUsed))
       }.map(_.toMap))
 
   def sharedResource: Resource[IO, Res] = Resource.eval((Jlvm.reference[IO], Corpus.load, rows).mapN(Res.apply))
@@ -108,13 +108,12 @@ object DiffFuzzSuite extends IOSuite {
   }
 
   pureTest("wire outcomes carry the whole typed error and refuse an unknown kind or site with the codec's refusal") {
-    def row(outcome: String) = s"""{"name":"x","outcome":$outcome,"gasUsed":1,"warnings":[]}"""
+    def row(outcome: String) = s"""{"name":"x","outcome":$outcome,"gasUsed":1}"""
     val typed = Record(
       "x",
       None,
       Record.Outcome.Error(views.JlvmError.Arithmetic(Op.Div, views.JlvmArithmeticReason.DivisionByZero)),
-      1L,
-      Vector.empty
+      1L
     )
     expect
       .same(Right(typed), Record.fromLine(row("""{"error":{"kind":"Arithmetic","op":"/","reason":{"kind":"DivisionByZero"}}}""")))
@@ -147,12 +146,12 @@ object DiffFuzzSuite extends IOSuite {
   }
 
   pureTest("typed outcome bytes cannot normalize away a wire discrepancy") {
-    def row(hex: String) = s"""{"name":"x","outcome":{"cbor":"$hex"},"gasUsed":1,"warnings":[]}"""
+    def row(hex: String) = s"""{"name":"x","outcome":{"cbor":"$hex"},"gasUsed":1}"""
     expect
       .same(Left(WireError.InvalidHex(Preview.of("zz"))), Record.fromLine(row("zz")))
       .and(expect.same(Left(WireError.NonCanonicalHex(Preview.of("F4"))), Record.fromLine(row("F4"))))
       .and(
-        expect.same(Right(Record("x", None, Record.Outcome.Value(ByteVector(0xf4)), 1L, Vector.empty)), Record.fromLine(row("f4")))
+        expect.same(Right(Record("x", None, Record.Outcome.Value(ByteVector(0xf4)), 1L)), Record.fromLine(row("f4")))
       )
   }
 
@@ -181,7 +180,7 @@ object DiffFuzzSuite extends IOSuite {
   pureTest("a reference fault during the unlimited metering check is preserved") {
     val fault = Fault.MissingReply
     val c = FuzzCase("metered", FuzzCase.Source.Surface("1"), "null", gasLimit = Some(1L))
-    val r = Record(c.name, Some("01"), Record.Outcome.Value(ByteVector(1)), 1L, Vector.empty)
+    val r = Record(c.name, Some("01"), Record.Outcome.Value(ByteVector(1)), 1L)
     expect.same(Left(fault), Evaluate.metered(_ => Left(fault), c, r))
   }
 
@@ -191,7 +190,7 @@ object DiffFuzzSuite extends IOSuite {
       val gen = new Generator(res.corpus, _ => Left(fault), Some(CaseSource.Grammar))
       val generated = (0L until 30L).iterator.map(gen(seed, _)).find(_.referenceFault.nonEmpty)
       val result = generated.map { g =>
-        val successful = Right(Record(g.c.name, None, Record.Outcome.Value(ByteVector(1)), 0L, Vector.empty))
+        val successful = Right(Record(g.c.name, None, Record.Outcome.Value(ByteVector(1)), 0L))
         g.replies(Replies(successful, Vector(Peer.Rust -> successful))).scala
       }
       expect.same(Some(Left(fault)), result)
@@ -210,7 +209,7 @@ object DiffFuzzSuite extends IOSuite {
         val fault = Fault.MissingReply
         val c = FuzzCase("generation fault", FuzzCase.Source.Surface("1"), "null")
         val g = Generated(c, CaseSource.Grammar, false, Some(fault))
-        val successful = Right(Record(c.name, None, Record.Outcome.Value(ByteVector(1)), 0L, Vector.empty))
+        val successful = Right(Record(c.name, None, Record.Outcome.Value(ByteVector(1)), 0L))
         val replies = g.replies(Replies(successful, Vector(Peer.Rust -> successful)))
         val options = Options(out = out, shrinkBudget = 1)
         for {
@@ -224,12 +223,12 @@ object DiffFuzzSuite extends IOSuite {
       }
   }
 
-  test("the reference's record of every jlvm_v6.json case is the case's row: its outcome, gas and warnings") { res =>
+  test("the reference's record of every jlvm_v7.json case is the case's row: its outcome and gas") { res =>
     val cases = res.corpus.all
     cases.traverse(c => IO.defer(res.attempt(c).leftMap(Fault.Failure(_)).liftTo[IO]).tupleLeft(c)).map { records =>
       val coverage = expect
-        .same(3615, cases.size)
-        .and(expect.same(3615, res.rows.size))
+        .same(3630, cases.size)
+        .and(expect.same(3630, res.rows.size))
         .and(expect.same(res.rows.keySet, cases.map(_.name).toSet))
       records.foldLeft(coverage) {
         case (acc, (c, record)) =>
@@ -237,7 +236,6 @@ object DiffFuzzSuite extends IOSuite {
           acc
             .and(expect(Some(Record.outcomeJson(record.outcome)) == row.map(_._1), s"${c.name}: outcome"))
             .and(expect(Some(BigInt(record.gasUsed)) == row.map(_._2), s"${c.name}: gas"))
-            .and(expect(Some(record.warnings) == row.map(_._3.map(Record.warning)), s"${c.name}: complete ordered warnings"))
       }
     }
   }
@@ -290,8 +288,8 @@ object DiffFuzzSuite extends IOSuite {
       val records = (0L until 300L).map(i => res.reference(gen(seed + 2, i).c))
       val withExtra = (r: Record) => Record.json(r).mapObject(_.add("json", Json.fromString("1"))).noSpaces
       val withoutGas = (r: Record) => Record.json(r).mapObject(_.remove("gasUsed")).noSpaces
-      val extraInOutcome = """{"name":"x","outcome":{"cbor":"01","json":"1"},"gasUsed":1,"warnings":[]}"""
-      val required = Set("name", "outcome", "gasUsed", "warnings")
+      val extraInOutcome = """{"name":"x","outcome":{"cbor":"01","json":"1"},"gasUsed":1}"""
+      val required = Set("name", "outcome", "gasUsed")
       val optional = Set("program")
       def keys(r: Record): Set[String] = Record.json(r).asObject.toList.flatMap(_.keys).toSet
       records
@@ -391,18 +389,18 @@ object DiffFuzzSuite extends IOSuite {
       // every refusal, counted by the source that made it and its kind: none is dropped unseen
       val refused = read.collect { case (source, Left(e)) => (source, e.kind) }.groupMapReduce(identity)(_ => 1)(_ + _)
       val expected = Map(
-        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 74,
-        (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 5,
+        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 56,
+        (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 2,
         (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 7,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 163,
-        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 5,
-        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 5,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 143,
+        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
+        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 1,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 21,
-        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 202,
-        (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        // 39 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
-        (CaseSource.Form, JlvmErrorKind.Malformed) -> 361,
-        (CaseSource.Form, JlvmErrorKind.Limit)     -> 25
+        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 211,
+        (CaseSource.Text, JlvmErrorKind.Limit)             -> 2,
+        // 32 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
+        (CaseSource.Form, JlvmErrorKind.Malformed) -> 355,
+        (CaseSource.Form, JlvmErrorKind.Limit)     -> 26
       )
       // each refusal for a literal with no surface form, by the index of its case and its whole reason: the generator
       // places rationals at the digit and scale bounds and with no terminating decimal, and hex text, in literals,
@@ -428,44 +426,37 @@ object DiffFuzzSuite extends IOSuite {
         .and(
           expect.same(
             List(
-              263  -> overLong,
               280  -> overLong,
               336  -> overLong,
               545  -> hexText,
-              559  -> hexText,
+              618  -> overLong,
               701  -> overLong,
+              777  -> overLong,
               796  -> nonTerminating,
-              884  -> hexText,
+              881  -> overLong,
+              947  -> overLong,
               1067 -> overLong,
               1172 -> hexText,
               1201 -> overLong,
-              1221 -> overLong,
-              1257 -> overLong,
+              1217 -> overLong,
+              1287 -> hexText,
               1329 -> hexText,
               1600 -> overLong,
+              1664 -> overLong,
               1847 -> overLong,
               1981 -> hexText,
-              2014 -> hexText,
               2179 -> overLong,
               2343 -> overLong,
-              2519 -> overLong,
               2534 -> overLong,
               2617 -> nonTerminating,
               2648 -> overLong,
-              3191 -> overLong,
-              3406 -> hexText,
-              3493 -> overLong,
-              3496 -> hexText,
+              2713 -> overLong,
+              3318 -> overLong,
+              3438 -> nonTerminating,
+              3459 -> hexText,
               3505 -> overLong,
-              3591 -> hexText,
-              3618 -> overLong,
-              3627 -> overLong,
-              3640 -> hexText,
-              3693 -> overLong,
-              3703 -> overLong,
+              3517 -> overLong,
               3745 -> hexText,
-              3747 -> hexText,
-              3844 -> overLong,
               3895 -> overLong
             ),
             unwritable.toList

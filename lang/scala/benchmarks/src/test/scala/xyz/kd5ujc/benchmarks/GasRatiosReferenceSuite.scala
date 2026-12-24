@@ -46,7 +46,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     )
 
   test(
-    "the export holds exactly 653 cases, both nested results are 1024 chains of 250 arrays, both trees [tree(17)], " +
+    "the export holds exactly 648 cases, both nested results are 1024 chains of 250 arrays, both trees [tree(17)], " +
     "the 32-segment path walks 31 levels of its data, against 1"
   ) {
     // 1024 chains in an array (a 3-byte head), each 250 one-element arrays around a zero: 251 one-byte heads, 1 + 1024
@@ -114,7 +114,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           "2000 chains of 100 negations"
         )
         expect
-          .same(653, cases.size)
+          .same(648, cases.size)
           .and(
             expect.same(
               (6, 36, 13),
@@ -152,7 +152,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
             expect.same(
               nested.map {
                 case (n, (bytes, nodes)) =>
-                  n -> Some((IoCharges.V4.result(nodes - 1L, bytes.size - 1L).value, Work.EncodeResult, Right(Some(Right(bytes)))))
+                  n -> Some((IoCharges.V5.result(nodes - 1L, bytes.size - 1L).value, Work.EncodeResult, Right(Some(Right(bytes)))))
               },
               encoded
             )
@@ -178,7 +178,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   pureTest("each Jacobsthal rational case: consecutive, coprime, that wide, charged exactly, at an end of its charge's widths") {
     // J(n) = (2^n - (-1)^n) / 3 is n - 1 bits wide, so the pair whose larger is `bits` wide is (J(bits + 1), J(bits))
     def j(n: Int): BigInt = ((BigInt(1) << n) - (if (n % 2 == 0) 1 else -1)) / 3
-    val io = IoCharges.V4
+    val io = IoCharges.V5
     val cases = IoCases.rationalCases
     def named(name: String) = cases.find(_.name == s"decode rationals: $name")
     def decoded(c:  GasCase) = ByteVector.fromHex(c.program).map(Cbor.decode(_))
@@ -275,7 +275,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
 
   pureTest("the rationals whose parts are held in their heads are charged the gcd limbs alone, 64 units each") {
     // a part of at most 8 bytes counts no limbs, whatever its head's argument width (8 bytes here, none for 1 and 3)
-    val io = IoCharges.V4
+    val io = IoCharges.V5
     def named(name: String) = IoCases.rationalCases.find(_.name == s"decode rationals: $name")
     def shown(name: String) = named(name).map(c => (c.adjust, c.group, c.work))
     def charged(n:  Long) = Some((io.inputRationalLimbs2.value * 64L * n, "inputRationalLimbs2", Work.DecodeData))
@@ -299,7 +299,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
       .and(expect.same(charged(65536L), shown("65,536 rationals 1/3")))
   }
 
-  test("the BN254, Poseidon and Merkle path cases take their fixtures from the committed jlvm_v6.json: exactly these") {
+  test("the BN254, Poseidon and Merkle path cases take their fixtures from the committed jlvm_v7.json: exactly these") {
     // the export reads the committed vectors' outcomes, so a change in their format fails here, not in a campaign's bundle
     GasCases.zk.map { cases =>
       expect.same(
@@ -604,7 +604,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
     // V4's input charges at a limit of 1000, which pays for 4 bytes at 208: a run that reads more is refused at its
     // bytes' charge, the whole limit used; a text is measured only to its fifth byte (jlvm.md §7: `required` is
     // informative), an encoding's length is known
-    val priced = Config(limit = GasLimit(Gas(1000L)), schedule = GasSchedule.V4)
+    val priced = Config(limit = GasLimit(Gas(1000L)), schedule = GasSchedule.V5)
     def outOfGas(bytes: Long): Either[GasRatios.Refusal, Long] = Left(Refused(JlvmError.OutOfGas(bytes * 208L, 1000L), Gas(1000L)))
     Jlvm.load[IO].flatMap { jlvm =>
       val prepare = GasRatios.prepare(jlvm)
@@ -639,7 +639,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
           .and(expect.same(Right(ChargeBasis(half.size, 64L, 0L)), basis(unpriced(Input.Cbor(half)))))
           // at a priced limit each run is refused by its read, at its bytes' charge; `1`'s one byte of text fits, its
           // 18-byte form does not
-          .and(expect.same(Gas(208L), IoCharges.V4.programByte))
+          .and(expect.same(Gas(208L), IoCharges.V5.programByte))
           .and(expect.same(Right((outOfGas(5L), Right(29L * 31L + 5L + 3L))), pricedRuns(io(Work.ParseProgram, text, "1"))))
           .and(
             expect.same(
@@ -689,12 +689,12 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
   test("a value program is evaluated as an evaluation given a program as a value is, and data read as an evaluation reads it") {
     val pair = FixtureFailure.get(Parser.parse("[1,2]"))
     val reader = FixtureFailure.get(Parser.parse(GasRatios.DataReader).flatMap(Compiled(_)))
-    // the reader's charge before the data's: its canonical form's bytes at schedule v4's 208
+    // the reader's charge before the data's: its canonical form's bytes at schedule v5's 208
     val readerBytes = reader.basis.bytes * 208L
     // a limit that pays for the reader and 300 more, 5 bytes of data at 53; and one below `[1,2]`'s canonical form, 30
     // bytes at 208 (its text, 5 bytes, would fit)
-    val priced = Config(limit = GasLimit(Gas(readerBytes + 300L)), schedule = GasSchedule.V4)
-    val held = Config(limit = GasLimit(Gas(5000L)), schedule = GasSchedule.V4)
+    val priced = Config(limit = GasLimit(Gas(readerBytes + 300L)), schedule = GasSchedule.V5)
+    val held = Config(limit = GasLimit(Gas(5000L)), schedule = GasSchedule.V5)
     def refused(required: Long, limit: Long): Either[GasRatios.Refusal, Long] =
       Left(Refused(JlvmError.OutOfGas(required, limit), Gas(limit)))
     def digest(json: String) = FixtureFailure.get(JsonSurface.parse(json).map(GasRatios.digest(_, 0)))
@@ -724,7 +724,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         // within the limit: the reader's bytes, the data's, the read, and the result's one node and byte
         .and(
           expect.same(
-            Right(readerBytes + 2L * 53L + 70L + IoCharges.V4.result(1L, 1L).value + digest("[]")),
+            Right(readerBytes + 2L * 53L + 70L + IoCharges.V5.result(1L, 1L).value + digest("[]")),
             once(Task.DataText("[]", reader), priced)
           )
         )
@@ -733,7 +733,7 @@ object GasRatiosReferenceSuite extends SimpleIOSuite {
         )
         .and(
           expect.same(
-            Right(readerBytes + 53L + 70L + IoCharges.V4.result(1L, 1L).value + digest("[]")),
+            Right(readerBytes + 53L + 70L + IoCharges.V5.result(1L, 1L).value + digest("[]")),
             once(Task.DataEncoding(hex("80"), reader), priced)
           )
         )

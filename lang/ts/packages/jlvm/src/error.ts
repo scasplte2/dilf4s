@@ -74,6 +74,7 @@ export const KINDS = Object.freeze({
   bytes: kinds("bytes"),
   array: kinds("array"),
   map: kinds("map"),
+  mapOrArray: kinds("map", "array"),
   bytesOrText: kinds("bytes", "text"),
   textOrArray: kinds("text", "array"),
   textOrInt: kinds("text", "int"),
@@ -345,6 +346,8 @@ function pathMessage(r: PathRefusal): string {
       return `empty segment in var path ${preview(r.path)}`;
     case "EmptyBindingName":
       return `empty binding name in ${preview(r.path)}`;
+    case "ComputedBinding":
+      return `a computed path names a binding: ${preview(r.path)}`;
   }
 }
 

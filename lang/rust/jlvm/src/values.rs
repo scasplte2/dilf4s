@@ -1,7 +1,7 @@
 //! Value-level semantics shared by every operation (`Values.scala`): truthiness, numbers, weight, bounds, paths,
 //! ordering, text and deduplication.
 
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
@@ -235,47 +235,6 @@ impl<'s> Segment<'s> {
             Self::Text(_) | Self::Int(_) => 0,
         }
     }
-
-    /// The segment as `var` writes it, appended to `out`: text as it is, an integer in decimal.
-    pub(crate) fn render(self, out: &mut String) {
-        match self {
-            Self::Text(t) => out.push_str(t),
-            Self::Int(n) => out.push_str(&n.to_string()),
-        }
-    }
-}
-
-/// A path's first segment, as its read searches every enclosing frame and the data for it. An integer's decimal key is
-/// written into the read's own `digits` the first time a map is searched, and checked as text once, for every map.
-pub(crate) struct Probe<'k> {
-    segment: Segment<'k>,
-    digits: &'k core::cell::OnceCell<Option<DecimalKey>>,
-    key: core::cell::OnceCell<Option<&'k str>>,
-}
-
-impl<'k> Probe<'k> {
-    pub(crate) const fn new(segment: Segment<'k>, digits: &'k core::cell::OnceCell<Option<DecimalKey>>) -> Self {
-        Self { segment, digits, key: core::cell::OnceCell::new() }
-    }
-
-    pub(crate) const fn segment(&self) -> Segment<'k> {
-        self.segment
-    }
-
-    /// What the segment names in `v` ([`Segment::step`]).
-    #[inline]
-    pub(crate) fn step<'v>(&self, v: &'v Value) -> Option<&'v Value> {
-        match (self.segment, v) {
-            (Segment::Text(key), _) => keyed(v, key),
-            (Segment::Int(n), Value::Map(m)) => self.key(n).and_then(|key| m.get(key)),
-            (Segment::Int(n), _) => numbered(v, n),
-        }
-    }
-
-    fn key(&self, n: i64) -> Option<&'k str> {
-        let digits = self.digits;
-        *self.key.get_or_init(|| digits.get_or_init(|| DecimalKey::of(n)).as_ref().and_then(DecimalKey::as_str))
-    }
 }
 
 /// A computed array path whose every value is a segment ([`Segment::computed`]), checked in order before any is looked
@@ -292,18 +251,6 @@ impl<'p> ComputedPath<'p> {
     /// Its segments: every value is one, as [`ComputedPath::checked`] found.
     pub(crate) fn segments(self) -> impl Iterator<Item = Segment<'p>> {
         self.0.iter().map_while(|v| Segment::computed(v).ok())
-    }
-
-    /// The path as `var` writes it: its segments joined by `.` (`PathSegment.render`).
-    pub(crate) fn rendered(self) -> String {
-        let mut out = String::new();
-        for (i, segment) in self.segments().enumerate() {
-            if i > 0 {
-                out.push('.');
-            }
-            segment.render(&mut out);
-        }
-        out
     }
 }
 
@@ -388,13 +335,11 @@ impl Searches {
 /// The value at the end of `path` from `start`; anything absent is null. Each map is paid for before it is searched, and
 /// the walk stops at the first segment that names nothing, or, [`Unpaid`], whose search cannot be paid for.
 pub(crate) fn walk<'v, 'p>(
-    start: Option<&'v Value>,
+    start: &'v Value,
     path: impl Iterator<Item = Segment<'p>>,
     searches: &mut Searches,
 ) -> Result<&'v Value, Unpaid> {
-    let Some(mut here) = start else {
-        return Ok(&NULL);
-    };
+    let mut here = start;
     for s in path {
         searches.pay(here, s)?;
         match s.step(here) {

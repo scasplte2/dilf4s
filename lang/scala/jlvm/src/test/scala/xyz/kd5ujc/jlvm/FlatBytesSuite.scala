@@ -32,16 +32,16 @@ object FlatBytesSuite extends IOSuite {
   private def obj(kvs:  (String, CanonicalValue)*): CanonicalValue = get(CanonicalValue.map(kvs.toVector))
 
   /**
-   * Evaluated on schedule v4's operation costs without its input and result charges: the depth a program reaches is
+   * Evaluated on schedule v5's operation costs without its input and result charges: the depth a program reaches is
    * what its operations' charges allow, the same for a result of one byte or of thousands.
    */
   private def eval(jlvm: Jlvm, json: String, data: CanonicalValue): Outcome =
-    jlvm.evaluate(get(Parser.parse(json)), data, Map.empty, Config(schedule = GasSchedule.V4.copy(io = None)))
+    jlvm.evaluate(get(Parser.parse(json)), data, Map.empty, Config(schedule = GasSchedule.V5.copy(io = None)))
 
   private val one: CanonicalValue = CBytes(ByteVector(1))
 
   /** Prepends each element of `xs` to `init`: the deepest rope a program can build per unit of gas. */
-  private val prepend = """{"reduce": [{"var": "xs"}, {"cat": [{"var": "current"}, {"var": "accumulator"}]}, {"var": "init"}]}"""
+  private val prepend = """{"reduce": [{"var": "xs"}, {"cat": [{"var": "$current"}, {"var": "$accumulator"}]}, {"var": "init"}]}"""
 
   /** Reads every byte of the prepended bytes, looking for one that is not there. */
   private val search = s"""{"in": ["0x02", $prepend]}"""

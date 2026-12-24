@@ -103,10 +103,10 @@ fn canonical_vectors() {
 
 #[test]
 fn jlvm_vectors() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v6.json");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v7.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v6.json: {e}"));
-    let v = JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v6.json: {e}"));
+    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v7.json: {e}"));
+    let v = JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v7.json: {e}"));
     let mut parsed = 0;
     for case in &v.cases {
         check("program_parse", &case.name, program::program_parse(&case.program));
@@ -229,7 +229,9 @@ fn helper_edges() {
         assert_eq!(<Op as OpClass>::from_name(op.wire()), Some(op), "{} reads back by name", op.wire());
         check("op_wire", op.wire(), helpers::op_wire(op.wire()));
     }
-    for alias in ["getKey", "setKey", "deleteKey", "size"] {
+    for (alias, op) in helpers::ALIASES {
+        assert_eq!(<Op as OpClass>::from_name(alias), Some(op), "{alias} is {}", op.wire());
+        assert_eq!(Op::from_wire(alias), None, "{alias} is no wire name");
         check("op_wire", alias, helpers::op_wire(alias));
     }
     let records: [(&[&str], &[&str]); 3] = [(&["a"], &["a"]), (&["a"], &["a", "b"]), (&[], &["c"])];

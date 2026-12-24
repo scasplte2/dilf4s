@@ -18,7 +18,7 @@ enum Node {
   /** A path the program writes, its segments counted once, at compilation: an evaluation counts none of them. */
   case Read(path: CountedPath, default: Option[CanonicalValue])
 
-  /** `var` with a computed path: text is parsed as a `var` path; an array gives the exact segments of a data path. */
+  /** `var` with a computed path: text is parsed as a data path; an array gives the exact segments of a data path. */
   case ReadAt(path: Node, default: Option[CanonicalValue])
   case ArrayOf(items: Vector[Node])
 
@@ -62,6 +62,22 @@ enum Node {
   case Crypto(op: Op, args: Vector[Node])
 }
 
+/** A name a callback binds in its body, read as `$` and the name (docs/specs/jlvm.md §4.3). */
+enum CallbackName(val text: String) {
+  case Current extends CallbackName("current")
+  case Index extends CallbackName("index")
+  case Accumulator extends CallbackName("accumulator")
+}
+
+object CallbackName {
+
+  /** What every callback binds. */
+  val OfElement: Vector[CallbackName] = Vector(Current, Index)
+
+  /** What `reduce`'s binds. */
+  val OfFold: Vector[CallbackName] = OfElement :+ Accumulator
+}
+
 object Node {
 
   enum Logical(val op: Op) {
@@ -93,37 +109,38 @@ object Node {
   private def malformed[A](reason: MalformedReason): Either[JlvmError, A] = JlvmError.Malformed(reason).asLeft
 
   /**
-   * `lets` holds the `let` names in scope. A plain path whose first segment is one of them is rejected: a binding is
-   * read only as `$name`, so a plain path never reads the data where the binding was meant. Names are chosen by the
-   * program, so they are kept in a sorted set, in [[Kernels.names]] order, never hashed.
+   * `bound` holds the names in scope that the program binds: `let`'s, and in a callback's body the callback's
+   * ([[CallbackName]]). A plain path whose first segment is one of them is rejected: a binding is read
+   * only as `$name`, so a plain path never reads the data where the binding was meant. Names are chosen by the program,
+   * so they are kept in a sorted set, in [[Kernels.names]] order, never hashed.
    */
-  private def node(e: Expr, lets: TreeSet[String])(using kernels: Kernels): Either[JlvmError, Node] = {
+  private def node(e: Expr, bound: TreeSet[String])(using kernels: Kernels): Either[JlvmError, Node] = {
     kernels.steps.step()
     e match {
       case Expr.Lit(v) => Const(v).asRight
-      case Expr.Var(ref @ VarRef.Data(path), _) if path.headOption.exists(lets.contains) =>
+      case Expr.Var(ref @ VarRef.Data(path), _) if path.headOption.exists(bound.contains) =>
         val n = Preview.of(path.headOption.getOrElse(""))
         malformed(
           MalformedReason.BindingShadow(Preview.of(ref.render), n)
         )
       case Expr.Var(ref, d) => Read(CountedPath(ref), d).asRight
-      case Expr.VarAt(p, d) => node(p, lets).map(ReadAt(_, d))
+      case Expr.VarAt(p, d) => node(p, bound).map(ReadAt(_, d))
       case Expr.Spread(op, a) =>
         def notArray(kind: ValueKind) = malformed[Node](MalformedReason.SpreadKind(op, kind))
-        node(a, lets).flatMap {
+        node(a, bound).flatMap {
           case n @ Const(CArray(_)) => Spread(op, n).asRight
           case Const(v)             => notArray(ValueKind.of(v))
           case ObjectOf(_, _)       => notArray(ValueKind.Map)
           case n                    => Spread(op, n).asRight
         }
-      case Expr.Arr(items) => items.traverse(node(_, lets)).map(ArrayOf(_))
+      case Expr.Arr(items) => items.traverse(node(_, bound)).map(ArrayOf(_))
       case Expr.Obj(fields) =>
         def objectKey(e: CanonicalError) = JlvmError.Malformed(MalformedReason.ObjectKey(e))
-        fields.toVector.traverse { case (k, x) => (CanonicalValue.text(k).leftMap(objectKey), node(x, lets)).tupled }.flatMap { fs =>
+        fields.toVector.traverse { case (k, x) => (CanonicalValue.text(k).leftMap(objectKey), node(x, bound)).tupled }.flatMap { fs =>
           val sorted = fs.sortBy(_._1.value)(using kernels.keys)
           CanonicalValue.mapShape(sorted.map(_._1)).bimap(objectKey, ObjectOf(_, sorted.map(_._2)))
         }
-      case Expr.Apply(op, args) => apply(op, args, lets)
+      case Expr.Apply(op, args) => apply(op, args, bound)
     }
   }
 
@@ -131,11 +148,13 @@ object Node {
   private def sorted[A](fields: Vector[(String, A)])(using kernels: Kernels): Vector[(String, A)] =
     fields.sortBy(_._1)(using kernels.keys)
 
-  private def apply(op: Op, args: Vector[Expr], lets: TreeSet[String])(using kernels: Kernels): Either[JlvmError, Node] = {
-    def node(e: Expr): Either[JlvmError, Node] = Node.node(e, lets)
+  private def apply(op: Op, args: Vector[Expr], bound: TreeSet[String])(using kernels: Kernels): Either[JlvmError, Node] = {
+    def node(e: Expr): Either[JlvmError, Node] = Node.node(e, bound)
+    // a callback's body alone sees its names: the collection, `some`'s minimum and `reduce`'s initial value are outside it
+    def body(e: Expr, callback: Vector[CallbackName]): Either[JlvmError, Node] = Node.node(e, bound ++ callback.map(_.text))
     def each(kind: Iteration) = args match {
-      case Vector(over, body) => (node(over), node(body)).mapN(Each(kind, _, _))
-      case _                  => malformed(MalformedReason.FormArguments(op, ArgumentCount.Exactly(2), args.size))
+      case Vector(over, b) => (node(over), body(b, CallbackName.OfElement)).mapN(Each(kind, _, _))
+      case _               => malformed(MalformedReason.FormArguments(op, ArgumentCount.Exactly(2), args.size))
     }
     def nodes = args.traverse(node)
     op match {
@@ -149,7 +168,7 @@ object Node {
       case Op.And                     => nodes.map(Logic(Logical.And, _))
       case Op.Or                      => nodes.map(Logic(Logical.Or, _))
       case Op.Default                 => nodes.map(Logic(Logical.Default, _))
-      case Op.Let                     => let(args, lets)
+      case Op.Let                     => let(args, bound)
       case Op.Map                     => each(Iteration.Map)
       case Op.Filter                  => each(Iteration.Filter)
       case Op.All                     => each(Iteration.All)
@@ -158,15 +177,17 @@ object Node {
       case Op.Count if args.size == 2 => each(Iteration.Count)
       case Op.Some =>
         args match {
-          case Vector(over, body)      => (node(over), node(body)).mapN(Quorum(_, _, scala.None))
-          case Vector(over, body, min) => (node(over), node(body), node(min)).mapN((o, b, m) => Quorum(o, b, scala.Some(m)))
-          case _                       => malformed(MalformedReason.FormArguments(op, ArgumentCount.Between(2, 3), args.size))
+          case Vector(over, b) => (node(over), body(b, CallbackName.OfElement)).mapN(Quorum(_, _, scala.None))
+          case Vector(over, b, min) =>
+            (node(over), body(b, CallbackName.OfElement), node(min)).mapN((o, c, m) => Quorum(o, c, scala.Some(m)))
+          case _ => malformed(MalformedReason.FormArguments(op, ArgumentCount.Between(2, 3), args.size))
         }
       case Op.Reduce =>
         args match {
-          case Vector(over, body)       => (node(over), node(body)).mapN(Fold(_, _, scala.None))
-          case Vector(over, body, init) => (node(over), node(body), node(init)).mapN((o, b, i) => Fold(o, b, scala.Some(i)))
-          case _                        => malformed(MalformedReason.FormArguments(op, ArgumentCount.Between(2, 3), args.size))
+          case Vector(over, b) => (node(over), body(b, CallbackName.OfFold)).mapN(Fold(_, _, scala.None))
+          case Vector(over, b, init) =>
+            (node(over), body(b, CallbackName.OfFold), node(init)).mapN((o, c, i) => Fold(o, c, scala.Some(i)))
+          case _ => malformed(MalformedReason.FormArguments(op, ArgumentCount.Between(2, 3), args.size))
         }
       case Op.Missing | Op.MissingSome                       => nodes.map(Lookup(op, _))
       case _ if PureOps(op, Vector.empty, kernels).isDefined => nodes.map(Strict(op, _))
@@ -178,7 +199,7 @@ object Node {
    * `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with bindings in code-point order of the names. The
    * arguments' shape is checked first, then each binding in order, its shape and then its name (jlvm.md section 4.2).
    */
-  private def let(args: Vector[Expr], lets: TreeSet[String])(using kernels: Kernels): Either[JlvmError, Node] = {
+  private def let(args: Vector[Expr], bound: TreeSet[String])(using kernels: Kernels): Either[JlvmError, Node] = {
     def name(n: String): Either[JlvmError, String] =
       Either.cond(
         bindable(n),
@@ -205,7 +226,7 @@ object Node {
           )
         }.flatMap { bs =>
           // each binding sees the ones before it, and the body sees all of them: one pass, carrying the scope forward
-          bs.foldLeftM((Vector.empty[(String, Node)], lets)) {
+          bs.foldLeftM((Vector.empty[(String, Node)], bound)) {
             case ((done, scope), (n, x)) => node(x, scope).map(c => (done :+ (n -> c), scope + n))
           }.flatMap { case (compiled, scope) => node(body, scope).map(Bind(compiled, _)) }
         }

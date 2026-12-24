@@ -28,7 +28,7 @@ object NodeCountVectorsSuite extends IOSuite {
         val read = in.cases.flatMap(i => data(i).map(s"data: ${i.name}" -> _))
         val results = in.cases.flatMap(i => JlvmVectors.run(jlvm, i).result.toOption.map(s"result: ${i.name}" -> _))
         val values = read ++ results
-        values.foldLeft(expect.same((3615, 3600, 1223), (in.cases.size, read.size, results.size))) {
+        values.foldLeft(expect.same((3630, 3615, 1245), (in.cases.size, read.size, results.size))) {
           case (acc, (name, v)) =>
             val decoded = Cbor.decode(Cbor.encode(v).fixtureAt(name)).fixtureAt(name)
             acc.and(NodeCounts.counted(name, v)).and(NodeCounts.agree(name, v, decoded))
