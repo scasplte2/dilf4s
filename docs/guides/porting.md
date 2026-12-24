@@ -160,7 +160,7 @@ back in §1's order; compilation; the iterative machine; all 92 operations; gas 
 included, charged before the work.
 
 **Vectors that must pass.**
-- `jlvm_v8.json` `cases`: value CBOR, or kind, `op` and `cause`; gas. Also `aliases` and `decodings`.
+- `jlvm_v8.json` `cases`: value CBOR, or the whole `error`, its typed reason included; gas. Also `aliases` and `decodings`.
 - `zk_jlvm_v8.json`: recompute every statement, and verify the pinned Groth16 proof through `groth16_verify`.
 - The spec's gas table equals your schedule, row for row (`rs/jlvm/tests/gas_table.rs:74`).
 - Every generated operation has exactly one handler (`ts/jlvm/test/dispatch.test.ts:32`).

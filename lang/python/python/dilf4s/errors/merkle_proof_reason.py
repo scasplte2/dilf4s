@@ -51,7 +51,7 @@ class EmptyOldTree:
 @final
 @dataclass(frozen=True, slots=True)
 class EqualSizes:
-    """A consistency proof between equal sizes, 0 included, with a path, or with different roots."""
+    """A consistency proof between equal sizes with different roots or, above size 0, with a path."""
 
     kind: Literal["EqualSizes"] = field(default="EqualSizes", init=False)
 
