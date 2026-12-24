@@ -228,14 +228,14 @@ length) before the proof, the claims (an entry's null value, then its key, then 
 the proof, and the root before the claims (GAP-5, closed). `merkle-verify` gains four head sizes: -1, 2^63 and -2^63,
 outside the tree-index range, and its maximum, 2^63 - 1 (a proof of another size: `false`). An accepted row of a
 Boolean check (`merkle-verify`, `merkle-consistency-verify`, `trie-verify`, `trie-prefix-verify`, `trie-range-verify`;
-16 rows) records its verdict as `holds`, which every harness compares with the call's answer.
+16 rows) records its verdict as `holds`, which each harness compares with the answer of every such call it runs.
 The Python binding runs every case (`lang/python/tests/test_versioned_vectors.py:823`). The Java binding calls 94,
 gives the recorded outcome of 78 and answers `false` to the other 16, all Merkle cases. It does not run 48: it has no
 call for the versioned trie's value check, chunk and delta decoding, replica and commit or for the boolean consistency
 of two heads (43), it decodes a Merkle proof before the verifier reads four cases' digests, and it takes a head size as
 a `long`, so it has no argument for a size of 2^63 (one case). Each of the 64 whose recorded outcome it does not give is
 named exactly, with why and the whole outcome and verdict its row records, which the test checks
-(`lang/java/src/test/java/xyz/kd5ujc/dilf4s/ProofVectorsTest.java:403`, the test at `:575`).
+(`lang/java/src/test/java/xyz/kd5ujc/dilf4s/ProofVectorsTest.java:403`, the test at `:576`).
 
 ### `sigma_v1.json`, `sigma_dilf4s_v2.json`, `sigma_refusals_v4.json` (`sigma.md`)
 
@@ -325,7 +325,7 @@ also run natively (`lang/scala/accumulators/t/versioned/VersionedTrieVectors.sca
 The Python binding runs every `groth16` row (`lang/python/tests/test_proofs_vectors.py:1160`). The Java binding has
 no call that builds a Groth16 key from its points (it verifies SP1's proofs under SP1's key, as the reference's typed
 key is built): it runs none of the 17 rows and pins each by its exact name, in file order, with its row's whole outcome
-(`lang/java/src/test/java/xyz/kd5ujc/dilf4s/ProofVectorsTest.java:696`).
+(`lang/java/src/test/java/xyz/kd5ujc/dilf4s/ProofVectorsTest.java:697`).
 
 
 ### `zk_jlvm_v8.json` (`zk-jlvm.md`)

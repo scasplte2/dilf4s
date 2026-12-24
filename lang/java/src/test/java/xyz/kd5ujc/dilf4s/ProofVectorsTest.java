@@ -567,9 +567,10 @@ public class ProofVectorsTest {
   }
 
   /**
-   * {@code refusals_v4.json}: every case the binding has a call for gives its row's outcome whole. The cases of a check
-   * it has no call for, and the Merkle cases it answers another way ({@link Unbound}, by exact name), are counted
-   * apart, and those it answers {@code false} must be answered so; the Scala reference replays each of them whole ({@code RefusalVectors}).
+   * {@code refusals_v4.json}: the binding gives the whole recorded outcome of every case that is not {@link #EXCLUDED}.
+   * Of those, by exact name, the Merkle cases of {@link Unbound#ANSWERED_FALSE} are called too and must be answered
+   * {@code false}, and the rest are not run. The Scala reference replays each excluded case whole
+   * ({@code RefusalVectors}).
    */
   @Test
   void refusals() throws IOException {
