@@ -136,22 +136,22 @@ object ProofOps {
   private def merkle(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
       case h +: leaf +: proof +: rest if rest.size <= 1 =>
-        (
-          head(op, TreeHead.Head)(h),
-          profile(op, rest)
-        ).tupled.flatMap {
-          case (hd, pr @ (_, kindOk, _)) =>
-            // in order, each step only after the last succeeds (conformance.md, "Decoding order"): the leaf's kind, then
-            // its weight, and the proof is not decoded once the claim is refused
-            kindOk(leaf) >> claims(merkleTooLarge(op))(List(leaf)) >>
-            MerkleCodec.decodeInclusion[H](proof).bimap(merkleFailure(op), (hd, pr, _))
-        }.flatMap {
-          case ((root, size), (m, _, leafBytes), p) =>
-            // the size comes from the trusted head: a smaller tree's root can satisfy a proof claiming a larger size
-            leafBytes(leaf).flatMap(d =>
-              if (p.size != size) False.asRight else outcome(op)(MerkleVerifier.inclusion(root, m.leafOf(d), p)(using m))
-            )
-        }
+        head(op, TreeHead.Head)(h)
+          .flatMap(hd => profile(op, rest).tupleLeft(hd))
+          .flatMap {
+            case (hd, pr @ (_, kindOk, _)) =>
+              // in order, each step only after the last succeeds (conformance.md, "Decoding order"): the leaf's kind, then
+              // its weight, and the proof is not decoded once the claim is refused
+              kindOk(leaf) >> claims(merkleTooLarge(op))(List(leaf)) >>
+              MerkleCodec.decodeInclusion[H](proof).bimap(merkleFailure(op), (hd, pr, _))
+          }
+          .flatMap {
+            case ((root, size), (m, _, leafBytes), p) =>
+              // the size comes from the trusted head: a smaller tree's root can satisfy a proof claiming a larger size
+              leafBytes(leaf).flatMap(d =>
+                if (p.size != size) False.asRight else outcome(op)(MerkleVerifier.inclusion(root, m.leafOf(d), p)(using m))
+              )
+          }
       case _ => JlvmError.Arity(op, ArgumentCount.Between(3, 4), args.size).asLeft
     }
 
@@ -159,14 +159,12 @@ object ProofOps {
     args match {
       case o +: n +: proof +: rest if rest.size <= 1 =>
         // the heads and the profile, then the proof: it is not decoded once an argument is refused
-        (
-          head(op, TreeHead.OldHead)(o),
-          head(op, TreeHead.NewHead)(n),
-          profile(op, rest)
-        ).tupled.flatMap {
-          case (oh, nh, pr) =>
-            MerkleCodec.decodeConsistency[H](proof).bimap(merkleFailure(op), (oh, nh, pr, _))
-        }.flatMap {
+        (for {
+          oh <- head(op, TreeHead.OldHead)(o)
+          nh <- head(op, TreeHead.NewHead)(n)
+          pr <- profile(op, rest)
+          p  <- MerkleCodec.decodeConsistency[H](proof).leftMap(merkleFailure(op))
+        } yield (oh, nh, pr, p)).flatMap {
           case ((oldRoot, oldSize), (newRoot, newSize), (m, _, _), p) =>
             if (p.oldSize != oldSize || p.newSize != newSize) False.asRight
             else outcome(op)(MerkleVerifier.consistency(oldRoot, newRoot, p)(using m))

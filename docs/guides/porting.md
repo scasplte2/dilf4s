@@ -187,7 +187,7 @@ Read each one where it is stated. The summaries here are pointers, not substitut
 | Full lowercase hex version keys | `versioned-trie.md` §2, "A version in a refusal" (`docs/specs/versioned-trie.md:78`); `conformance.md` §3 and §8 | A version in a refusal is its key's full lowercase hex, never truncated and never the bytes. The key's width is checked against the configured width (at most 1024) before any refusal names it. |
 | Gas charged before the work | `jlvm.md` §7, "Every charge is taken before the work it pays for" (`docs/specs/jlvm.md:1086`), and "Charge points" (`:1091`) | A charge that would pass the limit stops the evaluation, with the whole limit used and none of the unpaid work done. |
 | Determinism | `jlvm.md` (the six inputs, and §4.1 `docs/specs/jlvm.md:483`); `jlvm.md` §2, "Text" (`:285`); `trie.md` §6 (`docs/specs/trie.md:206`); `storage.md` §3 (`docs/specs/storage.md:69`); `zk.md` §4 (`docs/specs/zk.md:169`); `versioned-trie.md` §7 (`docs/specs/versioned-trie.md:326`) | A result depends on the program, data, bindings, gas limit, language and schedule alone: no clock, no locale (case mapping is ASCII only), no hash-map iteration order. Caller- or peer-chosen keys are compared, never hashed. |
-| Limits | `shared/schemas/limits.cddl`; `conformance.md` §6, "Limits" (`docs/specs/conformance.md:686`) | Every limit is read from the generated constant at its check. `parity.md` section 4 lists each site. |
+| Limits | `shared/schemas/limits.cddl`; `conformance.md` §6, "Limits" (`docs/specs/conformance.md:687`) | Every limit is read from the generated constant at its check. `parity.md` section 4 lists each site. |
 
 ## 3. Lessons from review
 

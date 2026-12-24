@@ -252,7 +252,7 @@ def checkPublished : Run Bool := do
   let constants ← report "Poseidon constants usable" 4 usable
   pure (hashes && constants)
 
-/-! ### Rules the vectors do not pin -/
+/-! ### Rules checked directly -/
 
 instance {ε α : Type} [BEq ε] [BEq α] : BEq (Except ε α) where
   beq
@@ -284,7 +284,7 @@ def checkRules : Run Bool := do
   let template := Value.mapOf [("k", .text "$")]
   let tag : DomainTag := ⟨"dilf4s/vectors/canonical/v1", by decide⟩
   let none0 : TooLarge := ⟨0⟩
-  report "rules the vectors do not pin" 32 [
+  report "rules checked directly" 32 [
     -- conformance.md section 4: a negative limit is 0
     states "null encoded within -1" (encodeWithin bad (-1)) (.error none0),
     states "null committed within -1" (commitWithin bad (-1)) (.error none0),
@@ -1162,7 +1162,7 @@ def checkBls : Run Bool := do
     pure (.bool holds, .bool r.verifies)
   pure (a && b && c && d)
 
-/-! ### Curve rules the vectors do not pin -/
+/-! ### Curve rules checked directly -/
 
 /-- `k` as 32 big-endian bytes. -/
 def word (k : Nat) : List UInt8 := toBe 32 k
@@ -1376,11 +1376,11 @@ def blsRules : List Check :=
     states "bls_aggregate_verify: no keys" (op [Weighed.of (.arr []), bytes abc, bytes identity]) (.ok (.bool false))]
 
 def checkCurveRules : Run Bool := do
-  let a ← report "secp256k1 rules the vectors do not pin" 7 secp256k1Rules
-  let b ← report "sigma rules the vectors do not pin" 12 sigmaRules
-  let c ← report "Ed25519 and ECVRF rules the vectors do not pin" 11 edwardsRules
-  let d ← report "BN254 and Groth16 rules the vectors do not pin" 19 bn254Rules
-  let e ← report "BLS rules the vectors do not pin" 19 blsRules
+  let a ← report "secp256k1 rules checked directly" 7 secp256k1Rules
+  let b ← report "sigma rules checked directly" 12 sigmaRules
+  let c ← report "Ed25519 and ECVRF rules checked directly" 11 edwardsRules
+  let d ← report "BN254 and Groth16 rules checked directly" 19 bn254Rules
+  let e ← report "BLS rules checked directly" 19 blsRules
   pure (a && b && c && d && e)
 
 /-! ### signing_v4.json -/

@@ -491,7 +491,8 @@ as its own map, a preview as `{"head", "length"}`. A decoder checks, cheapest fi
 fields in schema order. Any choice given a value of a kind it has no alternative of refuses it as `ExpectedType` with
 the kinds it has (`map` when it has record alternatives, `text` when it has text ones): a choice of texts given `true`
 is `ExpectedType{[text], bool}` in every SDK. A record is decoded the same way: a map (`ExpectedType`); no key it does not
-name (`UnknownKeys`); then its fields in schema order, each present (`MissingKey`) and decoded before the next. A choice
+name (`UnknownKeys`); then its fields in schema order, each decoded
+before the next: an absent field is `MissingKey` if it is required, and is passed over if it is optional. A choice
 of records takes the one that names every key the map has and requires none it lacks, and a map that fits none is
 `NoMapAlternative`, with its number of keys, before any field is read (a trie proof's records, `trie.cddl`, are such a
 choice). A choice of no alternatives is the codec's own misuse

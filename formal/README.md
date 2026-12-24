@@ -328,7 +328,7 @@ The run takes 15 to 20 seconds and 300 MB.
 
 ### The cryptography on its own
 
-`cryptocheck` runs `Jlvm/Crypto` against published digests, against cases for rules no vector pins, and against the
+`cryptocheck` runs `Jlvm/Crypto` against published digests, against rules stated directly, and against the
 vectors that call it outside a program. It compares each value and each whole refusal, typed reason included.
 The rows and sections it leaves out are pinned whole, by a digest or by name and outcome, and a section no list names
 fails.
