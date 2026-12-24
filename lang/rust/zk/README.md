@@ -346,6 +346,7 @@ The CPU prover needs no GPU: built without `cuda`, `prove` uses it, and its gnar
 | the 2026-12-18 audit fixes (key `00151b34…`) | 6,506,971 | 16 min 49 s | 39.5 GB | running other builds |
 | gas schedule 4 (key `00d201e7…`) | 6,497,254 | 14 min 26 s, with the checks around it | 40.5 GB | not recorded |
 | gas schedule 5 (key `00584c84…`) | 6,477,041 | 7 min 50 s | 37.4 GiB | euler's CPU (24 threads), running other work |
+| vectors version 8 (key `003ae93d…`) | 6,433,074 | 15 min 42 s | 41.5 GiB | light desktop use |
 
 Run one proof at a time. The Groth16 circuit artifacts (about 8 GB) download on first use, as on euler, to
 `~/.sp1/circuits/groth16/v6.1.0`. `protoc` must find the well-known types (`google/protobuf/empty.proto`): if its
