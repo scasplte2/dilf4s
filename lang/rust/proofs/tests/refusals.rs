@@ -332,7 +332,7 @@ fn run(vt: &Vt, c: &RefusalCase) -> Ran {
 
 /// The refused rows, by name: the refusals of `RefusalVectors.scala` (the `expected` and `versioned` results it holds,
 /// and the store's, the value checks' and the snapshot reader's refusals it gives).
-const REFUSED: [&str; 113] = [
+const REFUSED: [&str; 114] = [
     "value: 2^20 + 1 bytes, measured to the limit (weight 327,681)",
     "value: weight 2^21 - 1, refused by weight alone",
     "value: a saturated weight (70 doublings)",
@@ -457,7 +457,7 @@ fn every_refusal_case_gives_its_whole_outcome() {
     let of = |family| v.cases.iter().filter(|c| outcome_family(&c.outcome) == family).count();
     assert_eq!(of(None), 29, "accepted rows");
     assert_eq!(of(Some(Family::Versioned)), 37, "versioned-trie refusals");
-    assert_eq!(of(Some(Family::Merkle)), 42, "Merkle refusals");
+    assert_eq!(of(Some(Family::Merkle)), 43, "Merkle refusals");
     assert_eq!(of(Some(Family::Trie)), 30, "trie refusals");
     assert_eq!(of(Some(Family::Poseidon)), 4, "Poseidon refusals");
     let refused: Vec<&str> =
