@@ -331,7 +331,7 @@ The run takes 15 to 20 seconds and 300 MB.
 `cryptocheck` runs `Jlvm/Crypto` against published digests, against rules stated directly, and against the
 vectors that call it outside a program. It compares each value and each whole refusal, typed reason included.
 The rows and sections it leaves out are pinned whole, by a digest or by name and outcome, and a section no list names
-fails.
+fails, in every file but `zk_jlvm_v8.json`, whose other fields describe the guest's build.
 `vectorcheck` alone runs `jlvm_v8.json`.
 
 - `canonical_encoding_v5.json`: the 32-byte digests, tagged hashes and content hashes, the domain tags, and the

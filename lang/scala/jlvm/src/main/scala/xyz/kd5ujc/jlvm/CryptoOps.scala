@@ -60,8 +60,13 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
 
   private def triple(op: Op, args: Vector[CanonicalValue]): Either[JlvmError, (FlatBytes, FlatBytes, FlatBytes)] =
     args match {
-      case Vector(k, m, s) => (bytes(op, k), bytes(op, m), bytes(op, s)).tupled
-      case _               => JlvmError.Arity(op, ArgumentCount.Exactly(3), args.size).asLeft
+      case Vector(k, m, s) =>
+        for {
+          key       <- bytes(op, k)
+          message   <- bytes(op, m)
+          signature <- bytes(op, s)
+        } yield (key, message, signature)
+      case _ => JlvmError.Arity(op, ArgumentCount.Exactly(3), args.size).asLeft
     }
 
   /** `[key, message, signature]`, all bytes. */
@@ -81,7 +86,7 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
   private def ecrecover(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
       case Vector(d, s) =>
-        (fixed(op, d), fixed(op, s)).tupled.flatMap {
+        fixed(op, d).flatMap(digest => fixed(op, s).tupleLeft(digest)).flatMap {
           case (digest, sig) =>
             Ecrecover
               .recover(digest, sig)
@@ -133,7 +138,11 @@ final class CryptoOps private (secp: Secp256k1, bls: Bls12381, zk: ZkOps) {
   private def blsAggregate(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
       case Vector(CArray(ks), m, s) =>
-        (ks.traverse(fixed(op, _)), bytes(op, m), fixed(op, s)).tupled.flatMap {
+        (for {
+          keys <- ks.traverse(fixed(op, _))
+          msg  <- bytes(op, m)
+          sig  <- fixed(op, s)
+        } yield (keys, msg, sig)).flatMap {
           case (keys, msg, sig) =>
             // conformance.md section 5: every key's width and the signature's, in argument order, then each key's
             // point, then the signature's rules

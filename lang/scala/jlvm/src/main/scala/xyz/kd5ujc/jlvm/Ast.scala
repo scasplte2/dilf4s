@@ -274,7 +274,7 @@ object Program {
 
   /**
    * The largest program, in size: one per expression, plus the weight of each literal and default, plus the length of
-   * each object key, binding name and path segment, and one per segment. Compilation is linear in the size, besides
+   * each object key, binding name and path segment, and one more per key, name and segment. Compilation is linear in the size, besides
    * ordering keys and names ([[Node.compile]]), and is not metered (the program's bytes are), so the bound is checked first, by a walk that stops as soon as it is exceeded.
    */
   val MaxSize: Long = xyz.kd5ujc.models.limits.JlvmMaxProgramSize

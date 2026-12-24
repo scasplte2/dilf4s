@@ -359,7 +359,8 @@ reach has a row of `jlvm_v8.json`. The other reasons no input reaches, and no ro
 
 **Which refusal comes first.** An operation checks its evaluated arguments in a fixed order, and where more than one
 check fails, the first is reported. The order is per operation, and part of the language; in particular (these
-examples are normative, and `jlvm_v8.json`'s `dilf4s refusal order` rows pin each):
+examples are normative, and `jlvm_v8.json` pins each, in its `dilf4s refusal order` and `dilf4s rules` rows and, for a
+cryptographic operation, in the rows named after it):
 - `+`, `-` and `*` check every operand's kind and width, left to right, before any arithmetic, and `-` then checks
   its arity: `{"+": [8e9999, "a"]}` is `Limit` (the first operand is too wide), not `Type`, and
   `{"+": [1e1233, 1e1233, "a"]}` is `Type` (the third operand is refused before the too-wide sum is formed);

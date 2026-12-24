@@ -300,7 +300,8 @@ a fixed order, the same in every implementation, in three stages:
    `MaxProofWeight` (`TooLarge`, before any is hashed). So `trie_verify` checks the root, the key, then the claim;
    `trie_prefix_verify` and `trie_range_verify` the root, the prefix or bounds (a JLVM argument that is not bytes; an
    SDK's prefix and bounds are bytes, and nothing refuses them), then the entries; `merkle_verify`
-   the head, then the leaf; `pmt_verify` the depth, the path's length and the index against the depth (`Position`)
+   its argument count, the head, the profile (the fourth argument), then the leaf, and `merkle_consistency_verify` its
+   argument count, the old head, the new head, then the profile, each before the proof is decoded; `pmt_verify` the depth, the path's length and the index against the depth (`Position`)
    before any sibling is read as a field element (`jlvm.md` §6); a versioned-trie query the trusted root, then every
    version it names (the version asked, a range's ends, each claimed version) by its version key (`InvalidVersion`),
    before the proof is bound to the root (`versioned_trie_v3.json`'s `versionErrors` pin a version one byte short

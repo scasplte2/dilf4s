@@ -85,13 +85,12 @@ object ProofOps {
       case CMap(m) if m.size == 2 =>
         (m.get("root"), m.get("size")) match {
           case (scala.Some(root), scala.Some(size)) =>
-            (
-              digest(op, Role.HeadRoot(what))(root),
+            digest(op, Role.HeadRoot(what))(root).flatMap { r =>
               size match {
-                case CInt(n) if n >= 0 && n.isValidLong => n.toLong.asRight
+                case CInt(n) if n >= 0 && n.isValidLong => (r, n.toLong).asRight
                 case _                                  => crypto(op)(CryptoReason.TreeSize(what)).asLeft
               }
-            ).tupled
+            }
           case _ => crypto(op)(CryptoReason.TreeHead(what)).asLeft
         }
       case _ => crypto(op)(CryptoReason.TreeHead(what)).asLeft
