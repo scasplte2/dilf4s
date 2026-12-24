@@ -355,10 +355,10 @@ public class ProofVectorsTest {
     };
   }
 
-  /** The version key width of {@code refusals_v3.json}'s versioned trie: a version is a long. */
+  /** The version key width of {@code refusals_v4.json}'s versioned trie: a version is a long. */
   private static final int REFUSAL_WIDTH = Long.BYTES;
 
-  /** Why the binding runs no call for a case of {@code refusals_v3.json}. */
+  /** Why the binding runs no call for a case of {@code refusals_v4.json}. */
   private enum Unbound {
     /**
      * It has no call for the check: the versioned trie's value check, chunk and delta decoding, replica and commit, and
@@ -553,13 +553,13 @@ public class ProofVectorsTest {
   }
 
   /**
-   * {@code refusals_v3.json}: every case the binding has a call for gives its row's outcome whole. The cases of a check
+   * {@code refusals_v4.json}: every case the binding has a call for gives its row's outcome whole. The cases of a check
    * it has no call for, and the Merkle cases it answers another way ({@link Unbound}, by exact name), are left out and
    * counted; the Scala reference replays each of them whole ({@code RefusalVectors}).
    */
   @Test
   void refusals() throws IOException {
-    final List<Value.Map> cases = rows(file("refusals_v3.json"), "cases");
+    final List<Value.Map> cases = rows(file("refusals_v4.json"), "cases");
     final List<Value.Map> bound = cases.stream().filter(c -> unbound(c).isEmpty()).toList();
     assertAll(Stream.concat(
       Stream.<Executable>of(

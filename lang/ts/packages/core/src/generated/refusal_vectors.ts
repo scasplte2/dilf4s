@@ -216,14 +216,14 @@ export const RefusalVariableMode: c.Codec<RefusalVariableMode> = c.record<Refusa
 /** `refusal-vectors` (`shared/schemas/refusal-vectors.cddl`). */
 export interface RefusalVectors {
   readonly spec: "docs/specs/conformance.md";
-  readonly version: 3n;
+  readonly version: 4n;
   readonly hash: "SHA-256";
   readonly cases: readonly RefusalCase[];
 }
 
 export const RefusalVectors: c.Codec<RefusalVectors> = c.record<RefusalVectors>({
   spec: c.required("spec", c.literalText("docs/specs/conformance.md")),
-  version: c.required("version", c.literalInt(3n)),
+  version: c.required("version", c.literalInt(4n)),
   hash: c.required("hash", c.literalText("SHA-256")),
   cases: c.required("cases", c.vector(c.defer(() => RefusalCase), 0, null)),
 });

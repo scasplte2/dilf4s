@@ -10,7 +10,7 @@ import scala.concurrent.duration._
 
 import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalJson, DecodeFailure, DecodeReason, Preview, TextPattern}
 import xyz.kd5ujc.core.circe.CanonicalCirce
-import xyz.kd5ujc.jlvm.{CryptoOps, Jlvm, JlvmErrorKind, JlvmVectors, Op}
+import xyz.kd5ujc.jlvm.{Jlvm, JlvmErrorKind, JlvmVectors, Op}
 import xyz.kd5ujc.models.codec_errors.PathSegment
 import xyz.kd5ujc.models.{codec_errors => codecViews, jlvm_errors => views, jlvm_vectors => vectorModel}
 import xyz.kd5ujc.test.fixtureAt
@@ -27,7 +27,7 @@ import weaver.IOSuite
  */
 object DiffFuzzSuite extends IOSuite {
 
-  final case class Res(jlvm: Jlvm, trace: Trace, corpus: Corpus, rows: Map[String, (Json, BigInt)]) {
+  final case class Res(jlvm: Jlvm, corpus: Corpus, rows: Map[String, (Json, BigInt)]) {
     def attempt(c:   FuzzCase): Either[Fault, Record] = Evaluate.record(jlvm, c).leftMap(Fault.Evaluation(_))
     def reference(c: FuzzCase): Record = attempt(c).fold(e => throw Fault.Failure(e), identity)
     def generator: Generator = new Generator(corpus, attempt)
@@ -53,7 +53,7 @@ object DiffFuzzSuite extends IOSuite {
       }.map(_.toMap))
 
   def sharedResource: Resource[IO, Res] =
-    Resource.eval((Jlvm.reference[IO], CryptoOps.reference[IO].map(new Trace(_)), Corpus.load, rows).mapN(Res.apply))
+    Resource.eval((Jlvm.reference[IO], Corpus.load, rows).mapN(Res.apply))
 
   private val seed = 20261109L
 
@@ -67,7 +67,7 @@ object DiffFuzzSuite extends IOSuite {
       .and(expect(late.late, "the typed deadline marks an unanswered case"))
       .and(
         expect
-          .same(Set(Diff("scala", Field.Fault)), DiffFuzz.signature(FuzzCase("x", FuzzCase.Source.Surface("1"), "null"), failed, _ => None))
+          .same(Set(Diff("scala", Field.Fault)), DiffFuzz.signature(FuzzCase("x", FuzzCase.Source.Surface("1"), "null"), failed))
       )
   }
 
@@ -200,8 +200,8 @@ object DiffFuzzSuite extends IOSuite {
     val cap = 1L << 24
     def reference(gas: Long) = Right(Record("x", Some("01"), Record.Outcome.Value(ByteVector(1)), gas))
     def of(gas: Long, limit: Option[Long], reply: CapRecord = CapRecord("x", Some("01"), cap)) =
-      ModelVerdict.of(None, limit, reference(gas), ModelReply.OverCap(reply))
-    def differs(fields: Field*) = ModelVerdict(fields.map(Diff("lean", _)).toSet, None)
+      ModelVerdict.of(limit, reference(gas), ModelReply.OverCap(reply))
+    def differs(fields: Field*) = fields.map(Diff("lean", _)).toSet
     expect
       .same(differs(), of(cap + 1, Some(cap * 2)))
       // the reference says it ended within the cap, at it or far under it
@@ -214,8 +214,8 @@ object DiffFuzzSuite extends IOSuite {
       .and(expect.same(differs(Field.Program), of(cap + 1, Some(cap * 2), CapRecord("x", None, cap))))
       .and(
         expect.same(
-          ModelVerdict(Set(Diff("scala", Field.Fault)), None),
-          ModelVerdict.of(None, Some(cap * 2), Left(Fault.MissingReply), ModelReply.OverCap(CapRecord("x", None, cap)))
+          Set(Diff("scala", Field.Fault)),
+          ModelVerdict.of(Some(cap * 2), Left(Fault.MissingReply), ModelReply.OverCap(CapRecord("x", None, cap)))
         )
       )
   }
@@ -242,152 +242,6 @@ object DiffFuzzSuite extends IOSuite {
       )
   }
 
-  test("a known difference is one call's exact arguments and both sides' exact errors, and excuses nothing but the outcome") { res =>
-    import views.JlvmError.{Arity, Domain}
-    import xyz.kd5ujc.models.proofs_errors.TrieKeyReason
-    def surface(program: String) = FuzzCase("x", FuzzCase.Source.Surface(program), "null")
-    def verdict(program: String, model: views.JlvmError, extraGas: Long = 0L): ModelVerdict = {
-      val c = surface(program)
-      val record = res.reference(c)
-      val reply = record.copy(outcome = Record.Outcome.Error(model), gasUsed = record.gasUsed + extraGas)
-      ModelVerdict.of(res.trace.refused(c), None, Right(record), ModelReply.Answered(reply))
-    }
-    def merkle(op: Op, n:      Long) = Arity(op, views.JlvmArgumentCount.Between(3L, 4L), n)
-    def mode(op:   Op, reason: TrieKeyReason) = Domain(op, views.JlvmDomainReason.TrieMode(reason))
-    val poseidon = Arity(Op.Poseidon, views.JlvmArgumentCount.Between(1L, 4L), 0L)
-    val (fixed, variable) = (TrieKeyReason.FixedWidth(1024L), TrieKeyReason.VariableWidth(65535L))
-    val head = s"""{"object":{"root":"0x${"00" * 32}","size":1}}"""
-    val short = """{"object":{"root":"0x00","size":1}}"""
-    def trie(op: Op, width: String, more: String = "") = s"""{"${op.wire}":[{"object":{$width}},"0x","0x",1,1$more]}"""
-    val known = List(
-      (KnownDifference.PoseidonEmptyArray, """{"poseidon":[[]]}""", poseidon),
-      // the arguments are the call's own: read from a binding, and in a callback after a call that succeeds
-      (KnownDifference.PoseidonEmptyArray, """{"let":[[["a",[]]],{"poseidon":[{"var":"$a"}]}]}""", poseidon),
-      (
-        KnownDifference.PoseidonEmptyArray,
-        s"""{"map":[{"literal":[["0x${"00" * 32}"],[]]},{"poseidon":[{"var":"$$current"}]}]}""",
-        poseidon
-      ),
-      (KnownDifference.MerkleArguments, s"""{"merkle_verify":[$head,1,2,3,4]}""", merkle(Op.MerkleVerify, 5L)),
-      (KnownDifference.MerkleArguments, """{"merkle_verify":[null,1,2,3,4,5]}""", merkle(Op.MerkleVerify, 6L)),
-      (KnownDifference.MerkleArguments, s"""{"merkle_verify":[$short,1,2,3,4]}""", merkle(Op.MerkleVerify, 5L)),
-      (KnownDifference.MerkleArguments, s"""{"merkle_consistency_verify":[$head,7,2,3,4]}""", merkle(Op.MerkleConsistencyVerify, 5L)),
-      (KnownDifference.TrieModeWidth, trie(Op.TrieVerify, "\"fixed\":4294967296"), mode(Op.TrieVerify, fixed)),
-      (KnownDifference.TrieModeWidth, trie(Op.TriePrefixVerify, "\"variable\":-2147483649"), mode(Op.TriePrefixVerify, variable)),
-      (KnownDifference.TrieModeWidth, trie(Op.TrieRangeVerify, "\"fixed\":2147483648", ",1"), mode(Op.TrieRangeVerify, fixed))
-    )
-    // each differs from a known difference in one thing: a payload, a variant, an operation or an argument
-    val unknown = List(
-      ("a count", """{"poseidon":[[]]}""", poseidon.copy(actual = 1L)),
-      ("a bound", """{"poseidon":[[]]}""", poseidon.copy(expected = views.JlvmArgumentCount.Between(1L, 5L))),
-      ("an array that is not empty", """{"poseidon":[[[]]]}""", poseidon),
-      ("two arguments", """{"poseidon":[[],1]}""", poseidon),
-      ("another count than the call's", s"""{"merkle_verify":[$head,1,2,3,4]}""", merkle(Op.MerkleVerify, 6L)),
-      ("another operation", s"""{"merkle_verify":[$head,1,2,3,4]}""", merkle(Op.MerkleConsistencyVerify, 5L)),
-      ("four arguments", s"""{"merkle_verify":[$head,1,2,3]}""", merkle(Op.MerkleVerify, 5L)),
-      (
-        "8192 where the model gives 1024",
-        trie(Op.TrieVerify, "\"fixed\":4294967296"),
-        mode(Op.TrieVerify, TrieKeyReason.FixedWidth(8192L))
-      ),
-      ("the other variant", trie(Op.TrieVerify, "\"fixed\":4294967296"), mode(Op.TrieVerify, variable)),
-      ("another trie operation", trie(Op.TrieVerify, "\"fixed\":4294967296"), mode(Op.TriePrefixVerify, fixed)),
-      ("a mode of another shape", trie(Op.TrieVerify, "\"fixed\":0.5"), mode(Op.TrieVerify, fixed)),
-      ("a mode of two widths", trie(Op.TrieVerify, "\"fixed\":4294967296,\"variable\":1"), mode(Op.TrieVerify, fixed))
-    )
-    IO {
-      val explained = known.foldLeft(success) {
-        case (acc, (difference, program, error)) =>
-          acc
-            .and(expect.same(ModelVerdict(Set.empty, Some(difference)), verdict(program, error)))
-            .and(expect.same(ModelVerdict(Set(Diff("lean", Field.Gas)), Some(difference)), verdict(program, error, extraGas = 1L)))
-      }
-      val refused = unknown.foldLeft(explained) {
-        case (acc, (what, program, error)) =>
-          val v = verdict(program, error)
-          acc.and(expect(v == ModelVerdict(Set(Diff("lean", Field.Outcome)), None), s"$what: $v"))
-      }
-      // the reference's side is held to its own error too: the model's, right, against another refusal of the same call
-      val c = surface("""{"poseidon":[[]]}""")
-      val right = res.reference(c)
-      val other = right.copy(outcome = Record.Outcome.Error(poseidon.copy(actual = 9L)))
-      refused
-        .and(
-          expect.same(
-            ModelVerdict(Set(Diff("lean", Field.Outcome)), None),
-            ModelVerdict
-              .of(res.trace.refused(c), None, Right(other), ModelReply.Answered(right.copy(outcome = Record.Outcome.Error(poseidon))))
-          )
-        )
-        .and(expect.same(Set.empty[KnownDifference], KnownDifference.values.toSet -- known.map(_._1)))
-    }
-  }
-
-  test("a Merkle call's heads are refused as the specification says, whatever the reference's own code does") { res =>
-    import views.JlvmError.{Crypto, Domain, Type}
-    import views.{JlvmCryptoCause, JlvmCryptoReason, JlvmRole, JlvmTreeHead, JlvmTypeReason}
-    import xyz.kd5ujc.models.codec_errors.ValueKind
-    import xyz.kd5ujc.models.hash_errors.{HashAlgorithm, HashError}
-    val root = s""""0x${"00" * 32}""""
-    def head(members: String) = s"""{"object":{$members}}"""
-    val good = head(s""""root":$root,"size":1""")
-    // each way a head is refused: the program of one, and what refuses it as `which` of `op`'s
-    val refusals: List[(String, (Op, JlvmTreeHead) => views.JlvmError)] = List(
-      "null"                                   -> ((op, which) => Crypto(op, JlvmCryptoReason.TreeHead(which), None)),
-      head(s""""root":$root""")                -> ((op, which) => Crypto(op, JlvmCryptoReason.TreeHead(which), None)),
-      head(s""""root":$root,"sise":1""")       -> ((op, which) => Crypto(op, JlvmCryptoReason.TreeHead(which), None)),
-      head(s""""root":$root,"size":1,"x":1""") -> ((op, which) => Crypto(op, JlvmCryptoReason.TreeHead(which), None)),
-      head(""""root":"a","size":-1""") -> ((op, which) =>
-        Type(op, JlvmTypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Text, JlvmRole.HeadRoot(which)))
-      ),
-      head(""""root":"0x0102","size":-1""") -> ((op, which) =>
-        Crypto(
-          op,
-          JlvmCryptoReason.Refused(JlvmRole.HeadRoot(which)),
-          Some(JlvmCryptoCause.Hash(HashError.InvalidLength(HashAlgorithm.Sha256, 32L, 2L)))
-        )
-      ),
-      head(s""""root":$root,"size":-1""")                  -> ((op, which) => Crypto(op, JlvmCryptoReason.TreeSize(which), None)),
-      head(s""""root":$root,"size":9223372036854775808""") -> ((op, which) => Crypto(op, JlvmCryptoReason.TreeSize(which), None)),
-      head(s""""root":$root,"size":0.5""")                 -> ((op, which) => Crypto(op, JlvmCryptoReason.TreeSize(which), None))
-    )
-    val profile = (op: Op) => Domain(op, views.JlvmDomainReason.MerkleProfile)
-    val (verify, consistent) = (Op.MerkleVerify, Op.MerkleConsistencyVerify)
-    val calls: List[(Op, String, views.JlvmError)] =
-      refusals.flatMap {
-        case (bad, error) =>
-          List(
-            (verify, s"$bad,1,2,3,4", error(verify, JlvmTreeHead.Head)),
-            (consistent, s"$bad,null,2,3,4", error(consistent, JlvmTreeHead.OldHead)),
-            (consistent, s"$good,$bad,2,3,4", error(consistent, JlvmTreeHead.NewHead))
-          )
-      } ++ List(
-        (verify, s"$good,1,2,\"rfc6962\",4", profile(verify)),
-        (verify, s"""${head(s""""root":$root,"size":9223372036854775807""")},1,2,3,4""", profile(verify)),
-        (consistent, s"$good,$good,2,3,4", profile(consistent))
-      )
-    IO(calls.foldLeft(expect.same(30, calls.size)) {
-      case (acc, (op, args, error)) =>
-        val c = FuzzCase("x", FuzzCase.Source.Surface(s"""{"${op.wire}":[$args]}"""), "null")
-        val record = res.reference(c)
-        val model = record.copy(outcome = Record.Outcome.Error(views.JlvmError.Arity(op, views.JlvmArgumentCount.Between(3L, 4L), 5L)))
-        def verdict(reference: views.JlvmError) = ModelVerdict.of(
-          res.trace.refused(c),
-          None,
-          Right(record.copy(outcome = Record.Outcome.Error(reference))),
-          ModelReply.Answered(model)
-        )
-        val others =
-          (refusals.map(_._2(op, JlvmTreeHead.Head)) ++ refusals.map(_._2(op, JlvmTreeHead.OldHead)) :+ profile(op)).filter(_ != error)
-        // the reference gives this refusal, and had it given any other the difference would be a mismatch
-        others.foldLeft(
-          acc
-            .and(expect.same(Record.Outcome.Error(error), record.outcome))
-            .and(expect.same(ModelVerdict(Set.empty, Some(KnownDifference.MerkleArguments)), verdict(error)))
-        )((a, other) => a.and(expect.same(ModelVerdict(Set(Diff("lean", Field.Outcome)), None), verdict(other))))
-    })
-  }
-
   test("a runner cut off by the deadline hides nothing the others answered, and a run that compares nothing with a runner fails") { res =>
     Resource
       .make(IO.blocking(Files.createTempDirectory("difffuzz-late"))) { out =>
@@ -406,7 +260,7 @@ object DiffFuzzSuite extends IOSuite {
         def replies(rust: Either[Fault, Record], ts: Either[Fault, Record], model: ModelReply) =
           Replies(Right(right), Vector(Peer.Rust -> rust, Peer.Ts -> ts), Some(model))
         val options = Options(out = out, shrinkBudget = 10, lean = Some("lean"))
-        val runners = new DiffFuzz.Runners(res.jlvm, res.trace, Vector.empty)
+        val runners = new DiffFuzz.Runners(res.jlvm, Vector.empty)
         def judged(r: Replies): IO[Stats] =
           DiffFuzz.judge(options, runners, Child.Never, Vector(Generated(c, CaseSource.Grammar, false)), Vector(r), Stats())
         // the shrinker has no runners here, so what it would replay has another signature and the case is kept
@@ -592,7 +446,7 @@ object DiffFuzzSuite extends IOSuite {
         for {
           stats <- DiffFuzz.judge(
             options,
-            new DiffFuzz.Runners(res.jlvm, res.trace, Vector.empty),
+            new DiffFuzz.Runners(res.jlvm, Vector.empty),
             Child.Never,
             Vector(g),
             Vector(replies),
@@ -607,12 +461,12 @@ object DiffFuzzSuite extends IOSuite {
       }
   }
 
-  test("the reference's record of every jlvm_v7.json case is the case's row: its outcome and gas") { res =>
+  test("the reference's record of every jlvm_v8.json case is the case's row: its outcome and gas") { res =>
     val cases = res.corpus.all
     cases.traverse(c => IO.defer(res.attempt(c).leftMap(Fault.Failure(_)).liftTo[IO]).tupleLeft(c)).map { records =>
       val coverage = expect
-        .same(3630, cases.size)
-        .and(expect.same(3630, res.rows.size))
+        .same(3696, cases.size)
+        .and(expect.same(3696, res.rows.size))
         .and(expect.same(res.rows.keySet, cases.map(_.name).toSet))
       records.foldLeft(coverage) {
         case (acc, (c, record)) =>

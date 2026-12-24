@@ -7,12 +7,12 @@ import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ProofInput
-import xyz.kd5ujc.accumulators.merkle.MerkleCodec
+import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleHashing, MerkleTree}
 import xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleTree
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue}
 import xyz.kd5ujc.core.circe.CanonicalCirce
-import xyz.kd5ujc.core.hash.{Fr, Poseidon}
+import xyz.kd5ujc.core.hash.{Fr, Poseidon, Sha256}
 import xyz.kd5ujc.crypto.sigma.Secp256k1Group
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
@@ -138,6 +138,19 @@ object OpCoverageCases extends IOApp {
       "Cherokee"                           -> "\u13a0 \uab70"
     )
     inputs.flatMap { case (n, x) => List(probe(n, Op.Lower, text(x)), probe(n, Op.Upper, text(x))) }
+  }
+
+  /** `trim`'s 25 `White_Space` code points (jlvm.md §2), and those beside them it leaves. */
+  val trimming: List[Case] = {
+    val white = ((0x09 to 0x0d) ++ List(0x20, 0x85, 0xa0, 0x1680) ++ (0x2000 to 0x200a) ++ List(0x2028, 0x2029, 0x202f, 0x205f, 0x3000))
+      .map(Character.toString)
+      .mkString
+    val kept = List("\u0008", "\u000e", "\u001f", "\u180e", "\u200b", "\u2060", "\ufeff").mkString
+    List(
+      probe("every White_Space code point, at both ends", Op.Trim, text(s"${white}a${white}b$white")),
+      probe("White_Space alone is empty text", Op.Trim, text(white)),
+      probe("no code point beside White_Space", Op.Trim, text(s"$kept a $kept"))
+    )
   }
 
   private val message = ByteVector("transfer 10 to bob".getBytes(UTF_8))
@@ -388,7 +401,8 @@ object OpCoverageCases extends IOApp {
         int(2),
         int(-4)
       ),
-      pmt("a depth that is not an integer", root, fe(l), path, text("2"))
+      pmt("a depth that is not an integer", root, fe(l), path, text("2")),
+      pmt("one sibling and an index of 4 at depth 2: the number of siblings first", root, fe(l), path.take(1), int(2), int(4))
     )
   }
 
@@ -901,7 +915,7 @@ object OpCoverageCases extends IOApp {
    * (#298): those rows pass a proof as a map, so they are now refused for its kind. Each proposition here is a metakit
    * row's (named in each), with that row's proof as the bytes of its fields and its message, so the proposition is what
    * is refused: a 64-byte (BN254 G1) key or `g` is `InvalidPoint` of its width, `xor` and a third field are
-   * `InvalidProposition`. The first is a proved call (`zk_jlvm_v7.json`): its `Crypto` error commits a cause.
+   * `InvalidProposition`. The first is a proved call (`zk_jlvm_v8.json`): its `Crypto` error commits a cause.
    */
   val sigmaReasons: List[Case] = {
     val message = "0x617574686f72697a65207369676d61"
@@ -1103,6 +1117,140 @@ object OpCoverageCases extends IOApp {
     folds ++ reads ++ bound
   }
 
+  /**
+   * The shapes the proof operations and `poseidon` refuse (jlvm.md §6): no element, an argument too many, a width past any
+   * machine integer; then the order of two faults, and a consistency proof's edges (merkle.md §3).
+   */
+  val callShapes: List[Case] = {
+    val empty = MerkleTree.fromLeafHashes[Sha256](Nil)(using MerkleHashing.tagged[Sha256]).root
+    val zeros = CBytes(ByteVector.low(32))
+    def head(root: CanonicalValue, size: BigInt) = m("root" -> root, "size" -> int(size))
+    def consistency(from: BigInt, to: BigInt, path: CanonicalValue*) = m("old" -> int(from), "new" -> int(to), "path" -> a(path*))
+    val (good, none, bad) = (head(zeros, 1), CBytes(empty.bytes), int(1))
+    val fixed = m("fixed" -> int(1))
+    val widths = List(
+      "2^31"        -> (BigInt(1) << 31),
+      "2^32 + 1"    -> ((BigInt(1) << 32) + 1),
+      "2^64 + 1"    -> ((BigInt(1) << 64) + 1),
+      "-2^31 - 1"   -> (-(BigInt(1) << 31) - 1),
+      "1 - 2^64"    -> (1 - (BigInt(1) << 64)),
+      "2^4096"      -> (BigInt(1) << 4096)
+    )
+    List(
+      probe("one empty array is no element: Arity", Op.Poseidon, a()),
+      probe("an array holding an empty array is Type at its element", Op.Poseidon, a(a())),
+      probe("an empty array and an element are two elements: Type at the first", Op.Poseidon, a(), zeros),
+      probe("five arguments are Arity", Op.MerkleVerify, good, bad, bad, text("rfc6962"), bad),
+      probe("five arguments are Arity, before the head", Op.MerkleVerify, CNull, bad, bad, bad, bad),
+      probe("six arguments are Arity", Op.MerkleVerify, good, bad, bad, bad, bad, bad),
+      probe("five arguments are Arity", Op.MerkleConsistencyVerify, good, good, bad, text("rfc6962"), bad),
+      probe("five arguments are Arity, before the heads", Op.MerkleConsistencyVerify, CNull, CNull, bad, bad, bad),
+      probe("another profile and a leaf that is not bytes: the profile first", Op.MerkleVerify, good, bad, bad, text("rfc6963")),
+      probe("a profile that is not text is Domain", Op.MerkleVerify, good, bad, bad, bad),
+      probe("0 to 0", Op.MerkleConsistencyVerify, head(none, 0), head(none, 0), consistency(0, 0)),
+      probe("0 to 0, another new root is false", Op.MerkleConsistencyVerify, head(none, 0), head(zeros, 0), consistency(0, 0)),
+      probe("0 to 1", Op.MerkleConsistencyVerify, head(none, 0), good, consistency(0, 1)),
+      probe("0 to 1, another old root is false", Op.MerkleConsistencyVerify, head(zeros, 0), good, consistency(0, 1)),
+      probe("0 to 1, with a path, is false", Op.MerkleConsistencyVerify, head(none, 0), good, consistency(0, 1, zeros)),
+      probe("1 to 1, with a path, is false", Op.MerkleConsistencyVerify, good, good, consistency(1, 1, zeros)),
+      probe("a prefix that is not bytes and entries that are not an array: the prefix first", Op.TriePrefixVerify, fixed, zeros, bad, bad, bad),
+      Case(
+        "dilf4s merkle_verify: a leaf over the proof weight and a proof that is no record: the leaf first",
+        """{"merkle_verify": [{"var": "head"}, {"var": "$leaf"}, 1]}""",
+        m("head" -> good),
+        Option(1L << 40),
+        Map("leaf" -> BuiltValues.ofWeight(ProofInput.MaxProofWeight + 1))
+      )
+    ) ++ widths.flatMap {
+      case (name, n) =>
+        List(
+          probe(s"a fixed width of $name is TrieMode", Op.TrieVerify, m("fixed" -> int(n)), zeros, bad, bad, bad),
+          probe(s"a variable width of $name is TrieMode", Op.TrieVerify, m("variable" -> int(n)), zeros, bad, bad, bad)
+        )
+    } ++ List(
+      probe("a fixed width of 2^31 is TrieMode", Op.TriePrefixVerify, m("fixed" -> int(BigInt(1) << 31)), zeros, bad, bad, bad),
+      probe("a variable width of 2^31 is TrieMode", Op.TrieRangeVerify, m("variable" -> int(BigInt(1) << 31)), zeros, bad, bad, bad, bad),
+      probe("a width of 2^31 under another name is TrieModeShape", Op.TrieVerify, m("width" -> int(BigInt(1) << 31)), zeros, bad, bad, bad),
+      probe("a rational width is TrieModeShape", Op.TrieVerify, m("fixed" -> surface("0.5")), zeros, bad, bad, bad)
+    )
+  }
+
+  /** Rules of jlvm.md §1, §2, §4 and §5 that no other row reaches, each named by what it says. */
+  val statedRules: List[Case] = {
+    def rule(name: String, program: String, data: CanonicalValue = CNull): Case = Case(s"dilf4s rules: $name", program, data)
+    val wide = "1e1300"
+    val powers = List(
+      rule("pow of 5 bits to 819 is within the size estimate, 4095 bits", """{"pow": [16, 819]}"""),
+      rule("pow of 5 bits to 820 is Limit by the estimate, 4100 bits, though the result has 3281", """{"pow": [16, 820]}"""),
+      rule("pow to -820 is Limit by the same estimate", """{"pow": [16, -820]}"""),
+      rule("pow estimates by the wider part, the denominator here", """{"pow": [{"/": [3, 16]}, 820]}"""),
+      rule("pow of 4096 bits to 1 is itself", """{"typeof": {"pow": [1e1233, 1]}}"""),
+      rule("pow of 0 to 999 is 0", """{"pow": [0, 999]}""")
+    )
+    val affixes = List(Op.StartsWith, Op.EndsWith).flatMap(op =>
+      List(
+        rule(s"${op.wire} of a null string is false, whatever the affix", s"""{"${op.wire}": [null, 1]}"""),
+        rule(s"${op.wire} of text and a null affix is false", s"""{"${op.wire}": ["a", null]}"""),
+        rule(s"${op.wire} of a number and a null affix is Type: the string's kind", s"""{"${op.wire}": [1, null]}""")
+      )
+    )
+    val positions = List(
+      rule("a substr start past the number bound is past the end", s"""{"substr": ["hello", $wide]}"""),
+      rule("a negative substr start past the number bound is the beginning", s"""{"substr": ["hello", -$wide]}"""),
+      rule("a substr length past the number bound is the rest", s"""{"substr": ["hello", 1, $wide]}"""),
+      rule("a negative substr length past the number bound is nothing", s"""{"substr": ["hello", 1, -$wide]}"""),
+      rule("a slice start past the number bound is past the end", s"""{"slice": [[1, 2, 3], $wide]}"""),
+      rule("slice bounds past the number bound are the whole array", s"""{"slice": [[1, 2, 3], -$wide, $wide]}""")
+    )
+    val lookups = List(
+      rule("missing_some of keys that are not an array is Arity", """{"missing_some": [1, "a"]}"""),
+      rule("missing_some of keys that are not an array is Arity, before the minimum's kind", """{"missing_some": ["x", "a"]}"""),
+      rule(
+        "a missing key is split on each dot and read as written: no part is empty or a binding's name",
+        """{"missing": ["a..b", "$x", "$current.k", ".", "a.b"]}""",
+        m("a" -> m("" -> m("b" -> int(1))), "$x" -> int(2))
+      )
+    )
+    val names = List(
+      rule("a let name spelled as bytes is BindingShape in the array form", """{"let": [[["0x61", 1]], {"var": "$0x61"}]}"""),
+      rule("a let name spelled as bytes is a name in the object form", """{"let": [{"0x61": 1, "b": 2}, {"var": "$0x61"}]}""")
+    )
+    // rendered, the name `+` is quoted, one level more than the text has
+    val quoted = """{"var":[""" * 125 + """{"var":[["+"]]}""" + ",0]}" * 125
+    val depth = List(
+      rule("a program that renders 256 levels deep, from 255 of text", s"""{"if": [true, 0, $quoted]}"""),
+      rule("a program that renders 257 levels deep, from 256 of text, is Limit", s"""{"if": [true, 0, [$quoted]]}""")
+    )
+    val size = {
+      val heavy = "9e9998"
+      val each = 1L + surface(heavy).weight
+      // `if`, `true` and `0` are 5 units, the object, its key and the array 3 more besides the key's length
+      val copies = (Program.MaxSize - 8) / each
+      val left = (Program.MaxSize - 8 - copies * each).toInt
+      def program(key: Int) = s"""{"if": [true, 0, {"object": {"${"k" * key}": [${List.fill(copies.toInt)(heavy).mkString(",")}]}}]}"""
+      List(
+        rule("a program of size 2^18, its one key counted by its length and one more", program(left)),
+        rule("a program of size 2^18 + 1 is Limit", program(left + 1))
+      ).map(_.copy(gasLimit = Option(1L << 40)))
+    }
+    // `v`, 255 levels deep, weighs 2^24: beside its key it is past the weight bound, and in the result too deep
+    val entries = {
+      // the first 23 levels double the weight, and each of the others adds one
+      val nested = 233
+      val v = BuiltValues.ofWeight(Values.MaxWeight - nested).wrap(a(BuiltValues.Hole), nested)
+      val value = BuiltValues.build(v).fixture
+      require(value.weight == Values.MaxWeight && value.depth == 255, s"${value.weight}, ${value.depth}")
+      Case(
+        "dilf4s rules: entries bounds each pair before the array of them: the weight, not the depth",
+        """{"entries": [{"var": "$o"}]}""",
+        CNull,
+        Option(1L << 40),
+        Map("o" -> v.wrap(m("v" -> BuiltValues.Hole)))
+      )
+    }
+    powers ++ affixes ++ positions ++ lookups ++ names ++ depth ++ size :+ entries
+  }
+
   private def render(cases: List[Case]): String =
     Json
       .obj(
@@ -1267,11 +1415,11 @@ object OpCoverageCases extends IOApp {
   def rendered: IO[String] =
     (Secp256k1.load[IO], vector("merkle_v3.json"), vector("trie_v4.json"), vector("sigma_v1.json"))
       .mapN((secp, mk, tr, sg) =>
-        sweep ++ bytesAndHashing ++ casing ++ signatures(secp) ++ merkle(mk) ++ poseidonMerkle ++ proofWeight(mk) ++ tries(
+        sweep ++ bytesAndHashing ++ casing ++ trimming ++ signatures(secp) ++ merkle(mk) ++ poseidonMerkle ++ proofWeight(mk) ++ tries(
           tr
         ) ++ sigmaBounds ++
         nestedReads ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++ unboundedWork ++
-        verdicts(sg) ++ rootVerifiers(sg) ++ dedupBound ++ refusalOrder ++ sigmaReasons ++ resultCeiling ++ bn254Scalars ++ pathSearches
+        verdicts(sg) ++ rootVerifiers(sg) ++ dedupBound ++ refusalOrder ++ sigmaReasons ++ resultCeiling ++ bn254Scalars ++ pathSearches ++ callShapes ++ statedRules
       )
       .map(render)
 

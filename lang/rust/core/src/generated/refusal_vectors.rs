@@ -600,7 +600,7 @@ impl c::Model for RefusalVectors {
         let inner = at.nested()?;
         inner.record([
             c::field("spec", &c::LiteralText("docs/specs/conformance.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(3), &(), inner)?,
+            c::field("version", &c::LiteralInt(4), &(), inner)?,
             c::field("hash", &c::LiteralText("SHA-256"), &(), inner)?,
             c::field("cases", &c::VecOf { element: c::ModelOf::<RefusalCase>::NEW, min: 0, max: None }, &self.cases, inner)?,
         ])
@@ -609,7 +609,7 @@ impl c::Model for RefusalVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "hash", "cases"])?;
         fields.required("spec", &c::LiteralText("docs/specs/conformance.md"))?;
-        fields.required("version", &c::LiteralInt(3))?;
+        fields.required("version", &c::LiteralInt(4))?;
         fields.required("hash", &c::LiteralText("SHA-256"))?;
         let f3 = fields.required("cases", &c::VecOf { element: c::ModelOf::<RefusalCase>::NEW, min: 0, max: None })?;
         Ok(Self { cases: f3 })

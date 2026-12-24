@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/canonical-encoding.md",
-  "version" : 4,
+  "version" : 5,
   "contentHashTag" : "dilf4s/vectors/canonical/v1",
   "contentHashAlgorithm" : "SHA-256",
   "json" : [
@@ -2053,6 +2053,26 @@
         },
         "kind" : "Unsupported",
         "offset" : 5
+      }
+    },
+    {
+      "cbor" : "a18000",
+      "error" : {
+        "item" : {
+          "kind" : "NonTextKey"
+        },
+        "kind" : "Unsupported",
+        "offset" : 1
+      }
+    },
+    {
+      "cbor" : "a1a000",
+      "error" : {
+        "item" : {
+          "kind" : "NonTextKey"
+        },
+        "kind" : "Unsupported",
+        "offset" : 1
       }
     },
     {

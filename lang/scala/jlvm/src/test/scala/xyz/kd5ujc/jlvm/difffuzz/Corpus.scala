@@ -20,7 +20,7 @@ import scodec.bits.ByteVector
 final case class CryptoSeed(op: Op, args: Vector[Sj], from: String)
 
 /**
- * What the generator draws on: every `jlvm_v7.json` input case (to mutate), split into the light ones and the heavy
+ * What the generator draws on: every `jlvm_v8.json` input case (to mutate), split into the light ones and the heavy
  * ones (built bindings, a raised gas limit, or long text), which are drawn rarely; and the cryptographic arguments of
  * the vector rows (`signing_v3.json`, `sigma_v1.json`, `zk_v3.json`, `vrf_v3.json`, and the JLVM cases' own).
  */

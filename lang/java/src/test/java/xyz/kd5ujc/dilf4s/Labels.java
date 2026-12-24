@@ -99,7 +99,7 @@ final class Labels {
     }
   }
 
-  /** A check of {@code refusals_v3.json} {@code cases} ({@code refusal-check} of refusal-vectors.cddl). */
+  /** A check of {@code refusals_v4.json} {@code cases} ({@code refusal-check} of refusal-vectors.cddl). */
   enum RefusalCheck implements V.Wire {
     VT_VALUE("vt-value"),
     VT_CHUNK("vt-chunk"),
@@ -281,7 +281,7 @@ final class Labels {
     }
   }
 
-  /** A {@code limits} row's encoding in {@code canonical_encoding_v4.json}. */
+  /** A {@code limits} row's encoding in {@code canonical_encoding_v5.json}. */
   enum LimitEncoding implements V.Wire {
     CBOR("cbor"),
     JSON("json"),

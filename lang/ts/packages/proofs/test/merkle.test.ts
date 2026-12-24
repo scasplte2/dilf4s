@@ -189,8 +189,7 @@ describe("JLVM merkle_verify", () => {
     const sizes = expectOk(merkle.ConsistencyProof.of(1n, 5n, []), "constructs");
     expect(expectErr(merkle.checkConsistency(tagged, short, root, sizes), "a 31-byte old root, an empty path")).toEqual(digestWidth({ kind: "OldRoot" }, 31));
     expect(expectErr(merkle.checkConsistency(tagged, root, short, sizes), "a 31-byte new root, an empty path")).toEqual(digestWidth({ kind: "NewRoot" }, 31));
-    // from a power of two the old root is the path's first digest, so an empty path is one too short
-    expect(expectErr(merkle.checkConsistency(tagged, root, root, sizes), "sizes 1 to 5, an empty path")).toEqual({ kind: "InvalidProof", reason: { kind: "PathTooShort", proof: "consistency" } });
+    expect(expectErr(merkle.checkConsistency(tagged, root, root, sizes), "sizes 1 to 5, an empty path")).toEqual({ kind: "InvalidProof", reason: { kind: "EmptyPath" } });
     expect(expectErr(merkle.checkConsistency(tagged, root, root, expectOk(merkle.ConsistencyProof.of(3n, 5n, []), "constructs")), "sizes 3 to 5, an empty path")).toEqual({ kind: "InvalidProof", reason: { kind: "EmptyPath" } });
     expect(expectErr(merkle.checkConsistency(tagged, root, root, expectOk(merkle.ConsistencyProof.of(0n, 5n, [root]), "constructs")), "size 0, a path")).toEqual({ kind: "InvalidProof", reason: { kind: "EmptyOldTree" } });
     expect(expectErr(merkle.checkConsistency(tagged, root, root, expectOk(merkle.ConsistencyProof.of(5n, 5n, [root]), "constructs")), "equal sizes, a path")).toEqual({ kind: "InvalidProof", reason: { kind: "EqualSizes" } });

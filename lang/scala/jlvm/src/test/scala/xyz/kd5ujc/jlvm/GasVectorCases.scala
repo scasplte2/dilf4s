@@ -284,7 +284,7 @@ object GasVectorCases extends IOApp {
 
   /**
    * A row's program text the parser refuses is refused with that error, whatever the row gives the evaluation: so every
-   * reader of `jlvm_parse_refusals_v3.tsv` sees the row's own outcome. And a row's text is the surface its bytes encode.
+   * reader of `jlvm_parse_refusals_v4.tsv` sees the row's own outcome. And a row's text is the surface its bytes encode.
    */
   private def checked(jlvm: Jlvm, rows: List[Row]): List[Row] =
     rows.map { r =>

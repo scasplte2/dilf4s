@@ -134,10 +134,12 @@ def climbConsistency (p : Profile) : List Digest → Nat → Nat → Digest → 
     else climbConsistency p cs (fn / 2) (sn / 2) fr (p.node sr c)
 
 /-- RFC 9162 section 2.1.4.2, with the cases merkle.md section 3 adds: an old tree of size 0, checked first, and equal
-sizes. -/
+sizes, two empty trees' included. -/
 def verifyConsistency (p : Profile) (oldRoot newRoot : Digest) (proof : Consistency) : Except MerkleError Unit := do
   if proof.oldSize = 0 then
-    if proof.path.isEmpty ∧ oldRoot = p.empty then pure () else throw (.invalidProof .emptyOldTree)
+    if proof.path.isEmpty ∧ oldRoot = p.empty then
+      if proof.newSize = 0 ∧ oldRoot ≠ newRoot then throw (.invalidProof .equalSizes) else pure ()
+    else throw (.invalidProof .emptyOldTree)
   else if proof.oldSize = proof.newSize then
     if proof.path.isEmpty ∧ oldRoot = newRoot then pure () else throw (.invalidProof .equalSizes)
   else match proof.path with

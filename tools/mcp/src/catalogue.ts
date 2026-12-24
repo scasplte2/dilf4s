@@ -288,7 +288,7 @@ const SIGNATURES: Readonly<Record<JlvmOp, Signature>> = {
     `{"pk": "0x02${"00".repeat(31)}01"}`,
   ),
   merkle_verify: sig(
-    "[head, leaf, proof] or with \"rfc6962\" (any other fourth argument, or a fifth, is a Domain error): whether the proof shows the leaf (committed as merkle.md section 2 says) in the tree of the trusted head {root, size}.",
+    "[head, leaf, proof] or with \"rfc6962\" (any other fourth argument is a Domain error): whether the proof shows the leaf (committed as merkle.md section 2 says) in the tree of the trusted head {root, size}.",
     [3, 4],
     [p("head", "object"), p("leaf", ...ANY), p("proof", ...ANY), opt("profile", "string")],
     '{"merkle_verify": [{"var": "head"}, {"var": "leaf"}, {"var": "proof"}]}',

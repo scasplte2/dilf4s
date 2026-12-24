@@ -370,12 +370,8 @@ pub fn check_consistency<H: Hasher, M: MerkleHashing<H>>(
     if m > n {
         return Err(MerkleError::InvalidSizes { old_size: i128::from(m), new_size: i128::from(n) });
     }
-    if m == 0 {
-        return if proof.path.is_empty() && *old_root == profile.empty_hash() {
-            Ok(())
-        } else {
-            Err(MerkleProofReason::EmptyOldTree.into())
-        };
+    if m == 0 && !(proof.path.is_empty() && *old_root == profile.empty_hash()) {
+        return Err(MerkleProofReason::EmptyOldTree.into());
     }
     if m == n {
         return if proof.path.is_empty() && old_root == new_root {
@@ -384,11 +380,14 @@ pub fn check_consistency<H: Hasher, M: MerkleHashing<H>>(
             Err(MerkleProofReason::EqualSizes.into())
         };
     }
-    let mut path = proof.path.iter();
-    let first = if m.is_power_of_two() { Some(old_root) } else { path.next() };
-    let Some(first) = first else {
+    if m == 0 {
+        return Ok(());
+    }
+    let [head, tail @ ..] = proof.path.as_slice() else {
         return Err(MerkleProofReason::EmptyPath.into());
     };
+    // a perfect old tree is itself the path's first node
+    let (first, path) = if m.is_power_of_two() { (old_root, proof.path.as_slice()) } else { (head, tail) };
     // shift while odd
     let (mut f, mut s) = (m.saturating_sub(1), n.saturating_sub(1));
     while f % 2 == 1 {

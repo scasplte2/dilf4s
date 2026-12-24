@@ -25,6 +25,7 @@ The main theorems of Jlvm/Crypto, with the axioms each rests on. CI compares wha
 #print axioms Jlvm.Crypto.Merkle.consistency_sound_hashes
 #print axioms Jlvm.Crypto.Merkle.consistency_sound
 #print axioms Jlvm.Crypto.Merkle.consistencyHolds_sound
+#print axioms Jlvm.Crypto.Merkle.consistency_empty
 #print axioms Jlvm.Crypto.Merkle.consistency_needs_head
 #print axioms Jlvm.Crypto.PoseidonMerkle.fold_sound
 #print axioms Jlvm.Crypto.PoseidonMerkle.fold_complete

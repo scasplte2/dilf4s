@@ -45,8 +45,8 @@ final class ZkOps(engine: Bn254Engine) {
 
   private def poseidon(op: Op, args: Vector[CanonicalValue]): Result = {
     val inputs = args match {
-      case Vector(CArray(vs)) if vs.nonEmpty => vs
-      case _                                 => args
+      case Vector(CArray(vs)) => vs
+      case _                  => args
     }
     for {
       _ <- Either.cond(

@@ -27,8 +27,8 @@ import weaver.IOSuite
  */
 object JlvmVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "jlvm_v7.json")
-  val parseRefusalsPath: Path = Paths.get("shared", "vectors", "jlvm_parse_refusals_v3.tsv")
+  val path: Path = Paths.get("shared", "vectors", "jlvm_v8.json")
+  val parseRefusalsPath: Path = Paths.get("shared", "vectors", "jlvm_parse_refusals_v4.tsv")
 
   def renderParseRefusals(in: Inputs): String =
     in.cases.flatMap(i => Parser.parse(i.program).left.toOption.map(e => s"${i.name}\t${e.kind.wire}\n")).mkString
@@ -165,7 +165,7 @@ object JlvmVectors {
   /** An error's view as JSON, through its generated codec. */
   def wire(e: JlvmError): Json = views.JlvmError.codec.encode(view(e)).flatMap(CanonicalCirce.toCirce).fixture
 
-  /** A committed error as `zk_jlvm_v7.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
+  /** A committed error as `zk_jlvm_v8.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
   def committedJson(c: zkModel.ZkJlvmError): Json =
     Json.fromFields(
       List("error" -> c.error.wire.asJson) ++ c.op.map(s => "op" -> s.wire.asJson) ++ c.cause.map(x => "cause" -> committedCause(x))
@@ -355,7 +355,7 @@ object JlvmVectors {
     Json
       .obj(
         "spec"     -> "docs/specs/jlvm.md".asJson,
-        "version"  -> 7.asJson,
+        "version"  -> 8.asJson,
         "language" -> Program.Version.asJson,
         "schedule" -> GasSchedule.Latest.version.asJson,
         "gasLimit" -> GasLimit.Default.amount.value.asJson,
@@ -404,7 +404,7 @@ object JlvmVectorsSuite extends IOSuite {
   def sharedResource: Resource[IO, Res] = Resource.eval((Jlvm.reference[IO], JlvmVectors.inputs).tupled)
 
   test("the committed file holds every input case, each once") {
-    case (_, in) => IO(expect.same(3630, in.cases.size).and(expect.same(3630, in.cases.map(_.name).distinct.size)))
+    case (_, in) => IO(expect.same(3696, in.cases.size).and(expect.same(3696, in.cases.map(_.name).distinct.size)))
   }
 
   test("the values the JSON surface does not show, each with its exact reason") {

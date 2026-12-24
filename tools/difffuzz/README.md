@@ -65,7 +65,7 @@ the whole limit.
 | Lean (the model) | `formal/DiffRunner.lean` (`difffuzz`), over `evaluateInputs`, the function the theorems are about | child processes, only with `--lean` |
 
 Every runner reads JSON lines and writes one record line per case, in order. It flushes after each record, so the
-driver streams to it. A case line is a `jlvm_v7.json` input case with every text written as the hex of its UTF-8, so
+driver streams to it. A case line is a `jlvm_v8.json` input case with every text written as the hex of its UTF-8, so
 no transport parser reads the program before the JLVM's own parser does:
 
 ```
@@ -94,14 +94,6 @@ The model writes the record every runner writes, over `evaluateInputs`, and it i
 identity, the value or the whole error, typed reason included, and the gas. It counts a `JsonSyntax` offset in UTF-16
 units, as Scala does.
 
-**Known differences.** On three inputs the model refuses for another reason than Scala, Rust and TypeScript
-(`docs/guides/parity.md`): `poseidon` of one empty array, a Merkle verifier of more than four arguments, and a trie mode's
-width past 32 bits. Each is a case of `KnownDifference`. The driver finds the refused call's evaluated arguments (`Trace`),
-works out from them the exact error each side gives, by the specification's rules written out in the driver and never by the
-operations' own code, and excuses the case only when both errors are those, whole. It excuses the outcome alone, never the
-program or the gas, and the summary counts each. The arguments themselves are found by the reference's own steps, so on
-these calls alone a wrong argument could pass. When an implementation or the model changes, take the case out.
-
 **Costly cases.** The model holds values as linked lists and caches no weight, so it runs no case past 2^24 gas, the default
 limit. It runs a case with a higher limit at 2^24. If the case ends within that, the higher limit changes nothing, and its
 record is compared whole. If it runs out there, it costs more than 2^24 gas under any higher valid limit, up to
@@ -112,7 +104,7 @@ record is compared whole. If it runs out there, it costs more than 2^24 gas unde
 ```
 
 The program is then compared, and the gas every other runner reports must be over 2^24, or the case is a mismatch. The
-summary counts these cases apart. 31 of the 3,630 vector cases are such. A limit past 2^53 - 1 is no valid one: every runner
+summary counts these cases apart. 31 of the 3,696 vector cases are such. A limit past 2^53 - 1 is no valid one: every runner
 refuses it with no gas used, and that record is compared whole.
 
 **Cases it is not given.** `Exclusion` keeps from it a program or data given as over 2^16 bytes of canonical CBOR, which its
@@ -151,10 +143,10 @@ case by `--seed s --case i`. The sources, by weight in parts of 1,110:
   indices and the accumulator. Plain paths meet a name in scope (`BindingShadow`) or just miss one. Computed texts
   start with `$`. The aliases `===` and `!==` are called at every argument count.
 - **crypto** (140): each cryptographic operation on vector rows' arguments: `signing_v3`, `sigma_v1`, `zk_v3`,
-  `vrf_v3` and `poseidon_v1`, the `jlvm_v7` cases' own, and Ethereum signatures for `ecrecover`. They are used as they are (true, or a
+  `vrf_v3` and `poseidon_v1`, the `jlvm_v8` cases' own, and Ethereum signatures for `ecrecover`. They are used as they are (true, or a
   value), with a byte flipped, cut or added anywhere (false, or a refusal), with another row's argument (false), with
   an argument of another kind, or reordered.
-- **corpus** (275) and **vector** (50): the `jlvm_v7.json` cases, mutated or not. A mutation swaps an operation for
+- **corpus** (275) and **vector** (50): the `jlvm_v8.json` cases, mutated or not. A mutation swaps an operation for
   another of its arity group, an alias or a removed name, perturbs or respells a literal, drops, duplicates or swaps
   arguments, or changes the data. Cases with built bindings or raised limits are drawn rarely.
 - **form** (152): canonical forms, edited at the value level (an unknown operation, a wrong version, a malformed path,
@@ -206,7 +198,7 @@ Planted bugs show what this finds. Each was found within a few thousand cases, a
 | `--case i` | only case `i` of the seed, printed with every runner's record (with the run's other generator options) |
 | `--source name` | only one source: `grammar`, `rules`, `crypto`, `corpus`, `vector`, `deep`, `bulk`, `weight`, `text`, `form` |
 | `--replay file` | run the cases of a file: `findings.jsonl` (its `shrunk` rows), `late.jsonl`, JSON lines of case rows, or a file with `cases` |
-| `--vectors` | every `jlvm_v7.json` case, each record also checked against its row |
+| `--vectors` | every `jlvm_v8.json` case, each record also checked against its row |
 | `--dump file` | write every case, its reference record and message (for inspecting coverage) |
 | `--out dir` | where findings, the late cases, the summary and the runners' standard error go (default `target/difffuzz`) |
 | `--batch n`, `--ts-workers n`, `--rust-workers n`, `--lean-workers n` | throughput |

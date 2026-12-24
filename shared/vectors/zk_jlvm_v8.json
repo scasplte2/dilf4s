@@ -210,5 +210,5 @@
   "programVKey": "00584c84dfa73dfe68b18b8cb9a9a4db0dd1d3ad79114e0366f7bac215be10ba",
   "sp1": "v6.10.0",
   "spec": "docs/specs/zk-jlvm.md",
-  "version": 7
+  "version": 8
 }

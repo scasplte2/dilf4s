@@ -1378,7 +1378,7 @@ describe("a segment's bytes and a claimed entry's key are measured at their boun
     expect(expectErr(trie.triePrefixVerify(T, variable, root, empty, bad([pair]), full), "a 64 MiB claimed key")).toEqual(variableLength(64 << 20));
     expect(expectErr(trie.trieRangeVerify(T, variable, root, empty, null, bad([pair]), full), "a 64 MiB claimed key")).toEqual(variableLength(64 << 20));
     expect(process.memoryUsage().arrayBuffers - before, "nothing was copied").toBeLessThan(1 << 20);
-    // the entry's value is still read, once per call: every entry's types are checked before a key is (refusals_v3.json)
+    // the entry's value is still read, once per call: every entry's types are checked before a key is (refusals_v4.json)
     expect(valueReads, "each value read once").toBe(2);
   });
 

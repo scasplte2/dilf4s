@@ -1,11 +1,11 @@
 ;# import proofs-errors as errors
-; Schema of shared/vectors/refusals_v3.json (conformance vectors for docs/specs/conformance.md): calls into the
+; Schema of shared/vectors/refusals_v4.json (conformance vectors for docs/specs/conformance.md): calls into the
 ; verifiers and the versioned trie, each with its outcome, a whole typed refusal (conformance.md section 2), or
 ; "accepted". Free text is never part of a vector.
 
 refusal-vectors = {
   "spec": "docs/specs/conformance.md",
-  "version": 3,
+  "version": 4,
   "hash": "SHA-256",
   "cases": [* refusal-case],
 }

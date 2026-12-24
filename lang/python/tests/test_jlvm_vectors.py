@@ -1,4 +1,4 @@
-"""`shared/vectors/jlvm_v7.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
+"""`shared/vectors/jlvm_v8.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
 
 Each case: parse the host bindings (the first failure is the outcome, with no gas), add the bindings built with shared
 parts, then evaluate the program and the data as the case gives them (text, or `programCbor` and `dataCbor`), which the
@@ -49,7 +49,7 @@ from tests.support import VECTORS as VECTOR_DIR
 from tests.support import Json, Mismatch, argument, built, err, failures, load, ok, untyped, wire
 from tests.support import mismatch as type_mismatch
 
-VECTORS: Final = load("jlvm_v7.json")
+VECTORS: Final = load("jlvm_v8.json")
 
 PROGRAM_BYTE: Final = 208
 """Schedule v5's charge per byte of a program (jlvm.md section 7)."""
@@ -126,7 +126,7 @@ def mismatch(case: Json) -> Mismatch | None:
 
 def test_every_case_gives_its_outcome_and_gas() -> None:
     n = failures(VECTORS["cases"], mismatch)
-    assert n == len(VECTORS["cases"]) == 3630
+    assert n == len(VECTORS["cases"]) == 3696
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
@@ -140,7 +140,7 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     error row (each case's and each decoding's) reads whole into the family's dataclasses."""
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
-    assert len(cases) == 2385, f"{len(cases)} case error rows"
+    assert len(cases) == 2425, f"{len(cases)} case error rows"
     assert len(decodings) == 33, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
@@ -217,10 +217,10 @@ def test_every_canonical_form_is_read_as_its_row_says() -> None:
 @cache
 def vector_programs() -> tuple[Program, ...]:
     """Every program of the vectors that parses, as the Rust SDK's `programs::read` reads them: the cases' programs, the
-    refused ones exactly `jlvm_parse_refusals_v3.tsv`'s (each its row's whole error), then each alias row's two texts."""
-    expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v3.tsv").read_text().splitlines())
-    assert len(expected) == 77, "expected program parse refusals"
-    assert len(VECTORS["cases"]) == 3630
+    refused ones exactly `jlvm_parse_refusals_v4.tsv`'s (each its row's whole error), then each alias row's two texts."""
+    expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v4.tsv").read_text().splitlines())
+    assert len(expected) == 79, "expected program parse refusals"
+    assert len(VECTORS["cases"]) == 3696
     assert len(VECTORS["aliases"]) == 6
     parsed_cases = [(c, parse(c["program"])) for c in VECTORS["cases"]]
     refused = {c["name"]: r.error.kind for c, r in parsed_cases if isinstance(r, Err)}
@@ -395,7 +395,7 @@ def test_every_form_of_an_input_is_charged_as_given() -> None:
                     case Err():
                         pass
                 compared += 1
-    assert skipped == {"cbor": 22, "program": 77, "data": 9, "binding": 3, "limit": 4}, "the cases not compared"
+    assert skipped == {"cbor": 22, "program": 79, "data": 9, "binding": 3, "limit": 4}, "the cases not compared"
     assert compared == 3515, "cases compared in every form"
 
 

@@ -47,12 +47,15 @@ An `rfc6962` profile exists only for interoperability tests: `leafHash(d) = H(0x
 ## 3. Proofs
 
 - **Inclusion proof** for leaf `m` in a tree of size `n`: the RFC 9162 §2.1.3.1 audit path. Verification follows §2.1.3.2 exactly. As in RFC 9162, the verifier must take the tree size **and** root from the same trusted tree head: the algorithm binds the leaf to `(size, root)` together, not to the size alone. A root from a smaller tree can satisfy a proof that claims a larger size.
-- **Consistency proof** between sizes `0 < m <= n`: the RFC 9162 §2.1.4.1 path. Verification follows §2.1.4.2 exactly. When `m == n` the proof is empty and the roots must be equal. Size 0 is consistent with every tree, given an empty proof and `emptyHash` as the old root.
+- **Consistency proof** between sizes `0 < m <= n`: the RFC 9162 §2.1.4.1 path. Verification follows §2.1.4.2 exactly. When `m == n` the proof is empty and the roots must be equal. Size 0 is consistent with every tree, given an empty proof and `emptyHash` as the old root; of two trees of size 0, the new root is `emptyHash` too.
 
 **Malformed proofs** are typed errors, not `false`. A shape the schema (§4) refuses, or a path entry that is not a
 digest of the hash's length, is `Encoding`. An inclusion proof with `index ≥ size` is `IndexOutOfRange`. A consistency
 proof with `old > new` is `InvalidSizes`: it names two sizes, not an index, and the verifier reports sizes out of order
-the same way. A proof heavier than `MaxProofWeight` (2^24) is `Encoding`, refused before it is decoded
+the same way. The verifier checks a consistency proof's sizes, then in this order: from size 0, a path or an old root
+other than `emptyHash` is `EmptyOldTree`; between equal sizes, 0 included, a path or two roots that differ is
+`EqualSizes`; between any others, no path is `EmptyPath`, whatever the old size; then a path too short or too long, then
+the old root and the new (`RootMismatch`). A proof heavier than `MaxProofWeight` (2^24) is `Encoding`, refused before it is decoded
 (`conformance.md` §5). A claimed leaf heavier than `MaxProofWeight` is `TooLarge`, refused before it is hashed and
 before the proof is decoded. The `malformed` vectors record each kind.
 

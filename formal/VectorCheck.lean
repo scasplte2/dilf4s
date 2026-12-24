@@ -4,13 +4,13 @@ import Jlvm.VectorFile
 
 /-
 Runs the Lean model against the pinned vectors, comparing every error whole, as its schema writes it:
-- shared/vectors/canonical_encoding_v4.json: every `json` row (strict parsing, then canonical CBOR, or the refusal), every
+- shared/vectors/canonical_encoding_v5.json: every `json` row (strict parsing, then canonical CBOR, or the refusal), every
   `cborRejections` row through the decoder, every `renderRejections` row (why JSON cannot write its value), and each
   accepted encoding decoded back;
-- shared/vectors/jlvm_v7.json: every case, comparing the outcome (the value's canonical CBOR, or the error) and the gas
+- shared/vectors/jlvm_v8.json: every case, comparing the outcome (the value's canonical CBOR, or the error) and the gas
   used; every `decodings` row (a canonical form read as a program) and every `aliases` row (its canonical form and its
   identity);
-- shared/vectors/zk_jlvm_v7.json: every call run as the guest runs it, and all its statement commits.
+- shared/vectors/zk_jlvm_v8.json: every call run as the guest runs it, and all its statement commits.
 -/
 
 open Jlvm Jlvm.Json Jlvm.Cases
@@ -171,7 +171,7 @@ def bindingTexts (case : Json) : Option (List (String × String)) :=
   | some (.obj fs) => sortFields <$> fs.mapM (fun (k, v) => (k, ·) <$> str? (some v))
   | some _ => none
 
-/-- A part of a `jlvm_v7.json` row. -/
+/-- A part of a `jlvm_v8.json` row. -/
 inductive RowPart where
   | data | env | built | gasLimit | outcome | gasUsed | form
   deriving Repr
@@ -396,7 +396,7 @@ def checkJlvm (path : String) : Run Bool := do
   let errors := kinds.size
   let ofKind (k : ErrorKind) : Nat := kinds.count k
   let byKind := errorKinds.map fun (k, _) => s!"{ofKind k} {k.wire}"
-  IO.println s!"jlvm_v7.json: {cases.length} cases ({cases.length - errors} values, {errors} errors, {whole} as recorded, whole: {", ".intercalate byKind}, {refusals} of them a cryptographic operation's; {givenCbor} given as canonical CBOR, {givenBuilt} with built bindings), {passed} pass; {rereadCount} canonical forms read back; {(rows "decodings").length} decodings ({decoded} programs, {decodingsOf .malformed} Malformed and {decodingsOf .limit} Limit), {(rows "aliases").length} aliases with {identities.length} identities; {unparsed.size} programs refused as text; {failures.size} fail"
+  IO.println s!"jlvm_v8.json: {cases.length} cases ({cases.length - errors} values, {errors} errors, {whole} as recorded, whole: {", ".intercalate byKind}, {refusals} of them a cryptographic operation's; {givenCbor} given as canonical CBOR, {givenBuilt} with built bindings), {passed} pass; {rereadCount} canonical forms read back; {(rows "decodings").length} decodings ({decoded} programs, {decodingsOf .malformed} Malformed and {decodingsOf .limit} Limit), {(rows "aliases").length} aliases with {identities.length} identities; {unparsed.size} programs refused as text; {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
   let calls := Op.every.filterMap (fun o => o.crypto?.map (fun _ => (o, (calling.filter (·.contains o)).size)))
   IO.println s!"  cases calling each cryptographic operation: {", ".intercalate (calls.map (fun (o, n) => s!"{o.wire} {n}"))}"
@@ -419,9 +419,9 @@ def checkJlvm (path : String) : Run Bool := do
   for (k, want) in otherVersions do IO.println s!"  FAIL {k}: got {repr (nat? (field file k))}, want {want}"
   let refusedNames := unparsed.toList == refusedTexts
   if !refusedNames then IO.println s!"  FAIL programs refused as text: {unparsed}"
-  let counts := [("cases", cases.length, 3630), ("given as canonical CBOR", givenCbor, 22),
-    ("with built bindings", givenBuilt, 33), ("values", cases.length - errors, 1245), ("errors", errors, 2385),
-    ("errors as recorded, whole", whole, 2385), ("cryptographic refusals", refusals, 765),
+  let counts := [("cases", cases.length, 3696), ("given as canonical CBOR", givenCbor, 22),
+    ("with built bindings", givenBuilt, 33), ("values", cases.length - errors, 1271), ("errors", errors, 2425),
+    ("errors as recorded, whole", whole, 2425), ("cryptographic refusals", refusals, 765),
     ("canonical forms read back", rereadCount, 3553), ("decodings", (rows "decodings").length, 38),
     ("decodings read as programs", decoded, 5), ("decodings refused as Malformed", decodingsOf .malformed, 26),
     ("decodings refused as Limit", decodingsOf .limit, 7), ("aliases", (rows "aliases").length, 6),
@@ -432,7 +432,7 @@ def checkJlvm (path : String) : Run Bool := do
   pure (failures.isEmpty && passed == cases.length && calls == callsWanted && refusedNames && namesPinned &&
     unpinned.isEmpty && otherVersions.isEmpty && counts.all (fun (_, got, want) => got == want))
 
-/-- A call of zk_jlvm_v7.json run, and whether its statement and public values are the row's. -/
+/-- A call of zk_jlvm_v8.json run, and whether its statement and public values are the row's. -/
 def checkCall (c : Json) : Option (Bool × Bool) := do
   let program ← (readProgram (← str? (field c "program"))).toOption
   let data ← (surface (← str? (field c "data"))).toOption
@@ -442,7 +442,7 @@ def checkCall (c : Json) : Option (Bool × Bool) := do
   pure (Value.mapOf (got.fields Crypto.Wire.digest) == want,
     some got.publicValues == (str? (field c "publicValues")).bind fromHex)
 
-/-- The calls of zk_jlvm_v7.json, each run as the guest runs it. A pinned proof is checked by CryptoCheck.lean. -/
+/-- The calls of zk_jlvm_v8.json, each run as the guest runs it. A pinned proof is checked by CryptoCheck.lean. -/
 def checkCalls (path : String) : Run Bool := do
   let file ← readFile path
   let calls := match field file "calls" with
@@ -453,7 +453,7 @@ def checkCalls (path : String) : Run Bool := do
     let result := checkCall c
     if result == some (true, true) then passed := passed + 1
     else IO.println s!"  FAIL {(str? (field c "name")).getD "(unnamed)"}: (statement, public values) {repr result}"
-  IO.println s!"zk_jlvm_v7.json: {calls.length} calls, {passed} statements and public values as committed"
+  IO.println s!"zk_jlvm_v8.json: {calls.length} calls, {passed} statements and public values as committed"
   if calls.length != 10 then IO.println s!"  FAIL calls: got {calls.length}, want 10"
   pure (passed == 10 && calls.length == 10)
 
@@ -535,10 +535,10 @@ def checkEncoding (path : String) : Run Bool := do
       if got == some want then unrendered := unrendered + 1
       else failures := failures.push s!"a value JSON cannot write: got {repr got}, want {repr want}"
     | _, _ => failures := failures.push "renderRejections: an unreadable row"
-  IO.println s!"canonical_encoding_v4.json: {parsed} JSON rows ({texts} of them refusals), {decoded} encodings decoded back, {refused} CBOR refusals and {unrendered} rendering refusals pass, {failures.size} fail"
+  IO.println s!"canonical_encoding_v5.json: {parsed} JSON rows ({texts} of them refusals), {decoded} encodings decoded back, {refused} CBOR refusals and {unrendered} rendering refusals pass, {failures.size} fail"
   for f in failures.toList.take 40 do IO.println s!"  FAIL {f}"
   let counts := [("JSON rows", parsed, 138), ("JSON refusals", texts, 67), ("encodings decoded back", decoded, 71),
-    ("CBOR refusals", refused, 87), ("rendering refusals", unrendered, 3)]
+    ("CBOR refusals", refused, 89), ("rendering refusals", unrendered, 3)]
   for (label, got, want) in counts do
     if got != want then IO.println s!"  FAIL {label}: got {got}, want {want}"
   pure (failures.isEmpty && counts.all (fun (_, got, want) => got == want))
@@ -561,8 +561,8 @@ def checkUnpaidChain : Run Bool := do
 
 def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
-  let results ← [checkEncoding s!"{dir}/canonical_encoding_v4.json", checkJlvm s!"{dir}/jlvm_v7.json",
-    checkCalls s!"{dir}/zk_jlvm_v7.json", checkUnpaidChain].mapM fun check => do
+  let results ← [checkEncoding s!"{dir}/canonical_encoding_v5.json", checkJlvm s!"{dir}/jlvm_v8.json",
+    checkCalls s!"{dir}/zk_jlvm_v8.json", checkUnpaidChain].mapM fun check => do
       match ← check.run with
       | .ok ok => pure ok
       | .error e => IO.println s!"  FAIL {e.render}"; pure false

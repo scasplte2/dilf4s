@@ -283,7 +283,7 @@ so a theorem ending in that would say nothing; here a search of the two named li
 `vectorcheck` reads the vector files with the model's own strict JSON parser, then checks three files. A file with a null
 member is refused, here and in `cryptocheck`: none has one, and comparing records as canonical values would drop it.
 
-**`canonical_encoding_v4.json`:**
+**`canonical_encoding_v5.json`:**
 - every `json` row: parse, then encode to canonical CBOR, or refuse with the row's error, whole;
 - every accepted row's encoding, decoded back to the value;
 - every `cborRejections` row, refused with its error, whole;
@@ -292,7 +292,7 @@ member is refused, here and in `cryptocheck`: none has one, and comparing record
 Not checked: the 12 rows of `limits` that bound a JSON rendering, since the model writes no JSON text. `cryptocheck`
 counts them.
 
-**`jlvm_v7.json`**, every case, run as every harness runs it: each binding's text first, the first refusal
+**`jlvm_v8.json`**, every case, run as every harness runs it: each binding's text first, the first refusal
 the outcome with no gas, then one evaluation of the program and the data as given (`evaluateInputs`):
 - the outcome: the result's canonical CBOR, or the error whole, the model's rendered as the schema writes it and equal
   to the row's record in every field: kind, `op`, typed reason, payload and cause, and an `OutOfGas`'s `available`;
@@ -306,15 +306,15 @@ Every `decodings` row is read as a program from its canonical form, and gives th
 refusal, whole. Every `aliases` row's two programs have the row's canonical form and its identity. And every program of the
 file that reads from text is written as its canonical form and read back.
 
-**`zk_jlvm_v7.json`**, every call, its program and data given as canonical CBOR, as the guest reads them: the whole
+**`zk_jlvm_v8.json`**, every call, its program and data given as canonical CBOR, as the guest reads them: the whole
 statement (the language and schedule, the digests of the program, the data and the bindings, the gas limit, the gas
 used, and the result's digest or the error's kind, `op` and cause), and its canonical CBOR, the public values. An error's
 typed reason is not in a statement, so these rows do not check them.
 
 Current shared-corpus checks:
-- encoding: all 138 JSON rows, 67 of them refusals, the 71 accepted encodings decoded back, all 87 CBOR refusals and the
+- encoding: all 138 JSON rows, 67 of them refusals, the 71 accepted encodings decoded back, all 89 CBOR refusals and the
   3 rendering refusals pass;
-- `jlvm_v7.json`: all 3630 cases pass, with none left out: 1245 expect a value and 2385 an error, every one compared
+- `jlvm_v8.json`: all 3696 cases pass, with none left out: 1271 expect a value and 2425 an error, every one compared
   whole: 248 `Malformed`, 734 `Type`, 1177 `Arity`, 17 `Arithmetic`, 24 `Domain`, 117 `Crypto`, 27 `Limit` and 41
   `OutOfGas`. 765 of them are a cryptographic operation's; 22 programs are refused as JSON text; 22 cases give an input
   as canonical CBOR and 33 have `built` bindings. The number of cases that call each of the 25 cryptographic operations
@@ -322,7 +322,7 @@ Current shared-corpus checks:
   version, language, schedule and gas limit are compared too;
 - its 38 `decodings` (5 programs, 26 `Malformed` and 7 `Limit`) and 6 `aliases` pass, with 12 identities compared (both
   programs of each alias), and all 3553 programs that read from text read back from their canonical form;
-- `zk_jlvm_v7.json`: all 10 calls pass.
+- `zk_jlvm_v8.json`: all 10 calls pass.
 
 The run takes 15 to 20 seconds and 300 MB.
 
@@ -330,16 +330,16 @@ The run takes 15 to 20 seconds and 300 MB.
 
 `cryptocheck` runs `Jlvm/Crypto` against published digests, against cases for rules no vector pins, and against the
 vectors that call it outside a program. It compares each value and each whole refusal, typed reason included.
-`vectorcheck` alone runs `jlvm_v7.json`.
+`vectorcheck` alone runs `jlvm_v8.json`.
 
-- `canonical_encoding_v4.json`: the 32-byte digests, tagged hashes and content hashes, the domain tags, and the
+- `canonical_encoding_v5.json`: the 32-byte digests, tagged hashes and content hashes, the domain tags, and the
   encodings and content hashes within a limit. The 64-byte functions' rows and the JSON renderings within a limit are
   counted and left out.
 - `merkle_v3.json`, `trie_v4.json` and `poseidon_v1.json`. A Merkle proof's index and sizes are compared with its
   tree's, and its path with the one the completeness theorems are about (`inclusionPath`, `consistencyPath`), and a trie
   proof answers every query it covers as its fixture's entries do, whose root is that of the trie `Trie.build` makes of
   them.
-- `refusals_v3.json`: 80 proof checks. The 43 rows of the versioned trie are counted and left out.
+- `refusals_v4.json`: 99 proof checks. The 43 rows of the versioned trie are counted and left out.
 - `signing_v3.json`: verification, signatures and verifying keys of the schemes defined here (683, 45 and 36 rows), the
   three signatures of the Ed25519-BIP32 key, the proofs of possession and the signer recoveries. P-256, ristretto255,
   signing keys and the addresses of given public keys are counted and left out. Signing and key derivation are not
@@ -349,7 +349,7 @@ vectors that call it outside a program. It compares each value and each whole re
 - `zk_v3.json`: every row (115).
 - `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v3.json`: every verification, with Ergo's verdict where it
   must agree.
-- `zk_jlvm_v7.json`: the guest's pinned proof verifies through `groth16_verify`, and does not for other public values or
+- `zk_jlvm_v8.json`: the guest's pinned proof verifies through `groth16_verify`, and does not for other public values or
   another key. The other nine calls have no proof.
 
 The standards' own values run too: BIP-340's, RFC 8032's, RFC 9381's and RFC 9380's, and Ethereum's for decoding BLS

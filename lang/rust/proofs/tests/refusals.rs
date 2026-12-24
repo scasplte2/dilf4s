@@ -1,4 +1,4 @@
-//! `shared/vectors/refusals_v3.json` (docs/specs/conformance.md): every case run as section 6 of the spec defines its
+//! `shared/vectors/refusals_v4.json` (docs/specs/conformance.md): every case run as section 6 of the spec defines its
 //! check, and its outcome compared with the vector's whole: "accepted", or the refusal, its family holding the
 //! family's whole error (the reference's exact refusal, typed reasons and wrapped refusals included).
 
@@ -435,14 +435,14 @@ const REFUSED: [&str; 98] = [
 
 #[test]
 fn every_refusal_case_gives_its_whole_outcome() {
-    let v: RefusalVectors = load("refusals_v3.json");
+    let v: RefusalVectors = load("refusals_v4.json");
     let vt = Vt::new(U64Key::new(8).unwrap()).unwrap();
-    assert_eq!(v.cases.len(), 123, "refusal cases");
+    assert_eq!(v.cases.len(), 142, "refusal cases");
     let of = |family| v.cases.iter().filter(|c| outcome_family(&c.outcome) == family).count();
-    assert_eq!(of(None), 25, "accepted rows");
+    assert_eq!(of(None), 29, "accepted rows");
     assert_eq!(of(Some(Family::Versioned)), 37, "versioned-trie refusals");
-    assert_eq!(of(Some(Family::Merkle)), 28, "Merkle refusals");
-    assert_eq!(of(Some(Family::Trie)), 29, "trie refusals");
+    assert_eq!(of(Some(Family::Merkle)), 42, "Merkle refusals");
+    assert_eq!(of(Some(Family::Trie)), 30, "trie refusals");
     assert_eq!(of(Some(Family::Poseidon)), 4, "Poseidon refusals");
     let refused: Vec<&str> =
         v.cases.iter().filter(|c| c.outcome != RefusalOutcome::Accepted).map(|c| c.name.as_str()).collect();
@@ -477,17 +477,17 @@ const EXEMPT_VT: [VersionedTrieErrorKind; 5] = [
     VersionedTrieErrorKind::Store,
 ];
 const EXEMPT_TRIE: [TrieErrorKind; 2] = [TrieErrorKind::MissingNode, TrieErrorKind::InvalidNode];
-/// `DepthMismatch` is a verifier's, which `poseidon-proof` (a decoding) never reaches: `jlvm_v7.json`'s `pmt_verify`
+/// `DepthMismatch` is a verifier's, which `poseidon-proof` (a decoding) never reaches: `jlvm_v8.json`'s `pmt_verify`
 /// rows pin it.
 const EXEMPT_POSEIDON: [PoseidonMerkleErrorKind; 3] =
     [PoseidonMerkleErrorKind::Depth, PoseidonMerkleErrorKind::OccupiedPosition, PoseidonMerkleErrorKind::DepthMismatch];
 
 /// The gate of conformance.md section 6, total over each family's generated kinds (`ALL`): every kind has a row in
-/// `refusals_v3.json`, the malformed sections of `merkle_v3.json` and `trie_v4.json`, or `versioned_trie_v3.json`'s
+/// `refusals_v4.json`, the malformed sections of `merkle_v3.json` and `trie_v4.json`, or `versioned_trie_v3.json`'s
 /// version errors, or is exempt; no exempt kind has one; and every row is of its check's family.
 #[test]
 fn every_kind_of_the_proof_families_has_a_row_or_is_exempt() {
-    let v: RefusalVectors = load("refusals_v3.json");
+    let v: RefusalVectors = load("refusals_v4.json");
     let m: MerkleVectors = load("merkle_v3.json");
     let t: TrieVectors = load("trie_v4.json");
     let vtv: VersionedTrieVectors = load("versioned_trie_v3.json");

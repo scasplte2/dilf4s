@@ -240,7 +240,7 @@ const schnorrVerify: CryptoHandler = (args) => {
 const poseidonOp: CryptoHandler = (args) => {
   const op = "poseidon";
   const [first] = args;
-  const inputs = args.length === 1 && first?.kind === "array" && first.items.length > 0 ? first.items : args;
+  const inputs = args.length === 1 && first?.kind === "array" ? first.items : args;
   if (inputs.length === 0 || inputs.length > poseidon.MAX_INPUTS) {
     return bad(arity(op, between(1, poseidon.MAX_INPUTS), inputs.length));
   }
@@ -453,10 +453,9 @@ function head(op: CryptoOp, which: TreeHead, v: Value): Out<merkle.MerkleHead> {
 type Profile = "tagged" | "rfc6962";
 
 /** The optional last argument: none, or `"rfc6962"`; anything else is `Domain`. */
-function profile(op: CryptoOp, rest: readonly Value[]): Out<Profile> {
-  const [p] = rest;
-  if (rest.length === 0) return good("tagged");
-  return rest.length === 1 && p?.kind === "text" && p.value === "rfc6962" ? good("rfc6962") : bad(domain(op, { kind: "MerkleProfile" }));
+function profile(op: CryptoOp, p: Value | undefined): Out<Profile> {
+  if (p === undefined) return good("tagged");
+  return p.kind === "text" && p.value === "rfc6962" ? good("rfc6962") : bad(domain(op, { kind: "MerkleProfile" }));
 }
 
 /** A Merkle verdict: the verifiers make `InvalidProof` and `RootMismatch` false; any other refusal is an error. */
@@ -471,10 +470,10 @@ function merkleVerdict(op: CryptoOp, r: { readonly ok: true; readonly value: boo
 const merkleVerify: CryptoHandler = (args) => {
   const op = "merkle_verify";
   const [h, leaf, proofV] = args;
-  if (h === undefined || leaf === undefined || proofV === undefined) return bad(arity(op, between(3, 4), args.length));
+  if (h === undefined || leaf === undefined || proofV === undefined || args.length > 4) return bad(arity(op, between(3, 4), args.length));
   const hd = head(op, "head", h);
   if (!hd.ok) return hd;
-  const p = profile(op, args.slice(3));
+  const p = profile(op, args[3]);
   if (!p.ok) return p;
   if (p.value === "rfc6962" && leaf.kind !== "bytes") return bad(expectedKind(op, KINDS.bytes, leaf, { kind: "Rfc6962Leaf" }));
   if (!claims([leaf])) return bad(merkleTooLarge(op));
@@ -502,12 +501,12 @@ function leafHashOf(op: CryptoOp, p: Profile, leaf: Value): Out<Uint8Array> {
 const merkleConsistencyVerify: CryptoHandler = (args) => {
   const op = "merkle_consistency_verify";
   const [o, n, proofV] = args;
-  if (o === undefined || n === undefined || proofV === undefined) return bad(arity(op, between(3, 4), args.length));
+  if (o === undefined || n === undefined || proofV === undefined || args.length > 4) return bad(arity(op, between(3, 4), args.length));
   const oldHead = head(op, "oldHead", o);
   if (!oldHead.ok) return oldHead;
   const newHead = head(op, "newHead", n);
   if (!newHead.ok) return newHead;
-  const p = profile(op, args.slice(3));
+  const p = profile(op, args[3]);
   if (!p.ok) return p;
   if (!TAGGED.ok) return bad(fault(op, { kind: "MerkleHashing", cause: TAGGED.error }));
   if (!RFC6962.ok) return bad(fault(op, { kind: "MerkleHashing", cause: RFC6962.error }));
@@ -518,15 +517,12 @@ const merkleConsistencyVerify: CryptoHandler = (args) => {
   return merkleVerdict(op, merkle.verifyConsistency(hashing, oldHead.value.root, newHead.value.root, proof.value));
 };
 
-const INT32_MIN = -(2n ** 31n);
-const INT32_MAX = 2n ** 31n - 1n;
-
 /** `{"fixed": n}` or `{"variable": max}`: anything else, or a bound out of range, is `Domain`; not a map is `Type`. */
 function mode(op: CryptoOp, v: Value): Out<trie.KeyMode> {
   if (v.kind !== "map") return bad(expectedKind(op, KINDS.map, v, { kind: "Mode" }));
   const [only] = v.size === 1 ? v.entries() : [];
   const n = only?.[1];
-  if (only === undefined || n?.kind !== "int" || n.value < INT32_MIN || n.value > INT32_MAX) return bad(domain(op, { kind: "TrieModeShape" }));
+  if (only === undefined || n?.kind !== "int") return bad(domain(op, { kind: "TrieModeShape" }));
   const made = only[0] === "fixed" ? trie.KeyMode.fixed(Number(n.value)) : only[0] === "variable" ? trie.KeyMode.variable(Number(n.value)) : undefined;
   if (made === undefined) return bad(domain(op, { kind: "TrieModeShape" }));
   if (made.ok) return made;

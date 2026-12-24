@@ -528,11 +528,13 @@ function consistencyCheck(h: Profile, oldRoot: Measured, newRoot: Measured, proo
   if (lengths !== undefined) return lengths;
   const [m, n] = [proof.oldSize, proof.newSize];
   if (m < 0n || m > n) return err({ kind: "InvalidSizes", oldSize: m, newSize: n });
-  if (m === 0n) return given.length === 0 && bytesEqual(oldRoot, emptyOf(h)) ? ok(undefined) : invalid({ kind: "EmptyOldTree" });
+  if (m === 0n && !(given.length === 0 && bytesEqual(oldRoot, emptyOf(h)))) return invalid({ kind: "EmptyOldTree" });
   if (m === n) return given.length === 0 && bytesEqual(oldRoot, newRoot) ? ok(undefined) : invalid({ kind: "EqualSizes" });
-  const path = (m & (m - 1n)) === 0n ? [oldRoot, ...given] : given;
-  const [first, ...rest] = path;
-  if (first === undefined) return invalid({ kind: "EmptyPath" });
+  if (m === 0n) return ok(undefined);
+  const [head, ...tail] = given;
+  if (head === undefined) return invalid({ kind: "EmptyPath" });
+  // a perfect old tree is itself the path's first node
+  const [first, rest] = (m & (m - 1n)) === 0n ? [oldRoot, given] : [head, tail];
   let [fn, sn] = [m - 1n, n - 1n];
   while ((fn & 1n) === 1n) [fn, sn] = [fn >> 1n, sn >> 1n];
   let fr = first;

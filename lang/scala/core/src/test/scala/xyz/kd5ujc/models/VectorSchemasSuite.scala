@@ -21,13 +21,13 @@ object VectorSchemasSuite extends SimpleIOSuite {
 
   private val files: List[(String, Codec[?])] = List(
     "bloom_v1.json"              -> bloom_vectors.BloomVectors.codec,
-    "canonical_encoding_v4.json" -> canonical_vectors.CanonicalVectors.codec,
+    "canonical_encoding_v5.json" -> canonical_vectors.CanonicalVectors.codec,
     "diagnostics_v1.json"        -> diagnostic_vectors.DiagnosticVectors.codec,
     "merkle_v3.json"             -> merkle_vectors.MerkleVectors.codec,
     "trie_v4.json"               -> trie_vectors.TrieVectors.codec,
     "poseidon_v1.json"           -> poseidon_vectors.PoseidonVectors.codec,
-    "refusals_v3.json"           -> refusal_vectors.RefusalVectors.codec,
-    "jlvm_v7.json"               -> jlvm_vectors.JlvmVectors.codec,
+    "refusals_v4.json"           -> refusal_vectors.RefusalVectors.codec,
+    "jlvm_v8.json"               -> jlvm_vectors.JlvmVectors.codec,
     "signing_v3.json"            -> signing_vectors.SigningVectors.codec,
     "vrf_v3.json"                -> vrf_vectors.VrfVectors.codec,
     "kes_v2.json"                -> kes_vectors.KesVectors.codec,
@@ -35,7 +35,7 @@ object VectorSchemasSuite extends SimpleIOSuite {
     "sigma_dilf4s_v2.json"       -> sigma_dilf4s_vectors.SigmaDilf4sVectors.codec,
     "sigma_refusals_v3.json"     -> sigma_refusal_vectors.SigmaRefusalVectors.codec,
     "versioned_trie_v3.json"     -> versioned_trie_vectors.VersionedTrieVectors.codec,
-    "zk_jlvm_v7.json"            -> zk_jlvm_vectors.ZkJlvmVectors.codec,
+    "zk_jlvm_v8.json"            -> zk_jlvm_vectors.ZkJlvmVectors.codec,
     "zk_v3.json"                 -> zk_vectors.ZkVectors.codec
   )
 

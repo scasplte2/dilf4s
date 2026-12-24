@@ -135,7 +135,7 @@ object ProofOps {
 
   private def merkle(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
-      case h +: leaf +: proof +: rest =>
+      case h +: leaf +: proof +: rest if rest.size <= 1 =>
         (
           head(op, TreeHead.Head)(h),
           profile(op, rest)
@@ -157,7 +157,7 @@ object ProofOps {
 
   private def consistency(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
-      case o +: n +: proof +: rest =>
+      case o +: n +: proof +: rest if rest.size <= 1 =>
         // the heads and the profile, then the proof: it is not decoded once an argument is refused
         (
           head(op, TreeHead.OldHead)(o),
@@ -182,10 +182,10 @@ object ProofOps {
     v match {
       case CMap(m) =>
         m.toList match {
-          case List(("fixed", CInt(n))) if n.isValidInt =>
-            KeyMode.fixedWidth(n.toInt).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
-          case List(("variable", CInt(n))) if n.isValidInt =>
-            KeyMode.variableWidth(n.toInt).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
+          case List(("fixed", CInt(n))) =>
+            KeyMode.fixedWidth(n).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
+          case List(("variable", CInt(n))) =>
+            KeyMode.variableWidth(n).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
           case _ => JlvmError.Domain(op, DomainReason.TrieModeShape).asLeft
         }
       case other => JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Map), ValueKind.of(other), Role.Mode)).asLeft

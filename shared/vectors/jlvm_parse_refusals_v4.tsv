@@ -68,6 +68,8 @@ dilf4s surface: a literal of 10,000 digits times 10^10000 is refused	Malformed
 dilf4s surface: a path written 9e9999 is refused	Malformed
 dilf4s surface: text nested 257 levels deep is Limit	Limit
 dilf4s JSON exponent budget: a program past it is refused	Malformed
+dilf4s rules: a program that renders 257 levels deep, from 256 of text, is Limit	Limit
+dilf4s rules: a program of size 2^18 + 1 is Limit	Limit
 reason: object given other than an object is Malformed ObjectShape	Malformed
 reason: var given three arguments is Malformed VarArguments	Malformed
 reason: an unquoted array var default is Malformed UnquotedDefault	Malformed

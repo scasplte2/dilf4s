@@ -459,7 +459,7 @@ fn triple(op: Op, args: &[Value]) -> Result<(&[u8], &[u8], &[u8])> {
 /// `poseidon [x1, .., xn]` or `[[x1, .., xn]]`, `1 <= n <= 4`.
 fn poseidon(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
     let inputs: &[Value] = match args {
-        [Value::Array(vs)] if !vs.items().is_empty() => vs.items(),
+        [Value::Array(vs)] => vs.items(),
         _ => args,
     };
     if inputs.is_empty() || inputs.len() > MAX_POSEIDON_INPUTS {
@@ -593,10 +593,10 @@ fn head(op: Op, which: TreeHead, v: &Value) -> Result<(&[u8], u64)> {
 }
 
 /// The optional last argument: none, or `"rfc6962"`.
-fn profile(op: Op, rest: &[Value]) -> Result<MerkleProfile> {
-    match rest {
-        [] => Ok(MerkleProfile::Tagged),
-        [Value::Text(t)] if t == "rfc6962" => Ok(MerkleProfile::Rfc6962),
+fn profile(op: Op, given: Option<&Value>) -> Result<MerkleProfile> {
+    match given {
+        None => Ok(MerkleProfile::Tagged),
+        Some(Value::Text(t)) if t == "rfc6962" => Ok(MerkleProfile::Rfc6962),
         _ => Err(JlvmError::domain(op, DomainReason::MerkleProfile)),
     }
 }
@@ -626,13 +626,13 @@ fn trie_too_large(limit: u64) -> CryptoCause {
 }
 
 fn merkle(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
-    let [h, leaf, proof, rest @ ..] = args else {
+    let ([h, leaf, proof] | [h, leaf, proof, _]) = args else {
         return Err(JlvmError::arity(op, ArgumentCount::Between(3, 4), args.len()));
     };
     let fail = |e: CryptoFailure| JlvmError::crypto(op, e.into());
     let (root, size) = head(op, TreeHead::Head, h)?;
     // cheap checks first: the leaf's kind, then its weight, then the proof
-    let profiled = match (profile(op, rest)?, leaf) {
+    let profiled = match (profile(op, args.get(3))?, leaf) {
         (MerkleProfile::Tagged, v) => MerkleLeaf::Tagged(v),
         (MerkleProfile::Rfc6962, Value::Bytes(b)) => MerkleLeaf::Rfc6962(b),
         (MerkleProfile::Rfc6962, other) => {
@@ -649,13 +649,13 @@ fn merkle(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> 
 }
 
 fn consistency(backend: &dyn CryptoBackend, op: Op, args: &[Value]) -> Result<Value> {
-    let [o, n, proof, rest @ ..] = args else {
+    let ([o, n, proof] | [o, n, proof, _]) = args else {
         return Err(JlvmError::arity(op, ArgumentCount::Between(3, 4), args.len()));
     };
     let fail = |e: CryptoFailure| JlvmError::crypto(op, e.into());
     let (old_root, old_size) = head(op, TreeHead::OldHead, o)?;
     let (new_root, new_size) = head(op, TreeHead::NewHead, n)?;
-    let p = profile(op, rest)?;
+    let p = profile(op, args.get(3))?;
     let (claimed_old, claimed_new) = backend.merkle_consistency_sizes(proof).map_err(fail)?;
     if claimed_old != old_size || claimed_new != new_size {
         return Ok(Value::Bool(false));
@@ -673,7 +673,8 @@ fn mode(op: Op, v: &Value) -> Result<KeyMode> {
     };
     let mut entries = m.entries();
     match (entries.next(), entries.next()) {
-        (Some((k, Value::Int(n))), None) if n.to_i32().is_some() => {
+        (Some((k, Value::Int(n))), None) => {
+            // an integer past 64 bits is out of either range, as -1 is
             let n = n.to_i64().unwrap_or(-1);
             match k.as_str() {
                 "fixed" => KeyMode::fixed_width(n).map_err(|r| domain(DomainReason::TrieMode(r))),

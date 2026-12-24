@@ -303,6 +303,10 @@ def checkRules : Run Bool := do
     -- merkle.md section 3
     states "size 0 with its empty root" (consistency hashing.empty ones 0 2 []) (.ok ()),
     states "size 0 with another old root" (consistency zeros ones 0 2 []) (.error (.invalidProof .emptyOldTree)),
+    states "two empty trees" (consistency hashing.empty hashing.empty 0 0 []) (.ok ()),
+    states "two empty trees, the new root another" (consistency hashing.empty ones 0 0 [])
+      (.error (.invalidProof .equalSizes)),
+    states "two empty trees, both roots another" (consistency ones ones 0 0 []) (.error (.invalidProof .emptyOldTree)),
     states "equal sizes with a path" (consistency zeros zeros 2 2 [ones]) (.error (.invalidProof .equalSizes)),
     states "a consistency path past the root" (consistency ones ones 1 2 [ones, zeros])
       (.error (.invalidProof (.pathTooLong .consistency))),
@@ -341,7 +345,7 @@ def checkRules : Run Bool := do
     states "trie_verify: a fixed width of 2^31" (HashOp.trieVerify.run [fixed (2 ^ 31), bad, bad, bad, bad])
       (.error (.domain (.trieMode (.fixedWidth 1024))))]
 
-/-! ### canonical_encoding_v4.json: digests, tagged hashes and content hashes -/
+/-! ### canonical_encoding_v5.json: digests, tagged hashes and content hashes -/
 
 def outcome {ε α : Type} (refusal : ε → Value) (value : α → Value) : Except ε α → Value
   | .ok x => Value.mapOf [("value", value x)]
@@ -377,7 +381,7 @@ def LimitEncoding.named : String → Option LimitEncoding
   | _ => none
 
 def checkHashing (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/canonical_encoding_v4.json"
+  let file ← readFile s!"{dir}/canonical_encoding_v5.json"
   let named (key : String) := ((rows file key).getD []).map fun r => (r, (text r "algorithm").bind NamedAlgorithm.named)
   let digests (key : String) (hash : Algorithm → Json → Read Digest) : List Check :=
     (named key).filterMap fun (r, a) => match a with
@@ -387,16 +391,16 @@ def checkHashing (dir : String) : Run Bool := do
   let wide (key : String) : Nat := ((named key).filter fun (_, a) => match a with
     | some .wide => true
     | some (.here _) | none => false).length
-  let a ← report "canonical_encoding_v4.json digests" 12 <| digests "digests" fun a r => do
+  let a ← report "canonical_encoding_v5.json digests" 12 <| digests "digests" fun a r => do
     pure (a.hash (← bytes r "message"))
-  let b ← report "canonical_encoding_v4.json taggedHash" 12 <| digests "taggedHash" fun a r => do
+  let b ← report "canonical_encoding_v5.json taggedHash" 12 <| digests "taggedHash" fun a r => do
     pure (tagged a (← domainTag (← text r "tag")) (← bytes r "message"))
   let c ← exactly "digests of the 64-byte functions" (wide "digests") 9
   let d ← exactly "tagged hashes of the 64-byte functions" (wide "taggedHash") 9
   let contentTag : Read DomainTag := do domainTag (← text file "contentHashTag")
   let (hashed, unhashed) := ((rows file "json").getD [] ++ (rows file "model").getD []).partition fun r =>
     (field r "contentHash").isSome
-  let e ← report "canonical_encoding_v4.json contentHash" 82 <| hashed.map fun r =>
+  let e ← report "canonical_encoding_v5.json contentHash" 82 <| hashed.map fun r =>
     compareDigest "content hash" do
       let v ← cbor (← bytes r "cbor")
       pure (tagged .sha256 (← contentTag) (Cbor.encode v), ← digest r "contentHash")
@@ -405,13 +409,13 @@ def checkHashing (dir : String) : Run Bool := do
   let within (which : LimitEncoding) (write : Weighed → Int → Read (Except TooLarge (List UInt8))) : List Check :=
     (limits.filter (·.2 = some which)).map fun (r, _) => compare ((text r "name").getD "(unnamed)") do
       pure (withinOutcome (← write (← withinValue r) (← int r "maxBytes")), ← withinWanted r "output")
-  let f ← report "canonical_encoding_v4.json limits, cbor" 11 <| within .cbor fun v n => pure (encodeWithin v n)
-  let g ← report "canonical_encoding_v4.json limits, contentHash" 5 <| within .contentHash fun v n => do
+  let f ← report "canonical_encoding_v5.json limits, cbor" 11 <| within .cbor fun v n => pure (encodeWithin v n)
+  let g ← report "canonical_encoding_v5.json limits, contentHash" 5 <| within .contentHash fun v n => do
     pure ((contentHashWithin .sha256 (← contentTag) v n).map (·.val))
   let h ← exactly "limits, JSON renderings" (limits.filter (·.2 = some .json)).length 12
   let i ← exactly "limits" limits.length 28
   let tags := ((rows file "domainTags").getD []).map fun r => (r, (text r "tag").map DomainTag.parse)
-  let j ← report "canonical_encoding_v4.json domainTags" 18 <| tags.map fun (r, tag) =>
+  let j ← report "canonical_encoding_v5.json domainTags" 18 <| tags.map fun (r, tag) =>
     compare s!"domain tag {repr (text r "tag")}" do
       let own ← text r "tag"
       let got := match ← tag with
@@ -692,7 +696,7 @@ def checkPoseidon (dir : String) : Run Bool := do
     pure (root (PoseidonMerkle.build (← nat r "depth") entries) (← number r "root"))
   pure (a && b && c && d)
 
-/-! ### refusals_v3.json -/
+/-! ### refusals_v4.json -/
 
 /-- The checks of `refusal-check` that these modules define. -/
 inductive ProofCheck where
@@ -761,7 +765,7 @@ where
   trie := rowOutcome "trie" TrieError.wire
 
 def checkRefusals (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/refusals_v3.json"
+  let file ← readFile s!"{dir}/refusals_v4.json"
   let cases := ((rows file "cases").getD []).map fun r => (r, (text r "check").bind RowCheck.named)
   let versioned := cases.filter fun (_, c) => match c with
     | some .versionedTrie => true
@@ -775,7 +779,7 @@ def checkRefusals (dir : String) : Run Bool := do
       let want := Value.mapOf
         [("outcome", Json.toCanonical (← field r "outcome")), ("holds", Json.toCanonical ((field r "holds").getD .null))]
       pure (← runProofCheck r check, want)
-  let a ← report "refusals_v3.json proof checks" 80 checks
+  let a ← report "refusals_v4.json proof checks" 99 checks
   let b ← exactly "the versioned trie's checks" versioned.length 43
   pure (a && b)
 
@@ -1643,14 +1647,14 @@ def checkSigma (dir : String) : Run Bool := do
         Json.toCanonical (← field r "outcome"))
   pure (ok && refusals)
 
-/-! ### zk_jlvm_v7.json -/
+/-! ### zk_jlvm_v8.json -/
 
 /-- The calls whose proof is pinned. -/
 def provedCalls : List String := ["contract multisig_wallet: 2 of 3 owners sign"]
 
 /-- Each pinned proof of the guest verifies under the guest's key, and only for its own public values. -/
 def checkZkJlvm (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/zk_jlvm_v7.json"
+  let file ← readFile s!"{dir}/zk_jlvm_v8.json"
   let calls := (rows file "calls").getD []
   let proved := calls.filter fun c => (field c "proofBytes").isSome
   let named ← exactNames "calls with a proof" (proved.map fun c => (text c "name").getD "(unnamed)") provedCalls
@@ -1663,7 +1667,7 @@ def checkZkJlvm (dir : String) : Run Bool := do
       pure (outcome id id got, wanted "value" (.bool holds))
     [verify "the guest's proof" id id true, verify "other public values" id flipped false,
       verify "another key" flipped id false]
-  let a ← report "zk_jlvm_v7.json groth16_verify" 3 checks
+  let a ← report "zk_jlvm_v8.json groth16_verify" 3 checks
   pure (named && count && a)
 
 def main (args : List String) : IO UInt32 := do

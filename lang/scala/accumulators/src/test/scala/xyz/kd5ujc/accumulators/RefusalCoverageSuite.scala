@@ -79,9 +79,9 @@ object RefusalCoverageSuite extends SimpleIOSuite {
       PoseidonMerkleErrorKind.values.toList,
       kinds[PoseidonMerkleError],
       Map(
-        PoseidonMerkleErrorKind.Depth            -> "building a tree, or a verifier's depth (jlvm_v7.json's pmt_verify rows)",
+        PoseidonMerkleErrorKind.Depth            -> "building a tree, or a verifier's depth (jlvm_v8.json's pmt_verify rows)",
         PoseidonMerkleErrorKind.OccupiedPosition -> "building a tree",
-        PoseidonMerkleErrorKind.DepthMismatch    -> "verifying at the verifier's depth (jlvm_v7.json's pmt_verify rows)"
+        PoseidonMerkleErrorKind.DepthMismatch    -> "verifying at the verifier's depth (jlvm_v8.json's pmt_verify rows)"
       )
     ),
     Family(FamilyName.StateKeys, StateKeyErrorKind.values.toList, kinds[StateKeyError], Map.empty)
@@ -113,7 +113,7 @@ object RefusalCoverageSuite extends SimpleIOSuite {
 
   /** Each refusal row's family (by its key) and kind, and the check's family: the two must agree. */
   val refusals: IO[List[(FamilyName, FamilyName, Kind)]] =
-    load("refusals_v3.json", RefusalVectors.codec).map(_.cases.toList.flatMap { c =>
+    load("refusals_v4.json", RefusalVectors.codec).map(_.cases.toList.flatMap { c =>
       val f = family(c.check)
       c.outcome match {
         case RefusalOutcome.Accepted => Nil
@@ -131,7 +131,7 @@ object RefusalCoverageSuite extends SimpleIOSuite {
    */
   val pinned: IO[Map[FamilyName, Set[Kind]]] =
     (
-      load("refusals_v3.json", RefusalVectors.codec),
+      load("refusals_v4.json", RefusalVectors.codec),
       load("merkle_v3.json", MerkleVectors.codec),
       load("trie_v4.json", TrieVectors.codec),
       load("versioned_trie_v3.json", VersionedTrieVectors.codec),

@@ -170,8 +170,8 @@ object ProofErrorAdapterSuite extends SimpleIOSuite {
     val keys: Vector[(KeyReason, JTrie.KeyReason)] = Vector(
       KeyReason.FixedLength(2, 3L)           -> new JTrie.KeyReason.FixedLength(2, 3L),
       KeyReason.VariableLength(4, 5L)        -> new JTrie.KeyReason.VariableLength(4, 5L),
-      KeyReason.FixedWidth(0, 64)            -> new JTrie.KeyReason.FixedWidth(0, 64),
-      KeyReason.VariableWidth(-1, 1024)      -> new JTrie.KeyReason.VariableWidth(-1, 1024),
+      KeyReason.FixedWidth(64)            -> new JTrie.KeyReason.FixedWidth(64),
+      KeyReason.VariableWidth(1024)      -> new JTrie.KeyReason.VariableWidth(1024),
       KeyReason.StoreMode(fixed2, variable4) -> new JTrie.KeyReason.StoreMode(jfixed2, jvariable4),
       KeyReason.StoreMode(variable4, fixed2) -> new JTrie.KeyReason.StoreMode(jvariable4, jfixed2)
     )

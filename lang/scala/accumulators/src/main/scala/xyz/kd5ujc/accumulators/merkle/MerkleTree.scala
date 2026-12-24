@@ -250,15 +250,17 @@ object MerkleVerifier {
   ): Either[MerkleError, Unit] = {
     val (m, n) = (proof.oldSize, proof.newSize)
     if (m < 0 || m > n) MerkleError.InvalidSizes(m, n).asLeft
-    else if (m == 0)
-      Either.cond(proof.path.isEmpty && oldRoot == M.empty, (), MerkleError.InvalidProof(MerkleError.ProofReason.EmptyOldTree))
+    else if (m == 0 && (proof.path.nonEmpty || oldRoot != M.empty))
+      MerkleError.InvalidProof(MerkleError.ProofReason.EmptyOldTree).asLeft
     else if (m == n)
       Either.cond(proof.path.isEmpty && oldRoot == newRoot, (), MerkleError.InvalidProof(MerkleError.ProofReason.EqualSizes))
-    else {
-      val path = if (java.lang.Long.bitCount(m) == 1) oldRoot :: proof.path.toList else proof.path.toList
-      path match {
+    else if (m == 0) ().asRight
+    else
+      proof.path.toList match {
         case Nil => MerkleError.InvalidProof(MerkleError.ProofReason.EmptyPath).asLeft
-        case first :: rest =>
+        case path @ (head :: tail) =>
+          // a perfect old tree is itself the path's first node
+          val (first, rest) = if (java.lang.Long.bitCount(m) == 1) (oldRoot, path) else (head, tail)
           val (fn, sn) = shiftWhileOdd(m - 1, n - 1)
           walkConsistency(rest, fn, sn, first, first).flatMap {
             case (s, fr, sr) =>
@@ -267,7 +269,6 @@ object MerkleVerifier {
               else Either.cond(sr == newRoot, (), MerkleError.rootMismatch(newRoot.bytes, sr.bytes))
           }
       }
-    }
   }
 
   @tailrec

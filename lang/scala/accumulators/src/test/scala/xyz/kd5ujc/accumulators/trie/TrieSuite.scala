@@ -161,10 +161,10 @@ object TrieSuite extends SimpleIOSuite with Checkers {
       .same(Left(TrieError.InvalidKey(FixedLength(2, 1L))), Trie.empty[Sha256](fixed2).put(hex"01", value(1)))
       .and(expect.same(Left(TrieError.InvalidKey(VariableLength(4, 5L))), Trie.empty[Sha256](variable4).put(hex"0102030405", value(1))))
       .and(expect(Trie.empty[Sha256](variable4).put(hex"", value(1)).isRight, "variable mode accepts the empty key"))
-      .and(expect.same(Left(TrieError.InvalidKey(FixedWidth(0, 1024))), KeyMode.fixed(0)))
-      .and(expect.same(Left(TrieError.InvalidKey(FixedWidth(1025, 1024))), KeyMode.fixed(1025)))
-      .and(expect.same(Left(TrieError.InvalidKey(VariableWidth(65536, 65535))), KeyMode.variable(65536)))
-      .and(expect.same(Left(TrieError.InvalidKey(VariableWidth(-1, 65535))), KeyMode.variable(-1)))
+      .and(expect.same(Left(TrieError.InvalidKey(FixedWidth(1024))), KeyMode.fixed(0)))
+      .and(expect.same(Left(TrieError.InvalidKey(FixedWidth(1024))), KeyMode.fixed(1025)))
+      .and(expect.same(Left(TrieError.InvalidKey(VariableWidth(65535))), KeyMode.variable(65536)))
+      .and(expect.same(Left(TrieError.InvalidKey(VariableWidth(65535))), KeyMode.variable(-1)))
   }
 
   pureTest("prefix keys coexist in variable mode") {

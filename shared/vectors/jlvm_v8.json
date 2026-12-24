@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/jlvm.md",
-  "version" : 7,
+  "version" : 8,
   "language" : 1,
   "schedule" : 5,
   "gasLimit" : 16777216,
@@ -60705,6 +60705,36 @@
       "gasUsed" : 6112
     },
     {
+      "name" : "dilf4s trim: every White_Space code point, at both ends",
+      "program" : "{\"trim\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":\"\\t\\n\\u000b\\f\\r \u0085                 　a\\t\\n\\u000b\\f\\r \u0085                 　b\\t\\n\\u000b\\f\\r \u0085                 　\"}",
+      "outcome" : {
+        "json" : "\"a\\t\\n\\u000b\\f\\r \u0085                 　b\"",
+        "cbor" : "783f61090a0b0c0d20c285c2a0e19a80e28080e28081e28082e28083e28084e28085e28086e28087e28088e28089e2808ae280a8e280a9e280afe2819fe3808062"
+      },
+      "gasUsed" : 17086
+    },
+    {
+      "name" : "dilf4s trim: White_Space alone is empty text",
+      "program" : "{\"trim\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":\"\\t\\n\\u000b\\f\\r \u0085                 　\"}",
+      "outcome" : {
+        "json" : "\"\"",
+        "cbor" : "60"
+      },
+      "gasUsed" : 9308
+    },
+    {
+      "name" : "dilf4s trim: no code point beside White_Space",
+      "program" : "{\"trim\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":\"\\b\\u000e\\u001f᠎​⁠﻿ a \\b\\u000e\\u001f᠎​⁠﻿\"}",
+      "outcome" : {
+        "json" : "\"\\b\\u000e\\u001f᠎​⁠﻿ a \\b\\u000e\\u001f᠎​⁠﻿\"",
+        "cbor" : "7821080e1fe1a08ee2808be281a0efbbbf206120080e1fe1a08ee2808be281a0efbbbf"
+      },
+      "gasUsed" : 8553
+    },
+    {
       "name" : "dilf4s ed25519_verify: verifies",
       "program" : "{\"ed25519_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":\"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"a1\":\"0x7472616e7366657220313020746f20626f62\",\"a2\":\"0x667ff2539c0a67f2c1e0f1db4dc4e194ce2672aba8c4ba294b1fd603106aeaf9243c4ec2215d75c81434117cd63261494537ca58b290f6d69d3e261e5ee9cc07\"}",
@@ -61614,6 +61644,32 @@
         }
       },
       "gasUsed" : 90313
+    },
+    {
+      "name" : "dilf4s pmt_verify: depth binding: one sibling and an index of 4 at depth 2: the number of siblings first",
+      "program" : "{\"pmt_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":\"0x10ac69597085e07082d0edcdc9a3340bbc9212d04c46c5a181ac7ea25d2c1a4d\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000005\",\"a2\":4,\"a3\":[\"0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864\"],\"a4\":2}",
+      "outcome" : {
+        "error" : {
+          "cause" : {
+            "error" : {
+              "actual" : 1,
+              "expected" : 2,
+              "kind" : "DepthMismatch"
+            },
+            "kind" : "PoseidonMerkle"
+          },
+          "kind" : "Crypto",
+          "op" : "pmt_verify",
+          "reason" : {
+            "kind" : "Refused",
+            "role" : {
+              "kind" : "Siblings"
+            }
+          }
+        }
+      },
+      "gasUsed" : 75550
     },
     {
       "name" : "dilf4s proof weight: merkle_verify, 508399 padded digests, within the cap, is decoded: false",
@@ -66870,6 +66926,1159 @@
         }
       },
       "gasUsed" : 6994
+    },
+    {
+      "name" : "dilf4s poseidon: one empty array is no element: Arity",
+      "program" : "{\"poseidon\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":[]}",
+      "outcome" : {
+        "error" : {
+          "actual" : 0,
+          "expected" : {
+            "kind" : "Between",
+            "max" : 4,
+            "min" : 1
+          },
+          "kind" : "Arity",
+          "op" : "poseidon"
+        }
+      },
+      "gasUsed" : 8066
+    },
+    {
+      "name" : "dilf4s poseidon: an array holding an empty array is Type at its element",
+      "program" : "{\"poseidon\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":[[]]}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "poseidon",
+          "reason" : {
+            "actual" : "array",
+            "expected" : [
+              "bytes"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "index" : 0,
+              "kind" : "Input"
+            }
+          }
+        }
+      },
+      "gasUsed" : 12072
+    },
+    {
+      "name" : "dilf4s poseidon: an empty array and an element are two elements: Type at the first",
+      "program" : "{\"poseidon\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":[],\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\"}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "poseidon",
+          "reason" : {
+            "actual" : "array",
+            "expected" : [
+              "bytes"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "index" : 0,
+              "kind" : "Input"
+            }
+          }
+        }
+      },
+      "gasUsed" : 18799
+    },
+    {
+      "name" : "dilf4s merkle_verify: five arguments are Arity",
+      "program" : "{\"merkle_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a1\":1,\"a2\":1,\"a3\":\"rfc6962\",\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "actual" : 5,
+          "expected" : {
+            "kind" : "Between",
+            "max" : 4,
+            "min" : 3
+          },
+          "kind" : "Arity",
+          "op" : "merkle_verify"
+        }
+      },
+      "gasUsed" : 27072
+    },
+    {
+      "name" : "dilf4s merkle_verify: five arguments are Arity, before the head",
+      "program" : "{\"merkle_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a1\":1,\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "actual" : 5,
+          "expected" : {
+            "kind" : "Between",
+            "max" : 4,
+            "min" : 3
+          },
+          "kind" : "Arity",
+          "op" : "merkle_verify"
+        }
+      },
+      "gasUsed" : 21109
+    },
+    {
+      "name" : "dilf4s merkle_verify: six arguments are Arity",
+      "program" : "{\"merkle_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"},{\"var\":\"a5\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a1\":1,\"a2\":1,\"a3\":1,\"a4\":1,\"a5\":1}",
+      "outcome" : {
+        "error" : {
+          "actual" : 6,
+          "expected" : {
+            "kind" : "Between",
+            "max" : 4,
+            "min" : 3
+          },
+          "kind" : "Arity",
+          "op" : "merkle_verify"
+        }
+      },
+      "gasUsed" : 29852
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: five arguments are Arity",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a1\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a2\":1,\"a3\":\"rfc6962\",\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "actual" : 5,
+          "expected" : {
+            "kind" : "Between",
+            "max" : 4,
+            "min" : 3
+          },
+          "kind" : "Arity",
+          "op" : "merkle_consistency_verify"
+        }
+      },
+      "gasUsed" : 33645
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: five arguments are Arity, before the heads",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "actual" : 5,
+          "expected" : {
+            "kind" : "Between",
+            "max" : 4,
+            "min" : 3
+          },
+          "kind" : "Arity",
+          "op" : "merkle_consistency_verify"
+        }
+      },
+      "gasUsed" : 22624
+    },
+    {
+      "name" : "dilf4s merkle_verify: another profile and a leaf that is not bytes: the profile first",
+      "program" : "{\"merkle_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a1\":1,\"a2\":1,\"a3\":\"rfc6963\"}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "merkle_verify",
+          "reason" : {
+            "kind" : "MerkleProfile"
+          }
+        }
+      },
+      "gasUsed" : 23777
+    },
+    {
+      "name" : "dilf4s merkle_verify: a profile that is not text is Domain",
+      "program" : "{\"merkle_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a1\":1,\"a2\":1,\"a3\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "merkle_verify",
+          "reason" : {
+            "kind" : "MerkleProfile"
+          }
+        }
+      },
+      "gasUsed" : 23262
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: 0 to 0",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b\",\"size\":0},\"a1\":{\"root\":\"0x90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b\",\"size\":0},\"a2\":{\"new\":0,\"old\":0,\"path\":[]}}",
+      "outcome" : {
+        "json" : "true",
+        "cbor" : "f5"
+      },
+      "gasUsed" : 28067
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: 0 to 0, another new root is false",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b\",\"size\":0},\"a1\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":0},\"a2\":{\"new\":0,\"old\":0,\"path\":[]}}",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 28067
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: 0 to 1",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b\",\"size\":0},\"a1\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a2\":{\"new\":1,\"old\":0,\"path\":[]}}",
+      "outcome" : {
+        "json" : "true",
+        "cbor" : "f5"
+      },
+      "gasUsed" : 28067
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: 0 to 1, another old root is false",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":0},\"a1\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a2\":{\"new\":1,\"old\":0,\"path\":[]}}",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 28067
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: 0 to 1, with a path, is false",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b\",\"size\":0},\"a1\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a2\":{\"new\":1,\"old\":0,\"path\":[\"0x0000000000000000000000000000000000000000000000000000000000000000\"]}}",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 31935
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: 1 to 1, with a path, is false",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a1\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a2\":{\"new\":1,\"old\":1,\"path\":[\"0x0000000000000000000000000000000000000000000000000000000000000000\"]}}",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 31935
+    },
+    {
+      "name" : "dilf4s trie_prefix_verify: a prefix that is not bytes and entries that are not an array: the prefix first",
+      "program" : "{\"trie_prefix_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":1},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "trie_prefix_verify",
+          "reason" : {
+            "actual" : "int",
+            "expected" : [
+              "bytes"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "kind" : "Prefix"
+            }
+          }
+        }
+      },
+      "gasUsed" : 46284
+    },
+    {
+      "name" : "dilf4s merkle_verify: a leaf over the proof weight and a proof that is no record: the leaf first",
+      "program" : "{\"merkle_verify\": [{\"var\": \"head\"}, {\"var\": \"$leaf\"}, 1]}",
+      "data" : "{\"head\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1}}",
+      "built" : {
+        "leaf" : {
+          "leaf" : "f6",
+          "steps" : [
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776,
+      "outcome" : {
+        "error" : {
+          "cause" : {
+            "error" : {
+              "kind" : "TooLarge",
+              "limit" : 16777216
+            },
+            "kind" : "Merkle"
+          },
+          "kind" : "Crypto",
+          "op" : "merkle_verify",
+          "reason" : {
+            "kind" : "Refused",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 218122632
+    },
+    {
+      "name" : "dilf4s trie_verify: a fixed width of 2^31 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":2147483648},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "FixedWidth",
+              "maximum" : 1024
+            }
+          }
+        }
+      },
+      "gasUsed" : 25717
+    },
+    {
+      "name" : "dilf4s trie_verify: a variable width of 2^31 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"variable\":2147483648},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "VariableWidth",
+              "maximum" : 65535
+            }
+          }
+        }
+      },
+      "gasUsed" : 25921
+    },
+    {
+      "name" : "dilf4s trie_verify: a fixed width of 2^32 + 1 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":4294967297},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "FixedWidth",
+              "maximum" : 1024
+            }
+          }
+        }
+      },
+      "gasUsed" : 25717
+    },
+    {
+      "name" : "dilf4s trie_verify: a variable width of 2^32 + 1 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"variable\":4294967297},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "VariableWidth",
+              "maximum" : 65535
+            }
+          }
+        }
+      },
+      "gasUsed" : 25921
+    },
+    {
+      "name" : "dilf4s trie_verify: a fixed width of 2^64 + 1 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":18446744073709551617},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "FixedWidth",
+              "maximum" : 1024
+            }
+          }
+        }
+      },
+      "gasUsed" : 26262
+    },
+    {
+      "name" : "dilf4s trie_verify: a variable width of 2^64 + 1 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"variable\":18446744073709551617},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "VariableWidth",
+              "maximum" : 65535
+            }
+          }
+        }
+      },
+      "gasUsed" : 26466
+    },
+    {
+      "name" : "dilf4s trie_verify: a fixed width of -2^31 - 1 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":-2147483649},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "FixedWidth",
+              "maximum" : 1024
+            }
+          }
+        }
+      },
+      "gasUsed" : 25770
+    },
+    {
+      "name" : "dilf4s trie_verify: a variable width of -2^31 - 1 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"variable\":-2147483649},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "VariableWidth",
+              "maximum" : 65535
+            }
+          }
+        }
+      },
+      "gasUsed" : 25974
+    },
+    {
+      "name" : "dilf4s trie_verify: a fixed width of 1 - 2^64 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":-18446744073709551615},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "FixedWidth",
+              "maximum" : 1024
+            }
+          }
+        }
+      },
+      "gasUsed" : 26315
+    },
+    {
+      "name" : "dilf4s trie_verify: a variable width of 1 - 2^64 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"variable\":-18446744073709551615},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "VariableWidth",
+              "maximum" : 65535
+            }
+          }
+        }
+      },
+      "gasUsed" : 26519
+    },
+    {
+      "name" : "dilf4s trie_verify: a fixed width of 2^4096 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":1044388881413152506691752710716624382579964249047383780384233483283953907971557456848826811934997558340890106714439262837987573438185793607263236087851365277945956976543709998340361590134383718314428070011855946226376318839397712745672334684344586617496807908705803704071284048740118609114467977783598029006686938976881787785946905630190260940599579453432823469303026696443059025015972399867714215541693835559885291486318237914434496734087811872639496475100189041349008417061675093668333850551032972088269550769983616369411933015213796825837188091833656751221318492846368125550225998300412344784862595674492194617023806505913245610825731835380087608622102834270197698202313169017678006675195485079921636419370285375124784014907159135459982790513399611551794271106831134090584272884279791554849782954323534517065223269061394905987693002122963395687782878948440616007412945674919823050571642377154816321380631045902916136926708342856440730447899971901781465763473223850267253059899795996090799469201774624817718449867455659250178329070473119433165550807568221846571746373296884912819520317457002440926616910874148385078411929804522981857338977648103126085903001302413467189726673216491511131602920781738033436090243804708340403154190336},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "FixedWidth",
+              "maximum" : 1024
+            }
+          }
+        }
+      },
+      "gasUsed" : 91549
+    },
+    {
+      "name" : "dilf4s trie_verify: a variable width of 2^4096 is TrieMode",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"variable\":1044388881413152506691752710716624382579964249047383780384233483283953907971557456848826811934997558340890106714439262837987573438185793607263236087851365277945956976543709998340361590134383718314428070011855946226376318839397712745672334684344586617496807908705803704071284048740118609114467977783598029006686938976881787785946905630190260940599579453432823469303026696443059025015972399867714215541693835559885291486318237914434496734087811872639496475100189041349008417061675093668333850551032972088269550769983616369411933015213796825837188091833656751221318492846368125550225998300412344784862595674492194617023806505913245610825731835380087608622102834270197698202313169017678006675195485079921636419370285375124784014907159135459982790513399611551794271106831134090584272884279791554849782954323534517065223269061394905987693002122963395687782878948440616007412945674919823050571642377154816321380631045902916136926708342856440730447899971901781465763473223850267253059899795996090799469201774624817718449867455659250178329070473119433165550807568221846571746373296884912819520317457002440926616910874148385078411929804522981857338977648103126085903001302413467189726673216491511131602920781738033436090243804708340403154190336},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "VariableWidth",
+              "maximum" : 65535
+            }
+          }
+        }
+      },
+      "gasUsed" : 91753
+    },
+    {
+      "name" : "dilf4s trie_prefix_verify: a fixed width of 2^31 is TrieMode",
+      "program" : "{\"trie_prefix_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":2147483648},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_prefix_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "FixedWidth",
+              "maximum" : 1024
+            }
+          }
+        }
+      },
+      "gasUsed" : 46761
+    },
+    {
+      "name" : "dilf4s trie_range_verify: a variable width of 2^31 is TrieMode",
+      "program" : "{\"trie_range_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"},{\"var\":\"a5\"}]}",
+      "data" : "{\"a0\":{\"variable\":2147483648},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1,\"a5\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_range_verify",
+          "reason" : {
+            "kind" : "TrieMode",
+            "reason" : {
+              "kind" : "VariableWidth",
+              "maximum" : 65535
+            }
+          }
+        }
+      },
+      "gasUsed" : 50062
+    },
+    {
+      "name" : "dilf4s trie_verify: a width of 2^31 under another name is TrieModeShape",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"width\":2147483648},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieModeShape"
+          }
+        }
+      },
+      "gasUsed" : 25717
+    },
+    {
+      "name" : "dilf4s trie_verify: a rational width is TrieModeShape",
+      "program" : "{\"trie_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"},{\"var\":\"a4\"}]}",
+      "data" : "{\"a0\":{\"fixed\":0.5},\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":1,\"a3\":1,\"a4\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Domain",
+          "op" : "trie_verify",
+          "reason" : {
+            "kind" : "TrieModeShape"
+          }
+        }
+      },
+      "gasUsed" : 25361
+    },
+    {
+      "name" : "dilf4s rules: pow of 5 bits to 819 is within the size estimate, 4095 bits",
+      "program" : "{\"pow\": [16, 819]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "149370830337841678774793254944774600474505906961104735699619819249098622325986666303602673898790490959910132780474072897961746713346961988345510477260152941284374385545573534557679916003167004767851346913436591920041548533215161008440520873693549019392890303756398685460712455388349734977307444747912712507014852496930732988474389790449613081878962606553572550870582651207868273821611978529487464179237369406207210488204721467487527041444447269549695112151851030797970366540336467610048178739205460343774170930040401172505611639981778979361193894983750770022584011096496667220621426117911945860606298990766445090674690774044778832658006610401620758994230439785122918583643459506949453295811133636451768551666148756716442887255707592002880474325282212596671514504515121298021972548301394100251715560647618172237293960228154118751125266079788970143254083991380292395412252871360365126530275638485587159742867822421864927186224822395170137600895591201230023793898178570408106640350837211136",
+        "cbor" : "c259019a1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "gasUsed" : 24829
+    },
+    {
+      "name" : "dilf4s rules: pow of 5 bits to 820 is Limit by the estimate, 4100 bits, though the result has 3281",
+      "program" : "{\"pow\": [16, 820]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Limit",
+          "reason" : {
+            "kind" : "NumberBits",
+            "max" : 4096,
+            "op" : "pow"
+          }
+        }
+      },
+      "gasUsed" : 23976
+    },
+    {
+      "name" : "dilf4s rules: pow to -820 is Limit by the same estimate",
+      "program" : "{\"pow\": [16, -820]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Limit",
+          "reason" : {
+            "kind" : "NumberBits",
+            "max" : 4096,
+            "op" : "pow"
+          }
+        }
+      },
+      "gasUsed" : 24184
+    },
+    {
+      "name" : "dilf4s rules: pow estimates by the wider part, the denominator here",
+      "program" : "{\"pow\": [{\"/\": [3, 16]}, 820]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Limit",
+          "reason" : {
+            "kind" : "NumberBits",
+            "max" : 4096,
+            "op" : "pow"
+          }
+        }
+      },
+      "gasUsed" : 26826
+    },
+    {
+      "name" : "dilf4s rules: pow of 4096 bits to 1 is itself",
+      "program" : "{\"typeof\": {\"pow\": [1e1233, 1]}}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "\"number\"",
+        "cbor" : "666e756d626572"
+      },
+      "gasUsed" : 34385
+    },
+    {
+      "name" : "dilf4s rules: pow of 0 to 999 is 0",
+      "program" : "{\"pow\": [0, 999]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "0",
+        "cbor" : "00"
+      },
+      "gasUsed" : 23795
+    },
+    {
+      "name" : "dilf4s rules: startsWith of a null string is false, whatever the affix",
+      "program" : "{\"startsWith\": [null, 1]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 5511
+    },
+    {
+      "name" : "dilf4s rules: startsWith of text and a null affix is false",
+      "program" : "{\"startsWith\": [\"a\", null]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 5928
+    },
+    {
+      "name" : "dilf4s rules: startsWith of a number and a null affix is Type: the string's kind",
+      "program" : "{\"startsWith\": [1, null]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "startsWith",
+          "reason" : {
+            "actual" : "int",
+            "expected" : [
+              "text"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 5484
+    },
+    {
+      "name" : "dilf4s rules: endsWith of a null string is false, whatever the affix",
+      "program" : "{\"endsWith\": [null, 1]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 5095
+    },
+    {
+      "name" : "dilf4s rules: endsWith of text and a null affix is false",
+      "program" : "{\"endsWith\": [\"a\", null]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "false",
+        "cbor" : "f4"
+      },
+      "gasUsed" : 5512
+    },
+    {
+      "name" : "dilf4s rules: endsWith of a number and a null affix is Type: the string's kind",
+      "program" : "{\"endsWith\": [1, null]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "endsWith",
+          "reason" : {
+            "actual" : "int",
+            "expected" : [
+              "text"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 5068
+    },
+    {
+      "name" : "dilf4s rules: a substr start past the number bound is past the end",
+      "program" : "{\"substr\": [\"hello\", 1e1300]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "\"\"",
+        "cbor" : "60"
+      },
+      "gasUsed" : 14240
+    },
+    {
+      "name" : "dilf4s rules: a negative substr start past the number bound is the beginning",
+      "program" : "{\"substr\": [\"hello\", -1e1300]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "\"hello\"",
+        "cbor" : "6568656c6c6f"
+      },
+      "gasUsed" : 14458
+    },
+    {
+      "name" : "dilf4s rules: a substr length past the number bound is the rest",
+      "program" : "{\"substr\": [\"hello\", 1, 1e1300]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "\"ello\"",
+        "cbor" : "64656c6c6f"
+      },
+      "gasUsed" : 14883
+    },
+    {
+      "name" : "dilf4s rules: a negative substr length past the number bound is nothing",
+      "program" : "{\"substr\": [\"hello\", 1, -1e1300]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "\"\"",
+        "cbor" : "60"
+      },
+      "gasUsed" : 15083
+    },
+    {
+      "name" : "dilf4s rules: a slice start past the number bound is past the end",
+      "program" : "{\"slice\": [[1, 2, 3], 1e1300]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "[]",
+        "cbor" : "80"
+      },
+      "gasUsed" : 14510
+    },
+    {
+      "name" : "dilf4s rules: slice bounds past the number bound are the whole array",
+      "program" : "{\"slice\": [[1, 2, 3], -1e1300, 1e1300]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "[1,2,3]",
+        "cbor" : "83010203"
+      },
+      "gasUsed" : 24280
+    },
+    {
+      "name" : "dilf4s rules: missing_some of keys that are not an array is Arity",
+      "program" : "{\"missing_some\": [1, \"a\"]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "actual" : 2,
+          "expected" : {
+            "count" : 2,
+            "kind" : "Exactly"
+          },
+          "kind" : "Arity",
+          "op" : "missing_some"
+        }
+      },
+      "gasUsed" : 5760
+    },
+    {
+      "name" : "dilf4s rules: missing_some of keys that are not an array is Arity, before the minimum's kind",
+      "program" : "{\"missing_some\": [\"x\", \"a\"]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "actual" : 2,
+          "expected" : {
+            "count" : 2,
+            "kind" : "Exactly"
+          },
+          "kind" : "Arity",
+          "op" : "missing_some"
+        }
+      },
+      "gasUsed" : 6176
+    },
+    {
+      "name" : "dilf4s rules: a missing key is split on each dot and read as written: no part is empty or a binding's name",
+      "program" : "{\"missing\": [\"a..b\", \"$x\", \"$current.k\", \".\", \"a.b\"]}",
+      "data" : "{\"$x\":2,\"a\":{\"\":{\"b\":1}}}",
+      "outcome" : {
+        "json" : "[\"$current.k\",\".\",\"a.b\"]",
+        "cbor" : "836a2463757272656e742e6b612e63612e62"
+      },
+      "gasUsed" : 13897
+    },
+    {
+      "name" : "dilf4s rules: a let name spelled as bytes is BindingShape in the array form",
+      "program" : "{\"let\": [[[\"0x61\", 1]], {\"var\": \"$0x61\"}]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Malformed",
+          "reason" : {
+            "kind" : "BindingShape"
+          }
+        }
+      },
+      "gasUsed" : 8948
+    },
+    {
+      "name" : "dilf4s rules: a let name spelled as bytes is a name in the object form",
+      "program" : "{\"let\": [{\"0x61\": 1, \"b\": 2}, {\"var\": \"$0x61\"}]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "1",
+        "cbor" : "01"
+      },
+      "gasUsed" : 10434
+    },
+    {
+      "name" : "dilf4s rules: a program that renders 256 levels deep, from 255 of text",
+      "program" : "{\"if\": [true, 0, {\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[[\"+\"]]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]}]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "0",
+        "cbor" : "00"
+      },
+      "gasUsed" : 319362
+    },
+    {
+      "name" : "dilf4s rules: a program that renders 257 levels deep, from 256 of text, is Limit",
+      "program" : "{\"if\": [true, 0, [{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[{\"var\":[[\"+\"]]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]},0]}]]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Limit",
+          "reason" : {
+            "actual" : 257,
+            "kind" : "SurfaceDepth",
+            "max" : 256
+          }
+        }
+      },
+      "gasUsed" : 319700
+    },
+    {
+      "name" : "dilf4s rules: a program of size 2^18, its one key counted by its length and one more",
+      "program" : "{\"if\": [true, 0, {\"object\": {\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\": [9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998]}}]}",
+      "data" : "null",
+      "gasLimit" : 1099511627776,
+      "outcome" : {
+        "json" : "0",
+        "cbor" : "00"
+      },
+      "gasUsed" : 30929710
+    },
+    {
+      "name" : "dilf4s rules: a program of size 2^18 + 1 is Limit",
+      "program" : "{\"if\": [true, 0, {\"object\": {\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\": [9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998,9e9998]}}]}",
+      "data" : "null",
+      "gasLimit" : 1099511627776,
+      "outcome" : {
+        "error" : {
+          "kind" : "Limit",
+          "reason" : {
+            "kind" : "ProgramSize",
+            "max" : 262144
+          }
+        }
+      },
+      "gasUsed" : 30929840
+    },
+    {
+      "name" : "dilf4s rules: entries bounds each pair before the array of them: the weight, not the depth",
+      "program" : "{\"entries\": [{\"var\": \"$o\"}]}",
+      "data" : "null",
+      "built" : {
+        "o" : {
+          "leaf" : "4100",
+          "steps" : [
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8361246124f6",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "8261246124",
+              "times" : 1
+            },
+            {
+              "template" : "816124",
+              "times" : 233
+            },
+            {
+              "template" : "a161766124",
+              "times" : 1
+            }
+          ]
+        }
+      },
+      "gasLimit" : 1099511627776,
+      "outcome" : {
+        "error" : {
+          "kind" : "Limit",
+          "reason" : {
+            "construct" : {
+              "kind" : "Operation",
+              "op" : "entries"
+            },
+            "kind" : "ValueWeight",
+            "max" : 16777216
+          }
+        }
+      },
+      "gasUsed" : 184555744
     },
     {
       "name" : "names: a plain path reads the data's key, which an element also has",
