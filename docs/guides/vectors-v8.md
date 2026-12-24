@@ -38,8 +38,8 @@ An SDK that passes version 7 can differ from version 8 in these calls:
 - **A consistency proof from m to n, 0 < m < n, with no path** is `EmptyPath` for every m. Before, a perfect old tree's
   was `PathTooShort`.
 - **`merkle_verify` and `merkle_consistency_verify` with five arguments or more** are `Arity`, 3 to 4, once their
-  arguments are paid for and before any is read. Before, a call whose heads
-  read was `Domain` `MerkleProfile`, and one whose heads did not was refused for the head.
+  arguments are paid for and before any is read. Before, a call whose heads read was `Domain` `MerkleProfile`, and one
+  whose heads did not was refused for the head.
 - **A trie mode's width past 32 bits** is `TrieMode`, the range's refusal, as every other integer out of range is.
   Before, it was `TrieModeShape`.
 - **`poseidon` of one empty array** is `Arity`: it has no element. Before, it was `Type`.
@@ -53,7 +53,7 @@ argument.
 
 | Row | Outcome | Gas |
 |---|---|---|
-| `dilf4s trim: every White_Space code point, at both ends` | `"a\t\n\u000b\f\r                  　b"` | 17086 |
+| `dilf4s trim: every White_Space code point, at both ends` | a value | 17086 |
 | `dilf4s trim: White_Space alone is empty text` | `""` | 9308 |
 | `dilf4s trim: no code point beside White_Space, each alone at both ends` | a value | 19601 |
 | `dilf4s pmt_verify: depth binding: one sibling and an index of 4 at depth 2: the number of siblings first` | `Crypto` `Refused` | 75550 |
