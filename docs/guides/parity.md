@@ -736,7 +736,8 @@ The Lean model evaluates all 94 operations and runs every row of `jlvm_v6.json`.
 error rows whole, as it does each refused `decodings` row and of `canonical_encoding_v4.json` the 67
 refused `json` rows, the 87 `cborRejections` and the 3 `renderRejections`: the model computes every reason, payload and
 cause. It does not check that file's 12 limits on a JSON rendering. It also recomputes each statement of
-`zk_jlvm_v6.json`. Its cryptography is defined and tested, not proved sound. Its operations are a closed type (`formal/Jlvm/Op.lean`'s `Op`, the 94 wire names of `jlvm-op` in schema order, each with its `wire`
+`zk_jlvm_v6.json`. What an accepted Merkle, trie or Poseidon Merkle proof means is proved, up to a hash collision; the
+rest of its cryptography is defined and tested, not proved sound. Its operations are a closed type (`formal/Jlvm/Op.lean`'s `Op`, the 94 wire names of `jlvm-op` in schema order, each with its `wire`
 text and `Op.ofWire` proved its inverse), and its errors name their site as an operation or `var` (`Site`), never as
 text; `VectorCheck` renders the model's typed error to the schema's record and compares that with the row's.
 
