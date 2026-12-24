@@ -358,7 +358,7 @@ public class ProofVectorsTest {
   /** The version key width of {@code refusals_v4.json}'s versioned trie: a version is a long. */
   private static final int REFUSAL_WIDTH = Long.BYTES;
 
-  /** Why the binding runs no call for a case of {@code refusals_v4.json}. */
+  /** Why the binding does not give the recorded outcome of a case of {@code refusals_v4.json}. */
   private enum Unbound {
     /**
      * It has no call for the check: the versioned trie's value check, chunk and delta decoding, replica and commit, and
@@ -386,7 +386,7 @@ public class ProofVectorsTest {
     return out;
   }
 
-  /** A case the binding runs no call for: why, and its row's whole outcome and verdict, which the Scala reference replays. */
+  /** A case whose recorded outcome the binding does not give: why, and its row's whole outcome and verdict, which the Scala reference replays. */
   private record Excluded(Unbound why, Ran row) {}
 
   /** The checks the binding has no call for: every case of each is excluded, by name, as {@link Unbound#NO_CALL}. */
@@ -399,7 +399,7 @@ public class ProofVectorsTest {
     Labels.RefusalCheck.MERKLE_CONSISTENCY_VERIFY
   );
 
-  /** Every case the binding cannot run, by exact name, with why and its row's outcome: every other case runs. */
+  /** Every case whose recorded outcome the binding does not give, by exact name, with why and its row's outcome. */
   private static final Map<String, Excluded> EXCLUDED = Map.ofEntries(
     Map.entry("value: exactly 2^20 bytes, measured (weight 327,680)", new Excluded(Unbound.NO_CALL, new Ran(ACCEPTED, Optional.empty()))),
     Map.entry("value: 2^20 + 1 bytes, measured to the limit (weight 327,681)", new Excluded(Unbound.NO_CALL, new Ran(w("versionedTrie", w("kind", "TooLarge", "limit", 1048576L, "subject", w("key", w("head", "a/1", "length", 3L), "kind", "StateValue"))), Optional.empty()))),
@@ -568,8 +568,8 @@ public class ProofVectorsTest {
 
   /**
    * {@code refusals_v4.json}: every case the binding has a call for gives its row's outcome whole. The cases of a check
-   * it has no call for, and the Merkle cases it answers another way ({@link Unbound}, by exact name), are left out and
-   * counted; the Scala reference replays each of them whole ({@code RefusalVectors}).
+   * it has no call for, and the Merkle cases it answers another way ({@link Unbound}, by exact name), are counted
+   * apart, and those it answers {@code false} must be answered so; the Scala reference replays each of them whole ({@code RefusalVectors}).
    */
   @Test
   void refusals() throws IOException {
@@ -603,18 +603,18 @@ public class ProofVectorsTest {
         () -> assertEquals(
           Map.of(Unbound.NO_CALL, 43L, Unbound.ANSWERED_FALSE, 16L, Unbound.DECODED_FIRST, 4L, Unbound.SIZE_PAST_LONG, 1L),
           cases.stream().flatMap(c -> unbound(c).stream()).collect(Collectors.groupingBy(Function.identity(), Collectors.counting())),
-          "the cases left out, by why"
+          "the cases whose recorded outcome it does not give, by why"
         ),
         () -> assertEquals(
           EXCLUDED.keySet(),
           cases.stream().map(c -> str(c, "name")).filter(EXCLUDED::containsKey).collect(Collectors.toSet()),
-          "every case left out names a case"
+          "every excluded name names a case"
         ),
         () -> assertEquals(64, cases.size() - bound.size(), "the cases whose recorded outcome it does not give"),
         () -> assertEquals(
           cases.stream().filter(c -> NO_CALL_CHECKS.contains(refusalCheck(c))).map(c -> str(c, "name")).collect(Collectors.toSet()),
           EXCLUDED.entrySet().stream().filter(e -> e.getValue().why() == Unbound.NO_CALL).map(Map.Entry::getKey).collect(Collectors.toSet()),
-          "every case of a check the binding has no call for is left out as such, and no other"
+          "every case of a check the binding has no call for is excluded as such, and no other"
         ),
         () -> assertEquals(16, cases.stream().filter(c -> opt(c, "holds").isPresent()).count(), "the verdicts the rows record"),
         () -> assertEquals(78, bound.size(), "the cases whose recorded outcome the binding gives")
@@ -622,7 +622,7 @@ public class ProofVectorsTest {
       Stream.concat(
         cases.stream()
           .filter(c -> EXCLUDED.containsKey(str(c, "name")))
-          .map(c -> (Executable) () -> assertEquals(EXCLUDED.get(str(c, "name")).row(), recorded(c), str(c, "name") + ": left out, its row's whole outcome and verdict")),
+          .map(c -> (Executable) () -> assertEquals(EXCLUDED.get(str(c, "name")).row(), recorded(c), str(c, "name") + ": excluded, its row's whole outcome and verdict")),
         Stream.concat(
           bound.stream().map(c -> (Executable) () -> assertEquals(recorded(c), refusalOutcome(refusalCheck(c), c), str(c, "name"))),
           cases.stream()

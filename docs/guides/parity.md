@@ -221,20 +221,21 @@ value (GAP-11 closed; see section 8).
 |---|---|---|---|
 | `cases` (142): calls to the 17 checks of `conformance.md` §6, one or more per check, and their outcomes, each refusal whole | gated, `lang/scala/accumulators/t/RefusalVectors.scala:1610`; each proof, vt-proof and vt-state case's exact typed refusal, Boolean verdict, state lookup result, or verification or decode success at `:1619`. Coverage: `lang/scala/accumulators/t/RefusalCoverageSuite.scala:174`, row families at `:163` | gated, `rs/proofs/tests/refusals.rs:452`. Coverage: `:504` | gated, `ts/proofs/test/refusals.test.ts:309`. Coverage: `:357` |
 
-The checks are those of `shared/schemas/refusal-vectors.cddl`. `merkle-consistency-verify` (12 cases) and
+The checks are those of `shared/schemas/refusal-vectors.cddl`. `merkle-consistency-verify` (13 cases) and
 `trie-range-verify` (17) pin the native refusal order of the boolean consistency verifier and the range verifier:
 each head whole in argument order (its root's width, then its size in the tree-index range, `HeadSize` by sign and bit
 length) before the proof, the claims (an entry's null value, then its key, then the values' weight together) before
 the proof, and the root before the claims (GAP-5, closed). `merkle-verify` gains four head sizes: -1, 2^63 and -2^63,
 outside the tree-index range, and its maximum, 2^63 - 1 (a proof of another size: `false`). An accepted row of a
 Boolean check (`merkle-verify`, `merkle-consistency-verify`, `trie-verify`, `trie-prefix-verify`, `trie-range-verify`;
-15 rows) records its verdict as `holds`, which every harness compares with the call's answer.
-The Python binding runs every case (`lang/python/tests/test_versioned_vectors.py:823`). The Java binding runs 73: it
-has no call for the versioned trie's value check, chunk and delta decoding, replica and commit or for the boolean
-consistency of two heads (42), answers three Merkle cases `false` and decodes a Merkle proof before the verifier reads
-four cases' digests, and takes a head size as a `long`, so it has no argument for a size of 2^63 (one case). Each of
-the 50 is left out by its exact name, with why and the whole outcome and verdict its row records, which the test
-checks (`lang/java/src/test/java/xyz/kd5ujc/dilf4s/ProofVectorsTest.java:403`, the test at `:575`).
+16 rows) records its verdict as `holds`, which every harness compares with the call's answer.
+The Python binding runs every case (`lang/python/tests/test_versioned_vectors.py:823`). The Java binding calls 94,
+gives the recorded outcome of 78 and answers `false` to the other 16, all Merkle cases. It does not run 48: it has no
+call for the versioned trie's value check, chunk and delta decoding, replica and commit or for the boolean consistency
+of two heads (43), it decodes a Merkle proof before the verifier reads four cases' digests, and it takes a head size as
+a `long`, so it has no argument for a size of 2^63 (one case). Each of the 64 whose recorded outcome it does not give is
+named exactly, with why and the whole outcome and verdict its row records, which the test checks
+(`lang/java/src/test/java/xyz/kd5ujc/dilf4s/ProofVectorsTest.java:403`, the test at `:575`).
 
 ### `sigma_v1.json`, `sigma_dilf4s_v2.json`, `sigma_refusals_v4.json` (`sigma.md`)
 
