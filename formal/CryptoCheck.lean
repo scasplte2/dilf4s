@@ -1482,9 +1482,15 @@ def checkSigning (dir : String) : Run Bool := do
   let b ← ruleCounts "verification" (verification.filterMap (·.2))
     [(.ed25519 .zip215, 213), (.ed25519 .strict, 213), (.ed25519 .libsodium, 213), (.secp256k1, 16), (.bip340, 13),
      (.taggedSchnorr, 8), (.bls, 18), (.other, 27)]
-  let schemes ← exactNames "signing schemes" (((rows file "signing").getD []).map fun r => text r "scheme")
-    (["Ed25519", "P-256-ECDSA", "secp256k1-ECDSA", "BIP-340", "secp256k1-tagged-Schnorr", "ristretto255-Schnorr",
-      "BLS12-381-PoP"].map some)
+  let schemes ← exactNames "signing schemes, each with its keys' signatures" (((rows file "signing").getD []).map fun r =>
+      (text r "scheme", ((rows r "keys").getD []).map fun k => ((rows k "signatures").getD []).length))
+    [(some "Ed25519", [3, 3, 3]),
+      (some "P-256-ECDSA", [3, 3, 3]),
+      (some "secp256k1-ECDSA", [3, 3, 3]),
+      (some "BIP-340", [3, 3, 3]),
+      (some "secp256k1-tagged-Schnorr", [3, 3, 3]),
+      (some "ristretto255-Schnorr", [3, 3, 3]),
+      (some "BLS12-381-PoP", [3, 3, 3])]
   let signatures := (ruled "signing").flatMap fun (r, rule) =>
     ((rows r "keys").getD []).flatMap fun k => ((rows k "signatures").getD []).map fun s => (r, rule, k, s)
   let c ← report "signing_v4.json signatures" 45 <| signatures.filterMap fun (r, rule, k, s) =>
@@ -1619,9 +1625,11 @@ def vrfUnrun : List (Option VrfSuite × Option String × Option Value) :=
 def checkVrf (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/vrf_v4.json"
   let suited (key : String) := ((rows file key).getD []).map fun r => (r, (text r "suite").bind VrfSuite.named)
-  let suites ← exactNames "suites" (((rows file "suites").getD []).map fun r => text r "suite")
-    (["ECVRF-EDWARDS25519-SHA512-TAI", "ECVRF-EDWARDS25519-SHA512-ELL2",
-      "ECVRF-ED25519-SHA512-Elligator2 (draft-03)"].map some)
+  let suites ← exactNames "suites, each with its keys' proofs" (((rows file "suites").getD []).map fun r =>
+      (text r "suite", ((rows r "keys").getD []).map fun k => ((rows k "proofs").getD []).length))
+    [(some "ECVRF-EDWARDS25519-SHA512-TAI", [3, 3, 3]),
+      (some "ECVRF-EDWARDS25519-SHA512-ELL2", [3, 3, 3]),
+      (some "ECVRF-ED25519-SHA512-Elligator2 (draft-03)", [3, 3, 3])]
   let proofs := (suited "suites").flatMap fun (r, suite) =>
     ((rows r "keys").getD []).flatMap fun k => ((rows k "proofs").getD []).map fun p => (k, p, suite)
   let a ← report "vrf_v4.json proofs" 9 <| (proofs.filter fun (_, _, suite) => suite = some .tai || suite = none).map fun (k, p, suite) =>
