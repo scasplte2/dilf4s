@@ -257,7 +257,7 @@ object MerkleVerifier {
     else if (m == 0) ().asRight
     else
       proof.path.toList match {
-        case Nil => MerkleError.InvalidProof(MerkleError.ProofReason.EmptyPath).asLeft
+        case Nil                   => MerkleError.InvalidProof(MerkleError.ProofReason.EmptyPath).asLeft
         case path @ (head :: tail) =>
           // a perfect old tree is itself the path's first node
           val (first, rest) = if (java.lang.Long.bitCount(m) == 1) (oldRoot, path) else (head, tail)

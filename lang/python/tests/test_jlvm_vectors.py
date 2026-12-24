@@ -130,7 +130,7 @@ def test_every_case_gives_its_outcome_and_gas() -> None:
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
-    assert VECTORS["version"] == 7, "vector version"
+    assert VECTORS["version"] == 8, "vector version"
     assert VECTORS["language"] == jlvm.VERSION, "language version"
     assert VECTORS["schedule"] == jlvm.GAS_SCHEDULE, "gas schedule"
 
@@ -230,7 +230,7 @@ def vector_programs() -> tuple[Program, ...]:
             assert Err(r.error) == recorded(c["outcome"]), f"{c['name']}: the parse refusal is its row's whole error"
     accepted = [r.value for _, r in parsed_cases if isinstance(r, Ok)]
     accepted += [ok(parse(t), a["alias"]) for a in VECTORS["aliases"] for t in (a["program"], a["own"])]
-    assert len(accepted) == 3565, "programs including aliases"
+    assert len(accepted) == 3661, "programs including aliases"
     return tuple(accepted)
 
 
@@ -245,7 +245,7 @@ def test_every_program_round_trips_through_its_canonical_form() -> None:
         assert ok(back.id(), text) == ok(p.id(), text), f"{text}: identity"
         assert ok(from_canonical(ok(p.canonical(), text)), text) == p, f"{text}: from its form"
         programs += 1
-    assert programs == 3565, f"{programs} programs round-trip"
+    assert programs == 3661, f"{programs} programs round-trip"
 
 
 def test_every_vector_program_reads_back_from_its_rendering() -> None:
@@ -260,7 +260,7 @@ def test_every_vector_program_reads_back_from_its_rendering() -> None:
         assert ok(back.encode(), surface[:80]) == ok(p.encode(), repr(p)), f"{surface[:80]}: the same encoding"
         assert render(back) == Ok(surface), f"{surface[:80]}: rendering is a fixed point"
         rendered += 1
-    assert rendered == 3565, "programs rendered, aliases included"
+    assert rendered == 3661, "programs rendered, aliases included"
 
 
 RENDERINGS: Final = (
@@ -396,7 +396,7 @@ def test_every_form_of_an_input_is_charged_as_given() -> None:
                         pass
                 compared += 1
     assert skipped == {"cbor": 22, "program": 79, "data": 9, "binding": 3, "limit": 4}, "the cases not compared"
-    assert compared == 3515, "cases compared in every form"
+    assert compared == 3611, "cases compared in every form"
 
 
 def test_compile_reads_text_and_encodings_within_its_limit() -> None:

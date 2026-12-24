@@ -276,7 +276,7 @@ def checkRules : Run Bool := do
   let template := Value.mapOf [("k", .text "$")]
   let tag : DomainTag := ⟨"dilf4s/vectors/canonical/v1", by decide⟩
   let none0 : TooLarge := ⟨0⟩
-  report "rules the vectors do not pin" 29 [
+  report "rules the vectors do not pin" 32 [
     -- conformance.md section 4: a negative limit is 0
     states "null encoded within -1" (encodeWithin bad (-1)) (.error none0),
     states "null committed within -1" (commitWithin bad (-1)) (.error none0),

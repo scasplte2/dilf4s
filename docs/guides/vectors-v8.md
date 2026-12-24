@@ -1,8 +1,186 @@
 # Shared vectors, version 8
 
-Four files gain rows, and each takes its next version number: `signing_v4.json`, `vrf_v4.json`, `zk_v4.json` and
-`sigma_refusals_v4.json`. Every row of their earlier versions keeps its name, its inputs and its outcome. An SDK that
-follows the specifications passes the new rows with no change to its code.
+Version 8 of the shared vectors (`shared/vectors`) adds rows for rules that the specifications state and no vector
+held, and settles the few places where a specification and the SDKs, or two texts of a specification, differed. No row
+of an earlier version is removed, and none changes its inputs, its outcome or its gas.
+
+The previous version is the file on `main` at 4e7481d3 (#340).
+
+This note says what changes from the previous version, file by file. The repository has no changelog, so this note is
+the record. `vectors-v7.md` records version 7.
+
+## What a version is
+
+The rule is the one in `vectors-v2.md`. A file whose rows changed takes the next version's name, and its schema's
+`"version"` literal is the same number. A file whose bytes did not change keeps its name and version.
+
+## The files
+
+| File | Now | What changes |
+|---|---|---|
+| `jlvm_v7.json` | `jlvm_v8.json` | `cases` 3630 to 3728 (below) |
+| `jlvm_parse_refusals_v3.tsv` | `jlvm_parse_refusals_v4.tsv` | 77 rows to 79: the two new `cases` whose text the parser refuses, `dilf4s rules: a program that renders 257 levels deep, from 256 of text, is Limit` and `dilf4s rules: a program of size 2^18 + 1 is Limit` |
+| `zk_jlvm_v7.json` | `zk_jlvm_v8.json` | the same 10 calls, statements and outcomes, proved again (below) |
+| `canonical_encoding_v4.json` | `canonical_encoding_v5.json` | `cborRejections` 87 to 89 (below) |
+| `refusals_v3.json` | `refusals_v4.json` | `cases` 123 to 142 (below) |
+| `signing_v3.json` | `signing_v4.json` | 27 rows (below) |
+| `vrf_v3.json` | `vrf_v4.json` | 12 rows (below) |
+| `zk_v3.json` | `zk_v4.json` | 12 rows (below) |
+| `sigma_refusals_v3.json` | `sigma_refusals_v4.json` | 7 rows (below) |
+| every other file | unchanged | |
+
+## What an SDK changes
+
+An SDK that passes version 7 can differ from version 8 in these calls:
+
+- **A consistency proof from 0 to 0** also requires the new root to be the empty tree's (`merkle.md` §3): `EqualSizes`,
+  and `false` from the Boolean forms. Before, the SDKs checked the old root alone.
+- **A consistency proof from m to n, 0 < m < n, with no path** is `EmptyPath` for every m. Before, a perfect old tree's
+  was `PathTooShort`.
+- **`merkle_verify` and `merkle_consistency_verify` with five arguments or more** are `Arity`, 3 to 4, once their
+  arguments are paid for and before any is read. Before, they were `Domain` `MerkleProfile`.
+- **A trie mode's width past 32 bits** is `TrieMode`, the range's refusal, as every other integer out of range is.
+  Before, it was `TrieModeShape`.
+- **`poseidon` of one empty array** is `Arity`: it has no element. Before, it was `Type`.
+
+## `jlvm_v8.json`: 98 added rows
+
+| Row | Outcome | Gas |
+|---|---|---|
+| `dilf4s trim: every White_Space code point, at both ends` | a value | 17086 |
+| `dilf4s trim: White_Space alone is empty text` | `""` | 9308 |
+| `dilf4s trim: no code point beside White_Space` | a value | 8553 |
+| `dilf4s pmt_verify: depth binding: one sibling and an index of 4 at depth 2: the number of siblings first` | `Crypto` `Refused` | 75550 |
+| `dilf4s poseidon: one empty array is no element: Arity` | `Arity` | 8066 |
+| `dilf4s poseidon: an array holding an empty array is Type at its element` | `Type`, `Expected` `["bytes"]`, not `array` | 12072 |
+| `dilf4s poseidon: an empty array and an element are two elements: Type at the first` | `Type`, `Expected` `["bytes"]`, not `array` | 18799 |
+| `dilf4s merkle_verify: five arguments are Arity` | `Arity` | 27072 |
+| `dilf4s merkle_verify: five arguments are Arity, before the head` | `Arity` | 21109 |
+| `dilf4s merkle_verify: six arguments are Arity` | `Arity` | 29852 |
+| `dilf4s merkle_consistency_verify: five arguments are Arity` | `Arity` | 33645 |
+| `dilf4s merkle_consistency_verify: five arguments are Arity, before the heads` | `Arity` | 22624 |
+| `dilf4s merkle_verify: another profile and a leaf that is not bytes: the profile first` | `Domain` `MerkleProfile` | 23777 |
+| `dilf4s merkle_verify: a profile that is not text is Domain` | `Domain` `MerkleProfile` | 23262 |
+| `dilf4s merkle_consistency_verify: 0 to 0` | `true` | 28067 |
+| `dilf4s merkle_consistency_verify: 0 to 0, another new root is false` | `false` | 28067 |
+| `dilf4s merkle_consistency_verify: 0 to 1` | `true` | 28067 |
+| `dilf4s merkle_consistency_verify: 0 to 1, another old root is false` | `false` | 28067 |
+| `dilf4s merkle_consistency_verify: 0 to 1, with a path, is false` | `false` | 31935 |
+| `dilf4s merkle_consistency_verify: 1 to 1, with a path, is false` | `false` | 31935 |
+| `dilf4s trie_prefix_verify: a prefix that is not bytes and entries that are not an array: the prefix first` | `Type`, `Expected` `["bytes"]`, not `int` | 46284 |
+| `dilf4s merkle_verify: a leaf over the proof weight and a proof that is no record: the leaf first` | `Crypto` `Refused` | 218122632 |
+| `dilf4s trie_verify: a fixed width of 2^31 is TrieMode` | `Domain` `TrieMode` | 25717 |
+| `dilf4s trie_verify: a variable width of 2^31 is TrieMode` | `Domain` `TrieMode` | 25921 |
+| `dilf4s trie_verify: a fixed width of 2^32 + 1 is TrieMode` | `Domain` `TrieMode` | 25717 |
+| `dilf4s trie_verify: a variable width of 2^32 + 1 is TrieMode` | `Domain` `TrieMode` | 25921 |
+| `dilf4s trie_verify: a fixed width of 2^64 + 1 is TrieMode` | `Domain` `TrieMode` | 26262 |
+| `dilf4s trie_verify: a variable width of 2^64 + 1 is TrieMode` | `Domain` `TrieMode` | 26466 |
+| `dilf4s trie_verify: a fixed width of -2^31 - 1 is TrieMode` | `Domain` `TrieMode` | 25770 |
+| `dilf4s trie_verify: a variable width of -2^31 - 1 is TrieMode` | `Domain` `TrieMode` | 25974 |
+| `dilf4s trie_verify: a fixed width of 1 - 2^64 is TrieMode` | `Domain` `TrieMode` | 26315 |
+| `dilf4s trie_verify: a variable width of 1 - 2^64 is TrieMode` | `Domain` `TrieMode` | 26519 |
+| `dilf4s trie_verify: a fixed width of 2^4096 is TrieMode` | `Domain` `TrieMode` | 91549 |
+| `dilf4s trie_verify: a variable width of 2^4096 is TrieMode` | `Domain` `TrieMode` | 91753 |
+| `dilf4s trie_prefix_verify: a fixed width of 2^31 is TrieMode` | `Domain` `TrieMode` | 46761 |
+| `dilf4s trie_range_verify: a variable width of 2^31 is TrieMode` | `Domain` `TrieMode` | 50062 |
+| `dilf4s trie_verify: a width of 2^31 under another name is TrieModeShape` | `Domain` `TrieModeShape` | 25717 |
+| `dilf4s trie_verify: a rational width is TrieModeShape` | `Domain` `TrieModeShape` | 25361 |
+| `dilf4s rules: pow of 5 bits to 819 is within the size estimate, 4095 bits` | a value | 24829 |
+| `dilf4s rules: pow of 5 bits to 820 is Limit by the estimate, 4100 bits, though the result has 3281` | `Limit` `NumberBits` | 23976 |
+| `dilf4s rules: pow to -820 is Limit by the same estimate` | `Limit` `NumberBits` | 24184 |
+| `dilf4s rules: pow estimates by the wider part, the denominator here` | `Limit` `NumberBits` | 26826 |
+| `dilf4s rules: pow of 4096 bits to 1 is itself` | a value | 34385 |
+| `dilf4s rules: pow of 0 to 999 is 0` | `0` | 23795 |
+| `dilf4s rules: startsWith of a null string is false, whatever the affix` | `false` | 5511 |
+| `dilf4s rules: startsWith of text and a null affix is false` | `false` | 5928 |
+| `dilf4s rules: startsWith of a number and a null affix is Type: the string's kind` | `Type`, `Expected` `["text"]`, not `int` | 5484 |
+| `dilf4s rules: endsWith of a null string is false, whatever the affix` | `false` | 5095 |
+| `dilf4s rules: endsWith of text and a null affix is false` | `false` | 5512 |
+| `dilf4s rules: endsWith of a number and a null affix is Type: the string's kind` | `Type`, `Expected` `["text"]`, not `int` | 5068 |
+| `dilf4s rules: a substr start past the number bound is past the end` | `""` | 14240 |
+| `dilf4s rules: a negative substr start past the number bound is the beginning` | a value | 14458 |
+| `dilf4s rules: a substr length past the number bound is the rest` | a value | 14883 |
+| `dilf4s rules: a negative substr length past the number bound is nothing` | `""` | 15083 |
+| `dilf4s rules: a slice start past the number bound is past the end` | `[]` | 14510 |
+| `dilf4s rules: slice bounds past the number bound are the whole array` | `[1,2,3]` | 24280 |
+| `dilf4s rules: missing_some of keys that are not an array is Arity` | `Arity` | 5760 |
+| `dilf4s rules: missing_some of keys that are not an array is Arity, before the minimum's kind` | `Arity` | 6176 |
+| `dilf4s rules: a missing key is split on each dot and read as written: no part is empty or a binding's name` | a value | 13897 |
+| `dilf4s rules: a let name spelled as bytes is BindingShape in the array form` | `Malformed` `BindingShape` | 8948 |
+| `dilf4s rules: a let name spelled as bytes is a name in the object form` | `1` | 10434 |
+| `dilf4s rules: a program that renders 256 levels deep, from 255 of text` | `0` | 319362 |
+| `dilf4s rules: a program that renders 257 levels deep, from 256 of text, is Limit` | `Limit` `SurfaceDepth` | 319700 |
+| `dilf4s rules: a program of size 2^18, its one key counted by its length and one more` | `0` | 54532274 |
+| `dilf4s rules: a program of size 2^18 + 1 is Limit` | `Limit` `ProgramSize` | 54532404 |
+| `dilf4s rules: entries bounds each pair before the array of them: the weight, not the depth` | `Limit` `ValueWeight` | 184555744 |
+| `dilf4s ed25519_verify_strict: an R of mixed order verifies: the equation takes the cofactor` | `true` | 47564 |
+| `dilf4s ed25519_verify: a number for the key and text for the message: the key's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 41179 |
+| `dilf4s ed25519_verify: a number for the message and text for the signature: the message's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 37755 |
+| `dilf4s ed25519_verify: a 1-byte key and text for the signature: every kind before any width` | `Type`, `Expected` `["bytes"]`, not `text` | 38021 |
+| `dilf4s ed25519_verify_strict: a number for the key and text for the message: the key's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 43635 |
+| `dilf4s ed25519_verify_strict: a number for the message and text for the signature: the message's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 40211 |
+| `dilf4s ed25519_verify_strict: a 1-byte key and text for the signature: every kind before any width` | `Type`, `Expected` `["bytes"]`, not `text` | 40477 |
+| `dilf4s secp256k1_verify: a number for the key and text for the message: the key's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 28795 |
+| `dilf4s secp256k1_verify: a number for the message and text for the signature: the message's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 25371 |
+| `dilf4s secp256k1_verify: a 1-byte key and text for the signature: every kind before any width` | `Type`, `Expected` `["bytes"]`, not `text` | 25637 |
+| `dilf4s bip340_verify: a number for the key and text for the message: the key's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 29971 |
+| `dilf4s bip340_verify: a number for the message and text for the signature: the message's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 26547 |
+| `dilf4s bip340_verify: a 1-byte key and text for the signature: every kind before any width` | `Type`, `Expected` `["bytes"]`, not `text` | 26813 |
+| `dilf4s bls_verify: a number for the key and text for the message: the key's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 310347 |
+| `dilf4s bls_verify: a number for the message and text for the signature: the message's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 306923 |
+| `dilf4s bls_verify: a 1-byte key and text for the signature: every kind before any width` | `Type`, `Expected` `["bytes"]`, not `text` | 307189 |
+| `dilf4s schnorr_verify: a number for the key and text for the message: the key's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 55813 |
+| `dilf4s schnorr_verify: a number for the message and text for the signature: the message's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 38919 |
+| `dilf4s schnorr_verify: a 1-byte key and text for the signature: every kind before any width` | `Type`, `Expected` `["bytes"]`, not `text` | 25266 |
+| `dilf4s ecrecover: a number for the digest and text for the signature: the digest's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 42362 |
+| `dilf4s ecrecover: a 31-byte digest and text for the signature: every kind before any width` | `Type`, `Expected` `["bytes"]`, not `text` | 45807 |
+| `dilf4s bls_aggregate_verify: text for the keys and a number for the message: the keys' kind first` | `Type`, `Expected` `["array"]`, not `text` | 341751 |
+| `dilf4s bls_aggregate_verify: a number among the keys and text for the message: the key's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 341859 |
+| `dilf4s bls_aggregate_verify: a number for the message and text for the signature: the message's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 336769 |
+| `dilf4s bls_aggregate_verify: a 1-byte key and a number for the message: every kind before any width` | `Type`, `Expected` `["bytes"]`, not `int` | 341963 |
+| `dilf4s bls_aggregate_verify: a 1-byte key and text for the signature: every kind before any width` | `Type`, `Expected` `["bytes"]`, not `text` | 335370 |
+| `dilf4s bls_aggregate_verify: a 1-byte key, then a number among the keys: every kind before any width` | `Type`, `Expected` `["bytes"]`, not `int` | 378652 |
+| `dilf4s ecvrf_verify: a number for alpha and a 1-byte proof: alpha's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 147444 |
+| `dilf4s ecvrf_verify: a number for alpha and text for the proof: alpha's kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 147339 |
+| `dilf4s ecvrf_verify: a 31-byte key and a number for alpha: the key's width first` | `Crypto` `ByteWidth` | 155790 |
+| `dilf4s groth16_verify: a number for the public values and text for the proof: the public values' kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 497755 |
+| `dilf4s groth16_verify: a 31-byte key and a number for the public values: the key's width first` | `Crypto` `ByteWidth` | 497753 |
+
+## `zk_jlvm_v8.json`: the guest
+
+The same 10 calls, with the same programs, data, gas limits, statements and outcomes as in version 7. The guest links
+the evaluator and the proof verifiers, so the changes above move its ELF and its key.
+
+@@KEY@@
+
+## `canonical_encoding_v5.json`: 2 added rows
+
+`cborRejections` gains `a18000` and `a1a000`: a map whose key is an empty array, and one whose key is an empty map. Each
+is `Unsupported` `NonTextKey` at offset 1, the key's own, as for every other key that is not text.
+
+## `refusals_v4.json`: 19 added rows
+
+| Row | Outcome |
+|---|---|
+| `merkle consistency: 0 to 0` | accepted |
+| `merkle consistency: 0 to 0, against another new root` | `InvalidProof` `EqualSizes` |
+| `merkle consistency: 0 to 0, two equal roots that are not the empty tree's` | `InvalidProof` `EmptyOldTree` |
+| `merkle consistency: 0 to 3` | accepted |
+| `merkle consistency: 0 to 3, against another old root` | `InvalidProof` `EmptyOldTree` |
+| `merkle consistency: 0 to 3, with a path` | `InvalidProof` `EmptyOldTree` |
+| `merkle consistency: 2 to 2` | accepted |
+| `merkle consistency: 2 to 2, with a path` | `InvalidProof` `EqualSizes` |
+| `merkle consistency: 2 to 2, against another new root` | `InvalidProof` `EqualSizes` |
+| `merkle consistency: 1 to 2, no path: a perfect old tree's root is not one` | `InvalidProof` `EmptyPath` |
+| `merkle consistency: 3 to 4, no path` | `InvalidProof` `EmptyPath` |
+| `merkle consistency: 1 to 4, a path one digest short` | `InvalidProof` `PathTooShort` |
+| `merkle consistency: 3 to 4, a path one digest short` | `InvalidProof` `PathTooShort` |
+| `merkle consistency: 1 to 4, a path one digest long` | `InvalidProof` `PathTooLong` |
+| `merkle consistency: 3 to 4, against another old root and another new one: the old first` | `RootMismatch` |
+| `merkle consistency: 3 to 4, against another new root` | `RootMismatch` |
+| `trie: precedence: a branch with a value at the end of a fixed(1) key: its value first, then its depth` | `InvalidProof` `BranchValue` |
+| `merkle verify: precedence: a leaf over the cap, and a proof that is no record: the leaf first` | `TooLarge` |
+| `merkle consistency verify: 0 to 0, against another new root: false` | accepted, `false` |
 
 ## `signing_v4.json`: 27 added rows
 

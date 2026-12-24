@@ -834,7 +834,7 @@ def test_every_refusal_case_gives_its_whole_outcome() -> None:
     )
     assert families == (29, 37, 42, 30, 4), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
     verdicts = [c["name"] for c in cases if "holds" in c]
-    assert len(verdicts) == 15, "the accepted rows of the Boolean checks, each with its verdict"
+    assert len(verdicts) == 16, "the accepted rows of the Boolean checks, each with its verdict"
     assert all(c["outcome"] == "accepted" for c in cases if "holds" in c), "a verdict only on an accepted row"
     assert failures(cases, lambda c: differs(c["name"], "outcome", expected(c), run(c))) == 142
 

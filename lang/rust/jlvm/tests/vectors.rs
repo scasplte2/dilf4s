@@ -469,7 +469,7 @@ fn every_form_of_an_input_is_charged_as_given() {
         ]),
         "the cases not compared, by why"
     );
-    assert_eq!(compared, 3579, "cases compared in every form");
+    assert_eq!(compared, 3611, "cases compared in every form");
 }
 
 /// Why a case is not compared in every form: it is given as CBOR, or its program, data, a binding or its limit is

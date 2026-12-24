@@ -1124,17 +1124,17 @@ object OpCoverageCases extends IOApp {
   val callShapes: List[Case] = {
     val empty = MerkleTree.fromLeafHashes[Sha256](Nil)(using MerkleHashing.tagged[Sha256]).root
     val zeros = CBytes(ByteVector.low(32))
-    def head(root: CanonicalValue, size: BigInt) = m("root" -> root, "size" -> int(size))
-    def consistency(from: BigInt, to: BigInt, path: CanonicalValue*) = m("old" -> int(from), "new" -> int(to), "path" -> a(path*))
+    def head(root:        CanonicalValue, size: BigInt) = m("root" -> root, "size" -> int(size))
+    def consistency(from: BigInt, to:           BigInt, path: CanonicalValue*) = m("old" -> int(from), "new" -> int(to), "path" -> a(path*))
     val (good, none, bad) = (head(zeros, 1), CBytes(empty.bytes), int(1))
     val fixed = m("fixed" -> int(1))
     val widths = List(
-      "2^31"        -> (BigInt(1) << 31),
-      "2^32 + 1"    -> ((BigInt(1) << 32) + 1),
-      "2^64 + 1"    -> ((BigInt(1) << 64) + 1),
-      "-2^31 - 1"   -> (-(BigInt(1) << 31) - 1),
-      "1 - 2^64"    -> (1 - (BigInt(1) << 64)),
-      "2^4096"      -> (BigInt(1) << 4096)
+      "2^31"      -> (BigInt(1) << 31),
+      "2^32 + 1"  -> ((BigInt(1) << 32) + 1),
+      "2^64 + 1"  -> ((BigInt(1) << 64) + 1),
+      "-2^31 - 1" -> (-(BigInt(1) << 31) - 1),
+      "1 - 2^64"  -> (1 - (BigInt(1) << 64)),
+      "2^4096"    -> (BigInt(1) << 4096)
     )
     List(
       probe("one empty array is no element: Arity", Op.Poseidon, a()),
@@ -1153,7 +1153,15 @@ object OpCoverageCases extends IOApp {
       probe("0 to 1, another old root is false", Op.MerkleConsistencyVerify, head(zeros, 0), good, consistency(0, 1)),
       probe("0 to 1, with a path, is false", Op.MerkleConsistencyVerify, head(none, 0), good, consistency(0, 1, zeros)),
       probe("1 to 1, with a path, is false", Op.MerkleConsistencyVerify, good, good, consistency(1, 1, zeros)),
-      probe("a prefix that is not bytes and entries that are not an array: the prefix first", Op.TriePrefixVerify, fixed, zeros, bad, bad, bad),
+      probe(
+        "a prefix that is not bytes and entries that are not an array: the prefix first",
+        Op.TriePrefixVerify,
+        fixed,
+        zeros,
+        bad,
+        bad,
+        bad
+      ),
       Case(
         "dilf4s merkle_verify: a leaf over the proof weight and a proof that is no record: the leaf first",
         """{"merkle_verify": [{"var": "head"}, {"var": "$leaf"}, 1]}""",
@@ -1417,7 +1425,9 @@ object OpCoverageCases extends IOApp {
           tr
         ) ++ sigmaBounds ++
         nestedReads ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++ unboundedWork ++
-        verdicts(sg) ++ rootVerifiers(sg) ++ dedupBound ++ refusalOrder ++ sigmaReasons ++ resultCeiling ++ bn254Scalars ++ pathSearches ++ callShapes ++ statedRules
+        verdicts(sg) ++ rootVerifiers(
+          sg
+        ) ++ dedupBound ++ refusalOrder ++ sigmaReasons ++ resultCeiling ++ bn254Scalars ++ pathSearches ++ callShapes ++ statedRules
       )
       .map(
         render(

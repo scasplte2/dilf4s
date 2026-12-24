@@ -265,8 +265,8 @@ public class JlvmVectorsTest {
     final long built = rows.stream().filter(c -> c.get("built").isPresent()).count();
     assertAll(
       () -> assertEquals(1245L, values, "the cases with a value"),
-      () -> assertEquals(80L, causes, "the cases with a Crypto cause"),
-      () -> assertEquals(33L, built, "the cases with built bindings"),
+      () -> assertEquals(82L, causes, "the cases with a Crypto cause"),
+      () -> assertEquals(35L, built, "the cases with built bindings"),
       () -> assertTrue(rows.stream().filter(c -> c.get("built").isPresent()).flatMap(c -> map(get(c, "built")).entries().values().stream().map(V::built))
         .anyMatch(v -> v.weight() > (1L << 20)), "a built binding is far heavier than its description")
     );
