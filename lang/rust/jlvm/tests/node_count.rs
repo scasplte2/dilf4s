@@ -73,7 +73,7 @@ fn every_vector_value_counts_as_its_definition() {
     assert_eq!(vectors.cases.len(), 3696, "cases");
     assert_eq!(
         (text, encoded, bound, shared, results),
-        (read(3604, 10), read(11, 5), read(49, 4), read(34, 0), read(1245, 0)),
+        (read(3670, 10), read(11, 5), read(49, 4), read(36, 0), read(1271, 0)),
         "data as text, data as CBOR, text bindings, built bindings and value results"
     );
 }

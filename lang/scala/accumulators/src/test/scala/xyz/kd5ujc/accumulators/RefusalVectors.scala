@@ -1774,7 +1774,7 @@ object RefusalVectorsSuite extends SimpleIOSuite {
   test("each accepted case of a Boolean check records its verdict, exactly as the reference gives it, and no other case does") {
     RefusalVectors.cases.map { generated =>
       val accepted = generated.filter(c => RefusalVectors.BooleanChecks(c.check) && c.expected.exists(_.isRight))
-      expect.same(15, accepted.size) |+|
+      expect.same(16, accepted.size) |+|
       expect.same(
         List(
           "merkle verify: a leaf of weight exactly 2^24"                                                -> false,
@@ -1783,6 +1783,7 @@ object RefusalVectorsSuite extends SimpleIOSuite {
           "trie prefix verify: two values of 2^23, together 2^24"                                       -> false,
           "merkle verify: a head size of 2^63 - 1, not the proof's"                                     -> false,
           "merkle consistency verify: 1 to 3"                                                           -> true,
+          "merkle consistency verify: 0 to 0, against another new root: false"                          -> false,
           "merkle consistency verify: heads of sizes 2 and 3, against a proof from 1: false"            -> false,
           "merkle consistency verify: against another new root: false"                                  -> false,
           "trie range verify: [0x01, 0x02) lists key 0x01"                                              -> true,

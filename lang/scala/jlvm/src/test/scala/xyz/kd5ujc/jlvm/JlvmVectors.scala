@@ -469,7 +469,7 @@ object JlvmVectorsSuite extends IOSuite {
   test("committed program parse refusals name exactly the reference's excluded cases") {
     case (_, in) =>
       IO.blocking(new String(Files.readAllBytes(JlvmVectors.parseRefusalsPath), UTF_8)).map { committed =>
-        expect.same(77L, committed.linesIterator.size.toLong).and(expect.same(JlvmVectors.renderParseRefusals(in), committed))
+        expect.same(79L, committed.linesIterator.size.toLong).and(expect.same(JlvmVectors.renderParseRefusals(in), committed))
       }
   }
 

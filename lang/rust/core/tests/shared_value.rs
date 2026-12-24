@@ -48,7 +48,7 @@ fn saturated(w: &BigInt) -> u64 {
 const VECTOR_ROOTS: usize = 99;
 /// How many values those roots hold, each part of each counted. Both counts are exact: a vector change that adds or
 /// drops values updates them.
-const VECTOR_VALUES: usize = 85_872;
+const VECTOR_VALUES: usize = 87_094;
 
 /// Every value in the shared vectors: each file as one JSON value, and every accepted canonical case decoded.
 fn vector_values() -> Vec<(String, Value)> {

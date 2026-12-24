@@ -332,7 +332,7 @@ fn run(vt: &Vt, c: &RefusalCase) -> Ran {
 
 /// The refused rows, by name: the refusals of `RefusalVectors.scala` (the `expected` and `versioned` results it holds,
 /// and the store's, the value checks' and the snapshot reader's refusals it gives).
-const REFUSED: [&str; 98] = [
+const REFUSED: [&str; 113] = [
     "value: 2^20 + 1 bytes, measured to the limit (weight 327,681)",
     "value: weight 2^21 - 1, refused by weight alone",
     "value: a saturated weight (70 doublings)",
@@ -430,6 +430,21 @@ const REFUSED: [&str; 98] = [
     "trie range verify: precedence: values together over the cap, against a 31-byte root: the root first",
     "trie range verify: precedence: an entry with a null value, against a 33-byte root: the root first",
     "trie range verify: a saturated weight",
+    "merkle consistency: 0 to 0, against another new root",
+    "merkle consistency: 0 to 0, two equal roots that are not the empty tree's",
+    "merkle consistency: 0 to 3, against another old root",
+    "merkle consistency: 0 to 3, with a path",
+    "merkle consistency: 2 to 2, with a path",
+    "merkle consistency: 2 to 2, against another new root",
+    "merkle consistency: 1 to 2, no path: a perfect old tree's root is not one",
+    "merkle consistency: 3 to 4, no path",
+    "merkle consistency: 1 to 4, a path one digest short",
+    "merkle consistency: 3 to 4, a path one digest short",
+    "merkle consistency: 1 to 4, a path one digest long",
+    "merkle consistency: 3 to 4, against another old root and another new one: the old first",
+    "merkle consistency: 3 to 4, against another new root",
+    "trie: precedence: a branch with a value at the end of a fixed(1) key: its value first, then its depth",
+    "merkle verify: precedence: a leaf over the cap, and a proof that is no record: the leaf first",
     "commit: a batch whose delta would weigh 2^24 + 1, refused before anything is written",
 ];
 
@@ -452,7 +467,7 @@ fn every_refusal_case_gives_its_whole_outcome() {
         "the refused rows, and no other"
     );
     assert_eq!(refused.len(), REFUSED.len(), "no refused row repeats a name");
-    assert_eq!(v.cases.iter().filter(|c| c.holds.is_some()).count(), 15, "the accepted rows of the Boolean checks");
+    assert_eq!(v.cases.iter().filter(|c| c.holds.is_some()).count(), 16, "the accepted rows of the Boolean checks");
     for c in &v.cases {
         let start = std::time::Instant::now();
         let ran = run(&vt, c);

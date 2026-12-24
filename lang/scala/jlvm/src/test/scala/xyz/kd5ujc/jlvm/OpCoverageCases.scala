@@ -1222,15 +1222,12 @@ object OpCoverageCases extends IOApp {
       rule("a program that renders 257 levels deep, from 256 of text, is Limit", s"""{"if": [true, 0, [$quoted]]}""")
     )
     val size = {
-      val heavy = "9e9998"
-      val each = 1L + surface(heavy).weight
-      // `if`, `true` and `0` are 5 units, the object, its key and the array 3 more besides the key's length
-      val copies = (Program.MaxSize - 8) / each
-      val left = (Program.MaxSize - 8 - copies * each).toInt
-      def program(key: Int) = s"""{"if": [true, 0, {"object": {"${"k" * key}": [${List.fill(copies.toInt)(heavy).mkString(",")}]}}]}"""
+      // `if`, `true` and two `0`s are 7 units, and the object and its key 2 more besides the key's length
+      def program(key: Int) = s"""{"if": [true, 0, {"object": {"${"k" * key}": 0}}]}"""
+      val most = Program.MaxSize.toInt - 9
       List(
-        rule("a program of size 2^18, its one key counted by its length and one more", program(left)),
-        rule("a program of size 2^18 + 1 is Limit", program(left + 1))
+        rule("a program of size 2^18, its one key counted by its length and one more", program(most)),
+        rule("a program of size 2^18 + 1 is Limit", program(most + 1))
       ).map(_.copy(gasLimit = Option(1L << 40)))
     }
     // `v`, 255 levels deep, weighs 2^24: beside its key it is past the weight bound, and in the result too deep

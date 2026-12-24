@@ -196,7 +196,7 @@ abstract class ZkOpsChecks extends IOSuite with Checkers {
       .same(variadic, run(Op.Poseidon, a(one, two)))
       .and(expect.same(Right(b(hex"115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a")), variadic))
       .and(expect.same(Some(JlvmErrorKind.Arity), kind(run(Op.Poseidon, a(one, one, one, one, one)))))
-      .and(expect.same(Some(JlvmErrorKind.Type), kind(run(Op.Poseidon, a()))))
+      .and(expect.same(Some(JlvmErrorKind.Arity), kind(run(Op.Poseidon, a()))))
       .and(expect.same(Some(JlvmErrorKind.Type), kind(run(Op.Poseidon, CInt(1)))))
   }
 

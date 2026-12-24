@@ -432,12 +432,26 @@ public class ProofVectorsTest {
     Map.entry("merkle inclusion: against another root", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("computed", "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d", "expected", "747064cc7b5acbbee230be16fd3faad34883f4c619a283631934a20e29a85970", "kind", "RootMismatch")), Optional.empty()))),
     Map.entry("merkle inclusion: a path one digest short", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "PathTooShort", "proof", "inclusion"))), Optional.empty()))),
     Map.entry("merkle inclusion: precedence: a path one digest short, against another root: the path first", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "PathTooShort", "proof", "inclusion"))), Optional.empty()))),
+    Map.entry("merkle consistency: 0 to 0, against another new root", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EqualSizes"))), Optional.empty()))),
+    Map.entry("merkle consistency: 0 to 0, two equal roots that are not the empty tree's", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EmptyOldTree"))), Optional.empty()))),
+    Map.entry("merkle consistency: 0 to 3, against another old root", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EmptyOldTree"))), Optional.empty()))),
+    Map.entry("merkle consistency: 0 to 3, with a path", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EmptyOldTree"))), Optional.empty()))),
+    Map.entry("merkle consistency: 2 to 2, with a path", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EqualSizes"))), Optional.empty()))),
+    Map.entry("merkle consistency: 2 to 2, against another new root", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EqualSizes"))), Optional.empty()))),
+    Map.entry("merkle consistency: 1 to 2, no path: a perfect old tree's root is not one", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EmptyPath"))), Optional.empty()))),
+    Map.entry("merkle consistency: 3 to 4, no path", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EmptyPath"))), Optional.empty()))),
+    Map.entry("merkle consistency: 1 to 4, a path one digest short", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "PathTooShort", "proof", "consistency"))), Optional.empty()))),
+    Map.entry("merkle consistency: 3 to 4, a path one digest short", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "PathTooShort", "proof", "consistency"))), Optional.empty()))),
+    Map.entry("merkle consistency: 1 to 4, a path one digest long", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "PathTooLong", "proof", "consistency"))), Optional.empty()))),
+    Map.entry("merkle consistency: 3 to 4, against another old root and another new one: the old first", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("computed", "15292b7cd5ca6c0298194a836a2e445b4b4354654cb2a504fb248759953cc180", "expected", "f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667", "kind", "RootMismatch")), Optional.empty()))),
+    Map.entry("merkle consistency: 3 to 4, against another new root", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("computed", "4921b097eace72f40bae59ee41f930ff5ebe3cd2cce72685810915f7fffa2e09", "expected", "f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667", "kind", "RootMismatch")), Optional.empty()))),
     Map.entry("merkle inclusion: precedence: an index not below the size, and a 31-byte leaf hash: the leaf hash first", new Excluded(Unbound.DECODED_FIRST, new Ran(w("merkle", w("kind", "Encoding", "reason", w("error", w("actual", 31L, "algorithm", "SHA-256", "expected", 32L, "kind", "InvalidLength"), "kind", "InvalidDigest", "subject", w("kind", "LeafHash")))), Optional.empty()))),
     Map.entry("merkle inclusion: precedence: a proof over the weight cap, against a 33-byte root: the root first", new Excluded(Unbound.DECODED_FIRST, new Ran(w("merkle", w("kind", "Encoding", "reason", w("error", w("actual", 33L, "algorithm", "SHA-256", "expected", 32L, "kind", "InvalidLength"), "kind", "InvalidDigest", "subject", w("kind", "Root")))), Optional.empty()))),
     Map.entry("merkle consistency: precedence: a 31-byte old root, and sizes 3 to 1: the old root first", new Excluded(Unbound.DECODED_FIRST, new Ran(w("merkle", w("kind", "Encoding", "reason", w("error", w("actual", 31L, "algorithm", "SHA-256", "expected", 32L, "kind", "InvalidLength"), "kind", "InvalidDigest", "subject", w("kind", "OldRoot")))), Optional.empty()))),
     Map.entry("merkle consistency: precedence: a 33-byte new root, and a saturated weight: the root first", new Excluded(Unbound.DECODED_FIRST, new Ran(w("merkle", w("kind", "Encoding", "reason", w("error", w("actual", 33L, "algorithm", "SHA-256", "expected", 32L, "kind", "InvalidLength"), "kind", "InvalidDigest", "subject", w("kind", "NewRoot")))), Optional.empty()))),
     // refused HeadSize(Head, false, 64) by the reference; a long holds no such size
     Map.entry("merkle verify: a head size of 2^63", new Excluded(Unbound.SIZE_PAST_LONG, new Ran(w("merkle", w("kind", "Encoding", "reason", w("bits", 64L, "head", "head", "kind", "HeadSize", "negative", false))), Optional.empty()))),
+    Map.entry("merkle consistency verify: 0 to 0, against another new root: false", new Excluded(Unbound.NO_CALL, new Ran(ACCEPTED, Optional.of(false)))),
     Map.entry("merkle consistency verify: 1 to 3", new Excluded(Unbound.NO_CALL, new Ran(ACCEPTED, Optional.of(true)))),
     Map.entry("merkle consistency verify: heads of sizes 2 and 3, against a proof from 1: false", new Excluded(Unbound.NO_CALL, new Ran(ACCEPTED, Optional.of(false)))),
     Map.entry("merkle consistency verify: against another new root: false", new Excluded(Unbound.NO_CALL, new Ran(ACCEPTED, Optional.of(false)))),
@@ -574,20 +588,20 @@ public class ProofVectorsTest {
             Map.entry(Labels.RefusalCheck.VT_REPLICA, 2L),
             Map.entry(Labels.RefusalCheck.VT_COMMIT, 2L),
             Map.entry(Labels.RefusalCheck.MERKLE_INCLUSION, 9L),
-            Map.entry(Labels.RefusalCheck.MERKLE_CONSISTENCY, 5L),
-            Map.entry(Labels.RefusalCheck.TRIE_LOOKUP, 8L),
+            Map.entry(Labels.RefusalCheck.MERKLE_CONSISTENCY, 21L),
+            Map.entry(Labels.RefusalCheck.TRIE_LOOKUP, 9L),
             Map.entry(Labels.RefusalCheck.POSEIDON_PROOF, 5L),
-            Map.entry(Labels.RefusalCheck.MERKLE_VERIFY, 9L),
+            Map.entry(Labels.RefusalCheck.MERKLE_VERIFY, 10L),
             Map.entry(Labels.RefusalCheck.TRIE_VERIFY, 10L),
             Map.entry(Labels.RefusalCheck.TRIE_PREFIX_VERIFY, 5L),
-            Map.entry(Labels.RefusalCheck.MERKLE_CONSISTENCY_VERIFY, 12L),
+            Map.entry(Labels.RefusalCheck.MERKLE_CONSISTENCY_VERIFY, 13L),
             Map.entry(Labels.RefusalCheck.TRIE_RANGE_VERIFY, 17L)
           ),
           cases.stream().collect(Collectors.groupingBy(ProofVectorsTest::refusalCheck, Collectors.counting())),
           "the cases of each check"
         ),
         () -> assertEquals(
-          Map.of(Unbound.NO_CALL, 42L, Unbound.ANSWERED_FALSE, 3L, Unbound.DECODED_FIRST, 4L, Unbound.SIZE_PAST_LONG, 1L),
+          Map.of(Unbound.NO_CALL, 43L, Unbound.ANSWERED_FALSE, 16L, Unbound.DECODED_FIRST, 4L, Unbound.SIZE_PAST_LONG, 1L),
           cases.stream().flatMap(c -> unbound(c).stream()).collect(Collectors.groupingBy(Function.identity(), Collectors.counting())),
           "the cases left out, by why"
         ),
@@ -596,14 +610,14 @@ public class ProofVectorsTest {
           cases.stream().map(c -> str(c, "name")).filter(EXCLUDED::containsKey).collect(Collectors.toSet()),
           "every case left out names a case"
         ),
-        () -> assertEquals(50, cases.size() - bound.size(), "the cases left out"),
+        () -> assertEquals(64, cases.size() - bound.size(), "the cases left out"),
         () -> assertEquals(
           cases.stream().filter(c -> NO_CALL_CHECKS.contains(refusalCheck(c))).map(c -> str(c, "name")).collect(Collectors.toSet()),
           EXCLUDED.entrySet().stream().filter(e -> e.getValue().why() == Unbound.NO_CALL).map(Map.Entry::getKey).collect(Collectors.toSet()),
           "every case of a check the binding has no call for is left out as such, and no other"
         ),
-        () -> assertEquals(15, cases.stream().filter(c -> opt(c, "holds").isPresent()).count(), "the verdicts the rows record"),
-        () -> assertEquals(73, bound.size(), "the cases the binding calls")
+        () -> assertEquals(16, cases.stream().filter(c -> opt(c, "holds").isPresent()).count(), "the verdicts the rows record"),
+        () -> assertEquals(78, bound.size(), "the cases the binding calls")
       ),
       Stream.concat(
         cases.stream()

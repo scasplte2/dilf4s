@@ -177,7 +177,7 @@ object DiffFuzzSuite extends IOSuite {
       val (over, within) = raised.partition(c => res.rows.get(c.name).exists(_._2 > BigInt(CapRecord.Cap)))
       expect
         .same(Vector.empty, res.corpus.all.filter(Exclusion.of(_).nonEmpty).map(_.name))
-        .and(expect.same((31, 7), (over.size, within.size)))
+        .and(expect.same((35, 7), (over.size, within.size)))
         // a limit past the default is no cost past it: these seven end within it, the bounds of the limit's range
         .and(
           expect.same(
