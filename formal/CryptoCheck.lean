@@ -787,7 +787,7 @@ def checkRefusals (dir : String) : Run Bool := do
       let want := Value.mapOf
         [("outcome", Json.toCanonical (← field r "outcome")), ("holds", Json.toCanonical ((field r "holds").getD .null))]
       pure (← runProofCheck r check, want)
-  let a ← report "refusals_v4.json proof checks" 99 checks
+  let a ← report "refusals_v4.json proof checks" 100 checks
   let b ← leftOut "the versioned trie's checks" (versioned.map (·.1)) 43
     "dc0986834c07d9b7267f116fcece8b166f4c32640b4be78c8fe3204d065d595a"
   pure (a && b)

@@ -341,7 +341,7 @@ fails, in every file but `zk_jlvm_v8.json`, whose other fields describe the gues
   tree's, and its path with the one the completeness theorems are about (`inclusionPath`, `consistencyPath`), and a trie
   proof answers every query it covers as its fixture's entries do, whose root is that of the trie `Trie.build` makes of
   them.
-- `refusals_v4.json`: 99 proof checks. The 43 rows of the versioned trie are left out.
+- `refusals_v4.json`: 100 proof checks. The 43 rows of the versioned trie are left out.
 - `signing_v4.json`: verification, signatures and verifying keys of the schemes defined here (694, 45 and 39 rows), the
   three signatures of the Ed25519-BIP32 key, the proofs of possession, the fast aggregate verifications and the signer recoveries. P-256, ristretto255,
   signing keys and the addresses of given public keys are left out. Signing and key derivation are not

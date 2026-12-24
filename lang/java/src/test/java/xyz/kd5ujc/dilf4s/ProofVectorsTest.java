@@ -434,6 +434,7 @@ public class ProofVectorsTest {
     Map.entry("merkle inclusion: precedence: a path one digest short, against another root: the path first", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "PathTooShort", "proof", "inclusion"))), Optional.empty()))),
     Map.entry("merkle consistency: 0 to 0, against another new root", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EqualSizes"))), Optional.empty()))),
     Map.entry("merkle consistency: 0 to 0, two equal roots that are not the empty tree's", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EmptyOldTree"))), Optional.empty()))),
+    Map.entry("merkle consistency: 0 to 0, with a path: the empty old tree's reason, not equal sizes'", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EmptyOldTree"))), Optional.empty()))),
     Map.entry("merkle consistency: 0 to 3, against another old root", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EmptyOldTree"))), Optional.empty()))),
     Map.entry("merkle consistency: 0 to 3, with a path", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EmptyOldTree"))), Optional.empty()))),
     Map.entry("merkle consistency: 2 to 2, with a path", new Excluded(Unbound.ANSWERED_FALSE, new Ran(w("merkle", w("kind", "InvalidProof", "reason", w("kind", "EqualSizes"))), Optional.empty()))),
@@ -589,7 +590,7 @@ public class ProofVectorsTest {
             Map.entry(Labels.RefusalCheck.VT_REPLICA, 2L),
             Map.entry(Labels.RefusalCheck.VT_COMMIT, 2L),
             Map.entry(Labels.RefusalCheck.MERKLE_INCLUSION, 9L),
-            Map.entry(Labels.RefusalCheck.MERKLE_CONSISTENCY, 21L),
+            Map.entry(Labels.RefusalCheck.MERKLE_CONSISTENCY, 22L),
             Map.entry(Labels.RefusalCheck.TRIE_LOOKUP, 9L),
             Map.entry(Labels.RefusalCheck.POSEIDON_PROOF, 5L),
             Map.entry(Labels.RefusalCheck.MERKLE_VERIFY, 10L),
@@ -602,7 +603,7 @@ public class ProofVectorsTest {
           "the cases of each check"
         ),
         () -> assertEquals(
-          Map.of(Unbound.NO_CALL, 43L, Unbound.ANSWERED_FALSE, 16L, Unbound.DECODED_FIRST, 4L, Unbound.SIZE_PAST_LONG, 1L),
+          Map.of(Unbound.NO_CALL, 43L, Unbound.ANSWERED_FALSE, 17L, Unbound.DECODED_FIRST, 4L, Unbound.SIZE_PAST_LONG, 1L),
           cases.stream().flatMap(c -> unbound(c).stream()).collect(Collectors.groupingBy(Function.identity(), Collectors.counting())),
           "the cases whose recorded outcome it does not give, by why"
         ),
@@ -611,7 +612,7 @@ public class ProofVectorsTest {
           cases.stream().map(c -> str(c, "name")).filter(EXCLUDED::containsKey).collect(Collectors.toSet()),
           "every excluded name names a case"
         ),
-        () -> assertEquals(64, cases.size() - bound.size(), "the cases whose recorded outcome it does not give"),
+        () -> assertEquals(65, cases.size() - bound.size(), "the cases whose recorded outcome it does not give"),
         () -> assertEquals(
           cases.stream().filter(c -> NO_CALL_CHECKS.contains(refusalCheck(c))).map(c -> str(c, "name")).collect(Collectors.toSet()),
           EXCLUDED.entrySet().stream().filter(e -> e.getValue().why() == Unbound.NO_CALL).map(Map.Entry::getKey).collect(Collectors.toSet()),

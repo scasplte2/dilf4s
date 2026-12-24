@@ -42,7 +42,8 @@ value past it.
 A value leaf's `d` is `commit(value)` (`MerkleTree.leaf`). Trees whose leaves are opaque bytes use those bytes as `d`
 (`MerkleHashing.leaf`), as the conformance vectors do.
 
-An `rfc6962` profile exists only for interoperability tests: `leafHash(d) = H(0x00 ‖ d)`, `nodeHash(l, r) = H(0x01 ‖ l ‖ r)`, `emptyHash = H("")`.
+The `rfc6962` profile checks the logs of other systems, whose leaves are raw bytes; the JLVM's two Merkle calls select it
+by name (`jlvm.md` §6): `leafHash(d) = H(0x00 ‖ d)`, `nodeHash(l, r) = H(0x01 ‖ l ‖ r)`, `emptyHash = H("")`.
 
 ## 3. Proofs
 
@@ -58,7 +59,8 @@ other than `emptyHash` is `EmptyOldTree`; between equal sizes, 0 included, a pat
 `0 < m < n`, no path is `EmptyPath`, whether or not `m` is a power of two; then a path too short or too long, then the
 old root and the new (`RootMismatch`). A proof heavier than `MaxProofWeight` (2^24) is `Encoding`, refused before it is decoded
 (`conformance.md` §5). A claimed leaf heavier than `MaxProofWeight` is `TooLarge`, refused before it is hashed and
-before the proof is decoded. The `malformed` vectors record each kind.
+before the proof is decoded. `merkle_v3.json`'s `malformed` rows record the refusals of a proof that does not
+decode or whose numbers are out of range, and `refusals_v4.json`'s Merkle rows the verifier's and the weight's.
 
 ## 4. Proof encoding
 

@@ -432,6 +432,7 @@ const REFUSED: [&str; 113] = [
     "trie range verify: a saturated weight",
     "merkle consistency: 0 to 0, against another new root",
     "merkle consistency: 0 to 0, two equal roots that are not the empty tree's",
+    "merkle consistency: 0 to 0, with a path: the empty old tree's reason, not equal sizes'",
     "merkle consistency: 0 to 3, against another old root",
     "merkle consistency: 0 to 3, with a path",
     "merkle consistency: 2 to 2, with a path",
@@ -452,7 +453,7 @@ const REFUSED: [&str; 113] = [
 fn every_refusal_case_gives_its_whole_outcome() {
     let v: RefusalVectors = load("refusals_v4.json");
     let vt = Vt::new(U64Key::new(8).unwrap()).unwrap();
-    assert_eq!(v.cases.len(), 142, "refusal cases");
+    assert_eq!(v.cases.len(), 143, "refusal cases");
     let of = |family| v.cases.iter().filter(|c| outcome_family(&c.outcome) == family).count();
     assert_eq!(of(None), 29, "accepted rows");
     assert_eq!(of(Some(Family::Versioned)), 37, "versioned-trie refusals");

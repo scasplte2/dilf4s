@@ -822,7 +822,7 @@ def run(c: Json) -> object:
 
 def test_every_refusal_case_gives_its_whole_outcome() -> None:
     cases = REFUSALS["cases"]
-    assert len(cases) == 142, "refusal cases"
+    assert len(cases) == 143, "refusal cases"
     assert {Check(c["check"]) for c in cases} == set(Check), "a case for every check"
     rows = [recorded(c["outcome"]) for c in cases]
     families = (
@@ -832,11 +832,11 @@ def test_every_refusal_case_gives_its_whole_outcome() -> None:
         sum(isinstance(o, trie_errors.TrieError) for o in rows),
         sum(isinstance(o, pmt_errors.PoseidonMerkleError) for o in rows),
     )
-    assert families == (29, 37, 42, 30, 4), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
+    assert families == (29, 37, 43, 30, 4), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
     verdicts = [c["name"] for c in cases if "holds" in c]
     assert len(verdicts) == 16, "the accepted rows of the Boolean checks, each with its verdict"
     assert all(c["outcome"] == "accepted" for c in cases if "holds" in c), "a verdict only on an accepted row"
-    assert failures(cases, lambda c: differs(c["name"], "outcome", expected(c), run(c))) == 142
+    assert failures(cases, lambda c: differs(c["name"], "outcome", expected(c), run(c))) == 143
 
 
 def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:

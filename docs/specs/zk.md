@@ -56,7 +56,8 @@ number before a point's malformed coordinate), and the inputs' number before an 
 proof's, each input's, SP1's program key's and framed proof's, each BN254 argument's) is measured before its bytes are
 copied or read, so a refusal of a width costs nothing in proportion to the argument.
 
-Each refusal carries its typed reason (`crypto-errors.cddl`), and `zk_v4.json` pins each whole: a BN254 refusal names
+Each refusal carries its typed reason (`crypto-errors.cddl`), and `zk_v4.json` pins each whole, except that of
+a public input of another width, which no row can hold (a row's inputs are 32 bytes each): a BN254 refusal names
 the encoding and its width, the coordinate not below `p` (`g1X` to `g2YReal`), or the group of a point off its curve,
 or the subgroup; a Groth16 refusal names the input and its width, `A`'s coordinate (step 3), the inputs' count, the
 first input outside `[0, r)` by its position, the identity among `A`, `B` and `C`, or the BN254 refusal met decoding a

@@ -22,7 +22,7 @@ The rule is the one in `vectors-v2.md`. A file whose rows changed takes the next
 | `jlvm_parse_refusals_v3.tsv` | `jlvm_parse_refusals_v4.tsv` | 77 rows to 79: the two new `cases` whose text the parser refuses, `dilf4s rules: a program that renders 257 levels deep, from 256 of text, is Limit` and `dilf4s rules: a program of size 2^18 + 1 is Limit` |
 | `zk_jlvm_v7.json` | `zk_jlvm_v8.json` | the same 10 calls, statements and outcomes, proved again (below) |
 | `canonical_encoding_v4.json` | `canonical_encoding_v5.json` | `cborRejections` 87 to 89 (below) |
-| `refusals_v3.json` | `refusals_v4.json` | `cases` 123 to 142 (below) |
+| `refusals_v3.json` | `refusals_v4.json` | `cases` 123 to 143 (below) |
 | `signing_v3.json` | `signing_v4.json` | 27 rows (below) |
 | `vrf_v3.json` | `vrf_v4.json` | 12 rows (below) |
 | `zk_v3.json` | `zk_v4.json` | 12 rows (below) |
@@ -201,13 +201,14 @@ The one proved call, `contract multisig_wallet: 2 of 3 owners sign`, is proved a
 is `Unsupported` `NonTextKey` at offset 1. A key that is a container is refused where it ends, and an empty one ends
 at its head.
 
-## `refusals_v4.json`: 19 added rows
+## `refusals_v4.json`: 20 added rows
 
 | Row | Outcome |
 |---|---|
 | `merkle consistency: 0 to 0` | accepted |
 | `merkle consistency: 0 to 0, against another new root` | `InvalidProof` `EqualSizes` |
 | `merkle consistency: 0 to 0, two equal roots that are not the empty tree's` | `InvalidProof` `EmptyOldTree` |
+| `merkle consistency: 0 to 0, with a path: the empty old tree's reason, not equal sizes'` | `InvalidProof` `EmptyOldTree` |
 | `merkle consistency: 0 to 3` | accepted |
 | `merkle consistency: 0 to 3, against another old root` | `InvalidProof` `EmptyOldTree` |
 | `merkle consistency: 0 to 3, with a path` | `InvalidProof` `EmptyOldTree` |

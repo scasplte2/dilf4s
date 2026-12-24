@@ -1643,6 +1643,23 @@
       }
     },
     {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "EmptyOldTree"
+          }
+        }
+      },
+      "name" : "merkle consistency: 0 to 0, with a path: the empty old tree's reason, not equal sizes'",
+      "check" : "merkle-consistency",
+      "oldRoot" : "90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b",
+      "root" : "90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b",
+      "input" : {
+        "leaf" : "a3636e657700636f6c64006470617468815820f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667"
+      }
+    },
+    {
       "outcome" : "accepted",
       "name" : "merkle consistency: 0 to 3",
       "check" : "merkle-consistency",
