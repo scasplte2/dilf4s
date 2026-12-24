@@ -1,4 +1,4 @@
-//! `shared/vectors/zk_v3.json`: the BN254 operations on exact-width bytes and SP1 Groth16, each case with the outcome
+//! `shared/vectors/zk_v4.json`: the BN254 operations on exact-width bytes and SP1 Groth16, each case with the outcome
 //! the reference gives, by kind.
 
 #![allow(
@@ -24,7 +24,7 @@ use dilf4s_proofs::zk::groth16::{
 use dilf4s_proofs::zk::{self, ZkError, ZkErrorKind};
 
 fn vectors() -> ZkVectors {
-    load("zk_v3.json")
+    load("zk_v4.json")
 }
 
 fn point(r: Result<[u8; 64], ZkError>) -> ZkPointResult {
@@ -39,7 +39,7 @@ fn point(r: Result<[u8; 64], ZkError>) -> ZkPointResult {
 #[test]
 fn add() {
     let v = vectors();
-    assert_eq!(v.add.len(), 21);
+    assert_eq!(v.add.len(), 23);
     for c in v.add {
         assert_eq!(point(zk::add(&bytes(&c.a), &bytes(&c.b))), c.result, "{}", c.name);
     }
@@ -48,7 +48,7 @@ fn add() {
 #[test]
 fn mul() {
     let v = vectors();
-    assert_eq!(v.mul.len(), 24);
+    assert_eq!(v.mul.len(), 25);
     for c in v.mul {
         assert_eq!(point(zk::mul(&bytes(&c.point), &bytes(&c.scalar))), c.result, "{}", c.name);
     }
@@ -57,7 +57,7 @@ fn mul() {
 #[test]
 fn pairing() {
     let v = vectors();
-    assert_eq!(v.pairing.len(), 22);
+    assert_eq!(v.pairing.len(), 27);
     for c in v.pairing {
         let owned: Vec<(Vec<u8>, Vec<u8>)> = c.pairs.iter().map(|p| (bytes(&p.g1), bytes(&p.g2))).collect();
         let pairs: Vec<(&[u8], &[u8])> = owned.iter().map(|(a, b)| (a.as_slice(), b.as_slice())).collect();
@@ -79,7 +79,7 @@ fn outcome(r: &Result<(), Groth16Error>) -> ZkGroth16Result {
 #[test]
 fn sp1_groth16() {
     let v = vectors();
-    assert_eq!(v.sp1_groth16.len(), 31);
+    assert_eq!(v.sp1_groth16.len(), 32);
     let vk = sp1::verifying_key().expect("the SP1 verifying key's points are valid");
     assert_eq!(vk.public_inputs(), 5);
     for c in v.sp1_groth16 {
@@ -100,7 +100,7 @@ fn word(x: &ZkWord) -> [u8; 32] {
 fn groth16_under_a_key_built_from_its_points() {
     use dilf4s_proofs::zk::groth16::{VerifyingKey, verify};
     let v = vectors();
-    assert_eq!(v.groth16.len(), 17);
+    assert_eq!(v.groth16.len(), 20);
     for c in v.groth16 {
         let ic: Vec<Vec<u8>> = c.key.ic.iter().map(|p| bytes(p)).collect();
         let inputs: Vec<[u8; 32]> = c.inputs.iter().map(word).collect();
@@ -157,7 +157,7 @@ fn every_zk_error_kind_has_a_row() {
         ZkBoolResult::ZkBool(_) => None,
     }));
     for k in ZkErrorKind::ALL {
-        assert!(pinned.contains(&k), "no zk_v3.json row pins {k:?}");
+        assert!(pinned.contains(&k), "no zk_v4.json row pins {k:?}");
     }
     let refused = |r: &ZkGroth16Result| match r {
         ZkGroth16Result::ZkGroth16Failure(f) => Some(f.error.kind()),

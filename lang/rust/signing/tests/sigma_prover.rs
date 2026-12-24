@@ -1,6 +1,6 @@
 //! The sigma prover (`docs/specs/sigma.md` section 7) against the reference's proofs: every valid proof of
 //! `shared/vectors/sigma_dilf4s_v2.json` reproduced byte for byte from its seed, the refusal of every
-//! `sigma_refusals_v3.json` row whose proposition the prover refuses, and the reference's recorded proofs of wide
+//! `sigma_refusals_v4.json` row whose proposition the prover refuses, and the reference's recorded proofs of wide
 //! thresholds. Every proof the prover makes is checked by the verifier.
 
 #![cfg(feature = "sign")]
@@ -136,9 +136,9 @@ fn every_valid_proof_of_sigma_dilf4s_v2_is_reproduced_from_its_seed() {
     assert_eq!(tampered, every, "each valid case tampered once in each way");
 }
 
-/// The rows of `sigma_refusals_v3.json` whose proposition does not decode: the prover refuses each, holding the
+/// The rows of `sigma_refusals_v4.json` whose proposition does not decode: the prover refuses each, holding the
 /// row's refusal whole, as `InvalidProposition`.
-const REFUSED_PROPOSITIONS: [&str; 15] = [
+const REFUSED_PROPOSITIONS: [&str; 21] = [
     "not-an-object",
     "unknown-type",
     "missing-field",
@@ -154,18 +154,24 @@ const REFUSED_PROPOSITIONS: [&str; 15] = [
     "pk-off-curve",
     "bad-proposition-and-short-proof",
     "bad-point-and-short-proof",
+    "depth-65",
+    "threshold-k-negative",
+    "threshold-k-2^31",
+    "threshold-k-and-children-of-the-wrong-kind",
+    "threshold-k-0-at-depth-65",
+    "dhtuple-identity-g-and-off-curve-h",
 ];
 
 /// The other rows: a refusal of the proof (its length or a response), or a verdict, none of which the prover can
-/// reach, as it reads no proof. Each holds `dlog(42·G)`, which the prover proves from 42; under the row file's own
+/// reach, as it reads no proof. Each holds `dlog(42·G)` (`depth-64` twice, one of them 64 deep), which the prover proves from 42; under the row file's own
 /// seed (`SigmaRefusalVectors`), its proof for `valid`'s message is that row's proof.
-const PROVABLE: [&str; 6] =
-    ["valid", "other-message", "short-proof", "long-proof", "empty-proof", "response-out-of-range"];
+const PROVABLE: [&str; 7] =
+    ["valid", "other-message", "short-proof", "long-proof", "empty-proof", "response-out-of-range", "depth-64"];
 
 #[test]
 fn the_prover_refuses_every_refusal_row_whose_proposition_it_reaches() {
-    let v: SigmaRefusalVectors = load("sigma_refusals_v3.json");
-    assert_eq!(v.cases.len(), 21, "rows");
+    let v: SigmaRefusalVectors = load("sigma_refusals_v4.json");
+    assert_eq!(v.cases.len(), 28, "rows");
     let (mut refused, mut provable) = (BTreeSet::new(), BTreeSet::new());
     for row in &v.cases {
         let form = dilf4s_core::cbor::decode(&bytes(&row.proposition)).unwrap();

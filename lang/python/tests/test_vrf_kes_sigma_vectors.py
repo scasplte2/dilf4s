@@ -1,4 +1,4 @@
-"""`vrf_v3.json`, `kes_v2.json`, `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v3.json` through the
+"""`vrf_v4.json`, `kes_v2.json`, `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v4.json` through the
 Python API."""
 
 from enum import Enum
@@ -40,9 +40,9 @@ from tests.test_proofs_vectors import SMALL, Traced, in_own_tracer
 if TYPE_CHECKING:
     from dilf4s._native_types import Buffer
 
-VRF: Final = load("vrf_v3.json")
+VRF: Final = load("vrf_v4.json")
 KES: Final = load("kes_v2.json")
-SIGMA_REFUSALS: Final = load("sigma_refusals_v3.json")
+SIGMA_REFUSALS: Final = load("sigma_refusals_v4.json")
 
 
 # ------------------------------------------------------------------------------------------------ VRF
@@ -78,7 +78,7 @@ def test_vrf_rejections() -> None:
         outcome = "valid" if isinstance(got, Ok) else refusal(got.error)
         return differs(f"{r['suite']} {r['name']}", "verdict", r["result"], outcome)
 
-    assert failures(VRF["rejections"], check) == 36
+    assert failures(VRF["rejections"], check) == 48
 
 
 def test_vrf_signing_key_decoding() -> None:
@@ -358,7 +358,7 @@ def test_sigma_refusals_whole() -> None:
         got = sigma_outcome(sigma_verify(prop, bytes.fromhex(c["proof"]), bytes.fromhex(c["message"])))
         return differs(c["name"], "outcome", c["outcome"], got)
 
-    assert failures(SIGMA_REFUSALS["cases"], check) == 21
+    assert failures(SIGMA_REFUSALS["cases"], check) == 28
     outcomes = {row_kind(c["outcome"]) for c in SIGMA_REFUSALS["cases"]}
     assert {"accepted", "rejected", *get_args(sigma_errors.SigmaErrorKind)} <= outcomes, "every outcome has a row"
 
@@ -449,6 +449,12 @@ REFUSED_PROPOSITIONS: Final = frozenset(
         "pk-off-curve",
         "bad-proposition-and-short-proof",
         "bad-point-and-short-proof",
+        "depth-65",
+        "threshold-k-negative",
+        "threshold-k-2^31",
+        "threshold-k-and-children-of-the-wrong-kind",
+        "threshold-k-0-at-depth-65",
+        "dhtuple-identity-g-and-off-curve-h",
     }
 )
 PROVABLE: Final = frozenset(
@@ -459,6 +465,7 @@ PROVABLE: Final = frozenset(
         "long-proof",
         "empty-proof",
         "response-out-of-range",
+        "depth-64",
     }
 )
 

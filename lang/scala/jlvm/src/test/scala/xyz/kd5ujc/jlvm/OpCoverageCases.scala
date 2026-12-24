@@ -180,7 +180,7 @@ object OpCoverageCases extends IOApp {
   }
 
   /**
-   * ZIP-215's non-canonical encodings (`y` at or above `p`, reduced mod `p`), from `signing_v3.json`'s small-order
+   * ZIP-215's non-canonical encodings (`y` at or above `p`, reduced mod `p`), from `signing_v4.json`'s small-order
    * rows: a key and an `R` with one, and `x = 0` with the sign bit set. Each verifies; the challenge hashes the
    * encodings as given. SP1's curve25519-dalek patch refuses a non-canonical `y` unless it is reduced first. Each is
    * also run under `ed25519_verify_strict`, which refuses non-canonical and small-order points: false.
@@ -1289,7 +1289,7 @@ object OpCoverageCases extends IOApp {
 
   /**
    * `bn254_mul` takes any 32-byte scalar (zk.md §1, EIP-196): one not below `r` multiplies as itself, so `r` gives the
-   * identity and 2^256 - 1 a point, as `zk_v3.json`'s `mul` rows give them.
+   * identity and 2^256 - 1 a point, as `zk_v4.json`'s `mul` rows give them.
    */
   val bn254Scalars: List[Case] = {
     val g = CBytes(Bn254.be32(1) ++ Bn254.be32(2))

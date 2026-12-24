@@ -67,7 +67,7 @@ private[crypto] enum FixtureInvariant {
   case Eip2333Refusal(expected: CryptoError, actual: Option[CryptoError])
   case EcrecoverPrecompile, EcrecoverGeneratorAddress, EcrecoverReducedPoint, Eip2333Bip39Seed
   case MissingEdwardsPoint, MissingOffCurvePoint, MissingNonCanonicalPoint, NotSmallOrder, PopRejected, DerivationMismatch, ZeroScalar,
-    NotTheIdentity
+    NotTheIdentity, Sp1DigestBits, MissingCurvePoint, MissingLiftableCoordinate, MissingCofactorChallenge
 }
 
 private[crypto] final case class FixtureViolation(reason: FixtureInvariant) extends RuntimeException {

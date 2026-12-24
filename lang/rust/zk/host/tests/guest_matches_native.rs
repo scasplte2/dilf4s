@@ -118,16 +118,16 @@ fn scheme(ids: &'static [SchemeId]) -> impl Fn(SchemeId) -> bool {
     move |s| ids.contains(&s)
 }
 
-/// `signing_v3.json`, decoded into its generated type.
+/// `signing_v4.json`, decoded into its generated type.
 fn signing_vectors() -> SigningVectors {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared/vectors/signing_v3.json");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared/vectors/signing_v4.json");
     let text = std::fs::read_to_string(path).unwrap();
     SigningVectors::from_value(&json::parse(&text).unwrap()).unwrap()
 }
 
 /// A row's scheme; a name no scheme has fails the test.
 fn scheme_of(name: &str) -> SchemeId {
-    vectors::scheme(name).unwrap_or_else(|e| panic!("signing_v3.json: {e}"))
+    vectors::scheme(name).unwrap_or_else(|e| panic!("signing_v4.json: {e}"))
 }
 
 /// Whether the scheme verifies Ed25519 signatures, under any of the three rules.
@@ -154,10 +154,10 @@ async fn ed25519() {
         .filter(|s| is_ed25519(scheme_of(&s.scheme)))
         .flat_map(|s| s.keys.iter().map(|k| k.signatures.len()))
         .collect();
-    assert_eq!(rows, 633, "ed25519: verification rows under the three rules");
+    assert_eq!(rows, 639, "ed25519: verification rows under the three rules");
     assert_eq!(committed, [3, 3, 3], "ed25519: committed signatures per key");
     let cases = vectors::signatures(is_ed25519).unwrap();
-    assert_eq!(cases.len(), 642, "ed25519: every verification row and committed signature is a case");
+    assert_eq!(cases.len(), 648, "ed25519: every verification row and committed signature is a case");
     check("ed25519", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
 
@@ -204,7 +204,7 @@ async fn ecrecover() {
     let cases = vectors::ecrecover().unwrap();
     let parities = cases.iter().filter(|n| matches!(n.expect, Expect::SignerParity { .. })).count();
     assert_eq!(parities, 18, "ecrecover: both parities of each of the 9 committed secp256k1 signatures");
-    assert_eq!(cases.len() - parities, 38, "ecrecover: every recovery row of signing_v3.json");
+    assert_eq!(cases.len() - parities, 38, "ecrecover: every recovery row of signing_v4.json");
     check("ecrecover", cases, &[SyscallCode::SECP256K1_ADD, SyscallCode::KECCAK_PERMUTE]).await;
 }
 
@@ -234,18 +234,18 @@ async fn sigma() {
 #[tokio::test]
 async fn bn254_and_groth16() {
     let cases = vectors::bn254().unwrap();
-    // each section of zk_v3.json counted apart, by the case it becomes
+    // each section of zk_v4.json counted apart, by the case it becomes
     let count = |pick: fn(&Case) -> bool| cases.iter().filter(|n| pick(&n.case)).count();
-    assert_eq!(count(|c| matches!(c, Case::Bn254Add { .. })), 21, "bn254: additions");
-    assert_eq!(count(|c| matches!(c, Case::Bn254Mul { .. })), 24, "bn254: multiplications");
-    assert_eq!(count(|c| matches!(c, Case::Bn254Pairing { .. })), 22, "bn254: pairings");
-    assert_eq!(count(|c| matches!(c, Case::Sp1Groth16 { .. })), 31, "bn254: SP1 Groth16 rows");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Add { .. })), 23, "bn254: additions");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Mul { .. })), 25, "bn254: multiplications");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Pairing { .. })), 27, "bn254: pairings");
+    assert_eq!(count(|c| matches!(c, Case::Sp1Groth16 { .. })), 32, "bn254: SP1 Groth16 rows");
     assert_eq!(
         count(|c| matches!(c, Case::Groth16 { .. })),
-        17,
+        20,
         "bn254: groth16 rows under a key built from its points"
     );
-    assert_eq!(cases.len(), 115, "bn254: every row of those sections is a case");
+    assert_eq!(cases.len(), 127, "bn254: every row of those sections is a case");
     check("bn254", cases, &[SyscallCode::BN254_FP_ADD, SyscallCode::BN254_FP_MUL, SyscallCode::BN254_FP2_MUL]).await;
 }
 
@@ -280,7 +280,7 @@ fn cycles(report: &ExecutionReport) -> u64 {
 async fn vrf(suite: SuiteId) {
     let name = suite.name();
     let cases = vectors::vrf(suite, true).unwrap();
-    assert_eq!(cases.len(), 21, "{name}: 9 committed proofs and 12 rejection rows");
+    assert_eq!(cases.len(), 25, "{name}: 9 committed proofs and 16 rejection rows");
     check(name, cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
     let proofs: Vec<_> = vectors::vrf(suite, false).unwrap().into_iter().map(|n| n.case).collect();
     assert_eq!(proofs.len(), 9, "{name}: committed proofs");

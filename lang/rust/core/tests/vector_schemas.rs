@@ -55,14 +55,14 @@ const SCHEMAS: [(&str, Check); 17] = [
     ("poseidon_v1.json", round_trip::<poseidon_vectors::PoseidonVectors>),
     ("refusals_v4.json", round_trip::<refusal_vectors::RefusalVectors>),
     ("sigma_dilf4s_v2.json", round_trip::<sigma_dilf4s_vectors::SigmaDilf4sVectors>),
-    ("sigma_refusals_v3.json", round_trip::<sigma_refusal_vectors::SigmaRefusalVectors>),
+    ("sigma_refusals_v4.json", round_trip::<sigma_refusal_vectors::SigmaRefusalVectors>),
     ("sigma_v1.json", round_trip::<sigma_vectors::SigmaVectors>),
-    ("signing_v3.json", round_trip::<signing_vectors::SigningVectors>),
+    ("signing_v4.json", round_trip::<signing_vectors::SigningVectors>),
     ("trie_v4.json", round_trip::<trie_vectors::TrieVectors>),
     ("versioned_trie_v3.json", round_trip::<versioned_trie_vectors::VersionedTrieVectors>),
-    ("vrf_v3.json", round_trip::<vrf_vectors::VrfVectors>),
+    ("vrf_v4.json", round_trip::<vrf_vectors::VrfVectors>),
     ("zk_jlvm_v8.json", round_trip::<zk_jlvm_vectors::ZkJlvmVectors>),
-    ("zk_v3.json", round_trip::<zk_vectors::ZkVectors>),
+    ("zk_v4.json", round_trip::<zk_vectors::ZkVectors>),
 ];
 
 #[test]

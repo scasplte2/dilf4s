@@ -74,9 +74,9 @@ is informative. The normative fields are:
 | JLVM | `OutOfGas` | `available`: the limit, which the gas used equals. The gas required may be summed only as far as the limit, so it is no field of the schema |
 | hash | `InvalidHex` | `offset`: the position of the first character that is not an ASCII hex digit, or the text's length when its digits are odd in number (`canonical-encoding.md` §4); every character before it is ASCII, so it is the same in UTF-8 bytes, UTF-16 units and code points |
 | hash | `InvalidExpansion` | `refusal`: `emptyDst` or `outputLength`, checked in that order (`canonical-encoding.md` §4) |
-| signatures and their keys | every `CryptoError` kind | the whole error (`subject` and `reason`, `crypto-errors.cddl`): `signing_v3.json` records it (§2) |
-| key derivation | every `KeyError` kind | the whole error (its typed reason; `InvalidPath`'s `refusal`, `segment` and `digits`): `signing_v3.json` records it (§2) |
-| VRF, KES, sigma, zk, Groth16 | every `VrfError`, `KesError`, `SigmaError`, `ZkError` and `Groth16Error` kind | the whole error: `vrf_v3.json`, `kes_v2.json`, `sigma_refusals_v3.json` and `zk_v3.json` record it (§2) |
+| signatures and their keys | every `CryptoError` kind | the whole error (`subject` and `reason`, `crypto-errors.cddl`): `signing_v4.json` records it (§2) |
+| key derivation | every `KeyError` kind | the whole error (its typed reason; `InvalidPath`'s `refusal`, `segment` and `digits`): `signing_v4.json` records it (§2) |
+| VRF, KES, sigma, zk, Groth16 | every `VrfError`, `KesError`, `SigmaError`, `ZkError` and `Groth16Error` kind | the whole error: `vrf_v4.json`, `kes_v2.json`, `sigma_refusals_v4.json` and `zk_v4.json` record it (§2) |
 | every other kind of a family whose rows record the kind alone | | none: the kind alone |
 
 A field is normative only when every implementation can produce it exactly at no more cost than the refusal itself:
@@ -306,11 +306,11 @@ a fixed order, the same in every implementation, in three stages:
    before the proof is bound to the root (`versioned_trie_v3.json`'s `versionErrors` pin a version one byte short
    against a root the proof does not bind to). A signature verification over raw encodings measures the key's, the
    message's (BIP-340's 32 bytes) and the signature's widths in argument order before it decodes the key's point,
-   then the signature's rules (`signing.md` §1; `signing_v3.json`'s `verification` rows with two faults). A VRF
+   then the signature's rules (`signing.md` §1; `signing_v4.json`'s `verification` rows with two faults). A VRF
    verification over raw encodings measures the proof's width before the key's, the reverse of argument order and of
-   the JLVM's `ecvrf_verify`, then decodes the key (`vrf.md` §3; `vrf_v3.json`'s `short-key-and-proof` rows, one per
+   the JLVM's `ecvrf_verify`, then decodes the key (`vrf.md` §3; `vrf_v4.json`'s `short-key-and-proof` rows, one per
    suite). ecrecover
-   measures the digest, then the signature, then reads `v` (`signing_v3.json`'s `ecrecover` rows with two faults), and
+   measures the digest, then the signature, then reads `v` (`signing_v4.json`'s `ecrecover` rows with two faults), and
    EIP-2333's child derivation from a parent given as bytes checks the parent's width, then the index, then the
    parent's scalar (`signing.md` §1.6). BN254's operations check every argument's width (addition's two
    points, multiplication's point then scalar, each pair's G1 then G2 point) before any point is decoded, and Groth16
@@ -319,7 +319,7 @@ a fixed order, the same in every implementation, in three stages:
    its points is checked before any proof or input is read, in `zk.md` §2's key order (the paragraph after the
    proof's order): each point's width, in field order (`α`, `β`, `γ`, `δ`, then each `IC` point); then that `IC` is
    not empty; then each point in the same order, decoded whole and then refused if it is the identity
-   (`zk_v3.json`'s `groth16` rows). Rust's `VerifyingKey::from_slices` measures every width before it copies a point.
+   (`zk_v4.json`'s `groth16` rows). Rust's `VerifyingKey::from_slices` measures every width before it copies a point.
    The JLVM's `sigma_verify` checks
    that its proof, then its message, is bytes before it decodes the proposition (`sigma.md` §3), so a proposition that
    does not decode is refused only once both are (`jlvm.md` §3; `jlvm_v8.json`'s `dilf4s refusal order` rows pin each
@@ -381,12 +381,12 @@ key (`{"merkle": merkle-error}`). Every refusal kind a spec defines must have a 
 | Family | Error type | Rows |
 |---|---|---|
 | Merkle tree, trie, Poseidon tree, versioned trie | `MerkleError`, `TrieError`, `PoseidonMerkleError`, `VersionedTrieError` (`proofs-errors.cddl`) | `refusals_v4.json`; the `malformed` sections of `merkle_v3.json` and `trie_v4.json`; the `outcome` of `versioned_trie_v3.json`'s `versionKeys` (`InvalidVersion`, decoding a key past the cap), its `versionErrors` (`VersionNotIncreasing` and `UnknownVersion`, with their keys' hex, and `InvalidVersion`) and its `snapshot` `budgets` (`TooLarge` of a snapshot total, with the refused chunk's index and the total it would reach); each refusal whole |
-| signatures and their keys | `CryptoError` | `signing_v3.json`: `keyDecoding` (each key decoding's whole error), `verification` (the part refused, `verifyingKey`, `message` (a BIP-340 message of the wrong width) or `signature`, and its whole error); `ecrecover` (each recovery's and each public key's whole error, its `ecrecover-error` nested as `Recovery`); and `eip2333` (a seed's or a child index's whole error) |
-| key derivation | `KeyError`, `PathRefusal` | `signing_v3.json`: `keyRefusals` (BIP-39 entropy and phrases, word lists, SLIP-10, BIP32 and public derivation, each whole error) and `paths` (the whole `InvalidPath`: its refusal, and the segment and its digits where the refusal names them) |
-| VRF | `VrfError` | `vrf_v3.json`: `rejections` (verification) and `keyDecoding` (signing keys), each refusal whole (§2) |
+| signatures and their keys | `CryptoError` | `signing_v4.json`: `keyDecoding` (each key decoding's whole error), `verification` (the part refused, `verifyingKey`, `message` (a BIP-340 message of the wrong width) or `signature`, and its whole error); `ecrecover` (each recovery's and each public key's whole error, its `ecrecover-error` nested as `Recovery`); and `eip2333` (a seed's or a child index's whole error) |
+| key derivation | `KeyError`, `PathRefusal` | `signing_v4.json`: `keyRefusals` (BIP-39 entropy and phrases, word lists, SLIP-10, BIP32 and public derivation, each whole error) and `paths` (the whole `InvalidPath`: its refusal, and the segment and its digits where the refusal names them) |
+| VRF | `VrfError` | `vrf_v4.json`: `rejections` (verification) and `keyDecoding` (signing keys), each refusal whole (§2) |
 | KES | `KesError` | `kes_v2.json`: `refusals` (parameters, generation, loading, evolution, verification), each refusal whole |
-| sigma | `SigmaError` | `sigma_refusals_v3.json`: `cases`, and the reference's outcome on every case of `sigma_v1.json` and `sigma_dilf4s_v2.json` (whose own verdicts are Ergo's), each refusal whole |
-| zk | `ZkError`, `Groth16Error` | `zk_v3.json`, each refusal whole |
+| sigma | `SigmaError` | `sigma_refusals_v4.json`: `cases`, and the reference's outcome on every case of `sigma_v1.json` and `sigma_dilf4s_v2.json` (whose own verdicts are Ergo's), each refusal whole |
+| zk | `ZkError`, `Groth16Error` | `zk_v4.json`, each refusal whole |
 | canonical codecs | `CanonicalError`, `EncodeError`, `RenderError` | `canonical_encoding_v5.json`: `json` and `cborRejections` (the whole `canonical-error`), `renderRejections` (the whole `render-error`), and `limits` (the byte budgets of encoding and rendering: the whole `encode-error` or `render-error`, `TooLarge` with its `limit`, or what JSON refuses first); `TypeMismatch`, a typed encoder's refusal, by the `schema` outcome of `versioned_trie_v3.json`'s `stateKeys` (the whole error, its `PatternMismatch` reason) and by `typedMaps` (a typed text-keyed map's refusal by its count as it opens, or its first refusal in the encoded keys' order: the whole `canonical-error`, its `IntegerRange` reason, or the whole `encode-error`) |
 | state keys | `StateKeyError` | `versioned_trie_v3.json`: `stateKeys`, `stateKeyBytes` and `namespaces`; the `error` of `refusals_v4.json`'s `Key` rows; each refusal whole |
 | JLVM | `JlvmError` (`jlvm-errors.cddl`) | `jlvm_v8.json`: each failing case's `outcome` and each refused `decodings` row, the error whole under `error`; the cases whose program text does not parse, by `jlvm_parse_refusals_v4.tsv` (the parse refusal is the case's outcome, after the inputs' byte charges) |
@@ -669,7 +669,7 @@ the reference, Rust, TypeScript, the Java binding and the Python binding compare
 their names, none after the first refusal, which is the outcome, with no gas; a row with two bindings that do not parse
 pins it. It then gives the program and the data to the evaluation as the row does, as text or as canonical CBOR
 (`programCbor`, `dataCbor`), and the evaluation charges and reads them in `jlvm.md` §7's order (`jlvm-vectors.cddl`). The rows are the reference's with the pure BN254 engine, as
-`zk_v3.json`'s are, but for 8 of its 17 `groth16` rows: the reference runs the other 9, and those 8, whose key holds a
+`zk_v4.json`'s are, but for 9 of its 20 `groth16` rows: the reference runs the other 11, and those 9, whose key holds a
 point of the wrong width or the identity, which its typed points cannot hold, take their refusals from the key order
 of `zk.md` §2 (the reference's `ZkVectorsSuite` pins both sets by name; `docs/guides/parity.md` gives the split).
 The reference's production engine, gnark, gives every JLVM row but one, a pairing's off-curve G1 point,

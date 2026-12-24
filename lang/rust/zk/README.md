@@ -89,7 +89,7 @@ CI runs the same commands in the `sp1-guest` job of `.github/workflows/ci.yml`.
 | Sigma | Both vector files |
 | BN254 and Groth16 | Every add, mul, pairing, `sp1Groth16` and `groth16` case (a key built from its points) |
 | Poseidon | Hashes and Merkle roots |
-| VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v3.json`, one family per suite; also prints the guest's cycles and gas per verification |
+| VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v4.json`, one family per suite; also prints the guest's cycles and gas per verification |
 | JLVM | 771 of the 3696 rows of `jlvm_v8.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
 
 For each family the test asserts four things:
@@ -476,7 +476,7 @@ In p256, `From<&SecretKey> for Scalar` is `unimplemented!()`.
 
 - **Native builds use another crate**, arkworks' `ark-bn254` (`proofs/Cargo.toml`), so nothing below is a difference
   from native code by itself. What must agree is each operation's result and refusal on the same bytes:
-  - the guest suite, `host/tests/guest_matches_native.rs`, runs every BN254 and Groth16 row of `zk_v3.json` in the guest, on the patch, and
+  - the guest suite, `host/tests/guest_matches_native.rs`, runs every BN254 and Groth16 row of `zk_v4.json` in the guest, on the patch, and
     compares it with arkworks natively;
   - the differential test, `proofs/tests/zk_backends.rs`, compares arkworks with crates.io's substrate-bn 0.6.0, not the
     patch, on constructed inputs, refusals whole: points outside the subgroup, of small order among them, coordinates at
@@ -550,7 +550,7 @@ invalid hint). The exceptions are:
 
 The patched curve25519-dalek refuses a non-canonical Edwards `y` in the guest; upstream reduces it, as ZIP-215 requires.
 
-Until `dilf4s-signing` reduced `y` itself in `decode_zip215`, 152 of the 415 Ed25519 rows of `signing_v3.json`
+Until `dilf4s-signing` reduced `y` itself in `decode_zip215`, 152 of the 415 Ed25519 rows of `signing_v4.json`
 diverged:
 
 - the small-order keys a10 to a13 gave `InvalidKey` in the guest;

@@ -36,7 +36,7 @@ public class SigningVectorsTest {
 
   @BeforeAll
   static void load() throws IOException {
-    signing = file("signing_v3.json");
+    signing = file("signing_v4.json");
   }
 
   private interface Verify {
@@ -65,7 +65,7 @@ public class SigningVectorsTest {
   @Test
   void verification() {
     final List<Value.Map> rows = rows(signing, "verification");
-    assertEquals(708, rows.size());
+    assertEquals(721, rows.size());
     assertAll(rows.stream().map(r -> () -> {
       final String what = str(r, "scheme") + " " + str(r, "name");
       final byte[] k = hexAt(r, "verifyingKey");
@@ -86,6 +86,31 @@ public class SigningVectorsTest {
         assertEquals(
           new Refusal(Optional.of(label(Labels.Part.values(), str(expected, "part"))), get(expected, "error")),
           new Refusal(part(scheme(r), e), WireViews.of(e)),
+          what
+        );
+      }
+    }));
+  }
+
+  /** The {@code blsFastAggregate} rows through {@link Bls}: each a verdict, or the part refused and its whole error. */
+  @Test
+  void blsFastAggregate() {
+    final Backends b = V.backends();
+    final List<Value.Map> rows = rows(signing, "blsFastAggregate");
+    assertEquals(10, rows.size());
+    assertAll(rows.stream().map(r -> () -> {
+      final String what = str(r, "name");
+      final List<byte[]> keys = arr(get(r, "verifyingKeys")).items().stream().map(k -> hex(text(k))).toList();
+      final Result<Boolean, CryptoError> got = Bls.fastAggregateVerify(b, keys, hexAt(r, "message"), hexAt(r, "signature"));
+      final Value result = get(r, "result");
+      if (result instanceof Value.Text t) {
+        assertEquals(label(Labels.Verdict.values(), t.value()).holds(), ok(got, what), what);
+      } else {
+        final Value.Map expected = map(result);
+        final CryptoError e = err(got, what);
+        assertEquals(
+          new Refusal(Optional.of(label(Labels.Part.values(), str(expected, "part"))), get(expected, "error")),
+          new Refusal(part(Labels.Scheme.BLS_POP, e), WireViews.of(e)),
           what
         );
       }
@@ -153,12 +178,12 @@ public class SigningVectorsTest {
   @Test
   void p256VerifyingKeyDecoding() {
     final List<Value.Map> all = rows(signing, "keyDecoding");
-    assertEquals(105, all.size());
+    assertEquals(109, all.size());
     final List<Value.Map> rows = all.stream()
       .filter(r -> label(Labels.KeyPart.values(), str(r, "part")) == Labels.KeyPart.VERIFYING_KEY)
       .filter(r -> find(Labels.Scheme.values(), str(r, "scheme")).filter(s -> s == Labels.Scheme.P256).isPresent())
       .toList();
-    assertEquals(16, rows.size());
+    assertEquals(17, rows.size());
     assertAll(rows.stream().map(r -> () -> assertEquals(
       get(r, "result"),
       decoded(P256.checkVerifyingKey(hexAt(r, "bytes"))),
@@ -329,8 +354,8 @@ public class SigningVectorsTest {
       case BIP340 -> new Scheme(x -> Secp256k1.schnorrFromSeed(b, x), (k, m) -> Secp256k1.bip340Sign(b, k, m, randomness));
       case TAGGED_SCHNORR -> new Scheme(x -> Secp256k1.schnorrFromSeed(b, x), (k, m) -> Secp256k1.taggedSign(b, k, m, randomness));
       case BLS_POP -> new Scheme(x -> Bls.fromSeed(b, x), (k, m) -> Bls.sign(b, k, m));
-      // the strict and libsodium rules only verify: signing_v3.json signs nothing under them
-      case ED25519_STRICT, ED25519_LIBSODIUM -> throw new MisplacedLabel("signing_v3.json's signing rows", scheme);
+      // the strict and libsodium rules only verify: signing_v4.json signs nothing under them
+      case ED25519_STRICT, ED25519_LIBSODIUM -> throw new MisplacedLabel("signing_v4.json's signing rows", scheme);
     };
     final List<Value.Map> rows = rows(signing, "signing");
     assertEquals(7, rows.size());
@@ -526,7 +551,7 @@ public class SigningVectorsTest {
 
   @Test
   void vrf() throws IOException {
-    final Value.Map vrf = file("vrf_v3.json");
+    final Value.Map vrf = file("vrf_v4.json");
     final List<Value.Map> rejections = rows(vrf, "rejections");
     assertAll(Stream.concat(
       rows(vrf, "suites").stream().flatMap(s -> rows(s, "keys").stream().flatMap(k -> rows(k, "proofs").stream().map(p -> (Executable) () -> {
@@ -543,7 +568,7 @@ public class SigningVectorsTest {
         assertEquals(ErrorWire.row(r, "result"), ErrorWire.outcome(got, "valid", ErrorWire::vrf), str(r, "suite") + " " + str(r, "name"));
       })
     ));
-    assertEquals(36, rejections.size());
+    assertEquals(48, rejections.size());
   }
 
   @Test

@@ -142,8 +142,8 @@ case by `--seed s --case i`. The sources, by weight in parts of 1,110:
   those that a cut to 32 or 64 bits would bring back inside. Callbacks in callbacks read the data, both elements, both
   indices and the accumulator. Plain paths meet a name in scope (`BindingShadow`) or just miss one. Computed texts
   start with `$`. The aliases `===` and `!==` are called at every argument count.
-- **crypto** (140): each cryptographic operation on vector rows' arguments: `signing_v3`, `sigma_v1`, `zk_v3`,
-  `vrf_v3` and `poseidon_v1`, the `jlvm_v8` cases' own, and Ethereum signatures for `ecrecover`. They are used as they are (true, or a
+- **crypto** (140): each cryptographic operation on vector rows' arguments: `signing_v4`, `sigma_v1`, `zk_v4`,
+  `vrf_v4` and `poseidon_v1`, the `jlvm_v8` cases' own, and Ethereum signatures for `ecrecover`. They are used as they are (true, or a
   value), with a byte flipped, cut or added anywhere (false, or a refusal), with another row's argument (false), with
   an argument of another kind, or reordered.
 - **corpus** (275) and **vector** (50): the `jlvm_v8.json` cases, mutated or not. A mutation swaps an operation for

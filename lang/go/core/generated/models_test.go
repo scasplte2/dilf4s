@@ -49,14 +49,14 @@ func schemas() map[string]string {
 		"poseidon_v1.json":           "poseidon-vectors:poseidon-vectors",
 		"refusals_v4.json":           "refusal-vectors:refusal-vectors",
 		"sigma_dilf4s_v2.json":       "sigma-dilf4s-vectors:sigma-dilf4s-vectors",
-		"sigma_refusals_v3.json":     "sigma-refusal-vectors:sigma-refusal-vectors",
+		"sigma_refusals_v4.json":     "sigma-refusal-vectors:sigma-refusal-vectors",
 		"sigma_v1.json":              "sigma-vectors:sigma-vectors",
-		"signing_v3.json":            "signing-vectors:signing-vectors",
+		"signing_v4.json":            "signing-vectors:signing-vectors",
 		"trie_v4.json":               "trie-vectors:trie-vectors",
 		"versioned_trie_v3.json":     "versioned-trie-vectors:versioned-trie-vectors",
-		"vrf_v3.json":                "vrf-vectors:vrf-vectors",
+		"vrf_v4.json":                "vrf-vectors:vrf-vectors",
 		"zk_jlvm_v8.json":            "zk-jlvm-vectors:zk-jlvm-vectors",
-		"zk_v3.json":                 "zk-vectors:zk-vectors",
+		"zk_v4.json":                 "zk-vectors:zk-vectors",
 	}
 }
 

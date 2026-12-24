@@ -1374,9 +1374,9 @@ def checkCurveRules : Run Bool := do
   let e ← report "BLS rules the vectors do not pin" 19 blsRules
   pure (a && b && c && d && e)
 
-/-! ### signing_v3.json -/
+/-! ### signing_v4.json -/
 
-/-- A verification rule of `signing_v3.json`: one defined here, or another scheme's. -/
+/-- A verification rule of `signing_v4.json`: one defined here, or another scheme's. -/
 inductive RowRule where
   | ed25519 (rule : Edwards25519.Rule)
   | secp256k1
@@ -1458,22 +1458,22 @@ def KeyPart.named : String → Option KeyPart
   | _ => none
 
 def checkSigning (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/signing_v3.json"
+  let file ← readFile s!"{dir}/signing_v4.json"
   let ruled (key : String) := ((rows file key).getD []).map fun r => (r, (text r "scheme").bind RowRule.named)
   let label (r : Json) := s!"{(text r "scheme").getD "?"} {(text r "name").getD "(unnamed)"}"
   let verification := ruled "verification"
-  let a ← report "signing_v3.json verification" 683 <| verification.filterMap fun (r, rule) =>
+  let a ← report "signing_v4.json verification" 694 <| verification.filterMap fun (r, rule) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.verify.map fun verify => compare (label r) do
       pure (verdictWire (verify (← bytes r "verifyingKey") (← bytes r "message") (← bytes r "signature")),
         Json.toCanonical (← field r "result"))
   let b ← ruleCounts "verification" (verification.filterMap (·.2))
-    [(.ed25519 .zip215, 211), (.ed25519 .strict, 211), (.ed25519 .libsodium, 211), (.secp256k1, 14), (.bip340, 13),
-     (.taggedSchnorr, 8), (.bls, 15), (.other, 25)]
+    [(.ed25519 .zip215, 213), (.ed25519 .strict, 213), (.ed25519 .libsodium, 213), (.secp256k1, 16), (.bip340, 13),
+     (.taggedSchnorr, 8), (.bls, 18), (.other, 27)]
   let signatures := (ruled "signing").flatMap fun (r, rule) =>
     ((rows r "keys").getD []).flatMap fun k => ((rows k "signatures").getD []).map fun s => (r, rule, k, s)
-  let c ← report "signing_v3.json signatures" 45 <| signatures.filterMap fun (r, rule, k, s) =>
+  let c ← report "signing_v4.json signatures" 45 <| signatures.filterMap fun (r, rule, k, s) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.verify.map fun verify => compare (label r) do
@@ -1481,7 +1481,7 @@ def checkSigning (dir : String) : Run Bool := do
   let d ← exactly "signatures of the other schemes" (signatures.filter (·.2.1 = some .other)).length 18
   let decodings := (ruled "keyDecoding").map fun row => (row, (text row.1 "part").bind KeyPart.named)
   let keys := (decodings.filter (·.2 ≠ some .signingKey)).map fun (row, part) => (row.1, part *> row.2)
-  let e ← report "signing_v3.json verifying keys" 36 <| keys.filterMap fun (r, rule) =>
+  let e ← report "signing_v4.json verifying keys" 39 <| keys.filterMap fun (r, rule) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.decodeKey.map fun decode => compare (label r) do
@@ -1489,18 +1489,23 @@ def checkSigning (dir : String) : Run Bool := do
         | .ok () => Value.text "accepted"
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
-  let f ← exactly "verifying keys of the other schemes" (keys.filter (·.2 = some .other)).length 21
+  let f ← exactly "verifying keys of the other schemes" (keys.filter (·.2 = some .other)).length 22
   let j ← exactly "signing keys, left out" (decodings.filter (·.2 = some .signingKey)).length 48
   let derived := (field file "ed25519Bip32").getD .null
-  let l ← report "signing_v3.json Ed25519-BIP32 signatures" 3 <| ((rows derived "signatures").getD []).map fun s =>
+  let l ← report "signing_v4.json Ed25519-BIP32 signatures" 3 <| ((rows derived "signatures").getD []).map fun s =>
     compare "under the address's verifying key" do
       let key ← bytes derived "addressVerifyingKey"
       pure (verdictWire (Edwards25519.verify .zip215 key (← bytes s "message") (← bytes s "signature")), .text "valid")
-  let h ← report "signing_v3.json proofs of possession" 3 <| ((rows file "blsPop").getD []).map fun r =>
+  let h ← report "signing_v4.json proofs of possession" 3 <| ((rows file "blsPop").getD []).map fun r =>
     compare "proof of possession" do
       pure (verdictWire (Bls.verifyPossession (← bytes r "verifyingKey") (← bytes r "proof")), .text "valid")
+  let m ← report "signing_v4.json fast aggregate" 10 <| ((rows file "blsFastAggregate").getD []).map fun r =>
+    compare ((text r "name").getD "(unnamed)") do
+      let keys ← (← rows r "verifyingKeys").mapM fun k => do pure (← hexOf k)
+      pure (verdictWire (Bls.verifyAggregate keys (← bytes r "message") (← bytes r "signature")),
+        Json.toCanonical (← field r "result"))
   let recoveries := ((field file "ecrecover").bind (rows · "recoveries")).getD []
-  let g ← report "signing_v3.json ecrecover" 38 <| recoveries.map fun r =>
+  let g ← report "signing_v4.json ecrecover" 38 <| recoveries.map fun r =>
     compare ((text r "name").getD "(unnamed)") do
       let got := match Secp256k1.ecrecover (← bytes r "digest") (← bytes r "signature") with
         | .ok (some address) => Value.mapOf [("address", .text (Wire.hex address))]
@@ -1509,12 +1514,12 @@ def checkSigning (dir : String) : Run Bool := do
       pure (got, Json.toCanonical (← field r "result"))
   let i ← exactly "addresses of given public keys, left out"
     (((field file "ecrecover").bind (rows · "publicKeys")).getD []).length 34
-  pure (a && b && c && d && e && f && g && h && i && j && l)
+  pure (a && b && c && d && e && f && g && h && i && j && l && m)
 
-/-! ### zk_v3.json -/
+/-! ### zk_v4.json -/
 
 def checkZk (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/zk_v3.json"
+  let file ← readFile s!"{dir}/zk_v4.json"
   let each (key : String) (check : Json → Read (Value × Value)) : List Check :=
     ((rows file key).getD []).map fun r => compare s!"{key}: {(text r "name").getD "(unnamed)"}" (check r)
   -- a result is `{field: value}` or `{"error": refusal}`
@@ -1528,27 +1533,21 @@ def checkZk (dir : String) : Run Bool := do
     match ← fieldIf (m := Option) result "point" hexOf with
     | some point => pure (Value.mapOf [("point", .bytes point)])
     | none => recorded r
-  let a ← report "zk_v3.json add" 21 <| each "add" fun r => do
+  let a ← report "zk_v4.json add" 23 <| each "add" fun r => do
     pure (answered "point" .bytes (Bn254.add (← bytes r "a") (← bytes r "b")), ← recordedPoint r)
-  let b ← report "zk_v3.json mul" 24 <| each "mul" fun r => do
+  let b ← report "zk_v4.json mul" 25 <| each "mul" fun r => do
     pure (answered "point" .bytes (Bn254.mul (← bytes r "point") (← bytes r "scalar")), ← recordedPoint r)
-  let c ← report "zk_v3.json pairing" 22 <| each "pairing" fun r => do
+  let c ← report "zk_v4.json pairing" 27 <| each "pairing" fun r => do
     let pairs ← (← rows r "pairs").mapM fun p => do pure (← bytes p "g1", ← bytes p "g2")
     pure (answered "value" .bool (Bn254.pairing pairs), ← recorded r)
   let verified (r : Except Groth16.Groth16Error Unit) : Value :=
     match r with
     | .ok () => .text "verified"
     | .error e => Value.mapOf [("error", e.wire)]
-  let d ← report "zk_v3.json sp1Groth16" 31 <| each "sp1Groth16" fun r => do
+  let d ← report "zk_v4.json sp1Groth16" 32 <| each "sp1Groth16" fun r => do
     let got := Groth16.verifySp1 (← bytes r "programVKey") (← bytes r "publicValues") (← bytes r "proofBytes")
     pure (verified got, ← recorded r)
-  -- the one byte 8 has a digest whose low 254 bits are not below the group's order, and whose low 253 are
-  let masked ← report "zk_v3.json, the digest's low 253 bits alone" 1 [
-    compare "premium: other public values" do
-      let r ← (← rows file "sp1Groth16").head?
-      let got := Groth16.verifySp1 (← bytes r "programVKey") [8] (← bytes r "proofBytes")
-      pure (verified got, verified (.error .pairingCheckFailed))]
-  let e ← report "zk_v3.json groth16" 17 <| each "groth16" fun r => do
+  let e ← report "zk_v4.json groth16" 20 <| each "groth16" fun r => do
     let key ← field r "key"
     let ic ← (← rows key "ic").mapM fun b => do pure (← hexOf b)
     let inputs ← (← rows r "inputs").mapM fun b => do pure (← hexOf b)
@@ -1556,9 +1555,9 @@ def checkZk (dir : String) : Run Bool := do
     let built := Groth16.Key.build (← bytes key "alpha") (← bytes key "beta") (← bytes key "gamma")
       (← bytes key "delta") ic
     pure (verified (do Groth16.verify (← built) proof inputs), ← recorded r)
-  pure (a && b && c && d && masked && e)
+  pure (a && b && c && d && e)
 
-/-! ### vrf_v3.json -/
+/-! ### vrf_v4.json -/
 
 /-- A suite: try-and-increment's, defined here, or another. -/
 inductive VrfSuite where
@@ -1571,28 +1570,28 @@ def VrfSuite.named : String → Option VrfSuite
   | _ => none
 
 def checkVrf (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/vrf_v3.json"
+  let file ← readFile s!"{dir}/vrf_v4.json"
   let suited (key : String) := ((rows file key).getD []).map fun r => (r, (text r "suite").bind VrfSuite.named)
   let proofs := (suited "suites").flatMap fun (r, suite) =>
     ((rows r "keys").getD []).flatMap fun k => ((rows k "proofs").getD []).map fun p => (k, p, suite)
-  let a ← report "vrf_v3.json proofs" 9 <| (proofs.filter (·.2.2 ≠ some .other)).map fun (k, p, suite) =>
+  let a ← report "vrf_v4.json proofs" 9 <| (proofs.filter (·.2.2 ≠ some .other)).map fun (k, p, suite) =>
     compare "proof" do
       let .some .tai := suite | throw .unreadableRow
       let beta := Ecvrf.verify (← bytes k "verifyingKey") (← bytes p "alpha") (← bytes p "pi")
       pure (outcome Ecvrf.VrfError.wire (.bytes ·.val) beta, wanted "value" (.bytes (← bytes p "beta")))
   let b ← exactly "proofs of the other suites" (proofs.filter (·.2.2 = some .other)).length 18
   let rejections := suited "rejections"
-  let c ← report "vrf_v3.json rejections" 12 <| (rejections.filter (·.2 ≠ some .other)).map fun (r, suite) =>
+  let c ← report "vrf_v4.json rejections" 16 <| (rejections.filter (·.2 ≠ some .other)).map fun (r, suite) =>
     compare ((text r "name").getD "(unnamed)") do
       let .some .tai := suite | throw .unreadableRow
       let got := match Ecvrf.verify (← bytes r "verifyingKey") (← bytes r "alpha") (← bytes r "pi") with
         | .ok _ => Value.text "valid"
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
-  let d ← exactly "rejections of the other suites" (rejections.filter (·.2 = some .other)).length 24
+  let d ← exactly "rejections of the other suites" (rejections.filter (·.2 = some .other)).length 32
   pure (a && b && c && d)
 
-/-! ### Sigma protocols: sigma_v1.json, sigma_dilf4s_v2.json and sigma_refusals_v3.json -/
+/-! ### Sigma protocols: sigma_v1.json, sigma_dilf4s_v2.json and sigma_refusals_v4.json -/
 
 /-- `sigma-kind`: a proof, or what was done to it. -/
 inductive SigmaKind where
@@ -1617,7 +1616,7 @@ def sigmaWire : Except Sigma.SigmaError Bool → Value
   | .error e => Value.mapOf [("error", e.wire)]
 
 def checkSigma (dir : String) : Run Bool := do
-  let outcomes ← readFile s!"{dir}/sigma_refusals_v3.json"
+  let outcomes ← readFile s!"{dir}/sigma_refusals_v4.json"
   let surface (r : Json) (k : String) : Read Value := do pure (Json.toValue (← field r k))
   let bytesOf (r : Json) (k : String) : Read (List UInt8) := do
     let .bytes b ← surface r k | throw .unreadableRow
@@ -1640,7 +1639,7 @@ def checkSigma (dir : String) : Run Bool := do
       compare s!"{(text r "name").getD "?"} {(text r "kind").getD "?"}" do
         let .bool ergo := Json.toCanonical (← field r "ergo") | throw .unreadableRow
         pure (sigmaWire (← got), sigmaWire (.ok ergo))) && ok
-  let refusals ← report "sigma_refusals_v3.json" 21 <| ((rows outcomes "cases").getD []).map fun r =>
+  let refusals ← report "sigma_refusals_v4.json" 28 <| ((rows outcomes "cases").getD []).map fun r =>
     compare ((text r "name").getD "(unnamed)") do
       let proposition ← cbor (← bytes r "proposition")
       pure (sigmaWire (Sigma.sigmaVerify (.of proposition) (← bytes r "proof") (← bytes r "message")),

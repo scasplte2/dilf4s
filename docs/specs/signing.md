@@ -1,6 +1,6 @@
 # dilf4s signatures and key derivation (v1)
 
-Status: normative. Conformance vectors: `shared/vectors/signing_v3.json`.
+Status: normative. Conformance vectors: `shared/vectors/signing_v4.json`.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
 All byte strings are written in hex. `‖` is concatenation. `LE`/`BE` are little/big-endian. `L` is the order of the
@@ -217,6 +217,11 @@ This is the minimal-pubkey-size variant with the proof-of-possession ciphersuite
 `BLS_SIG_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_` (draft-irtf-cfrg-bls-signature, as in Eth2). It is byte-compatible with
 the ethereum/bls12-381-tests v0.1.2 suite and with tessellation-bls.
 
+- **Encodings.** A key (48 bytes) and a signature (96 bytes) are compressed in ZCash's BLS12-381 format, as in
+  appendix C of the BLS draft. The top three bits of the first byte are flags: compression, always set; infinity, set
+  for the identity alone, whose other bits but the compression flag are zero; and the larger `y`, set when `y` is
+  greater than `−y`. The rest is `x`, big-endian and below `p`, a value not below it being refused, not reduced. In G2
+  `x = c0 + c1·u` is written `c1` then `c0`, and `y` is compared by its `c1`, then by its `c0` if `c1 = 0`.
 - **Public keys.** Must pass KeyValidate: decode, lie in G1, and are **not the identity**. Bytes that are no
   compressed G1 point and a point outside the order-r subgroup are one refusal, `InvalidKey` `NotInGroup` (the BLS
   libraries check the subgroup while decoding, so an implementation cannot tell them apart); the identity is
@@ -226,7 +231,10 @@ the ethereum/bls12-381-tests v0.1.2 suite and with tessellation-bls.
 - **Operations.**
   - `Sign` and `Verify`;
   - `Aggregate` (one or more signatures);
-  - `FastAggregateVerify` (one message, keys with proofs of possession);
+  - `FastAggregateVerify` (one message, keys with proofs of possession). With no keys, or keys whose sum is the
+    identity, it is `false`, whatever the signature. Malformed input is refused first all the same, with no keys too:
+    every key's width, then the signature's, then each key in turn, then the signature (`signing_v4.json`,
+    `blsFastAggregate`);
   - `AggregateVerify`;
   - `PopProve` and `PopVerify`, which use DST `BLS_POP_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_`.
 - **Seed derivation and the key tree.** Keys derive as EIP-2333 (<https://eips.ethereum.org/EIPS/eip-2333>, BLS12-381
@@ -253,7 +261,7 @@ the ethereum/bls12-381-tests v0.1.2 suite and with tessellation-bls.
     parent as a key.
 
   A key is `I2OSP(SK, 32)`, this scheme's secret key encoding. EIP-2333 has hardened children only: no public
-  derivation exists. The `eip2333` section of `signing_v3.json` holds EIP-2333's four test cases (its "Test Case 0" to
+  derivation exists. The `eip2333` section of `signing_v4.json` holds EIP-2333's four test cases (its "Test Case 0" to
   "Test Case 3", each a seed, its master key, a child index and the child key), whose keys the EIP writes as decimal
   integers and the vectors as `I2OSP(SK, 32)`, and the refusals above. The EIP's fifth vector, "Test Vector with
   Intermediate values", is test case 0 with its Lamport keys and `compressed_lamport_PK`, which no implementation

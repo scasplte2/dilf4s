@@ -28,15 +28,15 @@ object VectorSchemasSuite extends SimpleIOSuite {
     "poseidon_v1.json"           -> poseidon_vectors.PoseidonVectors.codec,
     "refusals_v4.json"           -> refusal_vectors.RefusalVectors.codec,
     "jlvm_v8.json"               -> jlvm_vectors.JlvmVectors.codec,
-    "signing_v3.json"            -> signing_vectors.SigningVectors.codec,
-    "vrf_v3.json"                -> vrf_vectors.VrfVectors.codec,
+    "signing_v4.json"            -> signing_vectors.SigningVectors.codec,
+    "vrf_v4.json"                -> vrf_vectors.VrfVectors.codec,
     "kes_v2.json"                -> kes_vectors.KesVectors.codec,
     "sigma_v1.json"              -> sigma_vectors.SigmaVectors.codec,
     "sigma_dilf4s_v2.json"       -> sigma_dilf4s_vectors.SigmaDilf4sVectors.codec,
-    "sigma_refusals_v3.json"     -> sigma_refusal_vectors.SigmaRefusalVectors.codec,
+    "sigma_refusals_v4.json"     -> sigma_refusal_vectors.SigmaRefusalVectors.codec,
     "versioned_trie_v3.json"     -> versioned_trie_vectors.VersionedTrieVectors.codec,
     "zk_jlvm_v8.json"            -> zk_jlvm_vectors.ZkJlvmVectors.codec,
-    "zk_v3.json"                 -> zk_vectors.ZkVectors.codec
+    "zk_v4.json"                 -> zk_vectors.ZkVectors.codec
   )
 
   private def lossless[A](codec: Codec[A], json: String): Either[Codec.Refusal | DecodeFailure | CanonicalJson.RenderError, Boolean] =

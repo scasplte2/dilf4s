@@ -27,15 +27,15 @@ const schemas: Readonly<Record<string, (value: Value) => Result<Value, RoundTrip
   "merkle_v3.json": roundTrip(models.merkleVectors.MerkleVectors),
   "poseidon_v1.json": roundTrip(models.poseidonVectors.PoseidonVectors),
   "sigma_dilf4s_v2.json": roundTrip(models.sigmaDilf4sVectors.SigmaDilf4sVectors),
-  "sigma_refusals_v3.json": roundTrip(models.sigmaRefusalVectors.SigmaRefusalVectors),
+  "sigma_refusals_v4.json": roundTrip(models.sigmaRefusalVectors.SigmaRefusalVectors),
   "sigma_v1.json": roundTrip(models.sigmaVectors.SigmaVectors),
-  "signing_v3.json": roundTrip(models.signingVectors.SigningVectors),
+  "signing_v4.json": roundTrip(models.signingVectors.SigningVectors),
   "refusals_v4.json": roundTrip(models.refusalVectors.RefusalVectors),
   "trie_v4.json": roundTrip(models.trieVectors.TrieVectors),
   "versioned_trie_v3.json": roundTrip(models.versionedTrieVectors.VersionedTrieVectors),
-  "vrf_v3.json": roundTrip(models.vrfVectors.VrfVectors),
+  "vrf_v4.json": roundTrip(models.vrfVectors.VrfVectors),
   "zk_jlvm_v8.json": roundTrip(models.zkJlvmVectors.ZkJlvmVectors),
-  "zk_v3.json": roundTrip(models.zkVectors.ZkVectors),
+  "zk_v4.json": roundTrip(models.zkVectors.ZkVectors),
 };
 
 describe("the generated models hold every vector file", { timeout: 60_000 }, () => {

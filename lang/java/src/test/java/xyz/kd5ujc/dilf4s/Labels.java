@@ -4,7 +4,7 @@ package xyz.kd5ujc.dilf4s;
 final class Labels {
   private Labels() {}
 
-  /** A key-derivation check of {@code signing_v3.json} {@code keyRefusals} ({@code key-check} of signing-vectors.cddl). */
+  /** A key-derivation check of {@code signing_v4.json} {@code keyRefusals} ({@code key-check} of signing-vectors.cddl). */
   enum KeyCheck implements V.Wire {
     BIP39_ENTROPY("bip39-entropy"),
     BIP39_PHRASE("bip39-phrase"),
@@ -169,7 +169,7 @@ final class Labels {
     }
   }
 
-  /** A well-formed signature that recovers no key, in {@code signing_v3.json} {@code ecrecover}. */
+  /** A well-formed signature that recovers no key, in {@code signing_v4.json} {@code ecrecover}. */
   enum Recovered implements V.Wire {
     NO_KEY("noKey");
 
@@ -185,7 +185,7 @@ final class Labels {
     }
   }
 
-  /** A signature's verdict in {@code signing_v3.json} {@code verification}. */
+  /** A signature's verdict in {@code signing_v4.json} {@code verification}. */
   enum Verdict implements V.Wire {
     VALID("valid"),
     INVALID("invalid");
@@ -299,7 +299,7 @@ final class Labels {
     }
   }
 
-  /** A signature scheme of {@code signing_v3.json}, by the name its rows write. */
+  /** A signature scheme of {@code signing_v4.json}, by the name its rows write. */
   enum Scheme implements V.Wire {
     ED25519("Ed25519"),
     ED25519_STRICT("Ed25519-strict"),

@@ -1,5 +1,5 @@
 // `shared/vectors/sigma_v1.json` (Ergo's proofs) and `sigma_dilf4s_v2.json` (the Scala prover's), both with Ergo's
-// verdict on every case (`docs/specs/sigma.md`), `sigma_refusals_v3.json`'s calls and outcomes, then the malformed
+// verdict on every case (`docs/specs/sigma.md`), `sigma_refusals_v4.json`'s calls and outcomes, then the malformed
 // inputs of sections 1, 3 and 6, as Rust's `signing/tests/sigma_vectors.rs` checks them.
 //
 // Each case goes through the JLVM's path: the proposition in its canonical form, decoded by `Proposition.fromValue`.
@@ -24,7 +24,7 @@ const files = {
   "sigma_v1.json": loadVectors("sigma_v1.json", models.sigmaVectors.SigmaVectors),
   "sigma_dilf4s_v2.json": loadVectors("sigma_dilf4s_v2.json", models.sigmaDilf4sVectors.SigmaDilf4sVectors),
 } as const;
-const refusals = loadVectors("sigma_refusals_v3.json", models.sigmaRefusalVectors.SigmaRefusalVectors);
+const refusals = loadVectors("sigma_refusals_v4.json", models.sigmaRefusalVectors.SigmaRefusalVectors);
 
 /** What a JavaScript caller, or a cast, can pass past the types. */
 const bad = (x: unknown): never => x as never;
@@ -153,9 +153,9 @@ describe("sigma_v1.json and sigma_dilf4s_v2.json: every case, Ergo's verdict", {
   });
 });
 
-// ------------------------------------------------------------------ sigma_refusals_v3.json
+// ------------------------------------------------------------------ sigma_refusals_v4.json
 
-describe("sigma_refusals_v3.json", { timeout: 60_000 }, () => {
+describe("sigma_refusals_v4.json", { timeout: 60_000 }, () => {
   it.each(refusals.cases.map((c) => [c.name, c] as const))("%s", (_, c) => {
     // the proposition as canonical CBOR, so that a malformed one can be written
     const proposition = expectOk(cbor.decode(h(c.proposition)), `${c.name}: canonical CBOR`);
@@ -178,7 +178,7 @@ describe("sigma_refusals_v3.json", { timeout: 60_000 }, () => {
     expect([...schema].sort()).toEqual(["accepted", "rejected"]);
     const pinned = new Set<string>(refusals.cases.map((c) => (typeof c.outcome === "string" ? c.outcome : c.outcome.error.kind)));
     expect(Object.keys(coverage).filter((k) => !pinned.has(k))).toEqual([]);
-    expect(refusals.cases.length).toBe(21);
+    expect(refusals.cases.length).toBe(28);
   });
 });
 

@@ -32,7 +32,7 @@ import {
 } from "../src/index.js";
 import { expectOk, h, loadVectors, hexOf } from "./vectors.js";
 
-const vectors = loadVectors("signing_v3.json", models.signingVectors.SigningVectors);
+const vectors = loadVectors("signing_v4.json", models.signingVectors.SigningVectors);
 const randomness = h(vectors.randomness);
 
 /** A scheme seen through bytes: derive from a seed, sign a message, verify encodings. */
@@ -150,7 +150,7 @@ const adapter = (scheme: string): Adapter => {
   return a;
 };
 
-describe("signing_v3.json", { timeout: 60_000 }, () => {
+describe("signing_v4.json", { timeout: 60_000 }, () => {
   test("covers every scheme of signing.md section 1", () => {
     expect(vectors.signing.map((s) => s.scheme)).toEqual([
       "Ed25519",
@@ -181,7 +181,7 @@ describe("signing_v3.json", { timeout: 60_000 }, () => {
   }
 
   test("verification verdicts: valid, invalid, or the part refused and its whole error", { timeout: 60_000 }, () => {
-    expect(vectors.verification.length).toBe(708);
+    expect(vectors.verification.length).toBe(721);
     // outcomes no row can record fail the test directly: a TypeMismatch (a row's inputs are bytes), a malformed key
     // that verifies, or a refusal that names no part
     const failures: string[] = [];
@@ -212,7 +212,7 @@ describe("signing_v3.json", { timeout: 60_000 }, () => {
     }
     expect(failures).toEqual([]);
     expect(outcomes).toEqual(vectors.verification.map((c) => ({ name: `${c.scheme}/${c.name}`, result: c.result })));
-    expect(bip32Rows.length, "Ed25519 (ZIP-215) rows").toBe(211);
+    expect(bip32Rows.length, "Ed25519 (ZIP-215) rows").toBe(213);
     expect(bip32Rows).toStrictEqual(ed25519Rows);
   });
 
@@ -308,7 +308,7 @@ describe("signing_v3.json", { timeout: 60_000 }, () => {
   };
 
   test("key decoding: a wrong length is InvalidEncoding, a well-sized non-key InvalidKey, each whole", () => {
-    expect(vectors.keyDecoding.length).toBe(105);
+    expect(vectors.keyDecoding.length).toBe(109);
     const mismatches: string[] = [];
     const outcomes: { readonly name: string; readonly result: unknown }[] = [];
     for (const c of vectors.keyDecoding) {
@@ -359,6 +359,33 @@ describe("signing_v3.json", { timeout: 60_000 }, () => {
       expect(expectOk(blsPop.popVerify(vk, expectOk(blsPop.signature(h(v.proof)), "proof")), "popVerify")).toBe(true);
       expect(expectOk(blsPop.verify(vk, h(v.verifyingKey), proof), "verify"), "a PoP is not a message signature").toBe(false);
     }
+  });
+
+  test("BLS fast aggregate verification over raw encodings: every width, then each key, then the signature", () => {
+    const verify = (c: models.signingVectors.BlsFastAggregateCase): Result<boolean, CryptoRefusal> => {
+      const [encoded, signature] = [c.verifyingKeys.map(h), h(c.signature)];
+      for (const k of encoded) {
+        const width = blsPop.encodings.verifyingKey.measure(k);
+        if (!width.ok) return width;
+      }
+      const width = blsPop.encodings.signature.measure(signature);
+      if (!width.ok) return width;
+      const keys = [];
+      for (const k of encoded) {
+        const key = blsPop.verifyingKey(k);
+        if (!key.ok) return key;
+        keys.push(key.value);
+      }
+      const sig = blsPop.signature(signature);
+      return sig.ok ? blsPop.fastAggregateVerify(keys, h(c.message), sig.value) : sig;
+    };
+    expect(vectors.blsFastAggregate.length).toBe(10);
+    const outcomes = vectors.blsFastAggregate.map((c) => {
+      const r = verify(c);
+      if (r.ok) return { name: c.name, result: r.value ? "valid" : "invalid" };
+      return { name: c.name, result: r.error.kind === "TypeMismatch" ? r.error : { part: partOf(r.error), error: r.error } };
+    });
+    expect(outcomes).toEqual(vectors.blsFastAggregate.map((c) => ({ name: c.name, result: c.result })));
   });
 
   test("ecrecover: each recovery gives the row's address, noKey or its whole refusal", () => {

@@ -1,9 +1,9 @@
-; Schema of shared/vectors/signing_v3.json (conformance vectors for docs/specs/signing.md).
+; Schema of shared/vectors/signing_v4.json (conformance vectors for docs/specs/signing.md).
 ;# import crypto-errors as errors
 
 signing-vectors = {
   "spec": "docs/specs/signing.md",
-  "version": 3,
+  "version": 4,
   "randomness": hex,
   "signing": [* signing-scheme],
   "bip39": [* bip39-vector],
@@ -11,6 +11,7 @@ signing-vectors = {
   "bip32Secp256k1": bip32-vector,
   "ed25519Bip32": icarus-vector,
   "blsPop": [* bls-pop-vector],
+  "blsFastAggregate": [* bls-fast-aggregate-case],
   "verification": [* verification-case],
   "keyDecoding": [* key-decoding-case],
   "paths": [* path-case],
@@ -52,6 +53,17 @@ path-indices = { "indices": [* uint] }
 
 ; PopProve of each seed's BLS key (DST BLS_POP_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_).
 bls-pop-vector = { "signingKey": hex, "verifyingKey": hex, "proof": hex }
+
+; FastAggregateVerify over raw encodings (section 1.6): "signature" over the one "message" by every key. A call with
+; several faults is refused for the first in conformance.md section 5's order: every key's width, then the signature's,
+; then each key's rules, then the signature's. No keys, or keys whose sum is the identity, are "invalid".
+bls-fast-aggregate-case = {
+  "name": text,
+  "verifyingKeys": [* hex],
+  "message": hex,
+  "signature": hex,
+  "result": verification-result,
+}
 
 ; A verdict to reproduce. A call with several faults is refused for the first in conformance.md section 5's order:
 ; the key's, the message's (BIP-340's 32 bytes; the other schemes take any) and the signature's widths, in argument

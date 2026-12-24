@@ -17,13 +17,13 @@ import scodec.bits.{ByteVector, hex}
 import weaver.SimpleIOSuite
 
 /**
- * `shared/vectors/sigma_refusals_v3.json` (docs/specs/sigma.md §6): calls to `sigma_verify` with the reference's
+ * `shared/vectors/sigma_refusals_v4.json` (docs/specs/sigma.md §6): calls to `sigma_verify` with the reference's
  * outcome, a refusal as its [[SigmaError]]'s whole wire view; and our outcome on every case of the two Ergo-checked vector files,
  * whose tamperings record only Ergo's verdict.
  */
 object SigmaRefusalVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "sigma_refusals_v3.json")
+  val path: Path = Paths.get("shared", "vectors", "sigma_refusals_v4.json")
 
   /** An outcome: the whole refusal, or `accepted` / `rejected`. */
   type Outcome = Either[SigmaError, SigmaOutcome.Literal]
@@ -98,6 +98,13 @@ object SigmaRefusalVectors {
     def point(e:       Secp256k1Group.DecodeError): Outcome = Left(SigmaError.InvalidPoint(PointRole.PublicKey, e))
     def length(actual: Long): Outcome = Left(SigmaError.ProofLength(proof.size, actual))
     val identity = proposition(PropositionReason.Identity(PointRole.PublicKey))
+    def and(children: CanonicalValue*): CanonicalValue = obj("type" -> text("and"), "children" -> array(children*))
+    def threshold(k: CanonicalValue, children: CanonicalValue): CanonicalValue =
+      obj("type" -> text("threshold"), "k" -> k, "children" -> children)
+    // `n` one-child connectives over `leaf`
+    def chain(n: Int, leaf: CanonicalValue): CanonicalValue = (1 to n).foldLeft(leaf)((c, _) => and(c))
+    val deepProof =
+      get(SigmaProver.proveWith(get(SigmaProp.decode(and(chain(62, good), good))), Vector(w), message, SigmaVectors.seed("depth-64")))
     List(
       row("valid", good, proof, message, Right(SigmaOutcome.Accepted)),
       row("other-message", good, proof, message.reverse, Right(SigmaOutcome.Rejected)),
@@ -151,7 +158,41 @@ object SigmaRefusalVectors {
       row("response-out-of-range", good, zMax, message, Left(SigmaError.ResponseOutOfRange)),
       // the proposition is decoded before the proof is read
       row("bad-proposition-and-short-proof", dlogValue(ByteVector.low(33)), proof.dropRight(1), message, identity),
-      row("bad-point-and-short-proof", dlogValue(offCurve), proof.dropRight(1), message, point(noPoint))
+      row("bad-point-and-short-proof", dlogValue(offCurve), proof.dropRight(1), message, point(noPoint)),
+      // the deep child first, a shallow one last: the bound is on the deepest child, whichever it is
+      row("depth-64", and(chain(62, good), good), deepProof, message, Right(SigmaOutcome.Accepted)),
+      row("depth-65", and(chain(63, good), good), deepProof, message, proposition(PropositionReason.Depth(SigmaProp.MaxDepth))),
+      row("threshold-k-negative", threshold(CInt(-1), array(good)), proof, message, proposition(PropositionReason.Threshold(-1, 1))),
+      row(
+        "threshold-k-2^31",
+        threshold(CInt(1L << 31), array(good)),
+        proof,
+        message,
+        proposition(PropositionReason.ThresholdInteger)
+      ),
+      row(
+        "threshold-k-and-children-of-the-wrong-kind",
+        threshold(text("1"), CInt(1)),
+        proof,
+        message,
+        proposition(PropositionReason.ThresholdInteger)
+      ),
+      // the root at depth 65, its k out of range: k before the depth
+      row(
+        "threshold-k-0-at-depth-65",
+        threshold(CInt(0), array(chain(63, good))),
+        proof,
+        message,
+        proposition(PropositionReason.Threshold(0, 1))
+      ),
+      // every point of a leaf is decoded before one is checked against the identity
+      row(
+        "dhtuple-identity-g-and-off-curve-h",
+        obj("type" -> text("dhtuple"), "g" -> CBytes(ByteVector.low(33)), "h" -> CBytes(offCurve), "u" -> CBytes(pk), "v" -> CBytes(pk)),
+        proof,
+        message,
+        Left(SigmaError.InvalidPoint(PointRole.H, noPoint))
+      )
     )
   }
 
@@ -179,7 +220,7 @@ object SigmaRefusalVectors {
       Json
         .obj(
           "spec"        -> "docs/specs/sigma.md".asJson,
-          "version"     -> 3.asJson,
+          "version"     -> 4.asJson,
           "cases"       -> cases.asJson,
           "ergoCases"   -> ergo.asJson,
           "dilf4sCases" -> dilf4s.asJson

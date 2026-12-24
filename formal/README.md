@@ -340,14 +340,14 @@ vectors that call it outside a program. It compares each value and each whole re
   proof answers every query it covers as its fixture's entries do, whose root is that of the trie `Trie.build` makes of
   them.
 - `refusals_v4.json`: 99 proof checks. The 43 rows of the versioned trie are counted and left out.
-- `signing_v3.json`: verification, signatures and verifying keys of the schemes defined here (683, 45 and 36 rows), the
-  three signatures of the Ed25519-BIP32 key, the proofs of possession and the signer recoveries. P-256, ristretto255,
+- `signing_v4.json`: verification, signatures and verifying keys of the schemes defined here (694, 45 and 39 rows), the
+  three signatures of the Ed25519-BIP32 key, the proofs of possession, the fast aggregate verifications and the signer recoveries. P-256, ristretto255,
   signing keys and the addresses of given public keys are counted and left out. Signing and key derivation are not
   modelled.
-- `vrf_v3.json`: the 9 proofs and 12 rejections of the try-and-increment suite. The two Elligator 2 suites are counted
+- `vrf_v4.json`: the 9 proofs and 16 rejections of the try-and-increment suite. The two Elligator 2 suites are counted
   and left out.
-- `zk_v3.json`: every row (115).
-- `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v3.json`: every verification, with Ergo's verdict where it
+- `zk_v4.json`: every row (127).
+- `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v4.json`: every verification, with Ergo's verdict where it
   must agree.
 - `zk_jlvm_v8.json`: the guest's pinned proof verifies through `groth16_verify`, and does not for other public values or
   another key. The other nine calls have no proof.

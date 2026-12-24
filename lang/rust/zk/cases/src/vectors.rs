@@ -90,13 +90,13 @@ pub enum VectorError {
     Hash(HashError),
     /// A KES row's construction with another construction's parameters.
     KesParameters(KesConstruction),
-    /// A sigma vector file and its outcomes in `sigma_refusals_v3.json` have different numbers of cases.
+    /// A sigma vector file and its outcomes in `sigma_refusals_v4.json` have different numbers of cases.
     SigmaOutcomes {
         /// The file.
         file: SigmaFile,
         /// Its cases.
         cases: usize,
-        /// The outcomes `sigma_refusals_v3.json` gives it.
+        /// The outcomes `sigma_refusals_v4.json` gives it.
         outcomes: usize,
     },
     /// A Poseidon Merkle proof of the file that is no proof.
@@ -156,7 +156,7 @@ impl fmt::Display for VectorError {
             Self::Unencodable(e) => write!(f, "a row's expected outcome: {e}"),
             Self::Program(e) => write!(f, "a value row's program: {e}"),
             Self::ProgramForm(e) => write!(f, "a program's canonical form: {e}"),
-            Self::InputWidth(n) => write!(f, "zk_v3.json: a groth16 row's input of {n} bytes is no 32-byte word"),
+            Self::InputWidth(n) => write!(f, "zk_v4.json: a groth16 row's input of {n} bytes is no 32-byte word"),
         }
     }
 }
@@ -312,10 +312,10 @@ pub fn suite(name: &str) -> Result<SuiteId, VectorError> {
     SuiteId::from_name(name).ok_or_else(|| VectorError::Suite(Preview::of(name)))
 }
 
-/// The `verification` rows and committed signatures of `signing_v3.json` whose scheme `keep` picks, with the BLS
+/// The `verification` rows and committed signatures of `signing_v4.json` whose scheme `keep` picks, with the BLS
 /// proofs of possession when it picks BLS.
 pub fn signatures(keep: impl Fn(SchemeId) -> bool) -> Result<Vec<Named>, VectorError> {
-    let v: SigningVectors = load("signing_v3.json")?;
+    let v: SigningVectors = load("signing_v4.json")?;
     let mut out = Vec::new();
     for (i, c) in v.verification.iter().enumerate() {
         let id = scheme(&c.scheme)?;
@@ -371,7 +371,7 @@ fn committed_signatures(id: SchemeId, scheme: &SigningScheme) -> Result<Vec<Name
 
 /// Recovery of each committed secp256k1 ECDSA signature, both parities, and every recovery of the `ecrecover` section.
 pub fn ecrecover() -> Result<Vec<Named>, VectorError> {
-    let v: SigningVectors = load("signing_v3.json")?;
+    let v: SigningVectors = load("signing_v4.json")?;
     let mut out = Vec::new();
     for signing in &v.signing {
         if scheme(&signing.scheme)? != SchemeId::Secp256k1Ecdsa {
@@ -432,7 +432,7 @@ fn proposition_value(p: &SigmaProposition) -> Result<Value, VectorError> {
     Value::map(entries).map_err(VectorError::Proposition)
 }
 
-/// What a sigma outcome of `sigma_refusals_v3.json` says a case gives: a verdict, or the whole error.
+/// What a sigma outcome of `sigma_refusals_v4.json` says a case gives: a verdict, or the whole error.
 fn sigma_expect(o: &SigmaOutcome) -> Result<Expect, VectorError> {
     Ok(match o {
         SigmaOutcome::Accepted => Expect::Output(Output::Bool(true)),
@@ -469,11 +469,11 @@ impl SigmaFile {
     }
 }
 
-/// Every case of a sigma vector file, with the reference's outcome on it, whole, from `sigma_refusals_v3.json` (the
+/// Every case of a sigma vector file, with the reference's outcome on it, whole, from `sigma_refusals_v4.json` (the
 /// file itself carries Ergo's verdict).
 pub fn sigma(file: SigmaFile) -> Result<Vec<Named>, VectorError> {
     let cases = file.cases()?;
-    let r: SigmaRefusalVectors = load("sigma_refusals_v3.json")?;
+    let r: SigmaRefusalVectors = load("sigma_refusals_v4.json")?;
     let outcomes = match file {
         SigmaFile::Ergo => &r.ergo_cases,
         SigmaFile::Dilf4s => &r.dilf4s_cases,
@@ -576,10 +576,10 @@ pub fn kes_outside_guest() -> Result<Vec<(KesCheck, String)>, VectorError> {
     Ok(v.refusals.iter().filter(|c| !in_guest(c)).map(|c| (c.check, c.name.clone())).collect())
 }
 
-/// Every call of `sigma_refusals_v3.json`: the proposition's canonical CBOR, its proof and message, with the whole
+/// Every call of `sigma_refusals_v4.json`: the proposition's canonical CBOR, its proof and message, with the whole
 /// outcome.
 pub fn sigma_refusals() -> Result<Vec<Named>, VectorError> {
-    let v: SigmaRefusalVectors = load("sigma_refusals_v3.json")?;
+    let v: SigmaRefusalVectors = load("sigma_refusals_v4.json")?;
     v.cases
         .iter()
         .map(|c| {
@@ -601,9 +601,9 @@ fn zk_point(r: &ZkPointResult) -> Result<Expect, VectorError> {
 }
 
 /// Every BN254 addition, multiplication and pairing case, every SP1 Groth16 case and every Groth16 case under a key given
-/// as its points (the `groth16` rows) of `zk_v3.json`, refusals whole.
+/// as its points (the `groth16` rows) of `zk_v4.json`, refusals whole.
 pub fn bn254() -> Result<Vec<Named>, VectorError> {
-    let v: ZkVectors = load("zk_v3.json")?;
+    let v: ZkVectors = load("zk_v4.json")?;
     let mut out = Vec::new();
     for c in &v.add {
         let case = Case::Bn254Add { a: bytes(&c.a)?, b: bytes(&c.b)? };
@@ -695,10 +695,10 @@ pub fn poseidon() -> Result<Vec<Named>, VectorError> {
     Ok(out)
 }
 
-/// The `vrf_v3.json` cases of one suite: every committed proof, with its `beta`, then, when `rejections` is set,
+/// The `vrf_v4.json` cases of one suite: every committed proof, with its `beta`, then, when `rejections` is set,
 /// every rejection row with the whole refusal it records (or any output, for its valid row).
 pub fn vrf(id: SuiteId, rejections: bool) -> Result<Vec<Named>, VectorError> {
-    let v: VrfVectors = load("vrf_v3.json")?;
+    let v: VrfVectors = load("vrf_v4.json")?;
     let mut out = Vec::new();
     for s in &v.suites {
         if suite(&s.suite)? != id {

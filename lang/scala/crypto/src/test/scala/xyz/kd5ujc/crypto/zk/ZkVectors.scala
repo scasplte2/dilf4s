@@ -6,6 +6,7 @@ import java.nio.file.{Files, Path, Paths}
 import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
 
+import xyz.kd5ujc.core.hash.{Hasher, Sha256}
 import xyz.kd5ujc.crypto.{CryptoFixtureFailure, FixtureInvariant, FixtureViolation, WireJson}
 import xyz.kd5ujc.models.zk_vectors.ZkGroth16Result
 import xyz.kd5ujc.models.{crypto_errors => wire}
@@ -21,7 +22,7 @@ import weaver.SimpleIOSuite
  */
 object ZkVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "zk_v3.json")
+  val path: Path = Paths.get("shared", "vectors", "zk_v4.json")
 
   /** A committed fixture that does not parse or decode fails generation with circe's own failure. */
   import ZkFixtures.{GethCorpus, Sp1Fixture, geth, sp1Proof}
@@ -106,7 +107,15 @@ object ZkVectors {
         g1.drop(1),
         malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G1Point, 64, 63))
       ),
-      add("the identity and G", ByteVector.low(64), g1, Right(g1))
+      add("the identity and G", ByteVector.low(64), g1, Right(g1)),
+      // the identity is (0, 0) alone: an x of 0 beside another y is a point like any other, and off the curve
+      add("a point of x 0 and y 1", word(0) ++ word(1), g1, invalid(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))),
+      add(
+        "both coordinates equal to p: x first",
+        word(Bn254.P) ++ word(Bn254.P),
+        g1,
+        malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X))
+      )
     )
 
   def muls: List[Json] =
@@ -122,6 +131,12 @@ object ZkVectors {
         offCurve,
         word(2).drop(1),
         malformed(ZkError.MalformedReason.Width(ZkError.Encoding.Scalar, 32, 31))
+      ),
+      mul(
+        "a 63-byte point and a 31-byte scalar: the point first",
+        g1.drop(1),
+        word(2).drop(1),
+        malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G1Point, 64, 63))
       ),
       mul("r times G is the identity", g1, word(Bn254.R), Right(ByteVector.low(64))),
       // G has order r, so 2^256 - 1 multiplies it as its residue, 5 r below it
@@ -157,7 +172,28 @@ object ZkVectors {
         "a G1 point off the curve, then a 127-byte G2 point",
         Vector(offCurve -> g2, g1 -> g2.drop(1)),
         malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G2Point, 128, 127))
-      )
+      ),
+      pairing(
+        "a 63-byte G1 point and a 127-byte G2 point: G1 first",
+        Vector(g1.drop(1) -> g2.drop(1)),
+        malformed(ZkError.MalformedReason.Width(ZkError.Encoding.G1Point, 64, 63))
+      ),
+      pairing(
+        "both points of a pair off their curves: G1 first",
+        Vector(offCurve -> offTwist),
+        invalid(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))
+      ),
+      pairing(
+        "a G2 point of x 0 and y 1",
+        Vector(g1 -> (word(0) ++ word(0) ++ word(0) ++ word(1))),
+        invalid(ZkError.PointReason.NotOnCurve(ZkError.Group.G2))
+      ),
+      pairing(
+        "a G2 point whose x has both parts equal to p: the imaginary part first",
+        Vector(g1 -> (word(Bn254.P) ++ word(Bn254.P) ++ g2.drop(64))),
+        malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G2XImag))
+      ),
+      pairing("G and the identity of G2", Vector(g1 -> ByteVector.low(128)), Right(true))
     )
 
   // ---- SP1 Groth16
@@ -205,12 +241,18 @@ object ZkVectors {
     def rejected(r:  Framing) = Left(Groth16Error.Rejected(r))
     val g1OffCurve = curve(ZkError.PointReason.NotOnCurve(ZkError.Group.G1))
     def curveMalformed(c: ZkError.Coordinate) = malformed(MalformedReason.Curve(ZkError.Malformed(ZkError.MalformedReason.NonCanonical(c))))
-    def zeros(b:          ByteVector, words: Range): ByteVector = words.foldLeft(b)(setWord(_, _, 0))
+    val bit253 = ByteVector(8)
+    val digest = BigInt(1, Hasher[Sha256].digest(bit253).bytes.toArray)
+    FixtureViolation.ensure(digest.testBit(253) && digest.mod(BigInt(2).pow(254)) >= Bn254.R, FixtureInvariant.Sp1DigestBits)
+    def zeros(b: ByteVector, words: Range): ByteVector = words.foldLeft(b)(setWord(_, _, 0))
     List(
       sp1("premium: verifies", f.vkey, f.publicValues, p, verified),
       sp1("shielded: verifies", shielded.vkey, shielded.publicValues, shielded.proofBytes, verified),
       sp1("the last proof byte flipped", f.vkey, f.publicValues, flip(p, p.size - 1), g1OffCurve),
       sp1("a public value flipped", f.vkey, flip(f.publicValues, 0), p, failed),
+      // SHA-256 of the byte 08 has bit 253 set, which the statement clears: a verifier that kept it would refuse the input as
+      // not in Fr, not the pairing
+      sp1("public values whose SHA-256 has bit 253 set", f.vkey, bit253, p, failed),
       sp1("another program key", flip(f.vkey, 31), f.publicValues, p, failed),
       sp1("another program's proof", shielded.vkey, shielded.publicValues, p, failed),
       sp1("a wrong selector", f.vkey, f.publicValues, flip(p, 0), rejected(Framing.Selector)),
@@ -468,6 +510,20 @@ object ZkVectors {
         inputs.take(4),
         malformed(MalformedReason.NonCanonical(Groth16Error.ProofCoordinate.AX))
       ),
+      Keyed(
+        "A.y equal to p",
+        key,
+        proofWord(1, Bn254.P),
+        inputs,
+        malformed(MalformedReason.NonCanonical(Groth16Error.ProofCoordinate.AY))
+      ),
+      Keyed(
+        "B and C the identity: B first",
+        key,
+        proof.take(64) ++ ByteVector.low(192),
+        inputs,
+        ByReference(Left(Groth16Error.InvalidProof(InvalidReason.Identity(Groth16Error.ProofPoint.B))))
+      ),
       Keyed("four inputs, the first not in Fr: the count first", key, proof, notInFr +: inputs.slice(1, 4), count),
       Keyed("four inputs and B.x.imag equal to p: the count first", key, proofWord(2, Bn254.P), inputs.take(4), count),
       Keyed(
@@ -528,6 +584,13 @@ object ZkVectors {
         proof,
         inputs,
         wrongWidth(wire.Groth16Subject.Delta, None, 128, 127)
+      ),
+      Keyed(
+        "gamma 129 bytes and delta 127 bytes: gamma first",
+        key.copy(gamma = key.gamma :+ 0.toByte, delta = key.delta.take(127)),
+        proof,
+        inputs,
+        wrongWidth(wire.Groth16Subject.Gamma, None, 128, 129)
       )
     )
   }
@@ -549,7 +612,7 @@ object ZkVectors {
     Json
       .obj(
         "spec"    -> "docs/specs/zk.md".asJson,
-        "version" -> 3.asJson,
+        "version" -> 4.asJson,
         "source" -> "go-ethereum EIP-196/197 precompile vectors and metakit's SP1 v6.1.0 proofs (docs/test-vectors/zk), with dilf4s's own malformed and invalid inputs (ZkVectors)".asJson,
         "add"        -> adds.asJson,
         "mul"        -> muls.asJson,
@@ -566,7 +629,7 @@ object ZkVectorGen extends IOApp {
 }
 
 object ZkVectorsSuite extends SimpleIOSuite {
-  pureTest("the reference runs exactly nine groth16 rows; the eight whose key it cannot hold follow the key order") {
+  pureTest("the reference runs exactly eleven groth16 rows; the nine whose key it cannot hold follow the key order") {
     import xyz.kd5ujc.models.crypto_errors.{Groth16Error => W, Groth16KeyPoint => P, Groth16MalformedReason => R, Groth16Subject => S}
     def identity(p: P, i: Option[Long] = scala.None): W = W.Malformed(R.KeyIdentity(p, i))
     expect
@@ -579,7 +642,8 @@ object ZkVectorsSuite extends SimpleIOSuite {
           "beta and IC_0 the identity: beta first"                  -> identity(P.Beta),
           "an empty IC and alpha 63 bytes: alpha's width first"     -> W.Malformed(R.Width(S.Alpha, None, 64L, 63L)),
           "IC_2 65 bytes and alpha the identity: every width first" -> W.Malformed(R.Width(S.Ic, Some(2L), 64L, 65L)),
-          "delta 127 bytes and IC_1 63 bytes: delta first"          -> W.Malformed(R.Width(S.Delta, None, 128L, 127L))
+          "delta 127 bytes and IC_1 63 bytes: delta first"          -> W.Malformed(R.Width(S.Delta, None, 128L, 127L)),
+          "gamma 129 bytes and delta 127 bytes: gamma first"        -> W.Malformed(R.Width(S.Gamma, None, 128L, 129L))
         ),
         ZkVectors.heldByType
       )
@@ -590,6 +654,8 @@ object ZkVectorsSuite extends SimpleIOSuite {
             "four inputs",
             "six inputs",
             "four inputs and A.x equal to p: A's coordinates first",
+            "A.y equal to p",
+            "B and C the identity: B first",
             "four inputs, the first not in Fr: the count first",
             "four inputs and B.x.imag equal to p: the count first",
             "input 2 not in Fr",

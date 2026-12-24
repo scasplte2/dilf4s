@@ -29,17 +29,17 @@ const VECTOR_FILES: readonly string[] = [
   "poseidon_v1.json",
   "refusals_v4.json",
   "sigma_dilf4s_v2.json",
-  "sigma_refusals_v3.json",
+  "sigma_refusals_v4.json",
   "sigma_v1.json",
-  "signing_v3.json",
+  "signing_v4.json",
   "trie_v4.json",
   "versioned_trie_v3.json",
-  "vrf_v3.json",
+  "vrf_v4.json",
   "zk_jlvm_v8.json",
-  "zk_v3.json",
+  "zk_v4.json",
 ];
 const VECTOR_MODEL_ROWS = 11;
-const VECTOR_PARTS = 87318;
+const VECTOR_PARTS = 87969;
 const JLVM_VALUES = 9900;
 const JLVM_REFUSED: readonly (readonly [string, CanonicalError])[] = [
   ["metakit ParityWave2Suite: string coercion accepts |scale| == 10000 (both bound edges) #2: data json", { kind: "JsonSyntax", offset: 0, reason: "expectedValue" }],

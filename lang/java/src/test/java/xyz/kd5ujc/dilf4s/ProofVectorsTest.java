@@ -683,7 +683,7 @@ public class ProofVectorsTest {
   }
 
   /**
-   * Every {@code groth16} row of {@code zk_v3.json}, by exact name in file order, with its row's whole outcome: none runs.
+   * Every {@code groth16} row of {@code zk_v4.json}, by exact name in file order, with its row's whole outcome: none runs.
    * Each builds a key from its points, which this binding has no call for (it has no raw-key verifier: it verifies SP1's
    * proofs under SP1's key, as the reference's typed key is built). The Rust, TypeScript and Python SDKs and the SP1
    * guest run them.
@@ -693,6 +693,8 @@ public class ProofVectorsTest {
     Map.entry("four inputs", groth16Malformed(w("kind", "InputCount", "expected", 5L, "actual", 4L))),
     Map.entry("six inputs", groth16Malformed(w("kind", "InputCount", "expected", 5L, "actual", 6L))),
     Map.entry("four inputs and A.x equal to p: A's coordinates first", groth16Malformed(w("kind", "NonCanonical", "coordinate", "aX"))),
+    Map.entry("A.y equal to p", groth16Malformed(w("kind", "NonCanonical", "coordinate", "aY"))),
+    Map.entry("B and C the identity: B first", w("error", w("kind", "InvalidProof", "reason", w("kind", "Identity", "point", "b")))),
     Map.entry("four inputs, the first not in Fr: the count first", groth16Malformed(w("kind", "InputCount", "expected", 5L, "actual", 4L))),
     Map.entry("four inputs and B.x.imag equal to p: the count first", groth16Malformed(w("kind", "InputCount", "expected", 5L, "actual", 4L))),
     Map.entry("input 2 not in Fr", w("error", w("kind", "InvalidProof", "reason", w("kind", "InputNotInField", "index", 2L)))),
@@ -705,14 +707,15 @@ public class ProofVectorsTest {
     Map.entry("beta and IC_0 the identity: beta first", groth16Malformed(w("kind", "KeyIdentity", "point", "beta"))),
     Map.entry("an empty IC and alpha 63 bytes: alpha's width first", groth16Malformed(w("kind", "Width", "subject", "alpha", "expected", 64L, "actual", 63L))),
     Map.entry("IC_2 65 bytes and alpha the identity: every width first", groth16Malformed(w("kind", "Width", "subject", "ic", "index", 2L, "expected", 64L, "actual", 65L))),
-    Map.entry("delta 127 bytes and IC_1 63 bytes: delta first", groth16Malformed(w("kind", "Width", "subject", "delta", "expected", 128L, "actual", 127L)))
+    Map.entry("delta 127 bytes and IC_1 63 bytes: delta first", groth16Malformed(w("kind", "Width", "subject", "delta", "expected", 128L, "actual", 127L))),
+    Map.entry("gamma 129 bytes and delta 127 bytes: gamma first", groth16Malformed(w("kind", "Width", "subject", "gamma", "expected", 128L, "actual", 129L)))
   );
 
   @Test
   void zk() throws IOException {
-    final Value.Map z = file("zk_v3.json");
+    final Value.Map z = file("zk_v4.json");
     assertEquals(
-      List.of(21, 24, 22, 31, 17),
+      List.of(23, 25, 27, 32, 20),
       Stream.of("add", "mul", "pairing", "sp1Groth16", "groth16").map(s -> rows(z, s).size()).toList()
     );
     assertEquals(
