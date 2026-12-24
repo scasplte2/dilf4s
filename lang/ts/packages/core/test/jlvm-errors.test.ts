@@ -34,8 +34,8 @@ describe("every JLVM error kind has a vector row", { timeout: 60_000 }, () => {
   const errors = vectors.cases.flatMap((c) => ("error" in c.outcome ? [{ name: c.name, error: c.outcome.error }] : []));
 
   it("every kind the schema names has a row", () => {
-    expect(vectors.cases).toHaveLength(3728);
-    expect(errors).toHaveLength(2456);
+    expect(vectors.cases).toHaveLength(3733);
+    expect(errors).toHaveLength(2461);
     const pinned = new Set<string>(errors.map((e) => e.error.kind));
     expect(Object.keys(hasSite).filter((k) => !pinned.has(k))).toEqual([]);
   });

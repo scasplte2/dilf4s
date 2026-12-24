@@ -67837,6 +67837,50 @@
       "gasUsed" : 24280
     },
     {
+      "name" : "dilf4s rules: join of text by a number is Type: the array's kind first",
+      "program" : "{\"join\": [\"x\", 1]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "join",
+          "reason" : {
+            "actual" : "text",
+            "expected" : [
+              "array"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 4117
+    },
+    {
+      "name" : "dilf4s rules: join of a map by a number is Type: the separator's kind before any piece's",
+      "program" : "{\"join\": [[{}], 1]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "join",
+          "reason" : {
+            "actual" : "int",
+            "expected" : [
+              "text"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 4346
+    },
+    {
       "name" : "dilf4s rules: missing_some of keys that are not an array is Arity",
       "program" : "{\"missing_some\": [1, \"a\"]}",
       "data" : "null",
@@ -68767,6 +68811,67 @@
         }
       },
       "gasUsed" : 497753
+    },
+    {
+      "name" : "dilf4s bn254_add: a 1-byte first point and a number for the second: the first's width first",
+      "program" : "{\"bn254_add\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Crypto",
+          "op" : "bn254_add",
+          "reason" : {
+            "actual" : 1,
+            "expected" : 64,
+            "kind" : "ByteWidth",
+            "role" : {
+              "kind" : "A"
+            }
+          }
+        }
+      },
+      "gasUsed" : 10668
+    },
+    {
+      "name" : "dilf4s bn254_mul: a 1-byte point and a number for the scalar: the point's width first",
+      "program" : "{\"bn254_mul\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Crypto",
+          "op" : "bn254_mul",
+          "reason" : {
+            "actual" : 1,
+            "expected" : 64,
+            "kind" : "ByteWidth",
+            "role" : {
+              "kind" : "Point"
+            }
+          }
+        }
+      },
+      "gasUsed" : 24468
+    },
+    {
+      "name" : "dilf4s bn254_pairing: a 1-byte G1 point and a number for the G2 point: the G1 point's width first",
+      "program" : "{\"bn254_pairing\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":[[\"0x00\",1]]}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Crypto",
+          "op" : "bn254_pairing",
+          "reason" : {
+            "actual" : 1,
+            "expected" : 64,
+            "kind" : "ByteWidth",
+            "role" : {
+              "index" : 0,
+              "kind" : "PairG1"
+            }
+          }
+        }
+      },
+      "gasUsed" : 145186
     },
     {
       "name" : "names: a plain path reads the data's key, which an element also has",

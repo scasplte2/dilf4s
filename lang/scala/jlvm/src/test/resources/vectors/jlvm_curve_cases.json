@@ -160,6 +160,21 @@
       "name" : "dilf4s groth16_verify: a 31-byte key and a number for the public values: the key's width first",
       "program" : "{\"groth16_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":\"0x00000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"0x00\"}"
+    },
+    {
+      "name" : "dilf4s bn254_add: a 1-byte first point and a number for the second: the first's width first",
+      "program" : "{\"bn254_add\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":1}"
+    },
+    {
+      "name" : "dilf4s bn254_mul: a 1-byte point and a number for the scalar: the point's width first",
+      "program" : "{\"bn254_mul\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":1}"
+    },
+    {
+      "name" : "dilf4s bn254_pairing: a 1-byte G1 point and a number for the G2 point: the G1 point's width first",
+      "program" : "{\"bn254_pairing\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":[[\"0x00\",1]]}"
     }
   ]
 }

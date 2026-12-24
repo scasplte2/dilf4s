@@ -24455,6 +24455,16 @@
       "data" : "null"
     },
     {
+      "name" : "dilf4s rules: join of text by a number is Type: the array's kind first",
+      "program" : "{\"join\": [\"x\", 1]}",
+      "data" : "null"
+    },
+    {
+      "name" : "dilf4s rules: join of a map by a number is Type: the separator's kind before any piece's",
+      "program" : "{\"join\": [[{}], 1]}",
+      "data" : "null"
+    },
+    {
       "name" : "dilf4s rules: missing_some of keys that are not an array is Arity",
       "program" : "{\"missing_some\": [1, \"a\"]}",
       "data" : "null"

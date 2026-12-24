@@ -18,7 +18,7 @@ The rule is the one in `vectors-v2.md`. A file whose rows changed takes the next
 
 | File | Now | What changes |
 |---|---|---|
-| `jlvm_v7.json` | `jlvm_v8.json` | `cases` 3630 to 3728 (below) |
+| `jlvm_v7.json` | `jlvm_v8.json` | `cases` 3630 to 3733 (below) |
 | `jlvm_parse_refusals_v3.tsv` | `jlvm_parse_refusals_v4.tsv` | 77 rows to 79: the two new `cases` whose text the parser refuses, `dilf4s rules: a program that renders 257 levels deep, from 256 of text, is Limit` and `dilf4s rules: a program of size 2^18 + 1 is Limit` |
 | `zk_jlvm_v7.json` | `zk_jlvm_v8.json` | the same 10 calls, statements and outcomes, proved again (below) |
 | `canonical_encoding_v4.json` | `canonical_encoding_v5.json` | `cborRejections` 87 to 89 (below) |
@@ -49,7 +49,7 @@ The reference's API changes with the trie modes: `KeyMode.fixedWidth` and `KeyMo
 `TrieError.KeyReason`, as on the wire. Code that read the refused width from them has it already: it is the caller's own
 argument.
 
-## `jlvm_v8.json`: 98 added rows
+## `jlvm_v8.json`: 103 added rows
 
 | Row | Outcome | Gas |
 |---|---|---|
@@ -109,6 +109,8 @@ argument.
 | `dilf4s rules: a negative substr length past the number bound is nothing` | `""` | 15083 |
 | `dilf4s rules: a slice start past the number bound is past the end` | `[]` | 14510 |
 | `dilf4s rules: slice bounds past the number bound are the whole array` | `[1,2,3]` | 24280 |
+| `dilf4s rules: join of text by a number is Type: the array's kind first` | `Type`, `Expected` `["array"]`, not `text` | 4117 |
+| `dilf4s rules: join of a map by a number is Type: the separator's kind before any piece's` | `Type`, `Expected` `["text"]`, not `int` | 4346 |
 | `dilf4s rules: missing_some of keys that are not an array is Arity` | `Arity` | 5760 |
 | `dilf4s rules: missing_some of keys that are not an array is Arity, before the minimum's kind` | `Arity` | 6176 |
 | `dilf4s rules: a missing key is split on each dot and read as written: an empty part is a key, and a leading $ names no binding` | `["$current.k",".","a.b"]` | 13897 |
@@ -151,6 +153,9 @@ argument.
 | `dilf4s ecvrf_verify: a 31-byte key and a number for alpha: the key's width first` | `Crypto` `ByteWidth` | 155790 |
 | `dilf4s groth16_verify: a number for the public values and text for the proof: the public values' kind first` | `Type`, `Expected` `["bytes"]`, not `int` | 497755 |
 | `dilf4s groth16_verify: a 31-byte key and a number for the public values: the key's width first` | `Crypto` `ByteWidth` | 497753 |
+| `dilf4s bn254_add: a 1-byte first point and a number for the second: the first's width first` | `Crypto` `ByteWidth` | 10668 |
+| `dilf4s bn254_mul: a 1-byte point and a number for the scalar: the point's width first` | `Crypto` `ByteWidth` | 24468 |
+| `dilf4s bn254_pairing: a 1-byte G1 point and a number for the G2 point: the G1 point's width first` | `Crypto` `ByteWidth` | 145186 |
 
 ## `zk_jlvm_v8.json`: the guest
 

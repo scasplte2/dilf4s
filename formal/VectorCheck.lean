@@ -276,7 +276,7 @@ def rereads (program : String) : Option Bool :=
     | none => some false
 
 /-- SHA-256 of the canonical CBOR of every case's name, in file order: a case dropped, replaced or renamed changes it. -/
-def caseNames : String := "34f5f13db041fa7994b7a5823312c33b580a5454e3371f128d05893f268e0272"
+def caseNames : String := "67dab9df1b8c446a9c59e3c69553f5470556d2963bf117d00c8ca25408a0f1db"
 
 /-- What a case's row must record: that it runs out at a limit, its own or the file's, all of it available and used, or
 a refusal whole. -/
@@ -303,8 +303,8 @@ def Pinned.holds (p : Pinned) (fileLimit : Nat) (case : Json) : Bool :=
   | .refused op reason => recorded == some (.error (Crypto.CurveRefusal.wire op (.crypto reason)))
 
 /-- How many cases expect each kind of error. -/
-def errorKinds : List (ErrorKind × Nat) := [(.malformed, 249), (.type, 768), (.arity, 1185), (.arithmetic, 17),
-  (.domain, 42), (.crypto, 121), (.limit, 33), (.outOfGas, 41)]
+def errorKinds : List (ErrorKind × Nat) := [(.malformed, 249), (.type, 770), (.arity, 1185), (.arithmetic, 17),
+  (.domain, 42), (.crypto, 124), (.limit, 33), (.outOfGas, 41)]
 
 /-- Every case whose program the JSON parser refuses, in file order. -/
 def refusedTexts : List String := [
@@ -403,7 +403,7 @@ def checkJlvm (path : String) : Run Bool := do
   let callsWanted : List (Op × Nat) := [(.sha256, 29), (.sha3_256, 29), (.keccak256, 37), (.blake2b256, 34),
     (.ed25519Verify, 37), (.ed25519VerifyStrict, 38), (.secp256k1Verify, 32), (.bip340Verify, 33), (.ecrecover, 35),
     (.blsVerify, 37), (.blsAggregateVerify, 41), (.poseidon, 42), (.pmtVerify, 56), (.groth16Verify, 39),
-    (.ecvrfVerify, 36), (.bn254Add, 31), (.bn254Mul, 33), (.bn254Pairing, 34), (.schnorrVerify, 42), (.sigmaVerify, 89),
+    (.ecvrfVerify, 36), (.bn254Add, 32), (.bn254Mul, 34), (.bn254Pairing, 35), (.schnorrVerify, 42), (.sigmaVerify, 89),
     (.merkleVerify, 43), (.merkleConsistencyVerify, 37), (.trieVerify, 83), (.triePrefixVerify, 34),
     (.trieRangeVerify, 37)]
   if calls != callsWanted then IO.println "  FAIL cases calling each cryptographic operation: other counts"
@@ -419,10 +419,10 @@ def checkJlvm (path : String) : Run Bool := do
   for (k, want) in otherVersions do IO.println s!"  FAIL {k}: got {repr (nat? (field file k))}, want {want}"
   let refusedNames := unparsed.toList == refusedTexts
   if !refusedNames then IO.println s!"  FAIL programs refused as text: {unparsed}"
-  let counts := [("cases", cases.length, 3728), ("given as canonical CBOR", givenCbor, 22),
-    ("with built bindings", givenBuilt, 35), ("values", cases.length - errors, 1272), ("errors", errors, 2456),
-    ("errors as recorded, whole", whole, 2456), ("cryptographic refusals", refusals, 825),
-    ("canonical forms read back", rereadCount, 3649), ("decodings", (rows "decodings").length, 38),
+  let counts := [("cases", cases.length, 3733), ("given as canonical CBOR", givenCbor, 22),
+    ("with built bindings", givenBuilt, 35), ("values", cases.length - errors, 1272), ("errors", errors, 2461),
+    ("errors as recorded, whole", whole, 2461), ("cryptographic refusals", refusals, 828),
+    ("canonical forms read back", rereadCount, 3654), ("decodings", (rows "decodings").length, 38),
     ("decodings read as programs", decoded, 5), ("decodings refused as Malformed", decodingsOf .malformed, 26),
     ("decodings refused as Limit", decodingsOf .limit, 7), ("aliases", (rows "aliases").length, 6),
     ("identities compared", identities.length, 12),

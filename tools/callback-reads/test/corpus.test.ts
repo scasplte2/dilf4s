@@ -54,7 +54,7 @@ describe("the shared vectors' programs", () => {
       return !p.ok || !compile(p.value).ok;
     };
     expect(read.filter((t) => reviewed(t).refusals.length > 0 !== refused(t))).toEqual([]);
-    expect([texts.length, read.length, read.filter(refused).length]).toEqual([1332, 1311, 103]);
+    expect([texts.length, read.length, read.filter(refused).length]).toEqual([1334, 1313, 103]);
     // text that is not JSON the JLVM reads is refused whole, by both
     expect(texts.filter((t) => !json.parse(t).ok && parse(t).ok)).toEqual([]);
   });
@@ -62,6 +62,6 @@ describe("the shared vectors' programs", () => {
   it("the reads listed are those of the parser's tree", { timeout: 60_000 }, () => {
     const compared = read.flatMap((t) => (parse(t).ok ? [bothReads(t)] : []));
     for (const { walk, tree } of compared) expect(walk).toEqual(tree);
-    expect([compared.length, compared.flatMap((c) => c.walk).length]).toEqual([1254, 69]);
+    expect([compared.length, compared.flatMap((c) => c.walk).length]).toEqual([1256, 69]);
   });
 });

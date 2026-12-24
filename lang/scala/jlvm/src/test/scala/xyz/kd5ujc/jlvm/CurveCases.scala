@@ -203,6 +203,18 @@ object CurveCases extends IOApp {
       Row(
         probe("a 31-byte key and a number for the public values: the key's width first", Op.Groth16Verify, zeros(31), number, zeros(1)),
         Left(JlvmError.Crypto(Op.Groth16Verify, JlvmError.CryptoReason.ByteWidth(Role.Vkey, 32, 31)))
+      ),
+      Row(
+        probe("a 1-byte first point and a number for the second: the first's width first", Op.Bn254Add, zeros(1), number),
+        Left(JlvmError.Crypto(Op.Bn254Add, JlvmError.CryptoReason.ByteWidth(Role.A, 64, 1)))
+      ),
+      Row(
+        probe("a 1-byte point and a number for the scalar: the point's width first", Op.Bn254Mul, zeros(1), number),
+        Left(JlvmError.Crypto(Op.Bn254Mul, JlvmError.CryptoReason.ByteWidth(Role.Point, 64, 1)))
+      ),
+      Row(
+        probe("a 1-byte G1 point and a number for the G2 point: the G1 point's width first", Op.Bn254Pairing, a(a(zeros(1), number))),
+        Left(JlvmError.Crypto(Op.Bn254Pairing, JlvmError.CryptoReason.ByteWidth(Role.PairG1(0), 64, 1)))
       )
     )
 

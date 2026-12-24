@@ -1281,6 +1281,16 @@ object OpCoverageCases extends IOApp {
     )
     val keysShape = JlvmError.Arity(Op.MissingSome, ArgumentCount.Exactly(2), 2)
     val lookups = List(
+      refused(
+        "join of text by a number is Type: the array's kind first",
+        """{"join": ["x", 1]}""",
+        JlvmError.Type(Op.Join, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.Text))
+      ),
+      refused(
+        "join of a map by a number is Type: the separator's kind before any piece's",
+        """{"join": [[{}], 1]}""",
+        JlvmError.Type(Op.Join, TypeReason.Expected(Vector(ValueKind.Text), ValueKind.Int))
+      ),
       refused("missing_some of keys that are not an array is Arity", """{"missing_some": [1, "a"]}""", keysShape),
       refused(
         "missing_some of keys that are not an array is Arity, before the minimum's kind",
