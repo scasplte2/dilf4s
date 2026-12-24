@@ -20,6 +20,6 @@ export default defineConfig({
   },
   ssr: { resolve: { conditions: ["source"] } },
   test: {
-    include: ["packages/*/test/**/*.test.ts", "../../tools/mcp/test/**/*.test.ts"],
+    include: ["packages/*/test/**/*.test.ts", "../../tools/mcp/test/**/*.test.ts", "../../tools/callback-reads/test/**/*.test.ts"],
   },
 });

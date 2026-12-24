@@ -7,8 +7,8 @@
   },
   "scripts": {
     "build": "npm run build --workspace @kd5ujc/dilf4s-core --workspace @kd5ujc/dilf4s-signing --workspace @kd5ujc/dilf4s-proofs --workspace @kd5ujc/dilf4s-jlvm",
-    "lint": "eslint .",
-    "typecheck": "npm run typecheck --workspace @kd5ujc/dilf4s-core --workspace @kd5ujc/dilf4s-signing --workspace @kd5ujc/dilf4s-proofs --workspace @kd5ujc/dilf4s-jlvm --workspace @kd5ujc/dilf4s-mcp",
+    "lint": "eslint . && cd ../../tools/callback-reads && eslint .",
+    "typecheck": "npm run typecheck --workspace @kd5ujc/dilf4s-core --workspace @kd5ujc/dilf4s-signing --workspace @kd5ujc/dilf4s-proofs --workspace @kd5ujc/dilf4s-jlvm --workspace @kd5ujc/dilf4s-mcp && tsc -p ../../tools/callback-reads",
     "test": "vitest run"
   },
   "devDependencies": {

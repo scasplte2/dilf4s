@@ -1,0 +1,12 @@
+{
+  "extends": "../../lang/ts/tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "types": ["node"],
+    "customConditions": ["source"],
+    "allowImportingTsExtensions": true,
+    "declaration": false,
+    "noEmit": true
+  },
+  "include": ["src", "test"]
+}
