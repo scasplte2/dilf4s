@@ -19,7 +19,7 @@
 
 extern crate alloc;
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
 
@@ -79,6 +79,8 @@ enum Fault {
     NotPairs(Field),
     /// Not exactly one of `program` and `form`.
     SourceChoice { program: bool, form: bool },
+    /// One name bound twice, across `env` and `built`: the vector format's bindings are one map of names.
+    DuplicateBinding { binding: String },
     /// `gasLimit` is not a `u64`.
     GasLimit,
     /// A `built` binding that is not a `built-value`.
@@ -113,6 +115,7 @@ impl core::fmt::Display for Fault {
             Self::SourceChoice { program, form } => {
                 write!(f, "exactly one of program and form (program: {program}, form: {form})")
             }
+            Self::DuplicateBinding { binding } => write!(f, "{binding} is bound twice"),
             Self::GasLimit => f.write_str("gasLimit is not a u64"),
             Self::BuiltShape { binding, cause } => write!(f, "built {binding}: {cause}"),
             Self::RecipeHex { binding, cause } => write!(f, "built {binding}: {cause}"),
@@ -144,6 +147,7 @@ impl core::error::Error for Fault {
             | Self::NotText(_)
             | Self::NotPairs(_)
             | Self::SourceChoice { .. }
+            | Self::DuplicateBinding { .. }
             | Self::GasLimit => None,
         }
     }
@@ -224,6 +228,10 @@ fn read(line: &str) -> Result<Case, Fault> {
             Err(cause) => Err(Fault::BuiltShape { binding: k, cause: Box::new(cause) }),
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let mut names = BTreeSet::new();
+    if let Some(binding) = env.iter().map(|(k, _)| k).chain(built.iter().map(|(k, _)| k)).find(|k| !names.insert(*k)) {
+        return Err(Fault::DuplicateBinding { binding: binding.clone() });
+    }
     let gas_limit = field(m, "gasLimit")
         .map(|g| g.as_int().and_then(|n| u64::try_from(n).ok()).ok_or(Fault::GasLimit))
         .transpose()?;
@@ -436,6 +444,17 @@ mod tests {
         match line(&jlvm, r#"{"name":"g","program":"ff","data":"6e756c6c"}"#) {
             Err(Fault::Utf8(Field::Program, e)) => assert_eq!(e.as_bytes(), [0xff]),
             other => panic!("not UTF-8: {other:?}"),
+        }
+        // hex "78" is `x` and "31" is `1`: once in each of the two, and twice in one
+        for twice in [
+            r#","env":[["78","31"]],"built":[["78",{"leaf":"02"}]]"#,
+            r#","env":[["78","31"],["78","31"]]"#,
+            r#","built":[["78",{"leaf":"02"}],["78",{"leaf":"02"}]]"#,
+        ] {
+            match line(&jlvm, &case("h", SUM, "null", twice)) {
+                Err(Fault::DuplicateBinding { binding }) => assert_eq!(binding, "x"),
+                other => panic!("a name bound twice: {other:?}"),
+            }
         }
         let broken = r#","built":[["61",{"leaf":"ff"}]]"#;
         match line(&jlvm, &case("h", SUM, "null", broken)) {
