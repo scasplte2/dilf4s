@@ -175,6 +175,16 @@
       "name" : "dilf4s bn254_pairing: a 1-byte G1 point and a number for the G2 point: the G1 point's width first",
       "program" : "{\"bn254_pairing\":[{\"var\":\"a0\"}]}",
       "data" : "{\"a0\":[[\"0x00\",1]]}"
+    },
+    {
+      "name" : "dilf4s bn254_pairing: a 1-byte G1 point in the first pair, then a number: the first pair whole first",
+      "program" : "{\"bn254_pairing\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":[\"0x00\",\"0x00\"],\"a1\":1}"
+    },
+    {
+      "name" : "dilf4s bn254_pairing: one array of a pair and a number is itself a pair: Type at its G1 point",
+      "program" : "{\"bn254_pairing\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":[[\"0x00\",\"0x00\"],1]}"
     }
   ]
 }

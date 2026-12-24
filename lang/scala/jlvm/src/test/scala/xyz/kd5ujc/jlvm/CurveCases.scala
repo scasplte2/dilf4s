@@ -215,6 +215,19 @@ object CurveCases extends IOApp {
       Row(
         probe("a 1-byte G1 point and a number for the G2 point: the G1 point's width first", Op.Bn254Pairing, a(a(zeros(1), number))),
         Left(JlvmError.Crypto(Op.Bn254Pairing, JlvmError.CryptoReason.ByteWidth(Role.PairG1(0), 64, 1)))
+      ),
+      Row(
+        probe(
+          "a 1-byte G1 point in the first pair, then a number: the first pair whole first",
+          Op.Bn254Pairing,
+          a(zeros(1), zeros(1)),
+          number
+        ),
+        Left(JlvmError.Crypto(Op.Bn254Pairing, JlvmError.CryptoReason.ByteWidth(Role.PairG1(0), 64, 1)))
+      ),
+      Row(
+        probe("one array of a pair and a number is itself a pair: Type at its G1 point", Op.Bn254Pairing, a(a(zeros(1), zeros(1)), number)),
+        Left(kind(Op.Bn254Pairing, ValueKind.Bytes, ValueKind.Array, Role.PairG1(0)))
       )
     )
 

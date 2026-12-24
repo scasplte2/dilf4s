@@ -212,7 +212,7 @@ public class JlvmVectorsTest {
   @Test
   void cases() {
     final List<Value.Map> rows = rows(vectors, "cases");
-    assertEquals(3733, rows.size(), "the cases");
+    assertEquals(3745, rows.size(), "the cases");
     assertEquals(
       GNARK.keySet(),
       rows.stream().map(c -> str(c, "name")).filter(GNARK::containsKey).collect(Collectors.toSet()),

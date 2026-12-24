@@ -67837,6 +67837,200 @@
       "gasUsed" : 24280
     },
     {
+      "name" : "dilf4s rules: + of text, then a too-wide integer, is Type: the first operand whole first",
+      "program" : "{\"+\": [\"a\", 8e9999]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "+",
+          "reason" : {
+            "actual" : "text",
+            "expected" : [
+              "int",
+              "rational"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 66594
+    },
+    {
+      "name" : "dilf4s rules: * of text, then a too-wide integer, is Type: the first operand whole first",
+      "program" : "{\"*\": [\"a\", 8e9999]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "*",
+          "reason" : {
+            "actual" : "text",
+            "expected" : [
+              "int",
+              "rational"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 69726
+    },
+    {
+      "name" : "dilf4s rules: - of text, then a too-wide integer, is Type: the first operand whole first",
+      "program" : "{\"-\": [\"a\", 8e9999]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "-",
+          "reason" : {
+            "actual" : "text",
+            "expected" : [
+              "int",
+              "rational"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 66112
+    },
+    {
+      "name" : "dilf4s rules: * of two 4096-bit integers, then text, is Type: before the too-wide product",
+      "program" : "{\"*\": [1e1233, 1e1233, \"a\"]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "*",
+          "reason" : {
+            "actual" : "text",
+            "expected" : [
+              "int",
+              "rational"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 22342
+    },
+    {
+      "name" : "dilf4s rules: - of a too-wide integer, then text, is Limit: the first operand whole first",
+      "program" : "{\"-\": [8e9999, \"a\"]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Limit",
+          "reason" : {
+            "kind" : "NumberBits",
+            "max" : 4096,
+            "op" : "-"
+          }
+        }
+      },
+      "gasUsed" : 66112
+    },
+    {
+      "name" : "dilf4s rules: intersect of text and a number is Type: the first argument's kind first",
+      "program" : "{\"intersect\": [\"x\", 1]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "intersect",
+          "reason" : {
+            "actual" : "text",
+            "expected" : [
+              "array"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "kind" : "Argument"
+            }
+          }
+        }
+      },
+      "gasUsed" : 6042
+    },
+    {
+      "name" : "dilf4s rules: cat of a too-wide integer, then a map, is Limit: the first piece whole first",
+      "program" : "{\"cat\": [8e9999, {}]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Limit",
+          "reason" : {
+            "kind" : "NumberBits",
+            "max" : 4096,
+            "op" : "cat"
+          }
+        }
+      },
+      "gasUsed" : 616462
+    },
+    {
+      "name" : "dilf4s rules: cat of a map, then a too-wide integer, is Type: the first piece whole first",
+      "program" : "{\"cat\": [{}, 8e9999]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "cat",
+          "reason" : {
+            "actual" : "map",
+            "kind" : "TextRendering"
+          }
+        }
+      },
+      "gasUsed" : 616462
+    },
+    {
+      "name" : "dilf4s rules: join of a too-wide integer, then a map, is Limit: the first piece whole first",
+      "program" : "{\"join\": [[8e9999, {}], \",\"]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Limit",
+          "reason" : {
+            "kind" : "NumberBits",
+            "max" : 4096,
+            "op" : "join"
+          }
+        }
+      },
+      "gasUsed" : 618226
+    },
+    {
+      "name" : "dilf4s rules: join of a map, then a too-wide integer, is Type: the first piece whole first",
+      "program" : "{\"join\": [[{}, 8e9999], \",\"]}",
+      "data" : "null",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "join",
+          "reason" : {
+            "actual" : "map",
+            "kind" : "TextRendering"
+          }
+        }
+      },
+      "gasUsed" : 618226
+    },
+    {
       "name" : "dilf4s rules: join of text by a number is Type: the array's kind first",
       "program" : "{\"join\": [\"x\", 1]}",
       "data" : "null",
@@ -68872,6 +69066,50 @@
         }
       },
       "gasUsed" : 145186
+    },
+    {
+      "name" : "dilf4s bn254_pairing: a 1-byte G1 point in the first pair, then a number: the first pair whole first",
+      "program" : "{\"bn254_pairing\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":[\"0x00\",\"0x00\"],\"a1\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Crypto",
+          "op" : "bn254_pairing",
+          "reason" : {
+            "actual" : 1,
+            "expected" : 64,
+            "kind" : "ByteWidth",
+            "role" : {
+              "index" : 0,
+              "kind" : "PairG1"
+            }
+          }
+        }
+      },
+      "gasUsed" : 149097
+    },
+    {
+      "name" : "dilf4s bn254_pairing: one array of a pair and a number is itself a pair: Type at its G1 point",
+      "program" : "{\"bn254_pairing\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":[[\"0x00\",\"0x00\"],1]}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Type",
+          "op" : "bn254_pairing",
+          "reason" : {
+            "actual" : "array",
+            "expected" : [
+              "bytes"
+            ],
+            "kind" : "Expected",
+            "role" : {
+              "index" : 0,
+              "kind" : "PairG1"
+            }
+          }
+        }
+      },
+      "gasUsed" : 146497
     },
     {
       "name" : "names: a plain path reads the data's key, which an element also has",

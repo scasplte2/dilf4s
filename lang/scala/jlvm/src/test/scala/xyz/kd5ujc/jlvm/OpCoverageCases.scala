@@ -1282,6 +1282,56 @@ object OpCoverageCases extends IOApp {
     val keysShape = JlvmError.Arity(Op.MissingSome, ArgumentCount.Exactly(2), 2)
     val lookups = List(
       refused(
+        "+ of text, then a too-wide integer, is Type: the first operand whole first",
+        """{"+": ["a", 8e9999]}""",
+        JlvmError.Type(Op.Add, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
+      ),
+      refused(
+        "* of text, then a too-wide integer, is Type: the first operand whole first",
+        """{"*": ["a", 8e9999]}""",
+        JlvmError.Type(Op.Mul, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
+      ),
+      refused(
+        "- of text, then a too-wide integer, is Type: the first operand whole first",
+        """{"-": ["a", 8e9999]}""",
+        JlvmError.Type(Op.Sub, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
+      ),
+      refused(
+        "* of two 4096-bit integers, then text, is Type: before the too-wide product",
+        """{"*": [1e1233, 1e1233, "a"]}""",
+        JlvmError.Type(Op.Mul, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
+      ),
+      refused(
+        "- of a too-wide integer, then text, is Limit: the first operand whole first",
+        """{"-": [8e9999, "a"]}""",
+        JlvmError.Limit(LimitReason.NumberBits(Op.Sub, 4096))
+      ),
+      refused(
+        "intersect of text and a number is Type: the first argument's kind first",
+        """{"intersect": ["x", 1]}""",
+        JlvmError.Type(Op.Intersect, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.Text))
+      ),
+      refused(
+        "cat of a too-wide integer, then a map, is Limit: the first piece whole first",
+        """{"cat": [8e9999, {}]}""",
+        JlvmError.Limit(LimitReason.NumberBits(Op.Cat, 4096))
+      ),
+      refused(
+        "cat of a map, then a too-wide integer, is Type: the first piece whole first",
+        """{"cat": [{}, 8e9999]}""",
+        JlvmError.Type(Op.Cat, TypeReason.TextRendering(ValueKind.Map))
+      ),
+      refused(
+        "join of a too-wide integer, then a map, is Limit: the first piece whole first",
+        """{"join": [[8e9999, {}], ","]}""",
+        JlvmError.Limit(LimitReason.NumberBits(Op.Join, 4096))
+      ),
+      refused(
+        "join of a map, then a too-wide integer, is Type: the first piece whole first",
+        """{"join": [[{}, 8e9999], ","]}""",
+        JlvmError.Type(Op.Join, TypeReason.TextRendering(ValueKind.Map))
+      ),
+      refused(
         "join of text by a number is Type: the array's kind first",
         """{"join": ["x", 1]}""",
         JlvmError.Type(Op.Join, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.Text))

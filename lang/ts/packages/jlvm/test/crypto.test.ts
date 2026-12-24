@@ -58,7 +58,7 @@ function run(c: Case, program: string): Outcome {
 
 describe("section 6 operations on containers the machine built", { timeout: 600_000 }, () => {
   it("give every reaching case's outcome", () => {
-    expect(vectors.cases).toHaveLength(3733);
+    expect(vectors.cases).toHaveLength(3745);
     const skipped = { refusal: 0, scope: 0, longNumber: 0 };
     let checked = 0;
     const failures: string[] = [];
@@ -88,8 +88,8 @@ describe("section 6 operations on containers the machine built", { timeout: 600_
       checked++;
     }
     expect(failures).toEqual([]);
-    expect(skipped, "cases not rebuilt: refusals (each compared whole), out of scope, long numbers").toEqual({ refusal: 323, scope: 2891, longNumber: 53 });
-    expect(checked, "cases rerun on machine-built arguments").toBe(466);
+    expect(skipped, "cases not rebuilt: refusals (each compared whole), out of scope, long numbers").toEqual({ refusal: 326, scope: 2898, longNumber: 53 });
+    expect(checked, "cases rerun on machine-built arguments").toBe(468);
   });
 });
 

@@ -314,14 +314,14 @@ typed reason is not in a statement, so these rows do not check them.
 Current shared-corpus checks:
 - encoding: all 138 JSON rows, 67 of them refusals, the 71 accepted encodings decoded back, all 89 CBOR refusals and the
   3 rendering refusals pass;
-- `jlvm_v8.json`: all 3733 cases pass, with none left out: 1272 expect a value and 2461 an error, every one compared
-  whole: 249 `Malformed`, 770 `Type`, 1185 `Arity`, 17 `Arithmetic`, 42 `Domain`, 124 `Crypto`, 33 `Limit` and 41
-  `OutOfGas`. 828 of them are a cryptographic operation's; 22 programs are refused as JSON text; 22 cases give an input
+- `jlvm_v8.json`: all 3745 cases pass, with none left out: 1272 expect a value and 2473 an error, every one compared
+  whole: 249 `Malformed`, 778 `Type`, 1185 `Arity`, 17 `Arithmetic`, 42 `Domain`, 125 `Crypto`, 36 `Limit` and 41
+  `OutOfGas`. 830 of them are a cryptographic operation's; 22 programs are refused as JSON text; 22 cases give an input
   as canonical CBOR and 35 have `built` bindings. The number of cases that call each of the 25 cryptographic operations
   is pinned too, and so are every case's name, by a digest of them all, and what six cases record, by name. The file's
   version, language, schedule and gas limit are compared too;
 - its 38 `decodings` (5 programs, 26 `Malformed` and 7 `Limit`) and 6 `aliases` pass, with 12 identities compared (both
-  programs of each alias), and all 3654 programs that read from text read back from their canonical form;
+  programs of each alias), and all 3666 programs that read from text read back from their canonical form;
 - `zk_jlvm_v8.json`: all 10 calls pass.
 
 The run takes 15 to 20 seconds and 300 MB.

@@ -144,8 +144,9 @@ too (§2): its denominator, or its numerator, is wider than 4096 bits, so no pro
 - **Size.** Compilation is not metered (a program's bytes are, §7), so a program's size is bounded before it is
   compiled: at most 2^18
   (`Program.MaxSize`), counting one per expression, plus the weight of each literal and default, plus the length in
-  UTF-16 code units of each object key, binding name and path segment, plus one per object key, binding name and
-  segment. A larger program is `Limit`. `let` carries its scope forward in one pass, in a sorted set of names. Checking the canonical form builds
+  UTF-16 code units of each object key, path segment and binding name a `var` reads, plus one for each of these. The
+  name a `let` pair `[name, expression]` declares is a text literal, counted as any literal is. A larger program is
+  `Limit`. `let` carries its scope forward in one pass, in a sorted set of names. Checking the canonical form builds
   sorted maps of literal keys, compared and never hashed, so compilation is O(n log n) rather than linear in this
   size. The conformance programs reach the bound: one of size 2^18 runs, and one of 2^18 + 1 is `Limit`. The host bounds the JSON text itself.
 
@@ -409,8 +410,8 @@ head's root of the wrong length), or a proof structure's refusal (`proofs-errors
 
 It has none for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields), except
 `pmt_verify`'s depth, path length and index, which are the Poseidon tree's refusals. The proof operations check in the
-order `conformance.md` §5 ("Decoding order") gives: each argument's shape in argument order (a trie's root before its
-key, prefix or bounds; a Merkle head before its leaf; `pmt_verify`'s depth, path length and index before its siblings),
+order `conformance.md` §5 ("Decoding order") gives for each: the arguments' shapes (a trie's root before its
+key, prefix or bounds; a Merkle call's heads, then its profile, then its leaf; `pmt_verify`'s depth, path length and index before its siblings),
 then the claims' weight, then the proof. A well-formed proof that
 proves something else is `false`, never a cause. The cause is **normative** whole, as its family's schema types it:
 the vectors record it as `{"kind": family, "error": the family's error}` (`{"kind": "Sigma", "error": {"kind":
@@ -721,7 +722,9 @@ must be canonical (less than their modulus). A `bn254_mul` scalar is any 32 byte
 | `bn254_mul` | `[g1, scalar32]`, with the scalar reduced mod r | `g1` |
 | `bn254_pairing` | at most 64 `[g1, g2]` pairs, as separate arguments or one array; no pairs is `true` | boolean |
 
-`bn254_pairing` is priced by weight, so both argument forms cost the same.
+A single argument of `bn254_pairing` that is an array of arrays alone is the list of pairs. Any other arguments are the
+pairs themselves, so `[[[g1, g2], 1]]` is one pair whose first member is an array: `Type` at `g1`. The operation is
+priced by weight, so both argument forms cost the same.
 
 `groth16_verify` is an error only where its arguments are not the bytes a proof is written in: a kind (`Type`), or a
 refusal that `zk.md` §2 calls malformed (`Crypto`), which is a width, or a coordinate of `A`, `B` or `C` not below the

@@ -24455,6 +24455,56 @@
       "data" : "null"
     },
     {
+      "name" : "dilf4s rules: + of text, then a too-wide integer, is Type: the first operand whole first",
+      "program" : "{\"+\": [\"a\", 8e9999]}",
+      "data" : "null"
+    },
+    {
+      "name" : "dilf4s rules: * of text, then a too-wide integer, is Type: the first operand whole first",
+      "program" : "{\"*\": [\"a\", 8e9999]}",
+      "data" : "null"
+    },
+    {
+      "name" : "dilf4s rules: - of text, then a too-wide integer, is Type: the first operand whole first",
+      "program" : "{\"-\": [\"a\", 8e9999]}",
+      "data" : "null"
+    },
+    {
+      "name" : "dilf4s rules: * of two 4096-bit integers, then text, is Type: before the too-wide product",
+      "program" : "{\"*\": [1e1233, 1e1233, \"a\"]}",
+      "data" : "null"
+    },
+    {
+      "name" : "dilf4s rules: - of a too-wide integer, then text, is Limit: the first operand whole first",
+      "program" : "{\"-\": [8e9999, \"a\"]}",
+      "data" : "null"
+    },
+    {
+      "name" : "dilf4s rules: intersect of text and a number is Type: the first argument's kind first",
+      "program" : "{\"intersect\": [\"x\", 1]}",
+      "data" : "null"
+    },
+    {
+      "name" : "dilf4s rules: cat of a too-wide integer, then a map, is Limit: the first piece whole first",
+      "program" : "{\"cat\": [8e9999, {}]}",
+      "data" : "null"
+    },
+    {
+      "name" : "dilf4s rules: cat of a map, then a too-wide integer, is Type: the first piece whole first",
+      "program" : "{\"cat\": [{}, 8e9999]}",
+      "data" : "null"
+    },
+    {
+      "name" : "dilf4s rules: join of a too-wide integer, then a map, is Limit: the first piece whole first",
+      "program" : "{\"join\": [[8e9999, {}], \",\"]}",
+      "data" : "null"
+    },
+    {
+      "name" : "dilf4s rules: join of a map, then a too-wide integer, is Type: the first piece whole first",
+      "program" : "{\"join\": [[{}, 8e9999], \",\"]}",
+      "data" : "null"
+    },
+    {
       "name" : "dilf4s rules: join of text by a number is Type: the array's kind first",
       "program" : "{\"join\": [\"x\", 1]}",
       "data" : "null"
