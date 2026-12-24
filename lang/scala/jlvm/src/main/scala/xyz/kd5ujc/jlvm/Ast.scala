@@ -284,21 +284,18 @@ object Program {
   private def named(names: Iterator[String], seen: Long): Long =
     if (seen > MaxSize || !names.hasNext) seen else named(names, seen + 1L + names.next().length)
 
-  /** A path's segments, each with its length. */
-  private def segments(p: Vector[String]): Long = named(p.iterator, 0L)
-
   /** Saturating: a literal's weight may itself have saturated. */
   private def plus(a: Long, b: Long): Long = if (a > Long.MaxValue - b) Long.MaxValue else a + b
 
-  /** One node's size, or a number past [[MaxSize]] if it is larger than that. */
-  private def size(e: Expr): Long =
+  /** `seen` and one node's size, or a number past [[MaxSize]] once the two are larger than that. */
+  private def counted(e: Expr, seen: Long): Long =
     e match {
-      case Expr.Lit(v)                                        => plus(1L, v.weight)
-      case Expr.Var(VarRef.Data(p), d)                        => plus(1L + segments(p), d.fold(0L)(_.weight))
-      case Expr.Var(VarRef.Bound(n, p), d)                    => plus(2L + n.length + segments(p), d.fold(0L)(_.weight))
-      case Expr.VarAt(_, d)                                   => plus(1L, d.fold(0L)(_.weight))
-      case Expr.Obj(fs)                                       => named(fs.keysIterator, 1L)
-      case Expr.Arr(_) | Expr.Apply(_, _) | Expr.Spread(_, _) => 1L
+      case Expr.Lit(v)                                        => plus(seen + 1L, v.weight)
+      case Expr.Var(VarRef.Data(p), d)                        => plus(named(p.iterator, seen + 1L), d.fold(0L)(_.weight))
+      case Expr.Var(VarRef.Bound(n, p), d)                    => plus(named(p.iterator, seen + 2L + n.length), d.fold(0L)(_.weight))
+      case Expr.VarAt(_, d)                                   => plus(seen + 1L, d.fold(0L)(_.weight))
+      case Expr.Obj(fs)                                       => named(fs.keysIterator, seen + 1L)
+      case Expr.Arr(_) | Expr.Apply(_, _) | Expr.Spread(_, _) => seen + 1L
     }
 
   /** The children of `items` still to visit, from `next`, each at `depth`. */
@@ -331,7 +328,7 @@ object Program {
           case scala.Some(_) if d > MaxDepth => scala.Some(JlvmError.Limit(LimitReason.ProgramDepth(MaxDepth)))
           case scala.Some(e) =>
             kernels.steps.step()
-            val total = plus(seen, size(e))
+            val total = counted(e, seen)
             measure(if (total > MaxSize) Nil else Pending(children(e), 0, d + 1) :: Pending(items, i + 1, d) :: tl, total, kernels)
         }
     }

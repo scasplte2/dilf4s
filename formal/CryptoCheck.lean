@@ -1482,6 +1482,9 @@ def checkSigning (dir : String) : Run Bool := do
   let b ← ruleCounts "verification" (verification.filterMap (·.2))
     [(.ed25519 .zip215, 213), (.ed25519 .strict, 213), (.ed25519 .libsodium, 213), (.secp256k1, 16), (.bip340, 13),
      (.taggedSchnorr, 8), (.bls, 18), (.other, 27)]
+  let schemes ← exactNames "signing schemes" (((rows file "signing").getD []).map fun r => text r "scheme")
+    (["Ed25519", "P-256-ECDSA", "secp256k1-ECDSA", "BIP-340", "secp256k1-tagged-Schnorr", "ristretto255-Schnorr",
+      "BLS12-381-PoP"].map some)
   let signatures := (ruled "signing").flatMap fun (r, rule) =>
     ((rows r "keys").getD []).flatMap fun k => ((rows k "signatures").getD []).map fun s => (r, rule, k, s)
   let c ← report "signing_v4.json signatures" 45 <| signatures.filterMap fun (r, rule, k, s) =>
@@ -1529,7 +1532,7 @@ def checkSigning (dir : String) : Run Bool := do
       pure (got, Json.toCanonical (← field r "result"))
   let i ← leftOut "addresses of given public keys"
     (((field file "ecrecover").bind (rows · "publicKeys")).getD []) 34 "2260339bb521fbb02c61238d2973b98db026e99eabe051eb09b6582eb9f999af"
-  pure (a && b && c && d && e && f && g && h && i && j && l && m && n && o)
+  pure (schemes && a && b && c && d && e && f && g && h && i && j && l && m && n && o)
 
 /-! ### zk_v4.json -/
 
@@ -1616,6 +1619,9 @@ def vrfUnrun : List (Option VrfSuite × Option String × Option Value) :=
 def checkVrf (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/vrf_v4.json"
   let suited (key : String) := ((rows file key).getD []).map fun r => (r, (text r "suite").bind VrfSuite.named)
+  let suites ← exactNames "suites" (((rows file "suites").getD []).map fun r => text r "suite")
+    (["ECVRF-EDWARDS25519-SHA512-TAI", "ECVRF-EDWARDS25519-SHA512-ELL2",
+      "ECVRF-ED25519-SHA512-Elligator2 (draft-03)"].map some)
   let proofs := (suited "suites").flatMap fun (r, suite) =>
     ((rows r "keys").getD []).flatMap fun k => ((rows k "proofs").getD []).map fun p => (k, p, suite)
   let a ← report "vrf_v4.json proofs" 9 <| (proofs.filter fun (_, _, suite) => suite = some .tai || suite = none).map fun (k, p, suite) =>
@@ -1638,7 +1644,7 @@ def checkVrf (dir : String) : Run Bool := do
   let others := rejections.filter fun (_, suite) => suite = some .ell2 || suite = some .draft03
   let d ← exactNames "rejections of the other suites"
     (others.map fun (r, suite) => (suite, text r "name", (field r "result").map Json.toCanonical)) vrfUnrun
-  pure (a && b && c && d && e)
+  pure (suites && a && b && c && d && e)
 
 /-! ### Sigma protocols: sigma_v1.json, sigma_dilf4s_v2.json and sigma_refusals_v4.json -/
 

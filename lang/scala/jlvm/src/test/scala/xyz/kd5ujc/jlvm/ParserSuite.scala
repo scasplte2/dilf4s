@@ -69,11 +69,11 @@ object ParserSuite extends SimpleIOSuite with Checkers {
       }
   }
 
-  /** An object of the keys `k0`, `k1`, … without end: reading or ordering all of its fields never finishes. */
-  private object Endless extends SortedMap[String, Expr] {
+  /** An object of the keys `k` and each of `ids`. */
+  private final class Keys(ids: => Iterator[Int]) extends SortedMap[String, Expr] {
     private val value = Expr.Lit(CNull)
     def ordering: Ordering[String] = Ordering.String
-    def iterator: Iterator[(String, Expr)] = Iterator.from(0).map(i => s"k$i" -> value)
+    def iterator: Iterator[(String, Expr)] = ids.map(i => s"k$i" -> value)
     def iteratorFrom(start:     String): Iterator[(String, Expr)] = iterator
     def keysIteratorFrom(start: String): Iterator[String] = keysIterator
     def rangeImpl(from:         Option[String], until: Option[String]): SortedMap[String, Expr] = this
@@ -84,9 +84,16 @@ object ParserSuite extends SimpleIOSuite with Checkers {
 
   pureTest("an object past the size bound is refused before the rest of it is read") {
     val tooLarge = Left(JlvmError.Limit(LimitReason.ProgramSize(Program.MaxSize)))
+    // reading all of the first's keys never finishes, nor does reading one of the second's
+    val endless = Expr.Obj(new Keys(Iterator.from(0)))
+    val unreadable = Expr.Obj(new Keys(Iterator.from(0).filter(_ => false)))
+    // the array, this literal and its text's weight are the whole bound
+    val filler = text("a" * (Program.MaxSize - 3).toInt)
     expect
-      .same(tooLarge, Program.from(Expr.Obj(Endless)).map(_ => ()))
-      .and(expect.same(tooLarge, Program.from(Expr.Arr(Vector(int(1), Expr.Obj(Endless)))).map(_ => ())))
+      .same(tooLarge, Program.from(endless).map(_ => ()))
+      .and(expect.same(tooLarge, Program.from(Expr.Arr(Vector(int(1), endless))).map(_ => ())))
+      .and(expect(Program.from(Expr.Arr(Vector(filler))).isRight, "a program of the bound's size is read"))
+      .and(expect.same(tooLarge, Program.from(Expr.Arr(Vector(filler, unreadable))).map(_ => ())))
   }
 
   pureTest("operations, arguments, arrays as data, and the null literal") {
