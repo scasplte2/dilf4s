@@ -1,5 +1,5 @@
-import Jlvm.Crypto.Family
 import Jlvm.Json
+import Jlvm.Reason
 
 /-
 Programs (docs/specs/jlvm.md section 1): the syntax tree, the JSON surface parser, the bounds checked before anything
@@ -26,15 +26,15 @@ def aliasOf : String → Option Op
 /-- The operation a surface name denotes: by its wire name, or an alias. -/
 def opNamed (s : String) : Option Op := (Op.ofWire s).orElse (fun _ => aliasOf s)
 
-/-- Names that read like operations but are not (jlvm.md section 1). -/
-def removedNames : List String :=
-  ["prove_dlog_verify", "prove_dhtuple_verify", "mpt_verify", "mpt_prefix_verify", "smt_verify", "noop"]
-
 /-- The operations whose single non-array argument is spread. -/
 def variadic : List Op := [.add, .mul, .min, .max, .cat, .merge]
 
-/-- Names that may not head an array, which would read as a call. -/
-def callName (s : String) : Bool := s = "var" || (opNamed s).isSome || removedNames.contains s
+/-- What a name that may not head an array names, as the array would read as its call. -/
+def CallName.parse (s : String) : Option CallName :=
+  if s = "var" then some .variable else
+    match RemovedOp.ofWire s with
+    | some op => some (.removed op)
+    | none => (opNamed s).map (.operation · (.of s))
 
 /-- A `var` path: `$name.path` reads a binding; any other path reads the data. -/
 inductive VarRef where
@@ -48,44 +48,14 @@ def VarRef.render : VarRef → String
 
 /-- The `.`-separated segments of a path; `""` is the whole data. An empty segment, or an empty binding name, does not
 parse. -/
-def VarRef.parse (s : String) : Option VarRef :=
-  if s.isEmpty then some (.data []) else
+def VarRef.parse (s : String) : Except PathRefusal VarRef :=
+  if s.isEmpty then .ok (.data []) else
     let segs := s.toList.splitOn '.'
-    if segs.any (·.isEmpty) then none else
+    if segs.any (·.isEmpty) then .error (.emptyPathSegment (.of s)) else
       match segs with
-      | ['$'] :: _ => none
-      | ('$' :: name) :: rest => some (.bound (String.ofList name) (rest.map String.ofList))
-      | _ => some (.data (segs.map String.ofList))
-
-/-- Where an operation-level error arose (`jlvm-site` in shared/schemas/jlvm-errors.cddl): an operation, or `var`, a
-computed path's read. -/
-inductive Site where
-  | op (o : Op)
-  | var
-  deriving DecidableEq, Repr, Inhabited
-
-/-- A site's wire text: the operation's name, or `var`. -/
-def Site.wire : Site → String
-  | .op o => o.wire
-  | .var => "var"
-
-/-- A site, read from its wire text: `none` for text that names neither. -/
-def Site.ofWire : String → Option Site
-  | "var" => some .var
-  | s => (Op.ofWire s).map .op
-
-/-- Parse and run-time errors (jlvm.md section 3), each operation-level one with its site (the error's `op`),
-and an `Arity` with the counts it takes and the one it got. A cryptographic operation's refusal of its arguments is held
-whole. -/
-inductive Err where
-  | malformed
-  | type (site : Site)
-  | arity (site : Site) (expected : ArgumentCount) (actual : Nat)
-  | arithmetic (site : Site)
-  | domain (site : Site)
-  | limit
-  | crypto (refusal : Crypto.CryptoRefusal)
-  deriving DecidableEq, Repr, Inhabited
+      | ['$'] :: _ => .error (.emptyBindingName (.of s))
+      | ('$' :: name) :: rest => .ok (.bound (String.ofList name) (rest.map String.ofList))
+      | _ => .ok (.data (segs.map String.ofList))
 
 /-- The syntax tree of a program. Map expressions' fields are in code-point order of their keys. -/
 inductive Expr where
@@ -116,46 +86,49 @@ def defaultJson : Json → Option Json
   | j => some j
 
 /-- A default is a literal value. -/
-def defaultValue (j : Json) : Except Err Value :=
+def defaultValue (j : Json) : Except MalformedReason Value :=
   match defaultJson j with
   | some x => .ok (literal x)
-  | none => .error .malformed
+  | none => .error .unquotedDefault
 
 mutual
 /-- One JSON value of the surface as an expression (`Parser.expression`). -/
-def expression : Json → Except Err Expr
+def expression : Json → Except MalformedReason Expr
   | .null => .ok (.lit .null)
   | .bool b => .ok (.lit (.bool b))
   | .num q => .ok (.lit (.num q))
   | .str s => .ok (.lit (literal (.str s)))
   | .arr items => do
     match items with
-    | .str s :: _ => if callName s then throw .malformed else pure ()
+    | .str s :: _ => match CallName.parse s with
+      | some call => throw (.arrayCall call)
+      | none => pure ()
     | _ => pure ()
     .arr <$> elementsOf items
   | .obj [(k, a)] => single k a
   | .obj fs => .obj <$> sortFields <$> fieldsOf fs
 termination_by j => (sizeOf j, 1)
-def elementsOf : List Json → Except Err (List Expr)
+def elementsOf : List Json → Except MalformedReason (List Expr)
   | [] => .ok []
   | x :: xs => do pure ((← expression x) :: (← elementsOf xs))
 termination_by xs => (sizeOf xs, 1)
-def fieldsOf : List (String × Json) → Except Err (List (String × Expr))
+def fieldsOf : List (String × Json) → Except MalformedReason (List (String × Expr))
   | [] => .ok []
   | (k, x) :: fs => do pure ((k, ← expression x) :: (← fieldsOf fs))
 termination_by fs => (sizeOf fs, 1)
 /-- A single-key object: a keyword, an operation, a `_` map expression, or a parse error. -/
-def single (k : String) (a : Json) : Except Err Expr :=
+def single (k : String) (a : Json) : Except MalformedReason Expr :=
   if k = "literal" then .ok (.lit (literal a))
   else if k = "var" then varForm a
   else if k = "object" then
     match h : a with
     | .obj fs => .obj <$> sortFields <$> fieldsOf fs
-    | _ => .error .malformed
+    | _ => .error .objectShape
   else if k.startsWith "_" then (fun x => .obj [(k, x)]) <$> expression a
-  else if removedNames.contains k then .error .malformed
-  else match opNamed k with
-    | none => .error .malformed
+  else match RemovedOp.ofWire k with
+  | some op => .error (.removedOperation op)
+  | none => match opNamed k with
+    | none => .error (.unknownOperation (.of k))
     | some op =>
       match h : a with
       | .arr items => .apply op <$> (if op = .«let» then letArguments items else elementsOf items)
@@ -164,51 +137,42 @@ termination_by (sizeOf a, 4)
 decreasing_by all_goals (try subst h) <;> simp_wf <;> omega
 /-- `let`'s arguments. Its bindings' `[name, expression]` pairs are read as plain lists: a name is never code, so a pair
 headed by an operation's name is not a call. -/
-def letArguments : List Json → Except Err (List Expr)
+def letArguments : List Json → Except MalformedReason (List Expr)
   | [.arr bindings, body] => do pure [.arr (← bindingsOf bindings), ← expression body]
   | items => elementsOf items
 termination_by items => (sizeOf items, 2)
-def bindingsOf : List Json → Except Err (List Expr)
+def bindingsOf : List Json → Except MalformedReason (List Expr)
   | [] => .ok []
   | .arr pair :: rest => do pure (.arr (← elementsOf pair) :: (← bindingsOf rest))
   | x :: rest => do pure ((← expression x) :: (← bindingsOf rest))
 termination_by items => (sizeOf items, 1)
 /-- `{"var": p}` and `{"var": [p, default]}`. -/
-def varForm : Json → Except Err Expr
+def varForm : Json → Except MalformedReason Expr
   | .arr [p] => path p none
   | .arr [p, d] => do
     let dv ← defaultValue d
     path p (if dv = .null then none else some dv)
-  | .arr _ => .error .malformed
+  | .arr _ => .error .varArguments
   | p => path p none
 termination_by j => (sizeOf j, 3)
 /-- Text or an integer is a path; an object or array computes one. -/
-def path (j : Json) (d : Option Value) : Except Err Expr :=
+def path (j : Json) (d : Option Value) : Except MalformedReason Expr :=
   match h : j with
   | .str s => match VarRef.parse s with
-    | some r => .ok (.var r d)
-    | none => .error .malformed
+    | .ok r => .ok (.var r d)
+    | .error e => .error (.varPath e)
   | .num q =>
     if q.den = 1 then
       match VarRef.parse (toString q.num) with
-      | some r => .ok (.var r d)
-      | none => .error .malformed
-    else .error .malformed
+      | .ok r => .ok (.var r d)
+      | .error e => .error (.varPath e)
+    else .error .varPathShape
   | .obj _ => (fun x => .varAt x d) <$> expression j
   | .arr items => (fun xs => .varAt (.arr xs) d) <$> elementsOf items
-  | _ => .error .malformed
+  | _ => .error .varPathShape
 termination_by (sizeOf j, 2)
 decreasing_by all_goals (try subst h) <;> simp_wf <;> omega
 end
-
-/-- A `var` node of a canonical form: its path, which is text that parses, and its default. -/
-def varOf (path : Value) (dflt : Option Value) : Except Err Expr :=
-  match path with
-  | .text p =>
-    match VarRef.parse p with
-    | some r => .ok (.var r dflt)
-    | none => .error .malformed
-  | _ => .error .malformed
 
 /-! ### Bounds checked before anything runs (`Program.from`) -/
 
@@ -298,7 +262,7 @@ def Expr.surfaceDepth : Expr → Nat
   | .apply .«let» [.arr pairs, body] => max (3 + Expr.surfaceDepthPairs pairs) (2 + body.surfaceDepth)
   | .apply _ as => 2 + Expr.surfaceDepthList as
   | .spread _ a => 1 + a.surfaceDepth
-  | .arr (.lit (.text s) :: xs) => 1 + max (if callName s then 1 else 0) (Expr.surfaceDepthList xs)
+  | .arr (.lit (.text s) :: xs) => 1 + max (if (CallName.parse s).isSome then 1 else 0) (Expr.surfaceDepthList xs)
   | .arr xs => 1 + Expr.surfaceDepthList xs
   | .obj [(k, x)] => (if plainKey k then 1 else 2) + x.surfaceDepth
   | .obj fs => 1 + Expr.surfaceDepthFields fs
@@ -330,15 +294,9 @@ def decimalScale (q : Rat) : Option (Nat × Nat × Nat) :=
   let (rest, fives) := stripFactor 5 (natBits q.den) odd 0
   if rest = 1 then some (max twos fives, twos, fives) else none
 
-/-- Why a literal or default has no surface form: a number with no decimal, or with one past JSON's bounds (`Render`), or
-text that would read back as bytes (`HexTextSurface`). Each is a `Malformed` of the program. -/
-inductive LiteralRefusal where
-  | nonTerminating | overLong | hexText
-  deriving DecidableEq, Repr
-
 /-- Why JSON cannot write a number, if it cannot: it writes decimals of at most 10,000 places and as many significant
 digits. -/
-def numberRefusal (q : Rat) : Option LiteralRefusal :=
+def numberRefusal (q : Rat) : Option NotJson :=
   match decimalScale q with
   | none => some .nonTerminating
   | some (scale, _, _) =>
@@ -350,7 +308,7 @@ def codePointOrder (es : List (String × Value)) : List (String × Value) :=
 
 /-- The first of a value's numbers that JSON cannot write, in the order its rendering writes them: a map's entries are put
 in the code-point order of their keys, not the canonical order they are held in, and nothing after the first is read. -/
-def firstNumber : Value → Option LiteralRefusal
+def firstNumber : Value → Option NotJson
   | .null | .bool _ | .bytes _ | .text _ => none
   | .num q => numberRefusal q
   | .arr xs => xs.attach.findSome? (fun ⟨x, _⟩ => firstNumber x)
@@ -376,44 +334,60 @@ def holdsHexEntries : List (String × Value) → Bool
   | (_, v) :: es => holdsHex v || holdsHexEntries es
 end
 
-/-- Why a literal or default has no surface form, if it has none: all its numbers first, then its text (jlvm.md section 1,
+/-- Why a literal or default has no surface form, if it has none: all its numbers first (`Render`), then its text
+(`HexTextSurface`) (jlvm.md section 1,
 "Every program has a surface form"). -/
-def surfaceRefusal (v : Value) : Option LiteralRefusal :=
+def surfaceRefusal (v : Value) : Option MalformedReason :=
   match firstNumber v with
-  | some r => some r
-  | none => if holdsHex v then some .hexText else none
+  | some r => some (.render r)
+  | none => if holdsHex v then some .hexTextSurface else none
 
 /- Hex text before 1/3 in an array is refused for 1/3, and alone for itself. In a map, "aa" comes before "b" in code
 points, and after it in the canonical order, so of two refusals the one at "aa" is given. -/
 #guard (codePointOrder [("b", .null), ("aa", .null)]).map Prod.fst == ["aa", "b"]
-#guard surfaceRefusal (.arr [.text "0xab", .num (1 / 3)]) == some .nonTerminating
-#guard surfaceRefusal (.arr [.text "0xab", .num (1 / 2)]) == some .hexText
-#guard surfaceRefusal (.map [("b", .num (1 / 3)), ("aa", .num (1 / 2 ^ 10001))]) == some .overLong
-#guard surfaceRefusal (.map [("b", .num (1 / 2 ^ 10001)), ("aa", .num (1 / 3))]) == some .nonTerminating
+#guard surfaceRefusal (.arr [.text "0xab", .num (1 / 3)]) == some (.render .nonTerminating)
+#guard surfaceRefusal (.arr [.text "0xab", .num (1 / 2)]) == some .hexTextSurface
+#guard surfaceRefusal (.map [("b", .num (1 / 3)), ("aa", .num (1 / 2 ^ 10001))]) == some (.render .overLong)
+#guard surfaceRefusal (.map [("b", .num (1 / 2 ^ 10001)), ("aa", .num (1 / 3))]) == some (.render .nonTerminating)
+
+/-- Why a `var` with this default is none: null would encode as no default. -/
+def defaultRefusal (d : Option Value) : Option MalformedReason := if d = some .null then some .nullDefault else none
 
 mutual
-/-- Whether every spread is one the surface can write: of a variadic operation, and not of an array expression, which
-would be its argument list. -/
-def Expr.spreadsWritten : Expr → Bool
-  | .lit _ | .var _ _ => true
-  | .varAt x _ => x.spreadsWritten
-  | .apply _ as => Expr.spreadsWrittenList as
-  | .spread _ (.arr _) => false
-  | .spread op a => variadic.contains op && a.spreadsWritten
-  | .arr xs => Expr.spreadsWrittenList xs
-  | .obj fs => Expr.spreadsWrittenFields fs
-def Expr.spreadsWrittenList : List Expr → Bool
-  | [] => true
-  | x :: xs => x.spreadsWritten && Expr.spreadsWrittenList xs
-def Expr.spreadsWrittenFields : List (String × Expr) → Bool
-  | [] => true
-  | (_, x) :: fs => x.spreadsWritten && Expr.spreadsWrittenFields fs
+/-- The first node no surface text can write, each before what it holds: a spread of an operation that is not variadic,
+or of an array expression, which would be its argument list; then a `var` with a null default, or whose path its text
+does not read back as. The last two are a tree's built by hand: no text or canonical form reads as either. -/
+def Expr.shapeRefusal : Expr → Option MalformedReason
+  | .lit _ => none
+  | .var r d => (defaultRefusal d).or <|
+    if (VarRef.parse r.render).toOption = some r then none else some (.unspellablePath (.of r.render))
+  | .varAt x d => (defaultRefusal d).or x.shapeRefusal
+  | .apply _ as => Expr.shapeRefusalList as
+  | .spread op a =>
+    if !variadic.contains op then some (.spreadUnsupported op) else
+      match a with
+      | .arr _ => some (.spreadArgumentList op)
+      | _ => a.shapeRefusal
+  | .arr xs => Expr.shapeRefusalList xs
+  | .obj fs => Expr.shapeRefusalFields fs
+def Expr.shapeRefusalList : List Expr → Option MalformedReason
+  | [] => none
+  | x :: xs =>
+    match x.shapeRefusal with
+    | some r => some r
+    | none => Expr.shapeRefusalList xs
+def Expr.shapeRefusalFields : List (String × Expr) → Option MalformedReason
+  | [] => none
+  | (_, x) :: fs =>
+    match x.shapeRefusal with
+    | some r => some r
+    | none => Expr.shapeRefusalFields fs
 end
 
 mutual
 /-- The first literal or default with no surface form, in the order the text writes them: a computed path before its
 default. -/
-def Expr.literalRefusal : Expr → Option LiteralRefusal
+def Expr.literalRefusal : Expr → Option MalformedReason
   | .lit v => surfaceRefusal v
   | .var _ d => d.bind surfaceRefusal
   | .varAt x d => x.literalRefusal.or (d.bind surfaceRefusal)
@@ -421,13 +395,13 @@ def Expr.literalRefusal : Expr → Option LiteralRefusal
   | .spread _ a => a.literalRefusal
   | .arr xs => Expr.literalRefusalList xs
   | .obj fs => Expr.literalRefusalFields fs
-def Expr.literalRefusalList : List Expr → Option LiteralRefusal
+def Expr.literalRefusalList : List Expr → Option MalformedReason
   | [] => none
   | x :: xs =>
     match x.literalRefusal with
     | some r => some r
     | none => Expr.literalRefusalList xs
-def Expr.literalRefusalFields : List (String × Expr) → Option LiteralRefusal
+def Expr.literalRefusalFields : List (String × Expr) → Option MalformedReason
   | [] => none
   | (_, x) :: fs =>
     match x.literalRefusal with
@@ -435,18 +409,25 @@ def Expr.literalRefusalFields : List (String × Expr) → Option LiteralRefusal
     | none => Expr.literalRefusalFields fs
 end
 
+def maxProgramDepth : Nat := 256
+
+def maxSurfaceDepth : Nat := 256
+
 /-- What makes a syntax tree a program, in jlvm.md section 1's order: the bounds on its size and nesting (`Limit`), the
-spreads (`Malformed`), the depths of its surface text and of its canonical form, whose record `{"jlvm": 1, "expr": ...}`
-adds a level (`Limit`), then its literals' surface forms (`Malformed`), the costliest. A tree read from text never fails
-the second or the last. -/
+shapes no surface text has (`Malformed`), the depths of its surface text and of its canonical form, whose record
+`{"jlvm": 1, "expr": ...}` adds a level (`Limit`), then its literals' surface forms (`Malformed`), the costliest. A tree
+read from text never fails the shapes or the last, and no text or canonical form nests past the bound on nesting. -/
 def checkProgram (e : Expr) : Except Err Unit :=
-  if e.size > maxProgramSize then .error .limit
-  else if e.nesting > 256 then .error .limit
-  else if !e.spreadsWritten then .error .malformed
-  else if e.surfaceDepth > 256 then .error .limit
-  else if 1 + e.canonicalDepth > 256 then .error .limit
-  else if e.literalRefusal.isSome then .error .malformed
-  else .ok ()
+  if e.size > maxProgramSize then .error (.limit (.programSize maxProgramSize))
+  else if e.nesting > maxProgramDepth then .error (.limit (.programDepth maxProgramDepth))
+  else match e.shapeRefusal with
+  | some r => .error (.malformed r)
+  | none =>
+    if e.surfaceDepth > maxSurfaceDepth then .error (.limit (.surfaceDepth e.surfaceDepth maxSurfaceDepth))
+    else if 1 + e.canonicalDepth > Cbor.maxDepth then .error (.limit (.canonicalDepth Cbor.maxDepth))
+    else match e.literalRefusal with
+    | some r => .error (.malformed r)
+    | none => .ok ()
 
 /-! ### The canonical form (shared/schemas/jlvm.cddl) -/
 
@@ -472,64 +453,138 @@ end
 /-- A program's canonical form: the record of its language version and its expression. -/
 def canonicalForm (e : Expr) : Value := .map [("expr", e.form), ("jlvm", .num 1)]
 
-/-- An operation by its own name: the canonical form holds no alias. -/
-def ownOp (name : String) : Except Err Op :=
-  match Op.ofWire name with
-  | some op => .ok op
-  | none => .error .malformed
+/-- Why a value is no expression's canonical form: it is not of the schema's shape, or a `var` path does not parse. -/
+inductive FormRefusal where
+  | shape (refusal : Crypto.DecodeRefusal)
+  | path (refusal : PathRefusal)
+  deriving DecidableEq, Repr
 
+abbrev Formed (α : Type) := Except FormRefusal α
+
+namespace Formed
+
+def refuse {α : Type} (reason : Crypto.DecodeReason) : Formed α := .error (.shape { reason })
+
+def mismatch {α : Type} (expected : ValueKind) (v : Value) : Formed α := refuse (.expectedType [expected] (.of v))
+
+/-- A refusal inside a part, with the step to that part. -/
+def under {α : Type} (step : Crypto.PathStep) (r : Formed α) : Formed α :=
+  r.mapError fun
+    | .shape e => .shape { e with path := step :: e.path }
+    | .path e => .path e
+
+def field {α : Type} (key : String) (r : Formed α) : Formed α := under (.key (.of key)) r
+
+/-- Two parts in order. Every shape is read before any path is parsed (jlvm.md section 1, "Reading a canonical form"),
+so the second part's shape is refused before the first's path. -/
+def both {α β : Type} (a : Formed α) (b : Formed β) : Formed (α × β) :=
+  match a, b with
+  | .ok x, .ok y => .ok (x, y)
+  | .ok _, .error e => .error e
+  | .error (.shape e), _ => .error (.shape e)
+  | .error (.path _), .error (.shape e) => .error (.shape e)
+  | .error (.path e), _ => .error (.path e)
+
+end Formed
+
+open Formed in
+/-- An operation by its own name: the canonical form holds no alias. -/
+def ownOp : Value → Formed Op
+  | .text name => match Op.ofWire name with
+    | some op => .ok op
+    | none => refuse (.unknownTextAlternative (.of name))
+  | v => mismatch .text v
+
+open Formed in
+/-- A `var` node of a canonical form: its path, which is text that parses, and its default. -/
+def varOf (path : Value) (dflt : Option Value) : Formed Expr :=
+  match path with
+  | .text p =>
+    match VarRef.parse p with
+    | .ok r => .ok (.var r dflt)
+    | .error e => .error (.path e)
+  | v => field "var" (mismatch .text v)
+
+open Formed in
 mutual
-/-- The expression a canonical form denotes. A node of no expression's shape and a `var` path that does not parse are both
-`Malformed`, so jlvm.md's order between them cannot be seen here. -/
-def Expr.ofForm : Value → Except Err Expr
+/-- The expression a canonical form denotes. Of several shapes no expression has, the first is refused, and of several
+paths that do not parse, the first once every shape is read. -/
+def Expr.ofForm : Value → Formed Expr
   | .map [] => .ok (.lit .null)
   | .map [(k, v)] =>
     if k = "lit" then .ok (.lit v)
     else if k = "var" then varOf v none
-    else if k = "path" then (.varAt · none) <$> Expr.ofForm v
+    else if k = "path" then (.varAt · none) <$> field "path" (Expr.ofForm v)
     else if k = "arr" then
       match v with
-      | .arr xs => .arr <$> Expr.ofFormList xs
-      | _ => .error .malformed
+      | .arr xs => .arr <$> field "arr" (Expr.ofFormList 0 xs)
+      | _ => field "arr" (mismatch .array v)
     else if k = "map" then
       match v with
-      | .map es => (fun fs => .obj (sortFields fs)) <$> Expr.ofFormFields es
-      | _ => .error .malformed
-    else .error .malformed
+      | .map es => (fun fs => .obj (sortFields fs)) <$> field "map" (Expr.ofFormFields es)
+      | _ => field "map" (mismatch .map v)
+    else refuse (.noMapAlternative 1)
   | .map [(k, v), (k', v')] =>
     if k = "var" ∧ k' = "default" then varOf v (some v')
-    else if k = "path" ∧ k' = "default" then (.varAt · (some v')) <$> Expr.ofForm v
+    else if k = "path" ∧ k' = "default" then (.varAt · (some v')) <$> field "path" (Expr.ofForm v)
     else if k = "op" ∧ k' = "args" then
-      match v, v' with
-      | .text name, .arr as => do pure (.apply (← ownOp name) (← Expr.ofFormList as))
-      | _, _ => .error .malformed
+      (fun (op, as) => .apply op as) <$> both (field "op" (ownOp v)) (match v' with
+        | .arr as => field "args" (Expr.ofFormList 0 as)
+        | _ => field "args" (mismatch .array v'))
     else if k = "arg" ∧ k' = "spread" then
-      match v' with
-      | .text name => do pure (.spread (← ownOp name) (← Expr.ofForm v))
-      | _ => .error .malformed
-    else .error .malformed
-  | _ => .error .malformed
-def Expr.ofFormList : List Value → Except Err (List Expr)
+      (fun (op, x) => .spread op x) <$> both (field "spread" (ownOp v')) (field "arg" (Expr.ofForm v))
+    else refuse (.noMapAlternative 2)
+  | .map es => refuse (.noMapAlternative es.length)
+  | v => mismatch .map v
+/-- An array's elements, the first of them at `i`. -/
+def Expr.ofFormList (i : Nat) : List Value → Formed (List Expr)
   | [] => .ok []
-  | x :: xs => do pure ((← Expr.ofForm x) :: (← Expr.ofFormList xs))
-def Expr.ofFormFields : List (String × Value) → Except Err (List (String × Expr))
+  | x :: xs => (fun (y, ys) => y :: ys) <$> both (under (.index i) (Expr.ofForm x)) (Expr.ofFormList (i + 1) xs)
+def Expr.ofFormFields : List (String × Value) → Formed (List (String × Expr))
   | [] => .ok []
-  | (k, x) :: fs => do pure ((k, ← Expr.ofForm x) :: (← Expr.ofFormFields fs))
+  | (k, x) :: fs => (fun (y, ys) => (k, y) :: ys) <$> both (field k (Expr.ofForm x)) (Expr.ofFormFields fs)
 end
+
+/-- Why a value is no program's record, whose expression is read once nothing here refuses it: a map with no key but
+`jlvm` and `expr`, whose version is 1. -/
+def recordRefusal : Value → Option Crypto.DecodeRefusal
+  | .map es =>
+    match es.filter (fun e => e.1 ≠ "expr" ∧ e.1 ≠ "jlvm") with
+    | (k, _) :: more => some { reason := .unknownKeys (more.length + 1) (.of k) }
+    | [] => match Value.lookup es "jlvm" with
+      | none => some { reason := .missingKey (.of "jlvm") }
+      | some version =>
+        let versionRefusal (reason : Crypto.DecodeReason) : Option Crypto.DecodeRefusal :=
+          some { reason, path := [.key (.of "jlvm")] }
+        match version with
+        | .num q =>
+          if q.den ≠ 1 then versionRefusal (.expectedType [.int] .rational)
+          else if q.num ≠ 1 then versionRefusal (.integerLiteral 1 (.of q.num))
+          else if (Value.lookup es "expr").isNone then some { reason := .missingKey (.of "expr") }
+          else none
+        | v => versionRefusal (.expectedType [.int] (.of v))
+  | v => some { reason := .expectedType [.map] (.of v) }
+
+/-- A form's refusal as the program's. -/
+def FormRefusal.reason : FormRefusal → MalformedReason
+  | .shape e => .decode e
+  | .path e => .varPath e
 
 /-- The heaviest canonical form read (`jlvm-max-canonical-weight`): past every program's. -/
 def maxCanonicalWeight : Nat := 2 ^ 24
 
 /-- The program a canonical form denotes (`Parser.fromCanonical`): its weight first, before anything reads it. -/
 def ofCanonical (v : Value) : Except Err Expr :=
-  if v.weight > maxCanonicalWeight then .error .limit else
-    match v with
-    | .map [("expr", x), ("jlvm", version)] => do
-      if version ≠ .num 1 then throw .malformed
-      let e ← Expr.ofForm x
-      checkProgram e
-      pure e
-    | _ => .error .malformed
+  if v.weight > maxCanonicalWeight then .error (.limit (.canonicalWeight maxCanonicalWeight)) else
+    match recordRefusal v with
+    | some e => .error (.malformed (.decode e))
+    | none =>
+      match v with
+      | .map [("expr", x), ("jlvm", _)] => do
+        let e ← (Formed.field "expr" (Expr.ofForm x)).mapError (.malformed ·.reason)
+        checkProgram e
+        pure e
+      | _ => .error (.malformed (.decode { reason := .missingKey (.of "expr") }))
 
 /-! ### Compilation (`Node.compile`) -/
 
@@ -688,16 +743,11 @@ def pairs : List Node → List (Node × Node)
 /-- Whether a `let` may bind a name: not empty, without `.`, and without a leading `$` (jlvm.md section 4.2). -/
 def bindable (name : String) : Bool := !name.isEmpty && !name.contains '.' && !name.startsWith "$"
 
-/-- Why a `let`'s bindings are refused, before anything in them is compiled. Each is a `Malformed` of the program. -/
-inductive BindingRefusal where
-  | bindingsShape | bindingShape | bindingName | duplicateBinding
-  deriving DecidableEq, Repr
-
 /-- The names a `let` binds, in order: each binding's shape and then its name, and once all are read, no name twice
 (jlvm.md section 4.2). -/
-def letNames (bindings : Expr) : Except BindingRefusal (List String) := do
-  let named (name : String) : Except BindingRefusal String :=
-    if bindable name then .ok name else .error .bindingName
+def letNames (bindings : Expr) : Except MalformedReason (List String) := do
+  let named (name : String) : Except MalformedReason String :=
+    if bindable name then .ok name else .error (.bindingName (.of name))
   let names ← match bindings with
     | .arr pairs => pairs.mapM (fun
       | .arr [.lit (.text name), _] => named name
@@ -708,36 +758,33 @@ def letNames (bindings : Expr) : Except BindingRefusal (List String) := do
   if (sorted.zip sorted.tail).any (fun (a, b) => a == b) then throw .duplicateBinding
   pure names
 
-/-- Why an expression does not compile. Each is a `Malformed` of the program (`compileProgram`). -/
-inductive CompileRefusal where
-  | binding (why : BindingRefusal)
-  | bindingShadow | formArguments | spreadKind | spreadOperation
-  deriving DecidableEq, Repr
-
 /-- A spread's node. Only a strict operation spreads, which `checkProgram` has refused any other for already. -/
-def spreadNode (op : Op) (arg : Node) : Except CompileRefusal Node :=
+def spreadNode (op : Op) (arg : Node) : Except MalformedReason Node :=
   match op.form 1 with
   | .strict s => .ok (.spread s arg)
-  | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .lookup _ => .error .spreadOperation
+  | .cond | .bind | .logic _ | .each _ | .quorum | .fold | .lookup _ => .error (.spreadUnsupported op)
 
-/-- Whether a plain path's first segment names one of `lets`: a binding is read only as `$name`. -/
-def VarRef.shadowed (lets : List String) : VarRef → Bool
-  | .data (first :: _) => lets.contains first
-  | .data [] | .bound _ _ => false
+/-- A plain path's first segment, when it names one of `lets`: a binding is read only as `$name`. -/
+def VarRef.shadowed (lets : List String) : VarRef → Option String
+  | .data (first :: _) => if lets.contains first then some first else none
+  | .data [] | .bound _ _ => none
 
 mutual
-/-- An expression's evaluation form, `lets` the names `let` binds around it. A `let`'s names are all checked first (`letNames`), then each binding's
-expression is compiled, then the body. -/
-def compile (lets : List String) : Expr → Except CompileRefusal Node
+/-- An expression's evaluation form, or why it has none (`Malformed`), `lets` the names `let` binds around it. A `let`'s
+names are all checked first (`letNames`), then each binding's expression is compiled, then the body. -/
+def compile (lets : List String) : Expr → Except MalformedReason Node
   | .lit v => .ok (.const v)
-  | .var r d => if r.shadowed lets then .error .bindingShadow else .ok (.read r d)
+  | .var r d =>
+    match r.shadowed lets with
+    | some name => .error (.bindingShadow (.of r.render) (.of name))
+    | none => .ok (.read r d)
   | .varAt p d => (fun n => .readAt n d) <$> compile lets p
   | .spread op a => do
     let n ← compile lets a
     match n with
     | .const (.arr _) => spreadNode op n
-    | .const _ => throw .spreadKind
-    | .objectOf _ => throw .spreadKind
+    | .const v => throw (.spreadKind op (.of v))
+    | .objectOf _ => throw (.spreadKind op .map)
     | _ => spreadNode op n
   | .arr xs => .arrayOf <$> compileList lets xs
   | .obj fs => .objectOf <$> compileFields lets fs
@@ -747,90 +794,95 @@ def compile (lets : List String) : Expr → Except CompileRefusal Node
       let ns ← compileList lets args
       if ns.length ≥ 2 ∧ ns.length % 2 = 0 then pure (.cond (pairs ns) (.const .null))
       else if ns.length ≥ 3 then pure (.cond (pairs ns.dropLast) (ns.getLast?.getD (.const .null)))
-      else throw .formArguments
+      else throw (.formArguments op (.atLeast 2) args.length)
     | .bind =>
       match args with
       | [bindings, body] => do
-        let names ← (letNames bindings).mapError .binding
+        let names ← letNames bindings
         let nodes ← match bindings with
           | .arr pairs => compilePairs lets names pairs
           | .obj fields => compileBindings lets names fields
-          | _ => throw (.binding .bindingsShape)
+          | _ => throw .bindingsShape
         pure (.bind nodes (← compile (names ++ lets) body))
-      | _ => throw (.binding .bindingsShape)
+      | _ => throw .bindingsShape
     | .logic l => .logic l <$> compileList lets args
     | .each e =>
       match args with
       | [over, body] => do pure (.each e (← compile lets over) (← compile lets body))
-      | _ => throw .formArguments
+      | _ => throw (.formArguments op (.exactly 2) args.length)
     | .quorum =>
       match args with
       | [over, body] => do pure (.quorum (← compile lets over) (← compile lets body) none)
       | [over, body, least] => do
         pure (.quorum (← compile lets over) (← compile lets body) (some (← compile lets least)))
-      | _ => throw .formArguments
+      | _ => throw (.formArguments op (.between 2 3) args.length)
     | .fold =>
       match args with
       | [over, body] => do pure (.fold (← compile lets over) (← compile lets body) none)
       | [over, body, init] => do
         pure (.fold (← compile lets over) (← compile lets body) (some (← compile lets init)))
-      | _ => throw .formArguments
+      | _ => throw (.formArguments op (.between 2 3) args.length)
     | .strict s => .strict s <$> compileList lets args
     | .lookup l => .lookup l <$> compileList lets args
 termination_by x => sizeOf x
-def compileList (lets : List String) : List Expr → Except CompileRefusal (List Node)
+def compileList (lets : List String) : List Expr → Except MalformedReason (List Node)
   | [] => .ok []
   | x :: xs => do pure ((← compile lets x) :: (← compileList lets xs))
 termination_by xs => sizeOf xs
-def compileFields (lets : List String) : List (String × Expr) → Except CompileRefusal (List (String × Node))
+def compileFields (lets : List String) : List (String × Expr) → Except MalformedReason (List (String × Node))
   | [] => .ok []
   | (k, x) :: fs => do pure ((k, ← compile lets x) :: (← compileFields lets fs))
 termination_by fs => sizeOf fs
 /-- A `let`'s `[name, expression]` pairs, `later` the names still to bind: each expression sees the names before it. -/
-def compilePairs (scope later : List String) : List Expr → Except CompileRefusal (List (String × Node))
+def compilePairs (scope later : List String) : List Expr → Except MalformedReason (List (String × Node))
   | [] => .ok []
   | .arr [_, x] :: rest => do
     let node ← compile scope x
     match later with
     | name :: later => pure ((name, node) :: (← compilePairs (name :: scope) later rest))
-    | [] => throw (.binding .bindingShape)
-  | _ :: _ => .error (.binding .bindingShape)
+    | [] => throw .bindingShape
+  | _ :: _ => .error .bindingShape
 termination_by ps => sizeOf ps
 /-- `compilePairs`, for bindings written as an object: its fields, in code-point order of their names. -/
-def compileBindings (scope later : List String) : List (String × Expr) → Except CompileRefusal (List (String × Node))
+def compileBindings (scope later : List String) : List (String × Expr) → Except MalformedReason (List (String × Node))
   | [] => .ok []
   | (_, x) :: rest => do
     let node ← compile scope x
     match later with
     | name :: later => pure ((name, node) :: (← compileBindings (name :: scope) later rest))
-    | [] => throw (.binding .bindingShape)
+    | [] => throw .bindingShape
 termination_by fs => sizeOf fs
 end
 
-/-- A program's evaluation form, compiled with no name bound: any refusal is `Malformed`. -/
-def compileProgram (e : Expr) : Except Err Node := (compile [] e).mapError (fun _ => .malformed)
+/-- A program's evaluation form, compiled with no name bound. -/
+def compileProgram (e : Expr) : Except Err Node := (compile [] e).mapError .malformed
 
 /- A `let`'s names are read before anything in it is compiled. Each binding of `a` here holds an `if` of no arguments,
 which does not compile: a name bound twice is found first, and a bad name after both before that. With one binding, the
 `if` is what refuses. -/
 #guard
   let binding (name : String) : Expr := .arr [.lit (.text name), .apply .«if» []]
-  let refusal (names : List String) : Option CompileRefusal :=
+  let refusal (names : List String) : Option MalformedReason :=
     match compile [] (.apply .«let» [.arr (names.map binding), .lit .null]) with
     | .error r => some r
     | .ok _ => none
-  refusal ["a", "a"] == some (.binding .duplicateBinding) && refusal ["a", "a", "$b"] == some (.binding .bindingName) &&
-    refusal ["a"] == some .formArguments
+  refusal ["a", "a"] == some .duplicateBinding && refusal ["a", "a", "$b"] == some (.bindingName (.of "$b")) &&
+    refusal ["a"] == some (.formArguments .«if» (.atLeast 2) 0)
 
-/-- Program text to its form (`Parser.parse`): the strict JSON parser (a depth refusal is `Limit`, anything else
-`Malformed`), the surface, then the bounds; with the exponent units the parse spent, a refusal's included (jlvm.md
-section 7 charges them as the parser reaches each literal). -/
+/-- A program's text or encoding refused by its reader: a depth past the bound is `Limit`, and anything else
+`Malformed`. -/
+def programRefusal : CanonicalError → Err
+  | .depthExceeded limit => .limit (.canonicalDepth limit)
+  | e => .malformed (.canonical e)
+
+/-- Program text to its form (`Parser.parse`): the strict JSON parser (`programRefusal`), the surface, then the bounds;
+with the exponent units the parse spent, a refusal's included (jlvm.md section 7 charges them as the parser reaches each
+literal). -/
 def readProgramSpent (text : String) : Except (Err × Nat) (Expr × Nat) := do
   let (j, units) ← match Json.parseSpent text with
     | .ok r => pure r
-    | .error (.depthExceeded, n) => throw (.limit, n)
-    | .error (_, n) => throw (.malformed, n)
-  let e ← (expression j).mapError (·, units)
+    | .error (e, n) => throw (programRefusal e, n)
+  let e ← (expression j).mapError (.malformed ·, units)
   (checkProgram e).mapError (·, units)
   pure (e, units)
 
@@ -843,7 +895,7 @@ refusal of the text, its depth included, is `Malformed` (the `Data` reason, jlvm
 def readDataSpent (text : String) : Except (Err × Nat) (Value × Nat) :=
   match Json.parseSpent text with
   | .ok (j, units) => .ok (Json.toValue j, units)
-  | .error (_, units) => .error (.malformed, units)
+  | .error (e, units) => .error (.malformed (.data e), units)
 
 /-- A program or data as an evaluation is given it: text, or canonical CBOR. -/
 inductive Input where
@@ -866,7 +918,7 @@ private def quotedPath (n : Nat) : String :=
 
 /- The bound on the surface's depth: 256 is a program, and 257 is `Limit`, though the text it was read from is 256 deep. -/
 #guard (readProgram (quotedPath 126)).toOption.map Expr.surfaceDepth == some 256
-#guard readProgram ("{\"var\":" ++ quotedPath 126 ++ "}") matches .error .limit
+#guard readProgram ("{\"var\":" ++ quotedPath 126 ++ "}") matches .error (.limit (.surfaceDepth 257 256))
 #guard (Json.parse ("{\"var\":" ++ quotedPath 126 ++ "}")).isOk
 
 end Jlvm

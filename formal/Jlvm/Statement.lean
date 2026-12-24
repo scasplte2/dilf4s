@@ -100,12 +100,12 @@ def Fault.committed (f : Fault) : Value :=
   match f with
   | .outOfGas _ _ => error .outOfGas none none
   | .err e => match e with
-    | .malformed => error .malformed none none
-    | .limit => error .limit none none
-    | .type site => error .type (some site) none
+    | .malformed _ => error .malformed none none
+    | .limit _ => error .limit none none
+    | .type site _ => error .type (some site) none
     | .arity site _ _ => error .arity (some site) none
-    | .arithmetic site => error .arithmetic (some site) none
-    | .domain site => error .domain (some site) none
+    | .arithmetic site _ => error .arithmetic (some site) none
+    | .domain site _ => error .domain (some site) none
     | .crypto refusal =>
       let (op, kind, cause) := refusal.committed
       error kind (some (.op op)) cause
@@ -157,7 +157,7 @@ def statementOfOne (bindings : List (String × Value)) (gasLimit : Nat) : Except
     | .error f => some f
 
 #guard statementOfOne [] 100000 matches .ok none
-#guard statementOfOne [] (2 ^ 64 - 1) matches .ok (some (.err .limit))
+#guard statementOfOne [] (2 ^ 64 - 1) matches .ok (some (.err (.limit (.gasRange 64 _))))
 #guard statementOfOne [] (2 ^ 64) matches .error .gasLimit
 #guard statementOfOne [("a", .int 1), ("b", .int 1)] 100000 matches .ok none
 #guard statementOfOne [("a", .int 1), ("a", .int 2)] 100000 matches .error .duplicateBinding

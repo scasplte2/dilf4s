@@ -1,4 +1,5 @@
 import Jlvm.Crypto.Bytes
+import Jlvm.Refusal
 
 /-
 The typed refusals of the hash-based proofs: the families of shared/schemas/proofs-errors.cddl, hash-errors.cddl and
@@ -10,36 +11,6 @@ or a producer's own (`MissingNode`, `InvalidNode`, `OccupiedPosition`, …), or 
 namespace Jlvm.Crypto
 
 /-! ### Decoding a proof's record -/
-
-/-- `value-kind`: a canonical value's kind. -/
-inductive ValueKind where
-  | null | bool | int | rational | text | bytes | array | map
-  deriving DecidableEq, Repr
-
-def ValueKind.of : Value → ValueKind
-  | .null => .null
-  | .bool _ => .bool
-  | .num q => if q.den = 1 then .int else .rational
-  | .text _ => .text
-  | .bytes _ => .bytes
-  | .arr _ => .array
-  | .map _ => .map
-
-/-- A text as a refusal holds it: its first 32 code points and its UTF-8 length (conformance.md section 8). -/
-structure Preview where
-  head : String
-  length : Nat
-  deriving DecidableEq, Repr
-
-def Preview.of (s : String) : Preview := ⟨String.ofList (s.toList.take 32), s.utf8ByteSize⟩
-
-/-- An integer as a refusal names it: by its sign and its magnitude's bit length (conformance.md section 8). -/
-structure Magnitude where
-  negative : Bool
-  bits : Nat
-  deriving DecidableEq, Repr
-
-def Magnitude.of (n : Int) : Magnitude := ⟨n < 0, natBits n.natAbs⟩
 
 /-- `path-segment`: a step from the root of a decoded value. -/
 inductive PathStep where
@@ -54,6 +25,8 @@ inductive DecodeReason where
   | arrayLength (actual lower upper : Nat)
   | missingKey (key : Preview)
   | unknownKeys (count : Nat) (first : Preview)
+  | integerLiteral (expected : Int) (actual : Magnitude)
+  | unknownTextAlternative (actual : Preview)
   | noMapAlternative (keys : Nat)
   | unknownEnumInteger (enumName : Preview) (value : Magnitude)
   | overWeight (limit : Nat)

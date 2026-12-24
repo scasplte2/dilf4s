@@ -732,12 +732,14 @@ Some reasons only one implementation can raise, each in the list of reasons no r
 `HexTextSurface` are every JLVM's (Scala's, Rust's and TypeScript's): a program is checked to render when it is built,
 so reading a canonical form reaches them, and `decodings` rows pin both whole (only `Render` holding `TooLarge` has no
 row: a program's size bound keeps every literal under it); `IndexFault` is Rust's alone, an inconsistent deduplicating index in its evaluator (`rs/jlvm/src/values.rs:664`).
-The Lean model evaluates all 94 operations and runs every row of `jlvm_v6.json`. It checks the kind and `op` of each error
-row, and an `Arity`'s counts; it checks a cryptographic operation's error whole, and that of the 22 programs the
-JSON parser refuses against a cause stated by name in the check, and no other's typed reason. It also recomputes each
-statement of `zk_jlvm_v6.json`. Its cryptography is defined and tested, not proved sound. Its operations are a closed type (`formal/Jlvm/Op.lean`'s `Op`, the 94 wire names of `jlvm-op` in schema order, each with its `wire`
+The Lean model evaluates all 94 operations and runs every row of `jlvm_v6.json`. It checks each of the 2,392
+error rows whole, as it does each refused `decodings` row and of `canonical_encoding_v4.json` the 67
+refused `json` rows, the 87 `cborRejections` and the 3 `renderRejections`: the model computes every reason, payload and
+cause. It does not check that file's 12 limits on a JSON rendering. It also recomputes each statement of
+`zk_jlvm_v6.json`. What an accepted Merkle, trie or Poseidon Merkle proof means is proved, up to a hash collision; the
+rest of its cryptography is defined and tested, not proved sound. Its operations are a closed type (`formal/Jlvm/Op.lean`'s `Op`, the 94 wire names of `jlvm-op` in schema order, each with its `wire`
 text and `Op.ofWire` proved its inverse), and its errors name their site as an operation or `var` (`Site`), never as
-text; `VectorCheck` reads a row's `op` into the same type at its boundary.
+text; `VectorCheck` renders the model's typed error to the schema's record and compares that with the row's.
 
 On these inputs, which no row holds, the model takes the specs' text as written and refuses for another reason than Scala, Rust
 and TypeScript, which agree with each other:
@@ -907,10 +909,9 @@ The guest still samples the corpus, so that gate does not establish exhaustive e
 
 The typed wire reasons are complete. No error family holds free text at any depth, every vector row records its
 refusal whole, the vectors that changed are version 2 (`vectors-v2.md`), and every SDK's and binding's harness, and the
-SP1 guest's sample, compares a row's refusal whole as a typed value, never by its rendering. Two harnesses compare less,
-by design: a proved call's statement (`zk_jlvm_v6.json`) commits a refusal's kind, `op` and cause only (`zk-jlvm.md`
-§2), and the Lean model checks a refusal's kind and site, and whole only a cryptographic operation's and
-those of 22 programs refused as text (`formal/README.md`). The gaps that work closed are GAP-18, GAP-26 and GAP-27. Each open gap names its owner, a lane after this one:
+SP1 guest's sample, compares a row's refusal whole as a typed value, never by its rendering. The Lean model's check
+compares each whole too (`formal/README.md`). One harness compares less, by design: a proved call's statement
+(`zk_jlvm_v6.json`) commits a refusal's kind, `op` and cause only (`zk-jlvm.md` §2). The gaps that work closed are GAP-18, GAP-26 and GAP-27. Each open gap names its owner, a lane after this one:
 - **the SDK lane**: a missing producer, port or SDK call (GAP-42), TypeScript's VRF and Groth16 host-type order
   (GAP-53), and the Rust prover's hash states (GAP-48, with the workspace's move to digest 0.11);
 - **the JVM lane**: Scala's BIP-340 zero nonce, hidden by libsecp256k1 (GAP-63);

@@ -127,8 +127,8 @@ def built (j : Json) : Read Weighed := do
 
 def Failure.render : Failure → String
   | .unreadableRow => "unreadable row"
-  | .cbor cause => s!"not canonical CBOR: {cause.name}"
-  | .json cause => s!"not JSON: {cause.name}"
+  | .cbor cause => s!"not canonical CBOR: {repr cause}"
+  | .json cause => s!"not JSON: {repr cause}"
   | .digest cause => s!"{cause.actual} bytes for a digest"
   | .tag cause => s!"no domain tag: {repr cause}"
   | .merkle cause => s!"a refused Merkle proof: {repr cause}"

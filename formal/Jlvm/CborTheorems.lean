@@ -188,7 +188,8 @@ theorem readHead_ok {bs rest : List UInt8} {major arg : Nat} (h : readHead bs = 
       apply UInt8.toNat_inj.1; rw [UInt8.toNat_ofNat']; omega
     have sized {len minimum : Nat}
         (h : (do let (arg, after) ← span len tail
-                 if beValue arg ≥ minimum then pure (b.toNat / 32, beValue arg, after) else throw .nonCanonical :
+                 if beValue arg ≥ minimum then pure (b.toNat / 32, beValue arg, after)
+                 else throw (.nonCanonical (b :: tail).length .nonShortestArgument) :
               Except Error (Nat × Nat × List UInt8)) = .ok (major, arg, rest)) :
         major = b.toNat / 32 ∧ minimum ≤ arg ∧ arg < 256 ^ len ∧ tail = beBytes len arg ++ rest := by
       cases hs : span len tail with
@@ -296,9 +297,9 @@ theorem lt_length_magnitude {m : Nat} (h : 2 ^ 64 ≤ m) : 8 < (magnitude m).len
   have := (Nat.pow_lt_pow_iff_right (by omega : 1 < 2)).1 h1
   omega
 
-theorem readBignum_magnitude (tooWide : Error) (m : Nat) (r : List UInt8) (lo : 2 ^ 64 ≤ m)
+theorem readBignum_magnitude (tooWide : Error) (start : List UInt8) (m : Nat) (r : List UInt8) (lo : 2 ^ 64 ≤ m)
     (hi : natBits m ≤ maxIntegerBits) :
-    readBignum tooWide (head 2 (magnitude m).length ++ magnitude m ++ r) =
+    readBignum tooWide start (head 2 (magnitude m).length ++ magnitude m ++ r) =
       .ok (m, ((magnitude m).length + 7) / 8, r) := by
   obtain ⟨b, bs, hb, hne⟩ := magnitude_head_ne_zero m (by omega)
   have hlen := lt_length_magnitude lo
@@ -318,8 +319,8 @@ theorem readBignum_magnitude (tooWide : Error) (m : Nat) (r : List UInt8) (lo : 
   simp only [ne_eq, not_true_eq_false, ite_false, hne, Nat.not_le.2 hlen, hwide, hv]
   rfl
 
-theorem readBignum_ok {tooWide : Error} {bs r : List UInt8} {m limbs : Nat}
-    (h : readBignum tooWide bs = .ok (m, limbs, r)) :
+theorem readBignum_ok {tooWide : Error} {start bs r : List UInt8} {m limbs : Nat}
+    (h : readBignum tooWide start bs = .ok (m, limbs, r)) :
     bs = head 2 (magnitude m).length ++ magnitude m ++ r ∧ 2 ^ 64 ≤ m ∧ natBits m ≤ maxIntegerBits := by
   replace h := bind_ok.1 h
   obtain ⟨⟨major, len, body⟩, h1, h⟩ := h
@@ -371,7 +372,7 @@ theorem readPart_encodeInt (i : Int) (r : List UInt8) (h : bitLength i ≤ maxIn
     · simp only [readPart, readHead_head 0 n r (by omega) (by assumption) (by omega), bind, Except.bind]; rfl
     · simp only [bignum, List.append_assoc, readPart,
         readHead_head 6 2 _ (by omega) (by omega) (by omega), bind, Except.bind]
-      have := readBignum_magnitude .rationalTooWide n r (by omega) h
+      have := readBignum_magnitude (.rationalTooWide maxIntegerBits) (head 6 2 ++ (head 2 (magnitude n).length ++ (magnitude n ++ r))) n r (by omega) h
       rw [List.append_assoc] at this
       simp [this]; rfl
   | negSucc n =>
@@ -381,7 +382,7 @@ theorem readPart_encodeInt (i : Int) (r : List UInt8) (h : bitLength i ≤ maxIn
         neg_one_sub]; rfl
     · simp only [bignum, List.append_assoc, readPart,
         readHead_head 6 3 _ (by omega) (by omega) (by omega), bind, Except.bind]
-      have := readBignum_magnitude .rationalTooWide n r (by omega) h
+      have := readBignum_magnitude (.rationalTooWide maxIntegerBits) (head 6 3 ++ (head 2 (magnitude n).length ++ (magnitude n ++ r))) n r (by omega) h
       rw [List.append_assoc] at this
       simp [this, neg_one_sub]; rfl
 
@@ -497,7 +498,7 @@ theorem item_encodeNum (d : Nat) (q : Rat) (r : List UInt8) (hn : bitLength q.nu
         rfl
       · simp only [bignum, List.append_assoc]
         rw [item]
-        have := readBignum_magnitude .integerTooWide n r (by omega) hn
+        have := readBignum_magnitude (.integerTooWide maxIntegerBits) (head 6 2 ++ (head 2 (magnitude n).length ++ (magnitude n ++ r))) n r (by omega) hn
         rw [List.append_assoc] at this
         simp [readHead_head 6 2 _ (by omega) (by omega) (by omega), lift_ok, readTagged, this, e]
     | negSucc n =>
@@ -509,7 +510,7 @@ theorem item_encodeNum (d : Nat) (q : Rat) (r : List UInt8) (hn : bitLength q.nu
         rfl
       · simp only [bignum, List.append_assoc]
         rw [item]
-        have := readBignum_magnitude .integerTooWide n r (by omega) hn
+        have := readBignum_magnitude (.integerTooWide maxIntegerBits) (head 6 3 ++ (head 2 (magnitude n).length ++ (magnitude n ++ r))) n r (by omega) hn
         rw [List.append_assoc] at this
         simp [readHead_head 6 3 _ (by omega) (by omega) (by omega), lift_ok, readTagged, this, e, ← rat_neg_one_sub]
   · rename_i h1
@@ -609,6 +610,21 @@ theorem payAll_free (us : List Nat) : payAll free us = pure () := by
   | nil => rfl
   | cons u us ih => rw [show u :: us = [u] ++ us from rfl, payAll_append, ih]; rfl
 
+theorem adapt_lift {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type} (f : Error → Error) (a : m Unit)
+    (x : Decoder m α) : ExceptT.adapt f (do ExceptT.lift a; x) = (do ExceptT.lift a; ExceptT.adapt f x) := by
+  apply ExceptT.ext
+  show Except.mapError f <$> ExceptT.run _ = _
+  simp only [ExceptT.run_bind, ExceptT.run_lift, map_eq_pure_bind, bind_assoc, pure_bind]
+  rw [show (ExceptT.adapt f x).run = Except.mapError f <$> x.run from rfl, map_eq_pure_bind]
+
+theorem adapt_payAll {m : Type → Type} [Monad m] [LawfulMonad m] (pay : Nat → m Unit) {α : Type} (f : Error → Error)
+    (x : Decoder m α) : ∀ us : List Nat,
+    ExceptT.adapt f (do payAll pay us; x) = (do payAll pay us; ExceptT.adapt f x)
+  | [] => by simp [payAll_nil]
+  | u :: us => by
+    rw [show payAll pay (u :: us) = (do ExceptT.lift (pay u); payAll pay us) from List.forM_cons .., bind_assoc,
+      bind_assoc, adapt_lift, adapt_payAll pay f x us]
+
 /-- Decoding a canonical value's encoding, in the monad of any caller, pays for the value's non-integer rationals in
 encoding order and gives the value. -/
 theorem decodePaying_encode {m : Type → Type} [Monad m] [LawfulMonad m] (pay : Nat → m Unit) (v : Value) (h : WF v)
@@ -616,7 +632,13 @@ theorem decodePaying_encode {m : Type → Type} [Monad m] [LawfulMonad m] (pay :
     decodePaying pay (encode v) = (do payAll pay (units v); pure v) := by
   have := item_encode pay 0 [] v h hd (by unfold maxEncodedBytes at hl; omega)
   rw [List.append_nil] at this
-  simp [decodePaying, this]
+  simp only [decodePaying, this, bind_assoc, pure_bind, List.isEmpty_nil, ite_true, adapt_payAll]
+  congr 1
+  funext _
+  apply ExceptT.ext
+  show Except.mapError _ <$> Pure.pure (Except.ok v) = _
+  rw [map_pure]
+  rfl
 
 /-- **Round trip.** Decoding a canonical value's encoding gives back that value, for a value the data model
 allows (`WF`: numbers at most 33219 bits wide, map keys in order, no null map value; canonical-encoding.md section 1)
@@ -641,6 +663,15 @@ theorem bindD_ok {α β : Type} {x : Decoder Id α} {f : α → Decoder Id β} {
   exact h x
 
 theorem liftD_ok {α : Type} {x : Except Error α} {a : α} : (liftM x : Decoder Id α) = pure a ↔ x = .ok a := Iff.rfl
+
+theorem adaptD_ok {α : Type} {f : Error → Error} {x : Decoder Id α} {a : α} :
+    ExceptT.adapt f x = pure a ↔ x = pure a := by
+  have h : ∀ y : Except Error α, y.mapError f = .ok a ↔ y = .ok a := by
+    intro y
+    cases y with
+    | ok b => exact Iff.rfl
+    | error e => exact ⟨nofun, nofun⟩
+  exact h x
 
 theorem pureD {α : Type} {a b : α} (h : (pure a : Decoder Id α) = pure b) : a = b := by cases h; rfl
 
@@ -674,7 +705,7 @@ theorem wf_int {i : Int} (h : bitLength i ≤ maxIntegerBits) : WF (.num (i : Ra
   have : natBits (i : Rat).den = 1 := by simp; rfl
   rw [this]; decide
 
-theorem readTagged_ok {tag : Nat} {bs r : List UInt8} {v : Value} (h : readTagged free tag bs = pure (v, r)) :
+theorem readTagged_ok {tag : Nat} {start bs r : List UInt8} {v : Value} (h : readTagged free tag start bs = pure (v, r)) :
     head 6 tag ++ bs = encode v ++ r ∧ WF v ∧ v.depth = 0 := by
   unfold readTagged at h
   split at h
@@ -869,7 +900,7 @@ end
 allows and which is at most 256 deep. No bound on the bytes is needed. -/
 theorem encode_decode {bs : List UInt8} {v : Value} (h : decode bs = .ok v) :
     encode v = bs ∧ WF v ∧ v.depth ≤ maxDepth := by
-  replace h := bindD_ok.1 (show decodePaying free bs = pure v from h)
+  replace h := bindD_ok.1 (adaptD_ok.1 (show decodePaying free bs = pure v from h))
   obtain ⟨⟨x, rest⟩, h1, h⟩ := h
   obtain ⟨rfl, hw, hd⟩ := item_ok 0 bs x rest (by decide) h1
   dsimp only at h
@@ -951,8 +982,20 @@ theorem Pays.unless {α : Type} {c : Prop} [Decidable c] {e : Error}
     Pays (fun m _ pay => if c then (do let _ ← (MonadExcept.throw e : Decoder m PUnit); f m pay) else f m pay) :=
   .ite (fun _ => .bind (.throw _) fun _ => hf) fun _ => hf
 
-theorem readTagged_pays (tag : Nat) (bs : List UInt8) : Pays (fun _ _ pay => readTagged pay tag bs) := by
-  refine Pays.of_eq (fun m _ pay => readTagged.eq_1 pay tag bs) ?_
+theorem Pays.adapt {α : Type} (e : Error → Error) {f : ∀ (m : Type → Type) [Monad m], (Nat → m Unit) → Decoder m α}
+    (hf : Pays f) : Pays (fun m _ pay => ExceptT.adapt e (f m pay)) := by
+  obtain ⟨us, x, hx⟩ := hf
+  refine ⟨us, x.mapError e, fun m _ _ pay => ?_⟩
+  simp only [hx, adapt_payAll]
+  congr 1
+  funext _
+  apply ExceptT.ext
+  show Except.mapError e <$> Pure.pure x = _
+  rw [map_pure]
+  rfl
+
+theorem readTagged_pays (tag : Nat) (start bs : List UInt8) : Pays (fun _ _ pay => readTagged pay tag start bs) := by
+  refine Pays.of_eq (fun m _ pay => readTagged.eq_1 pay tag start bs) ?_
   refine .ite (fun _ => ?_) fun _ => .ite (fun _ => ?_) fun _ => .throw _
   · exact .bind (.lift _) fun ⟨_, _, _⟩ => .pure _
   · refine .bind (.lift _) fun ⟨_, _, _⟩ => .unless ?_
@@ -965,7 +1008,7 @@ theorem item_pays (d : Nat) (bs : List UInt8) : Pays (fun _ _ pay => item pay d 
   refine .bind (.lift _) fun ⟨major, arg, rest⟩ => ?_
   refine .ite (fun _ => .pure _) fun _ => .ite (fun _ => .pure _) fun _ => .ite (fun _ => ?_) fun _ =>
     .ite (fun _ => ?_) fun _ => .ite (fun _ => ?_) fun _ => .ite (fun _ => ?_) fun _ =>
-    .ite (fun _ => readTagged_pays _ _) fun _ => .ite (fun _ => .pure _) fun _ => .ite (fun _ => .pure _) fun _ =>
+    .ite (fun _ => readTagged_pays _ _ _) fun _ => .ite (fun _ => .pure _) fun _ => .ite (fun _ => .pure _) fun _ =>
     .ite (fun _ => .pure _) fun _ => .throw _
   · exact .bind (.lift _) fun ⟨_, _⟩ => .pure _
   · exact .bind (.lift _) fun ⟨_, _⟩ => .pure _
@@ -996,7 +1039,7 @@ end
 theorem decodePaying_eq (bs : List UInt8) : ∃ us : List Nat, ∀ (m : Type → Type) [Monad m] [LawfulMonad m]
     (pay : Nat → m Unit), decodePaying pay bs = (do payAll pay us; liftM (decode bs)) := by
   have h : Pays (fun _ _ pay => decodePaying pay bs) :=
-    .bind (item_pays 0 bs) fun ⟨_, _⟩ => .ite (fun _ => .pure _) fun _ => .throw _
+    .adapt _ (.bind (item_pays 0 bs) fun ⟨_, _⟩ => .ite (fun _ => .pure _) fun _ => .throw _)
   obtain ⟨us, x, h⟩ := h
   have h1 := h Id free
   rw [payAll_free, pure_bind] at h1

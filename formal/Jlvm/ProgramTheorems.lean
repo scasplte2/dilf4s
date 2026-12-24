@@ -260,7 +260,7 @@ end
 
 /-! ### Paths -/
 
-theorem VarRef.render_parse {s : String} {r : VarRef} (h : VarRef.parse s = some r) : r.render = s := by
+theorem VarRef.render_parse {s : String} {r : VarRef} (h : VarRef.parse s = .ok r) : r.render = s := by
   have join : ∀ segs : List (List Char),
       (".".intercalate (segs.map String.ofList)).toList = ['.'].intercalate segs := by
     intro segs
@@ -297,7 +297,7 @@ mutual
 gives, and a map expression's fields are in code-point order, each key once. -/
 def Expr.Read : Expr → Prop
   | .lit v => WF v
-  | .var r d => VarRef.parse r.render = some r ∧ ReadDefault d
+  | .var r d => VarRef.parse r.render = .ok r ∧ ReadDefault d
   | .varAt x d => x.Read ∧ ReadDefault d
   | .apply _ as => Expr.ReadList as
   | .spread _ a => a.Read
@@ -366,17 +366,40 @@ theorem except_map_ok {ε α β : Type} {x : Except ε α} {f : α → β} {b : 
     (f <$> x) = .ok b ↔ ∃ a, x = .ok a ∧ f a = b := by
   cases x <;> simp [Functor.map, Except.map]
 
-theorem ownOp_wire (o : Op) : ownOp o.wire = .ok o := by rw [ownOp, Op.ofWire_wire]
+theorem except_mapError_ok {ε ε' α : Type} {x : Except ε α} {f : ε → ε'} {a : α} :
+    x.mapError f = .ok a ↔ x = .ok a := by
+  cases x <;> simp [Except.mapError]
 
-theorem ownOp_ok {s : String} {o : Op} (h : ownOp s = .ok o) : o.wire = s := by
+theorem under_ok {α : Type} {step : Crypto.PathStep} {r : Formed α} {a : α} :
+    Formed.under step r = .ok a ↔ r = .ok a := by
+  cases r <;> simp [Formed.under, Except.mapError]
+
+theorem field_ok {α : Type} {key : String} {r : Formed α} {a : α} : Formed.field key r = .ok a ↔ r = .ok a := under_ok
+
+theorem both_ok {α β : Type} {x : Formed α} {y : Formed β} {p : α × β} :
+    Formed.both x y = .ok p ↔ x = .ok p.1 ∧ y = .ok p.2 := by
+  obtain ⟨a, b⟩ := p
+  match x, y with
+  | .ok _, .ok _ => simp [Formed.both]
+  | .ok _, .error _ => simp [Formed.both]
+  | .error (.shape _), _ => simp [Formed.both]
+  | .error (.path _), .ok _ => simp [Formed.both]
+  | .error (.path _), .error (.shape _) => simp [Formed.both]
+  | .error (.path _), .error (.path _) => simp [Formed.both]
+
+theorem ownOp_wire (o : Op) : ownOp (.text o.wire) = .ok o := by rw [ownOp, Op.ofWire_wire]
+
+theorem ownOp_ok {v : Value} {o : Op} (h : ownOp v = .ok o) : .text o.wire = v := by
   unfold ownOp at h
   split at h
-  · rename_i hs
-    cases h
-    simpa using List.find?_some hs
+  · split at h
+    · rename_i hs
+      cases h
+      simpa using List.find?_some hs
+    · cases h
   · cases h
 
-theorem varOf_render {r : VarRef} (d : Option Value) (h : VarRef.parse r.render = some r) :
+theorem varOf_render {r : VarRef} (d : Option Value) (h : VarRef.parse r.render = .ok r) :
     varOf (.text r.render) d = .ok (.var r d) := by rw [varOf, h]
 
 theorem ofFormFields_map : ∀ fs : List (String × Expr), (∀ f ∈ fs, Expr.ofForm f.2.form = .ok f.2) →
@@ -399,13 +422,13 @@ theorem ofForm_form : ∀ e : Expr, e.Read → Expr.ofForm e.form = .ok e
     cases d <;> simp [Expr.form, Expr.ofForm, ofForm_form x h.1] <;> rfl
   | .apply op as, h => by
     rw [Expr.Read] at h
-    simp [Expr.form, Expr.ofForm, ofFormList_form as h, ownOp_wire]; rfl
+    simp [Expr.form, Expr.ofForm, ofFormList_form 0 as h, ownOp_wire]; rfl
   | .spread op a, h => by
     rw [Expr.Read] at h
     simp [Expr.form, Expr.ofForm, ofForm_form a h, ownOp_wire]; rfl
   | .arr xs, h => by
     rw [Expr.Read] at h
-    simp [Expr.form, Expr.ofForm, ofFormList_form xs h]; rfl
+    simp [Expr.form, Expr.ofForm, ofFormList_form 0 xs h]; rfl
   | .obj fs, h => by
     rw [Expr.Read] at h
     obtain ⟨es, he, hp⟩ := mapOf_formFields h.1
@@ -415,11 +438,12 @@ theorem ofForm_form : ∀ e : Expr, e.Read → Expr.ofForm e.form = .ok e
     simp only [Expr.form, he]
     simp [Expr.ofForm, this]
     exact congrArg (fun fs => Except.ok (Expr.obj fs)) (sortFields_of_perm h.1 hg)
-theorem ofFormList_form : ∀ xs : List Expr, Expr.ReadList xs → Expr.ofFormList (Expr.formList xs) = .ok xs
+theorem ofFormList_form (i : Nat) : ∀ xs : List Expr, Expr.ReadList xs →
+    Expr.ofFormList i (Expr.formList xs) = .ok xs
   | [], _ => rfl
   | x :: xs, h => by
     rw [Expr.ReadList] at h
-    rw [Expr.formList, Expr.ofFormList, ofForm_form x h.1, ofFormList_form xs h.2]; rfl
+    rw [Expr.formList, Expr.ofFormList, ofForm_form x h.1, ofFormList_form (i + 1) xs h.2]; rfl
 theorem ofFormFields_form : ∀ fs : List (String × Expr), Expr.ReadFields fs → ∀ f ∈ fs,
     Expr.ofForm f.2.form = .ok f.2
   | [], _, _, hf => by cases hf
@@ -467,13 +491,13 @@ theorem form_ofForm (v : Value) (hv : WF v) (e : Expr) (h : Expr.ofForm v = .ok 
     split at h
     · subst k
       obtain ⟨x, h1, rfl⟩ := except_map_ok.1 h
-      rw [Expr.form, form_ofForm v hw x h1]; rfl
+      rw [Expr.form, form_ofForm v hw x (field_ok.1 h1)]; rfl
     split at h
     · subst k
       split at h
       · rename_i xs
         obtain ⟨ys, h1, rfl⟩ := except_map_ok.1 h
-        rw [Expr.form, formList_ofFormList xs (wf_items hw) ys h1]
+        rw [Expr.form, formList_ofFormList 0 xs (wf_items hw) ys (field_ok.1 h1)]
       · cases h
     split at h
     · subst k
@@ -481,7 +505,7 @@ theorem form_ofForm (v : Value) (hv : WF v) (e : Expr) (h : Expr.ofForm v = .ok 
       · rename_i es
         obtain ⟨fs, h1, rfl⟩ := except_map_ok.1 h
         obtain ⟨hw', hn', hs⟩ := wf_entries hw
-        have h2 := formFields_ofFormFields es hw' fs h1
+        have h2 := formFields_ofFormFields es hw' fs (field_ok.1 h1)
         have hd : (fs.map (·.1)).Nodup := by
           have := nodup_of_sorted hs
           rw [← h2, formFields_eq, List.map_map] at this
@@ -502,41 +526,36 @@ theorem form_ofForm (v : Value) (hv : WF v) (e : Expr) (h : Expr.ofForm v = .ok 
     · rename_i hk
       obtain ⟨rfl, rfl⟩ := hk
       obtain ⟨x, h1, rfl⟩ := except_map_ok.1 h
-      rw [Expr.form, form_ofForm v hw1 x h1]; rfl
+      rw [Expr.form, form_ofForm v hw1 x (field_ok.1 h1)]; rfl
     split at h
     · rename_i hk
       obtain ⟨rfl, rfl⟩ := hk
-      split at h
-      · rename_i name as
-        obtain ⟨op, h1, h⟩ := except_bind_ok.1 h
-        obtain ⟨xs, h2, h⟩ := except_bind_ok.1 h
-        cases h
-        rw [Expr.form, formList_ofFormList as (wf_items hw2) xs h2, ownOp_ok h1]
-      · cases h
+      obtain ⟨⟨op, xs⟩, h1, rfl⟩ := except_map_ok.1 h
+      obtain ⟨hop, h2⟩ := both_ok.1 h1
+      split at h2
+      · rename_i as
+        rw [Expr.form, formList_ofFormList 0 as (wf_items hw2) xs (field_ok.1 h2), ownOp_ok (field_ok.1 hop)]
+      · cases h2
     split at h
     · rename_i hk
       obtain ⟨rfl, rfl⟩ := hk
-      split at h
-      · rename_i name
-        obtain ⟨op, h1, h⟩ := except_bind_ok.1 h
-        obtain ⟨x, h2, h⟩ := except_bind_ok.1 h
-        cases h
-        rw [Expr.form, form_ofForm v hw1 x h2, ownOp_ok h1]
-      · cases h
+      obtain ⟨⟨op, x⟩, h1, rfl⟩ := except_map_ok.1 h
+      obtain ⟨h1, h2⟩ := both_ok.1 h1
+      rw [Expr.form, form_ofForm v hw1 x (field_ok.1 h2), ownOp_ok (field_ok.1 h1)]
     · cases h
   · cases h
+  · cases h
 termination_by sizeOf v
-theorem formList_ofFormList (vs : List Value) (hv : ∀ v ∈ vs, WF v) (xs : List Expr)
-    (h : Expr.ofFormList vs = .ok xs) : Expr.formList xs = vs := by
+theorem formList_ofFormList (i : Nat) (vs : List Value) (hv : ∀ v ∈ vs, WF v) (xs : List Expr)
+    (h : Expr.ofFormList i vs = .ok xs) : Expr.formList xs = vs := by
   cases vs with
   | nil => cases h; rfl
   | cons v vs =>
     rw [Expr.ofFormList] at h
-    obtain ⟨x, h1, h⟩ := except_bind_ok.1 h
-    obtain ⟨ys, h2, h⟩ := except_bind_ok.1 h
-    cases h
-    rw [Expr.formList, form_ofForm v (hv v (.head _)) x h1,
-      formList_ofFormList vs (fun w hw => hv w (.tail _ hw)) ys h2]
+    obtain ⟨⟨x, ys⟩, h1, rfl⟩ := except_map_ok.1 h
+    obtain ⟨h1, h2⟩ := both_ok.1 h1
+    rw [Expr.formList, form_ofForm v (hv v (.head _)) x (under_ok.1 h1),
+      formList_ofFormList (i + 1) vs (fun w hw => hv w (.tail _ hw)) ys h2]
 termination_by sizeOf vs
 theorem formFields_ofFormFields (es : List (String × Value)) (hv : ∀ e ∈ es, WF e.2) (fs : List (String × Expr))
     (h : Expr.ofFormFields es = .ok fs) : Expr.formFields fs = es := by
@@ -544,13 +563,28 @@ theorem formFields_ofFormFields (es : List (String × Value)) (hv : ∀ e ∈ es
   | [], _, h => cases h; rfl
   | (k, v) :: es, hv, h =>
     rw [Expr.ofFormFields] at h
-    obtain ⟨x, h1, h⟩ := except_bind_ok.1 h
-    obtain ⟨gs, h2, h⟩ := except_bind_ok.1 h
-    cases h
-    rw [Expr.formFields, form_ofForm v (hv (k, v) (.head _)) x h1,
+    obtain ⟨⟨x, gs⟩, h1, rfl⟩ := except_map_ok.1 h
+    obtain ⟨h1, h2⟩ := both_ok.1 h1
+    rw [Expr.formFields, form_ofForm v (hv (k, v) (.head _)) x (field_ok.1 h1),
       formFields_ofFormFields es (fun w hw => hv w (.tail _ hw)) gs h2]
 termination_by sizeOf es
 end
+
+theorem recordRefusal_none {x version : Value} (h : recordRefusal (.map [("expr", x), ("jlvm", version)]) = none) :
+    version = .num 1 := by
+  have hl : Value.lookup [("expr", x), ("jlvm", version)] "jlvm" = some version := by simp [Value.lookup]
+  simp only [recordRefusal, List.filter, hl] at h
+  simp at h
+  split at h
+  · split at h
+    · rename_i hd
+      split at h
+      · rename_i hn
+        congr 1
+        exact Rat.ext hn hd
+      · cases h
+    · cases h
+  · cases h
 
 /-- **One form.** A canonical value that reads as a program is that program's canonical form, so no two canonical values
 read as one program. -/
@@ -560,14 +594,15 @@ theorem canonicalForm_ofCanonical {v : Value} (hv : WF v) {e : Expr} (h : ofCano
   split at h
   · cases h
   split at h
+  · cases h
+  rename_i hr
+  split at h
   · rename_i x version _
-    split at h
-    · cases h
-    rename_i hver
     obtain ⟨y, h1, h⟩ := except_bind_ok.1 h
     obtain ⟨_, _, h⟩ := except_bind_ok.1 h
     cases h
-    rw [canonicalForm, form_ofForm x ((wf_entries hv).1 ("expr", x) (.head _)) e h1, Decidable.not_not.1 hver]
+    rw [canonicalForm, form_ofForm x ((wf_entries hv).1 ("expr", x) (.head _)) e (field_ok.1 (except_mapError_ok.1 h1)),
+      recordRefusal_none hr]
   · cases h
 
 /-! ### A program's canonical form is a canonical value, within every limit -/
@@ -941,7 +976,7 @@ theorem checkProgram_ok {e : Expr} (h : checkProgram e = .ok ()) :
   unfold checkProgram at h
   repeat' split at h
   all_goals first | cases h | skip
-  exact ⟨by omega, by omega⟩
+  exact ⟨by omega, by unfold Cbor.maxDepth at *; omega⟩
 
 /-- What a program a text gives keeps through its canonical form: the form is a canonical value within the decoder's
 limits, and reads back as the program. -/
@@ -960,13 +995,12 @@ theorem canonicalForm_of_read {e : Expr} (h : e.Read) (hc : checkProgram e = .ok
       Nat.not_lt.2 (Nat.le_trans (Nat.min_le_left _ _) hw)
     unfold ofCanonical
     rw [ite_eq_right this]
-    show (do
-      if Value.num 1 ≠ .num 1 then throw Err.malformed
-      let x ← Expr.ofForm e.form
-      checkProgram x
-      pure x) = Except.ok e
-    rw [ofForm_form e h]
-    simp only [ne_eq, not_true_eq_false, ite_false, bind, Except.bind, hc]
+    have hr : recordRefusal (canonicalForm e) = none := by
+      simp [recordRefusal, canonicalForm, Value.lookup]
+    rw [hr]
+    simp only [canonicalForm, ofForm_form e h]
+    show (do checkProgram e; pure e) = _
+    rw [hc]
     rfl
 
 /-! ### What the parser gives -/
@@ -1065,7 +1099,7 @@ theorem read_expression (j : Json.Json) (hj : GoodJson j) (e : Expr) (h : expres
     rw [GoodJson] at hj
     rw [expression.eq_def] at h
     dsimp only at h
-    have h' : (.arr <$> elementsOf items : Except Err Expr) = .ok e := by
+    have h' : (.arr <$> elementsOf items : Except MalformedReason Expr) = .ok e := by
       split at h
       · split at h
         · cases h
@@ -1192,7 +1226,7 @@ theorem read_varForm (j : Json.Json) (hj : GoodJson j) (e : Expr) (h : varForm j
 termination_by (sizeOf j, 3)
 theorem read_path (j : Json.Json) (hj : GoodJson j) (d : Option Value) (hd : ReadDefault d) (e : Expr)
     (h : path j d = .ok e) : e.Read := by
-  have ref {s : String} {r : VarRef} (h : VarRef.parse s = some r) : (Expr.var r d).Read :=
+  have ref {s : String} {r : VarRef} (h : VarRef.parse s = .ok r) : (Expr.var r d).Read :=
     ⟨by rw [VarRef.render_parse h, h], hd⟩
   match j, hj, h with
   | .str s, _, h =>
@@ -1230,9 +1264,9 @@ theorem not_error {ε α : Type} {c : Prop} [Decidable c] {e : ε} {x : Except �
 theorem number_good {spent now : Nat} {cs rest : List Char} {q : Rat} (h : Json.number spent cs = .ok (q, rest, now)) :
     bitLength q.num ≤ maxIntegerBits ∧ natBits q.den ≤ maxIntegerBits := by
   have width {q' : Rat} {cs' : List Char} {total : Nat} (h : (if q'.den = 1 then
-        if bitLength q'.num > maxIntegerBits then .error (.integerTooWide, total) else .ok (q', cs', total)
+        if bitLength q'.num > maxIntegerBits then .error (.integerTooWide maxIntegerBits, total) else .ok (q', cs', total)
       else if bitLength q'.num > maxIntegerBits ∨ natBits q'.den > maxIntegerBits then
-        .error (.rationalTooWide, total)
+        .error (.rationalTooWide maxIntegerBits, total)
       else .ok (q', cs', total) : Except Json.Stop (Rat × List Char × Nat)) = .ok (q, rest, now)) :
       bitLength q.num ≤ maxIntegerBits ∧ natBits q.den ≤ maxIntegerBits := by
     split at h
@@ -1370,9 +1404,6 @@ theorem good_members : ∀ {l : List (List Nat × Json.Json)} {fs : List (String
       | head => exact ⟨k, .head _, by rw [String.toList_ofList]; exact h3⟩
       | tail _ ht => obtain ⟨k', hk', h7⟩ := h6 t ht; exact ⟨k', .tail _ hk', h7⟩
 
-theorem mapError_ok {ε ε' α : Type} {x : Except ε α} {f : ε → ε'} {a : α} (h : x.mapError f = .ok a) : x = .ok a := by
-  cases x <;> cases h; rfl
-
 theorem goodList_iff : ∀ {xs : List Json.Json}, GoodList xs ↔ ∀ x ∈ xs, GoodJson x
   | [] => by simp [GoodList]
   | x :: xs => by simp [GoodList, goodList_iff (xs := xs)]
@@ -1434,7 +1465,7 @@ theorem members_good : ∀ (fuel depth spent : Nat) (cs : List Char) (seen : Lis
     rw [Json.members] at h
     split at h
     · obtain ⟨⟨key, afterKey⟩, h1, h⟩ := except_bind_ok.1 h
-      have hk := stringUnits_small (by simp [Small]) (mapError_ok h1)
+      have hk := stringUnits_small (by simp [Small]) (except_mapError_ok.1 h1)
       dsimp only at h
       split at h
       · cases h
@@ -1469,7 +1500,7 @@ end
 theorem read_of_readProgram {text : String} {e : Expr} (h : readProgram text = .ok e) :
     e.Read ∧ checkProgram e = .ok () := by
   unfold readProgram at h
-  obtain ⟨⟨e', n⟩, h0, he⟩ : ∃ r, readProgramSpent text = .ok r ∧ r.1 = e := except_map_ok.1 (mapError_ok h)
+  obtain ⟨⟨e', n⟩, h0, he⟩ : ∃ r, readProgramSpent text = .ok r ∧ r.1 = e := except_map_ok.1 (except_mapError_ok.1 h)
   clear h
   cases he
   unfold readProgramSpent at h0
@@ -1481,14 +1512,13 @@ theorem read_of_readProgram {text : String} {e : Expr} (h : readProgram text = .
     obtain ⟨x, h2, h⟩ := except_bind_ok.1 h
     obtain ⟨⟨⟩, h3, h⟩ := except_bind_ok.1 h
     cases h
-    refine ⟨read_expression j ?_ _ (mapError_ok h2), mapError_ok h3⟩
+    refine ⟨read_expression j ?_ _ (except_mapError_ok.1 h2), except_mapError_ok.1 h3⟩
     unfold Json.parseSpent at hr
-    obtain ⟨⟨v, rest, spent⟩, h4, hr⟩ := except_bind_ok.1 hr
+    obtain ⟨⟨v, rest, spent⟩, h4, hr⟩ := except_bind_ok.1 (except_mapError_ok.1 hr)
     dsimp only at hr
     split at hr
     · cases hr; exact value_good _ _ _ _ _ _ _ h4
     · cases hr
-  · cases h0
   · cases h0
 
 /-! ### The theorems -/

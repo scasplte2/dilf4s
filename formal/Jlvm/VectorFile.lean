@@ -17,7 +17,7 @@ inductive FileError where
 
 def FileError.render : FileError → String
   | .file path cause => s!"{path}: {cause}"
-  | .json path cause => s!"{path}: {cause.name}"
+  | .json path cause => s!"{path}: {repr cause}"
   | .nullMember path => s!"{path}: a null member"
   | .noGasLimit path => s!"{path}: no gasLimit"
 
