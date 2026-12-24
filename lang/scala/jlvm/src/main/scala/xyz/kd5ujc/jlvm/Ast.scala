@@ -279,19 +279,25 @@ object Program {
    */
   val MaxSize: Long = xyz.kd5ujc.models.limits.JlvmMaxProgramSize
 
+  /** `seen` and one more than each name's length, counted until the sum is past [[MaxSize]]: a wider node is not read on. */
+  @tailrec
+  private def named(names: Iterator[String], seen: Long): Long =
+    if (seen > MaxSize || !names.hasNext) seen else named(names, seen + 1L + names.next().length)
+
   /** A path's segments, each with its length. */
-  private def segments(p: Vector[String]): Long = p.foldLeft(0L)((n, s) => n + 1L + s.length)
+  private def segments(p: Vector[String]): Long = named(p.iterator, 0L)
 
   /** Saturating: a literal's weight may itself have saturated. */
   private def plus(a: Long, b: Long): Long = if (a > Long.MaxValue - b) Long.MaxValue else a + b
 
+  /** One node's size, or a number past [[MaxSize]] if it is larger than that. */
   private def size(e: Expr): Long =
     e match {
       case Expr.Lit(v)                                        => plus(1L, v.weight)
       case Expr.Var(VarRef.Data(p), d)                        => plus(1L + segments(p), d.fold(0L)(_.weight))
       case Expr.Var(VarRef.Bound(n, p), d)                    => plus(2L + n.length + segments(p), d.fold(0L)(_.weight))
       case Expr.VarAt(_, d)                                   => plus(1L, d.fold(0L)(_.weight))
-      case Expr.Obj(fs)                                       => fs.foldLeft(1L) { case (n, (k, _)) => n + 1L + k.length }
+      case Expr.Obj(fs)                                       => named(fs.keysIterator, 1L)
       case Expr.Arr(_) | Expr.Apply(_, _) | Expr.Spread(_, _) => 1L
     }
 
@@ -311,7 +317,8 @@ object Program {
 
   /**
    * The size and depth bounds, before anything else reads the tree: each node counts as it is reached, and arguments
-   * are visited where they are, never copied into the worklist, so the walk stops within the bound whatever the tree.
+   * are visited where they are, never copied into the worklist, and an object's fields are ordered once their keys fit,
+   * so the walk stops within the bound whatever the tree.
    */
   @tailrec
   private def measure(todo: List[Pending], seen: Long, kernels: Kernels): Option[JlvmError] =
@@ -324,7 +331,8 @@ object Program {
           case scala.Some(_) if d > MaxDepth => scala.Some(JlvmError.Limit(LimitReason.ProgramDepth(MaxDepth)))
           case scala.Some(e) =>
             kernels.steps.step()
-            measure(Pending(children(e), 0, d + 1) :: Pending(items, i + 1, d) :: tl, plus(seen, size(e)), kernels)
+            val total = plus(seen, size(e))
+            measure(if (total > MaxSize) Nil else Pending(children(e), 0, d + 1) :: Pending(items, i + 1, d) :: tl, total, kernels)
         }
     }
 

@@ -2,7 +2,7 @@ package xyz.kd5ujc.jlvm
 
 import cats.Show
 
-import scala.collection.immutable.TreeMap
+import scala.collection.immutable.{SortedMap, TreeMap}
 
 import xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable
 import xyz.kd5ujc.core.canonical.CanonicalJson.RenderError
@@ -67,6 +67,26 @@ object ParserSuite extends SimpleIOSuite with Checkers {
           .same(Left(JlvmError.Malformed(MalformedReason.BindingName(Preview.of(name)))), compiled.map(_ => ()))
           .and(expect(compiled.left.exists(_.message.length <= 1024), "the refusal renders within a bound"))
       }
+  }
+
+  /** An object of the keys `k0`, `k1`, … without end: reading or ordering all of its fields never finishes. */
+  private object Endless extends SortedMap[String, Expr] {
+    private val value = Expr.Lit(CNull)
+    def ordering: Ordering[String] = Ordering.String
+    def iterator: Iterator[(String, Expr)] = Iterator.from(0).map(i => s"k$i" -> value)
+    def iteratorFrom(start:     String): Iterator[(String, Expr)] = iterator
+    def keysIteratorFrom(start: String): Iterator[String] = keysIterator
+    def rangeImpl(from:         Option[String], until: Option[String]): SortedMap[String, Expr] = this
+    def get(key:                String): Option[Expr] = Option.when(key.startsWith("k"))(value)
+    def updated[V >: Expr](key: String, v:             V): SortedMap[String, V] = this
+    def removed(key:            String): SortedMap[String, Expr] = this
+  }
+
+  pureTest("an object past the size bound is refused before the rest of it is read") {
+    val tooLarge = Left(JlvmError.Limit(LimitReason.ProgramSize(Program.MaxSize)))
+    expect
+      .same(tooLarge, Program.from(Expr.Obj(Endless)).map(_ => ()))
+      .and(expect.same(tooLarge, Program.from(Expr.Arr(Vector(int(1), Expr.Obj(Endless)))).map(_ => ())))
   }
 
   pureTest("operations, arguments, arrays as data, and the null literal") {
