@@ -67,7 +67,7 @@ object DiffFuzzSuite extends IOSuite {
       .and(expect(late.late, "the typed deadline marks an unanswered case"))
       .and(
         expect
-          .same(Set(Diff("scala", Field.Fault)), DiffFuzz.signature(FuzzCase("x", FuzzCase.Source.Surface("1"), "null"), failed))
+          .same(Set(Diff(Side.Scala, Field.Fault)), DiffFuzz.signature(FuzzCase("x", FuzzCase.Source.Surface("1"), "null"), failed))
       )
   }
 
@@ -201,7 +201,7 @@ object DiffFuzzSuite extends IOSuite {
     def reference(gas: Long) = Right(Record("x", Some("01"), Record.Outcome.Value(ByteVector(1)), gas))
     def of(gas: Long, limit: Option[Long], reply: CapRecord = CapRecord("x", Some("01"), cap)) =
       ModelVerdict.of(limit, reference(gas), ModelReply.OverCap(reply))
-    def differs(fields: Field*) = fields.map(Diff("lean", _)).toSet
+    def differs(fields: Field*) = fields.map(Diff(Side.Lean, _)).toSet
     expect
       .same(differs(), of(cap + 1, Some(cap * 2)))
       // the reference says it ended within the cap, at it or far under it
@@ -214,7 +214,7 @@ object DiffFuzzSuite extends IOSuite {
       .and(expect.same(differs(Field.Program), of(cap + 1, Some(cap * 2), CapRecord("x", None, cap))))
       .and(
         expect.same(
-          Set(Diff("scala", Field.Fault)),
+          Set(Diff(Side.Scala, Field.Fault)),
           ModelVerdict.of(Some(cap * 2), Left(Fault.MissingReply), ModelReply.OverCap(CapRecord("x", None, cap)))
         )
       )
@@ -278,15 +278,17 @@ object DiffFuzzSuite extends IOSuite {
         } yield {
           def of(s: Stats) = (s.findings.map(_.signature), s.cases, s.late, s.model.map(m => (m.compared, m.late, m.faults)))
           expect
-            .same((Vector(Set(Diff("rust", Field.Gas))), 0L, 1L, Some((0L, 1L, 0L))), of(gas))
-            .and(expect.same((Vector(Set(Diff("ts", Field.Fault))), 0L, 1L, Some((0L, 1L, 0L))), of(crashed)))
-            .and(expect.same((Vector(Set(Diff("lean", Field.Gas))), 0L, 1L, Some((1L, 0L, 0L))), of(model)))
+            .same((Vector(Set(Diff(Side.Rust, Field.Gas))), 0L, 1L, Some((0L, 1L, 0L))), of(gas))
+            .and(expect.same((Vector(Set(Diff(Side.Ts, Field.Fault))), 0L, 1L, Some((0L, 1L, 0L))), of(crashed)))
+            .and(expect.same((Vector(Set(Diff(Side.Lean, Field.Gas))), 0L, 1L, Some((1L, 0L, 0L))), of(model)))
             .and(expect.same((Vector.empty[Set[Diff]], 0L, 1L, Some((0L, 1L, 0L))), of(clean)))
             .and(expect.same((Vector.empty[Set[Diff]], 1L, 0L, Some((1L, 0L, 0L))), of(whole)))
             // a model that says a case under the default limit costs over it is wrong; no whole record was compared
-            .and(expect.same((Vector(Set(Diff("lean", Field.Outcome), Diff("lean", Field.Gas))), 1L, 0L, Some((0L, 0L, 0L))), of(over)))
+            .and(
+              expect.same((Vector(Set(Diff(Side.Lean, Field.Outcome), Diff(Side.Lean, Field.Gas))), 1L, 0L, Some((0L, 0L, 0L))), of(over))
+            )
             // the reference gave no record: neither the model's nor Rust's was compared with one
-            .and(expect.same((Vector(Set(Diff("scala", Field.Fault))), 1L, 0L, Some((0L, 0L, 0L))), of(alone)))
+            .and(expect.same((Vector(Set(Diff(Side.Scala, Field.Fault))), 1L, 0L, Some((0L, 0L, 0L))), of(alone)))
             .and(expect.same((Some(1L), Map.empty[Peer, Long]), (alone.model.map(_.unpaired), alone.compared)))
             // nothing the shrinker ran had the signature, so what is saved is what had it: the replies first given
             .and(expect.same(Vector(Left(crash)), crashed.findings.flatMap(_.replies.others.collect { case (Peer.Ts, r) => r })))
@@ -456,7 +458,7 @@ object DiffFuzzSuite extends IOSuite {
           rows  <- saved.linesIterator.toList.traverse(io.circe.parser.parse(_)).liftTo[IO]
         } yield
           expect
-            .same(Vector(Finding(Set(Diff("scala", Field.Fault)), c, c, replies, CaseSource.Grammar)), stats.findings)
+            .same(Vector(Finding(Set(Diff(Side.Scala, Field.Fault)), c, c, replies, CaseSource.Grammar)), stats.findings)
             .and(expect.same(List(Right("found")), rows.map(_.hcursor.get[String]("stage"))))
       }
   }
@@ -854,19 +856,19 @@ object DiffFuzzSuite extends IOSuite {
       // every refusal, counted by the source that made it and its kind: none is dropped unseen
       val refused = read.collect { case (source, Left(e)) => (source, e.kind) }.groupMapReduce(identity)(_ => 1)(_ + _)
       val expected = Map(
-        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 57,
+        (CaseSource.Grammar, JlvmErrorKind.Malformed)      -> 55,
         (CaseSource.Grammar, JlvmErrorKind.Limit)          -> 1,
         (CaseSource.Rules, JlvmErrorKind.Malformed)        -> 6,
         (CaseSource.Rules, JlvmErrorKind.Limit)            -> 1,
-        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 13,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 148,
+        (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 10,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 162,
         (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 5,
-        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 5,
+        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 4,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 17,
         (CaseSource.Text, JlvmErrorKind.Malformed)         -> 157,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        // 35 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
-        (CaseSource.Form, JlvmErrorKind.Malformed) -> 278,
+        // 37 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
+        (CaseSource.Form, JlvmErrorKind.Malformed) -> 280,
         (CaseSource.Form, JlvmErrorKind.Limit)     -> 33
       )
       // each refusal for a literal with no surface form, by the index of its case and its whole reason: the generator
@@ -896,6 +898,7 @@ object DiffFuzzSuite extends IOSuite {
               277  -> hexText,
               281  -> overLong,
               343  -> overLong,
+              547  -> overLong,
               693  -> overLong,
               868  -> overLong,
               1132 -> overLong,
@@ -903,19 +906,20 @@ object DiffFuzzSuite extends IOSuite {
               1360 -> hexText,
               1363 -> hexText,
               1391 -> overLong,
+              1807 -> hexText,
+              1884 -> hexText,
               1911 -> overLong,
               1962 -> overLong,
-              2040 -> overLong,
               2055 -> overLong,
               2204 -> overLong,
               2355 -> overLong,
-              2591 -> hexText,
               2614 -> nonTerminating,
+              2688 -> overLong,
               2713 -> overLong,
               2717 -> overLong,
               2736 -> overLong,
+              2740 -> overLong,
               3020 -> overLong,
-              3063 -> overLong,
               3230 -> overLong,
               3242 -> nonTerminating,
               3316 -> hexText,

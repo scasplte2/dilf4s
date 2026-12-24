@@ -20,6 +20,12 @@ private[crypto] enum VerificationVerdict {
 
 private[crypto] enum FixtureInvariant {
   case Verification(expected: VerificationVerdict, actual: VerificationVerdict)
+
+  /** A call refused for the right part and another reason, or a fault other than the first. */
+  case VerificationRefusal(
+    expected: xyz.kd5ujc.models.crypto_errors.CryptoError,
+    actual:   Option[xyz.kd5ujc.models.crypto_errors.CryptoError]
+  )
   case KeyDecode(
     expected: Option[xyz.kd5ujc.models.crypto_errors.CryptoErrorKind],
     actual:   Option[xyz.kd5ujc.models.crypto_errors.CryptoErrorKind]

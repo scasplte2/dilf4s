@@ -60725,14 +60725,14 @@
       "gasUsed" : 9308
     },
     {
-      "name" : "dilf4s trim: no code point beside White_Space",
-      "program" : "{\"trim\":[{\"var\":\"a0\"}]}",
-      "data" : "{\"a0\":\"\\b\\u000e\\u001f᠎​⁠﻿ a \\b\\u000e\\u001f᠎​⁠﻿\"}",
+      "name" : "dilf4s trim: no code point beside White_Space, each alone at both ends",
+      "program" : "{\"map\": [{\"var\": \"xs\"}, {\"trim\": [{\"var\": \"$current\"}]}]}",
+      "data" : "{\"xs\":[\"\\b a \\b\",\"\\u000e a \\u000e\",\"\\u001f a \\u001f\",\"᠎ a ᠎\",\"​ a ​\",\"⁠ a ⁠\",\"﻿ a ﻿\"]}",
       "outcome" : {
-        "json" : "\"\\b\\u000e\\u001f᠎​⁠﻿ a \\b\\u000e\\u001f᠎​⁠﻿\"",
-        "cbor" : "7821080e1fe1a08ee2808be281a0efbbbf206120080e1fe1a08ee2808be281a0efbbbf"
+        "json" : "[\"\\b a \\b\",\"\\u000e a \\u000e\",\"\\u001f a \\u001f\",\"᠎ a ᠎\",\"​ a ​\",\"⁠ a ⁠\",\"﻿ a ﻿\"]",
+        "cbor" : "87650820612008650e2061200e651f2061201f69e1a08e206120e1a08e69e2808b206120e2808b69e281a0206120e281a069efbbbf206120efbbbf"
       },
-      "gasUsed" : 8553
+      "gasUsed" : 19601
     },
     {
       "name" : "dilf4s ed25519_verify: verifies",
@@ -67641,8 +67641,8 @@
       "gasUsed" : 23976
     },
     {
-      "name" : "dilf4s rules: pow to -820 is Limit by the same estimate",
-      "program" : "{\"pow\": [16, -820]}",
+      "name" : "dilf4s rules: pow of -256 to 512 is Limit by its result, 4097 bits, though the estimate is 4096",
+      "program" : "{\"pow\": [-256, 512]}",
       "data" : "null",
       "outcome" : {
         "error" : {
@@ -67654,11 +67654,11 @@
           }
         }
       },
-      "gasUsed" : 24184
+      "gasUsed" : 24392
     },
     {
-      "name" : "dilf4s rules: pow estimates by the wider part, the denominator here",
-      "program" : "{\"pow\": [{\"/\": [3, 16]}, 820]}",
+      "name" : "dilf4s rules: pow to -820 estimates by the exponent's size and the wider part, the denominator here",
+      "program" : "{\"pow\": [{\"/\": [3, 16]}, -820]}",
       "data" : "null",
       "outcome" : {
         "error" : {
@@ -67670,17 +67670,17 @@
           }
         }
       },
-      "gasUsed" : 26826
+      "gasUsed" : 27034
     },
     {
       "name" : "dilf4s rules: pow of 4096 bits to 1 is itself",
-      "program" : "{\"typeof\": {\"pow\": [1e1233, 1]}}",
+      "program" : "{\"==\": [{\"pow\": [1e1233, 1]}, 1e1233]}",
       "data" : "null",
       "outcome" : {
-        "json" : "\"number\"",
-        "cbor" : "666e756d626572"
+        "json" : "true",
+        "cbor" : "f5"
       },
-      "gasUsed" : 34385
+      "gasUsed" : 43177
     },
     {
       "name" : "dilf4s rules: pow of 0 to 999 is 0",
@@ -67871,7 +67871,7 @@
       "gasUsed" : 6176
     },
     {
-      "name" : "dilf4s rules: a missing key is split on each dot and read as written: no part is empty or a binding's name",
+      "name" : "dilf4s rules: a missing key is split on each dot and read as written: an empty part is a key, and a leading $ names no binding",
       "program" : "{\"missing\": [\"a..b\", \"$x\", \"$current.k\", \".\", \"a.b\"]}",
       "data" : "{\"$x\":2,\"a\":{\"\":{\"b\":1}}}",
       "outcome" : {

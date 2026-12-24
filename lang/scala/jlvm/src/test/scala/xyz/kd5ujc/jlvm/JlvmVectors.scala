@@ -363,6 +363,7 @@ object JlvmVectors {
         "source"   -> in.source.asJson,
         "cases" -> in.cases.map { i =>
           val o = run(jlvm, i)
+          OpCoverageCases.stated.get(i.name).foreach(e => if (o.result != e) unexpected(o.result, i.name))
           Json.fromFields(
             List("name" -> i.name.asJson, "program" -> i.program.asJson, "data" -> i.data.asJson) ++
             i.env.map(e => "env" -> Json.fromFields(e.toList.sortBy(_._1).map { case (k, v) => k -> v.asJson })) ++

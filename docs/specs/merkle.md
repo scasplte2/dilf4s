@@ -54,8 +54,9 @@ digest of the hash's length, is `Encoding`. An inclusion proof with `index ≥ s
 proof with `old > new` is `InvalidSizes`: it names two sizes, not an index, and the verifier reports sizes out of order
 the same way. The verifier checks a consistency proof's sizes, then in this order: from size 0, a path or an old root
 other than `emptyHash` is `EmptyOldTree`; between equal sizes, 0 included, a path or two roots that differ is
-`EqualSizes`; between any others, no path is `EmptyPath`, whatever the old size; then a path too short or too long, then
-the old root and the new (`RootMismatch`). A proof heavier than `MaxProofWeight` (2^24) is `Encoding`, refused before it is decoded
+`EqualSizes`. From size 0 nothing more is checked: the proof holds, whatever the new root of a size above 0. For
+`0 < m < n`, no path is `EmptyPath`, whether or not `m` is a power of two; then a path too short or too long, then the
+old root and the new (`RootMismatch`). A proof heavier than `MaxProofWeight` (2^24) is `Encoding`, refused before it is decoded
 (`conformance.md` §5). A claimed leaf heavier than `MaxProofWeight` is `TooLarge`, refused before it is hashed and
 before the proof is decoded. The `malformed` vectors record each kind.
 

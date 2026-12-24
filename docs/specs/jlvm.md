@@ -596,7 +596,7 @@ array argument; only the syntax spreads (§1).
 | `round` | Half to even. |
 | `round_half_up` | Half away from zero. |
 | `floor` `ceil` | Floor and ceiling. |
-| `pow` | Integer exponent in `-999..999`. The result size is checked **before** computing it, by an estimate: `w·abs(e) > 4096` is `Limit`, for `w` the wider of the base's numerator and denominator in bits. It is never under the result's width, and may be over it: `16^820` is refused at `5·820 = 4100`, though the result has 3,281 bits. |
+| `pow` | Integer exponent in `-999..999`. The result size is checked **before** computing it, by an estimate: `w·abs(e) > 4096` is `Limit`, for `w` the `bitLength` (§2) of the wider of the base's numerator and denominator. It may be over the result's: `16^820` is refused at `5·820 = 4100`, though the result has 3,281 bits. It is under it by one bit for a negative power of two to an even exponent, so the result is held to the number bound (§2) as every other is: `(-256)^512` passes the estimate at 4096, and is refused, at 4,097 bits. |
 
 ### 5.2 Text
 
@@ -721,9 +721,9 @@ must be canonical (less than their modulus). A `bn254_mul` scalar is any 32 byte
 
 `bn254_pairing` is priced by weight, so both argument forms cost the same.
 
-`groth16_verify` is an error only where its arguments are not the bytes a proof is written in: a kind, a width, or
-a coordinate of `A` not below the modulus (the last two `Crypto`). A proof that is well formed but does not hold is
-`false`, whichever way: SP1's framing (`Rejected`), a point or an input that is invalid (`InvalidProof`), or the pairing
+`groth16_verify` is an error only where its arguments are not the bytes a proof is written in: a kind (`Type`), or a
+refusal that `zk.md` §2 calls malformed (`Crypto`), which is a width, or a coordinate of `A`, `B` or `C` not below the
+modulus. Every other refusal is `false`, in `zk.md` §2's order, so the first fault decides: SP1's framing (`Rejected`), a point or an input that is invalid (`InvalidProof`), or the pairing
 (`PairingCheckFailed`). `ecvrf_verify` is the same: a kind or a width is an error, and
 every other refusal `{valid: false}`, a key or a `Gamma` that is no point included.
 

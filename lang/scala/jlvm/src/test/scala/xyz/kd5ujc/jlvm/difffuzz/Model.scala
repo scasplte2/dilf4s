@@ -55,8 +55,6 @@ object ModelReply {
 
 object ModelVerdict {
 
-  val label: String = "lean"
-
   /**
    * Where the model's reply to a case of limit `limit` differs from the reference's record.
    *
@@ -67,19 +65,19 @@ object ModelVerdict {
   def of(limit: Option[Long], reference: Either[Fault, Record], reply: ModelReply): Set[Diff] =
     (reference, reply) match {
       case (_, ModelReply.Excluded(_) | ModelReply.Faulted(Fault.Late())) => Set.empty
-      case (Left(_), _)                                                   => Set(Diff("scala", Field.Fault))
-      case (_, ModelReply.Faulted(_))                                     => Set(Diff(label, Field.Fault))
+      case (Left(_), _)                                                   => Set(Diff(Side.Scala, Field.Fault))
+      case (_, ModelReply.Faulted(_))                                     => Set(Diff(Side.Lean, Field.Fault))
       case (Right(a), ModelReply.OverCap(b)) =>
         Set(
-          Option.when(a.program != b.program)(Diff(label, Field.Program)),
-          Option.unless(b.overCap == CapRecord.Cap && limit.exists(_ > CapRecord.Cap))(Diff(label, Field.Outcome)),
-          Option.unless(a.gasUsed > CapRecord.Cap)(Diff(label, Field.Gas))
+          Option.when(a.program != b.program)(Diff(Side.Lean, Field.Program)),
+          Option.unless(b.overCap == CapRecord.Cap && limit.exists(_ > CapRecord.Cap))(Diff(Side.Lean, Field.Outcome)),
+          Option.unless(a.gasUsed > CapRecord.Cap)(Diff(Side.Lean, Field.Gas))
         ).flatten
       case (Right(a), ModelReply.Answered(b)) =>
         Set(
-          Option.when(a.program != b.program)(Diff(label, Field.Program)),
-          Option.when(a.outcome != b.outcome)(Diff(label, Field.Outcome)),
-          Option.when(a.gasUsed != b.gasUsed)(Diff(label, Field.Gas))
+          Option.when(a.program != b.program)(Diff(Side.Lean, Field.Program)),
+          Option.when(a.outcome != b.outcome)(Diff(Side.Lean, Field.Outcome)),
+          Option.when(a.gasUsed != b.gasUsed)(Diff(Side.Lean, Field.Gas))
         ).flatten
     }
 }

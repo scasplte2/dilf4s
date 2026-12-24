@@ -276,7 +276,7 @@ def rereads (program : String) : Option Bool :=
     | none => some false
 
 /-- SHA-256 of the canonical CBOR of every case's name, in file order: a case dropped, replaced or renamed changes it. -/
-def caseNames : String := "d2aaf5b706d8eb57ba49d4d83b7b2aab81592a8c175a43854be04aa51c44405e"
+def caseNames : String := "34f5f13db041fa7994b7a5823312c33b580a5454e3371f128d05893f268e0272"
 
 /-- What a case's row must record: that it runs out at a limit, its own or the file's, all of it available and used, or
 a refusal whole. -/

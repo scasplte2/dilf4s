@@ -181,10 +181,10 @@ object ProofOps {
   private def mode(op: Op)(v: CanonicalValue): Either[JlvmError, KeyMode] =
     v match {
       case CMap(m) =>
-        m.toList match {
-          case List(("fixed", CInt(n))) =>
+        Option.when(m.size == 1)(m.toList).flatMap(_.headOption) match {
+          case Some(("fixed", CInt(n))) =>
             KeyMode.fixedWidth(n).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
-          case List(("variable", CInt(n))) =>
+          case Some(("variable", CInt(n))) =>
             KeyMode.variableWidth(n).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
           case _ => JlvmError.Domain(op, DomainReason.TrieModeShape).asLeft
         }

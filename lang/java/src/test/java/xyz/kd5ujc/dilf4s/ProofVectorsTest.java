@@ -623,7 +623,12 @@ public class ProofVectorsTest {
         cases.stream()
           .filter(c -> EXCLUDED.containsKey(str(c, "name")))
           .map(c -> (Executable) () -> assertEquals(EXCLUDED.get(str(c, "name")).row(), recorded(c), str(c, "name") + ": left out, its row's whole outcome and verdict")),
-        bound.stream().map(c -> (Executable) () -> assertEquals(recorded(c), refusalOutcome(refusalCheck(c), c), str(c, "name")))
+        Stream.concat(
+          bound.stream().map(c -> (Executable) () -> assertEquals(recorded(c), refusalOutcome(refusalCheck(c), c), str(c, "name"))),
+          cases.stream()
+            .filter(c -> unbound(c).equals(Optional.of(Unbound.ANSWERED_FALSE)))
+            .map(c -> (Executable) () -> assertEquals(new Ran(Verdict.FALSE, Optional.empty()), refusalOutcome(refusalCheck(c), c), str(c, "name") + ": answered false"))
+        )
       )
     ));
   }

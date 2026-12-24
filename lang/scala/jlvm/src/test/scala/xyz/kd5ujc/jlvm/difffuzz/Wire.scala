@@ -62,10 +62,20 @@ enum TextUnits {
   case Utf16, Utf8
 }
 
-/** A runner in a child process: its label in records and signatures, and how it counts a position in JSON text. */
-enum Peer(val label: String, val units: TextUnits) {
-  case Rust extends Peer("rust", TextUnits.Utf8)
-  case Ts extends Peer("ts", TextUnits.Utf16)
+/** Who runs a case, by the label records and signatures print: the reference, the implementations beside it, and the model. */
+enum Side(val label: String) {
+  case Scala extends Side("scala")
+  case Rust extends Side("rust")
+  case Ts extends Side("ts")
+  case Lean extends Side("lean")
+}
+
+/** An implementation in a child process, and how it counts a position in JSON text. */
+enum Peer(val side: Side, val units: TextUnits) {
+  case Rust extends Peer(Side.Rust, TextUnits.Utf8)
+  case Ts extends Peer(Side.Ts, TextUnits.Utf16)
+
+  def label: String = side.label
 }
 
 /**

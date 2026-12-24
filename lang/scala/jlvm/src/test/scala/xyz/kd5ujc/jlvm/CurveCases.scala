@@ -8,7 +8,7 @@ import cats.effect.{ExitCode, IO, IOApp}
 import xyz.kd5ujc.core.canonical.CanonicalValue._
 import xyz.kd5ujc.core.canonical.{CanonicalValue, ValueKind}
 import xyz.kd5ujc.jlvm.JlvmError.{Role, TypeReason}
-import xyz.kd5ujc.jlvm.OpCoverageCases.{Case, probe}
+import xyz.kd5ujc.jlvm.OpCoverageCases.{Case, Row, probe}
 import xyz.kd5ujc.test.{absent, fixture, unexpected}
 
 import io.circe.Json
@@ -25,8 +25,6 @@ import ProofFixtures._
 object CurveCases extends IOApp {
 
   val path: Path = Paths.get("lang", "scala", "jlvm", "src", "test", "resources", "vectors", "jlvm_curve_cases.json")
-
-  final case class Row(input: Case, expected: Either[JlvmError, CanonicalValue])
 
   private val number: CanonicalValue = CInt(1)
   private val text: CanonicalValue = CanonicalValue.text("ab").fixture

@@ -84,7 +84,7 @@ const JLVM_REFUSED: readonly (readonly [string, CanonicalError])[] = [
   ["dilf4s gas limit: 2^53 is Limit before the program is read: an encoding cut short: program cbor", { kind: "UnexpectedEnd", offset: 35n }],
   ["dilf4s JSON exponent budget: a program past it is refused: program json", { bound: { exponents: 16778322, kind: "Exponents", limit: 16777216 }, kind: "InvalidNumber", length: 6, offset: 11740 }],
 ];
-const JLVM_PARTS = 80672;
+const JLVM_PARTS = 80697;
 const JLVM_RENDERED = 74;
 
 const text = (s: string): V => expectOk(Value.text(s), "text");

@@ -38,18 +38,24 @@ An SDK that passes version 7 can differ from version 8 in these calls:
 - **A consistency proof from m to n, 0 < m < n, with no path** is `EmptyPath` for every m. Before, a perfect old tree's
   was `PathTooShort`.
 - **`merkle_verify` and `merkle_consistency_verify` with five arguments or more** are `Arity`, 3 to 4, once their
-  arguments are paid for and before any is read. Before, they were `Domain` `MerkleProfile`.
+  arguments are paid for and before any is read. Before, a call whose heads
+  read was `Domain` `MerkleProfile`, and one whose heads did not was refused for the head.
 - **A trie mode's width past 32 bits** is `TrieMode`, the range's refusal, as every other integer out of range is.
   Before, it was `TrieModeShape`.
 - **`poseidon` of one empty array** is `Arity`: it has no element. Before, it was `Type`.
+
+The reference's API changes with the trie modes: `KeyMode.fixedWidth` and `KeyMode.variableWidth` take a `BigInt`, and
+`KeyReason.FixedWidth` and `KeyReason.VariableWidth` hold the bound alone, in Scala and in Java's
+`TrieError.KeyReason`, as on the wire. Code that read the refused width from them has it already: it is the caller's own
+argument.
 
 ## `jlvm_v8.json`: 98 added rows
 
 | Row | Outcome | Gas |
 |---|---|---|
-| `dilf4s trim: every White_Space code point, at both ends` | a value | 17086 |
+| `dilf4s trim: every White_Space code point, at both ends` | `"a\t\n\u000b\f\r                  　b"` | 17086 |
 | `dilf4s trim: White_Space alone is empty text` | `""` | 9308 |
-| `dilf4s trim: no code point beside White_Space` | a value | 8553 |
+| `dilf4s trim: no code point beside White_Space, each alone at both ends` | a value | 19601 |
 | `dilf4s pmt_verify: depth binding: one sibling and an index of 4 at depth 2: the number of siblings first` | `Crypto` `Refused` | 75550 |
 | `dilf4s poseidon: one empty array is no element: Arity` | `Arity` | 8066 |
 | `dilf4s poseidon: an array holding an empty array is Type at its element` | `Type`, `Expected` `["bytes"]`, not `array` | 12072 |
@@ -87,9 +93,9 @@ An SDK that passes version 7 can differ from version 8 in these calls:
 | `dilf4s trie_verify: a rational width is TrieModeShape` | `Domain` `TrieModeShape` | 25361 |
 | `dilf4s rules: pow of 5 bits to 819 is within the size estimate, 4095 bits` | a value | 24829 |
 | `dilf4s rules: pow of 5 bits to 820 is Limit by the estimate, 4100 bits, though the result has 3281` | `Limit` `NumberBits` | 23976 |
-| `dilf4s rules: pow to -820 is Limit by the same estimate` | `Limit` `NumberBits` | 24184 |
-| `dilf4s rules: pow estimates by the wider part, the denominator here` | `Limit` `NumberBits` | 26826 |
-| `dilf4s rules: pow of 4096 bits to 1 is itself` | a value | 34385 |
+| `dilf4s rules: pow of -256 to 512 is Limit by its result, 4097 bits, though the estimate is 4096` | `Limit` `NumberBits` | 24392 |
+| `dilf4s rules: pow to -820 estimates by the exponent's size and the wider part, the denominator here` | `Limit` `NumberBits` | 27034 |
+| `dilf4s rules: pow of 4096 bits to 1 is itself` | `true` | 43177 |
 | `dilf4s rules: pow of 0 to 999 is 0` | `0` | 23795 |
 | `dilf4s rules: startsWith of a null string is false, whatever the affix` | `false` | 5511 |
 | `dilf4s rules: startsWith of text and a null affix is false` | `false` | 5928 |
@@ -98,14 +104,14 @@ An SDK that passes version 7 can differ from version 8 in these calls:
 | `dilf4s rules: endsWith of text and a null affix is false` | `false` | 5512 |
 | `dilf4s rules: endsWith of a number and a null affix is Type: the string's kind` | `Type`, `Expected` `["text"]`, not `int` | 5068 |
 | `dilf4s rules: a substr start past the number bound is past the end` | `""` | 14240 |
-| `dilf4s rules: a negative substr start past the number bound is the beginning` | a value | 14458 |
-| `dilf4s rules: a substr length past the number bound is the rest` | a value | 14883 |
+| `dilf4s rules: a negative substr start past the number bound is the beginning` | `"hello"` | 14458 |
+| `dilf4s rules: a substr length past the number bound is the rest` | `"ello"` | 14883 |
 | `dilf4s rules: a negative substr length past the number bound is nothing` | `""` | 15083 |
 | `dilf4s rules: a slice start past the number bound is past the end` | `[]` | 14510 |
 | `dilf4s rules: slice bounds past the number bound are the whole array` | `[1,2,3]` | 24280 |
 | `dilf4s rules: missing_some of keys that are not an array is Arity` | `Arity` | 5760 |
 | `dilf4s rules: missing_some of keys that are not an array is Arity, before the minimum's kind` | `Arity` | 6176 |
-| `dilf4s rules: a missing key is split on each dot and read as written: no part is empty or a binding's name` | a value | 13897 |
+| `dilf4s rules: a missing key is split on each dot and read as written: an empty part is a key, and a leading $ names no binding` | `["$current.k",".","a.b"]` | 13897 |
 | `dilf4s rules: a let name spelled as bytes is BindingShape in the array form` | `Malformed` `BindingShape` | 8948 |
 | `dilf4s rules: a let name spelled as bytes is a name in the object form` | `1` | 10434 |
 | `dilf4s rules: a program that renders 256 levels deep, from 255 of text` | `0` | 319362 |
@@ -156,7 +162,8 @@ the evaluator and the proof verifiers, so the changes above move its ELF and its
 ## `canonical_encoding_v5.json`: 2 added rows
 
 `cborRejections` gains `a18000` and `a1a000`: a map whose key is an empty array, and one whose key is an empty map. Each
-is `Unsupported` `NonTextKey` at offset 1, the key's own, as for every other key that is not text.
+is `Unsupported` `NonTextKey` at offset 1. A key that is a container is refused where it ends, and an empty one ends
+at its head.
 
 ## `refusals_v4.json`: 19 added rows
 

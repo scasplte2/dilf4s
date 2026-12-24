@@ -149,8 +149,8 @@ enum Field {
   case Program, Outcome, Gas, Fault, Invariant
 }
 
-final case class Diff(lang: String, field: Field) {
-  override def toString: String = s"$lang:${field.toString.toLowerCase(java.util.Locale.ROOT)}"
+final case class Diff(side: Side, field: Field) {
+  override def toString: String = s"${side.label}:${field.toString.toLowerCase(java.util.Locale.ROOT)}"
 }
 
 /**
@@ -164,10 +164,10 @@ final case class Replies(
   model:  Option[ModelReply] = None
 ) {
 
-  /** The runners the deadline cut off before they answered, by their labels. */
-  def cut: Vector[String] =
-    others.collect { case (peer, Left(Fault.Late())) => peer.label } ++
-    model.collect { case ModelReply.Faulted(Fault.Late()) => ModelVerdict.label }
+  /** The runners the deadline cut off before they answered. */
+  def cut: Vector[Side] =
+    others.collect { case (peer, Left(Fault.Late())) => peer.side } ++
+    model.collect { case ModelReply.Faulted(Fault.Late()) => Side.Lean }
 
   def late: Boolean = cut.nonEmpty
 }
@@ -256,16 +256,16 @@ object DiffFuzz extends IOApp {
 
   /** The reference's record of `c` against `peer`'s, a position in JSON text counted as `peer` counts it. */
   private def compare(c: FuzzCase, peer: Peer, ref: Either[Fault, Record], other: Either[Fault, Record]): Set[Diff] = {
-    val lang = peer.label
+    val side = peer.side
     (ref.map(Evaluate.measured(c, peer.units, _)), other) match {
       case (_, Left(Fault.Late())) => Set.empty
-      case (Left(_), _)            => Set(Diff("scala", Field.Fault))
-      case (_, Left(_))            => Set(Diff(lang, Field.Fault))
+      case (Left(_), _)            => Set(Diff(Side.Scala, Field.Fault))
+      case (_, Left(_))            => Set(Diff(side, Field.Fault))
       case (Right(a), Right(b)) =>
         Set(
-          Option.when(a.program != b.program)(Diff(lang, Field.Program)),
-          Option.when(a.outcome != b.outcome)(Diff(lang, Field.Outcome)),
-          Option.when(a.gasUsed != b.gasUsed)(Diff(lang, Field.Gas))
+          Option.when(a.program != b.program)(Diff(side, Field.Program)),
+          Option.when(a.outcome != b.outcome)(Diff(side, Field.Outcome)),
+          Option.when(a.gasUsed != b.gasUsed)(Diff(side, Field.Gas))
         ).flatten
     }
   }
@@ -289,9 +289,9 @@ object DiffFuzz extends IOApp {
 
     def invariant(c: FuzzCase, ref: Either[Fault, Record]): Set[Diff] =
       ref.flatMap(Evaluate.metered(attempt, c, _)) match {
-        case Left(_)      => Set(Diff("scala", Field.Fault))
+        case Left(_)      => Set(Diff(Side.Scala, Field.Fault))
         case Right(true)  => Set.empty
-        case Right(false) => Set(Diff("scala", Field.Invariant))
+        case Right(false) => Set(Diff(Side.Scala, Field.Invariant))
       }
 
     /** Every difference: between the runners, and of the reference from its own rules. */
@@ -389,7 +389,7 @@ object DiffFuzz extends IOApp {
         )
       )
     )
-    val lean = o.lean.map(bin => (0 until o.leanWorkers).toVector.map(i => Child(s"lean$i", List(bin), cwd, log(ModelVerdict.label))))
+    val lean = o.lean.map(bin => (0 until o.leanWorkers).toVector.map(i => Child(s"lean$i", List(bin), cwd, log(Side.Lean.label))))
     ((rust ++ ts).traverse { case (peer, ws) => ws.sequence.map(peer -> _) }, lean.traverse(_.sequence))
       .mapN(new Runners(jlvm, _, _))
   }
@@ -554,8 +554,8 @@ object DiffFuzz extends IOApp {
 
   /** Every runner's record of a case, by its label. */
   private def recordsJson(r: Replies): List[(String, Json)] =
-    ("scala" -> recordJson(r.scala)) :: r.others.toList.map { case (peer, x) => peer.label -> recordJson(x) } ++
-    r.model.map(m => ModelVerdict.label -> ModelReply.json(m))
+    (Side.Scala.label -> recordJson(r.scala)) :: r.others.toList.map { case (peer, x) => peer.label -> recordJson(x) } ++
+    r.model.map(m => Side.Lean.label -> ModelReply.json(m))
 
   /** A finding's line: `stage` is `found` for the case as generated (written before shrinking starts), then `shrunk`. */
   private def findingJson(f: Finding, stage: String): Json =
@@ -611,7 +611,7 @@ object DiffFuzz extends IOApp {
     val unanswered = gs.zip(rs).collect { case (g, r) if r.late => FuzzCase.row(g.c).noSpaces }
     val firsts = gs.zip(rs).flatMap { case (g, r) => r.cut.map(_ -> g.c.name) }.distinctBy(_._1)
     val kept = (append(Options.late(o), unanswered.mkString("\n")) *>
-      say(s"cut off by the deadline: ${firsts.map { case (runner, name) => s"$runner from $name" }.mkString(", ")}"))
+      say(s"cut off by the deadline: ${firsts.map { case (side, name) => s"${side.label} from $name" }.mkString(", ")}"))
       .whenA(unanswered.nonEmpty)
     dumped *> kept *> gs.zip(rs).foldLeftM(counted) {
       case (s, (g, r)) =>
@@ -701,13 +701,13 @@ object DiffFuzz extends IOApp {
             runners.batch(group).flatMap { rs =>
               group.zip(rs).foldLeftM(stats) {
                 case (s, (c, r)) =>
-                  val against = (r.others.map { case (peer, x) => peer.label -> x } :+ ("scala" -> r.scala)).flatMap {
-                    case (lang, rec) =>
+                  val against = (r.others.map { case (peer, x) => peer.side -> x } :+ (Side.Scala -> r.scala)).flatMap {
+                    case (side, rec) =>
                       val ok = rec.toOption.zip(expected.get(c.name)).exists {
                         case (x, (out, g)) =>
                           Record.outcomeJson(x.outcome) == out && BigInt(x.gasUsed) == g
                       }
-                      Option.unless(ok)(Diff(lang, Field.Outcome))
+                      Option.unless(ok)(Diff(side, Field.Outcome))
                   }.toSet
                   val sig = runners.diffs(c, r) ++ against
                   val counted = count(s, Generated(c, CaseSource.SharedVector, false), r)

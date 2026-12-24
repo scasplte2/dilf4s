@@ -20895,9 +20895,9 @@
       "data" : "{\"a0\":\"\\t\\n\\u000b\\f\\r \u0085                 　\"}"
     },
     {
-      "name" : "dilf4s trim: no code point beside White_Space",
-      "program" : "{\"trim\":[{\"var\":\"a0\"}]}",
-      "data" : "{\"a0\":\"\\b\\u000e\\u001f᠎​⁠﻿ a \\b\\u000e\\u001f᠎​⁠﻿\"}"
+      "name" : "dilf4s trim: no code point beside White_Space, each alone at both ends",
+      "program" : "{\"map\": [{\"var\": \"xs\"}, {\"trim\": [{\"var\": \"$current\"}]}]}",
+      "data" : "{\"xs\":[\"\\b a \\b\",\"\\u000e a \\u000e\",\"\\u001f a \\u001f\",\"᠎ a ᠎\",\"​ a ​\",\"⁠ a ⁠\",\"﻿ a ﻿\"]}"
     },
     {
       "name" : "dilf4s ed25519_verify: verifies",
@@ -24375,18 +24375,18 @@
       "data" : "null"
     },
     {
-      "name" : "dilf4s rules: pow to -820 is Limit by the same estimate",
-      "program" : "{\"pow\": [16, -820]}",
+      "name" : "dilf4s rules: pow of -256 to 512 is Limit by its result, 4097 bits, though the estimate is 4096",
+      "program" : "{\"pow\": [-256, 512]}",
       "data" : "null"
     },
     {
-      "name" : "dilf4s rules: pow estimates by the wider part, the denominator here",
-      "program" : "{\"pow\": [{\"/\": [3, 16]}, 820]}",
+      "name" : "dilf4s rules: pow to -820 estimates by the exponent's size and the wider part, the denominator here",
+      "program" : "{\"pow\": [{\"/\": [3, 16]}, -820]}",
       "data" : "null"
     },
     {
       "name" : "dilf4s rules: pow of 4096 bits to 1 is itself",
-      "program" : "{\"typeof\": {\"pow\": [1e1233, 1]}}",
+      "program" : "{\"==\": [{\"pow\": [1e1233, 1]}, 1e1233]}",
       "data" : "null"
     },
     {
@@ -24465,7 +24465,7 @@
       "data" : "null"
     },
     {
-      "name" : "dilf4s rules: a missing key is split on each dot and read as written: no part is empty or a binding's name",
+      "name" : "dilf4s rules: a missing key is split on each dot and read as written: an empty part is a key, and a leading $ names no binding",
       "program" : "{\"missing\": [\"a..b\", \"$x\", \"$current.k\", \".\", \"a.b\"]}",
       "data" : "{\"$x\":2,\"a\":{\"\":{\"b\":1}}}"
     },

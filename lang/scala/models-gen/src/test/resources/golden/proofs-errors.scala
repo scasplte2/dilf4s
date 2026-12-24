@@ -549,12 +549,12 @@ object MerkleProofReason {
     def kind: MerkleProofReasonKind = MerkleProofReasonKind.EmptyOldTree
   }
 
-  /** A consistency proof between equal sizes with a path, or with different roots. */
+  /** A consistency proof between equal sizes, 0 included, with a path, or with different roots. */
   case object EqualSizes extends MerkleProofReason {
     def kind: MerkleProofReasonKind = MerkleProofReasonKind.EqualSizes
   }
 
-  /** A consistency proof between different sizes with no path. */
+  /** A consistency proof between different sizes, the old one not 0, with no path. */
   case object EmptyPath extends MerkleProofReason {
     def kind: MerkleProofReasonKind = MerkleProofReasonKind.EmptyPath
   }
