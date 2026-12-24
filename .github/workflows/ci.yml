@@ -123,6 +123,7 @@ jobs:
             ts:
               - 'lang/ts/**'
               - 'tools/mcp/**'
+              - 'tools/callback-reads/**'
               - 'package.json'
               - 'package-lock.json'
               - 'shared/**'

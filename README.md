@@ -16,7 +16,7 @@ Canonical data, cryptography, authenticated storage and a deterministic, gas-met
 | `lang/python/` | Python bindings to Rust, with its own Python and extension build configuration. |
 | `formal/` | Lean specifications, proofs and Lake build. |
 | `shared/` | Language-neutral schemas, conformance vectors and Unicode data. |
-| `tools/` | Cross-language tooling: MCP server, differential fuzzing and gas calibration. |
+| `tools/` | Cross-language tooling: MCP server, differential fuzzing, gas calibration and the check of older JLVM programs. |
 | `docs/`, `vendor/` | Specifications and guides; pinned third-party dependencies. |
 
 Language-specific source, tests and build configuration stay with their language. Repository-wide CI, licences and

@@ -159,3 +159,114 @@ Avoid these, which a careful reader will reject:
   written, and Bitcoin Script's assembly maps one to one onto its bytes. The comparison holds against the EVM and
   UPLC; the combination of readable names, domain-level operations and totality is what sets the JLVM apart.
 - **"No loops."** The JLVM iterates, over finite data. It has no unbounded loop and no recursion.
+
+## 7. Bringing over older programs
+
+A program written for metakit, or for dilf4s before version 7 of the shared vectors, may still load here and give
+another answer with no error. Its text does not say which rules it was written for, and the language is still version 1.
+So check each older program before using it: first its callbacks, with the tool below, then the differences the tool
+does not look for.
+
+**What changed in callbacks.** In the body of `map`, `filter`, `reduce`, `all`, `some`, `none`, `find` or `count`, a plain
+path used to look in the element first. It now reads the program's data (`jlvm.md` §4.1), and a key the data does not have
+is null. This check asks whether the sender has voted:
+
+```json
+{"some": [{"var": "votes"}, {"==": [{"var": "voter"}, {"var": "sender"}]}]}
+```
+
+On `{"sender": "bob", "votes": [{"voter": "bob"}]}` metakit gives `true`. Here it gives `false`, as the data has no
+`voter`. Written for the element, it gives `true` again:
+
+```json
+{"some": [{"var": "votes"}, {"==": [{"var": "$current.voter"}, {"var": "sender"}]}]}
+```
+
+The element is `$current`, its index `$index`, and `reduce`'s accumulator `$accumulator`. An outer callback's element is
+bound with `let` first (`jlvm.md` §4.1).
+
+**The tool** lists the reads that an older version may have given another value:
+- in a callback's body, every read of the data: written paths, computed paths, the whole data (`{"var": ""}`), and the
+  keys of `missing` and `missing_some`, which an earlier dilf4s looked up in the element;
+- under a `let`, the whole data and computed paths, as metakit kept the `let`'s names in the data;
+- anywhere, `{"var": ["", x]}`, and a `$` path with a default whose name only the host can bind.
+
+With Node 22.12 or later, from the repository root:
+
+```sh
+npm ci && npm run build:ts
+node --experimental-strip-types tools/callback-reads/src/main.ts before.json
+```
+
+For the first program above it prints:
+
+```
+before.json: programs 1, reads 2, refusals 0
+  read     $.some[1]["=="][0]: path "voter", in some at $
+  read     $.some[1]["=="][1]: path "sender", in some at $
+```
+
+It cannot know which reads meant the element, so it changes nothing: a person decides each one. Here `voter` did and
+`sender` did not. A converted program still lists the reads that mean the data.
+
+- **Files.** It takes several. Each outermost call in a file, `{"operation": ...}`, is checked as a program, so programs
+  may sit inside a larger document. Any other object with one key is refused as an unknown operation, even when it is
+  only data, unless the key starts with `_`, which makes it a map. A program quoted by `literal` is data, and is checked
+  only when `--member` names it.
+- **Members.** `--member guard --member effect` checks only the values of members with those names, at any depth, each as
+  one program. One inside another is checked, counted and listed on its own as well, so a read in both is listed twice.
+  A name that none of the files has is refused.
+- **Refusals** are listed with their place, beside the reads. Every expression the parser refuses is listed, a `let`'s
+  names included, each with its first fault. Once it refuses none, each program's first refusal of compilation is, such
+  as `BindingShadow`, and then the bounds of the whole file or member. So correct what is listed and run the tool again,
+  until nothing is refused.
+- **Exit code.** 0: nothing to review. 1: reads to review. 2: something was refused, with or without reads. The tool also
+  compares its list with the tree the JLVM parsed, and a difference is a refusal: a fault of the tool, to be reported.
+- **Limits.** A file that is not strict JSON (a repeated key, or more than 256 levels) is refused whole. The tool does not
+  list `$current`, `$index`, `$accumulator` or a `let`'s `$name`, as a converted program is full of them, so an older
+  program with such a key in its data (#27 below) needs a search for `"$`. A path that is a number is listed as the key
+  read here, with its text beside it where that differs. The tool does not look for the other differences below.
+
+**Other silent differences from metakit.** `jlvm.md` §8 lists the deliberate changes. Most make an older program fail
+with an error. These can change its answer instead. Metakit 1.8.0-rc.7 was run beside this version for each. The table is
+what was measured, and it is not complete:
+
+| In the program | metakit | Here | §8 |
+|---|---|---|---|
+| `==` and `!=` between kinds: `{"==": ["1", 1]}`, `{"==": [false, 0]}`, `{"==": [[1], 1]}` | `true` | `false` | #1 |
+| `<`, `<=`, `>` and `>=` of two texts of digits: `{"<": ["10", "9"]}` | `false`, as numbers | `true`, as text | #25 |
+| one array argument: `{"exists": [[1, null]]}` | `false` | `true` | #2 |
+| one array argument: `{"merge": [[[1], [2]]]}` | `[1, 2]` | `[[1], [2]]` | #2 |
+| a computed whole number: `{"===": [{"+": [1.5, 0.5]}, 2]}`, and so in `in` and `unique` | `false` | `true` | #3 |
+| `{"round": [2.5]}` | `3` | `2` | #4 |
+| `length`, `substr`, `trim`, `lower` and `upper` outside ASCII: `{"length": ["😀"]}`, `{"upper": ["é"]}` | `2`, `"É"` | `1`, `"é"` | #7 |
+| a comparison with `typeof`: `{"typeof": [1]}` | `"int"` | `"number"` | #15 |
+| a null in a map: `{"has": [{"var": "o"}, "a"]}` on `{"o": {"a": null}}`, and so in `get` with a default, `keys` and truthiness | `true` | `false` | #18 |
+| a string of `0x` and an even number of lowercase hex digits, in the program or the data, is bytes: `{"length": ["0xabcd"]}`, `{"!!": ["0x"]}` | `6`, `true` | `2`, `false` | #26 |
+| a data key that starts with `$`, read with a default that is not null: `{"var": ["$x", 5]}` on `{"$x": 1}` | `1` | `5`, unless the host binds `$x` | #27 |
+| a data key named as a binding: `{"map": [[1], {"var": "$current"}]}` on `{"$current": 7}` | `[7]` | `[1]` | #27 |
+| an array index with a leading zero or a sign: `{"var": "xs.01"}`, `{"var": "xs.+1"}` on `{"xs": [1, 2]}` | `2` | `null` | #28 |
+| a map whose one key is `literal` or `object`: `{"object": {"a": 1}}` | `{"object": {"a": 1}}` | `{"a": 1}` | #29 |
+| a map whose one key is an operation or alias metakit did not have: `{"size": "abc"}` | `{"size": "abc"}` | `3` | #29 |
+| the order of `keys`, `values` and `entries`: `{"keys": {"z": 2, "a": 1}}` | `["z", "a"]`; no stated order | `["a", "z"]`, by code point | #30 |
+| `{"!==": [null, null]}` | `true` | `false` | #32 |
+| the whole data under a `let`: `{"let": [[["a", 1]], {"var": ""}]}` on `{}` | `{"a": 1}` | `{}` | #33 |
+| a computed path to a `let`'s name: `{"let": [[["a", 1]], {"var": {"cat": ["a"]}}]}` on `{}` | `1` | `null` | #33 |
+| the whole of null data, with a default: `{"var": ["", 7]}` | `null` | `7` | #33 |
+| a path that is an array: `{"var": [["a", "b"]]}` on `{"a": {"b": 7}}` | `{"b": 7}` | `7` | #12 |
+| a path that is a number: `{"var": 1e1}` on `{"1e1": 8, "10": 7}`; `-0` likewise | `8` | `7` | #34 |
+
+Some calls that failed in metakit now give a value, so a check that relied on the failure no longer has it:
+- `and` and `or` stop early, so `{"and": [false, {"/": [1, 0]}]}` is `false` (#5);
+- `cat` joins arrays (#9), and `+` and `*` of nothing are 0 and 1 (#13);
+- a null collection is an empty one: `{"none": [null, true]}` is `true` (#24);
+- text that is not a number can be ordered: `{">": ["b", "a"]}` is `true` (#25);
+- `length` of an object, `get` of an array, `entries` of null and `missing_some` with a minimum of 0 or less (#31).
+
+**Before relying on an older program**, run it on both versions with the same inputs and compare the answers. Include
+unusual inputs: missing keys, nulls, empty arrays and maps, zero, numbers given as text, text outside ASCII, `0x` strings,
+and elements with keys the data also has. Neither the tool nor the table can show that a program is unchanged.
+
+**From an earlier dilf4s.** `vectors-v7.md` lists what changed since version 6: the names rules above, which can change an
+answer silently, and `get`, which now reads an array where it used to fail. `vectors-v2.md` to `vectors-v6.md` do the same
+for the versions before.

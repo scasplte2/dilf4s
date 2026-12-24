@@ -525,8 +525,8 @@ the names.
 
 ### 4.3 Callbacks
 
-**Collections.** The collection is evaluated first. An array iterates. Null is an empty collection (metakit). Anything
-else is a `Type` error.
+**Collections.** The collection is evaluated first. An array iterates. Null is an empty collection, which
+metakit refused in every callback but `all` (§8 #24). Anything else is a `Type` error.
 
 **Bindings.** The body runs once per element, with `$current` (the element) and `$index` bound. Plain paths read the data
 (§4.1).
@@ -565,7 +565,7 @@ array argument; only the syntax spreads (§1).
 - `in`: a null needle gives `false`;
 - `intersect`: a null subset gives `true`, and a null superset gives `false`;
 - `startsWith` and `endsWith`: a null string or a null affix gives `false`;
-- `keys`, `values` and `entries` of null give null;
+- `keys` and `values` of null give null, and so does `entries`, which metakit refused (§8 #31);
 - `cat` and `join` render null as empty.
 
 ### 5.1 Logic, comparison and arithmetic
@@ -1579,7 +1579,7 @@ The parser reads only the surface of §1. Programs written for metakit are porte
 | 9 | `cat` on arrays is an error. | Concatenates when every argument is an array. | Programs use it. |
 | 10 | Unbounded numbers and values. | The bounds of §2. | DoS. |
 | 11 | Every single-key object naming an operation is code, so `{"count": 3}` as data is impossible. | `{"object": {...}}` builds any map. | The `count` ambiguity. |
-| 12 | `var` paths may be computed only as text. | Text, or an array of exact segments. | Keys holding `.` cannot redirect a read. |
+| 12 | A computed `var` path is text, or an array whose first item is text: that item is the path and the rest is ignored, so `{"var": [["a", "b"]]}` reads `a`. | Text, or an array of exact segments: it reads `a.b`. | Keys holding `.` cannot redirect a read. |
 | 13 | `+` and `*` of nothing are errors. | 0 and 1. | Spreads over empty collections. |
 | 14 | Sigma protocols on BN254 G1 with metakit's own transcript, GF(2^8) per byte for thresholds, and standalone `prove_dlog_verify` / `prove_dhtuple_verify`. | Ergo's construction on secp256k1 (`sigma.md`), cross-checked against Ergo both ways. `schnorr_verify` is a one-leaf `sigma_verify`; the standalone leaf ops are gone, since a one-leaf `sigma_verify` does the same. | Ergo's construction has been in production since 2019, and Ergo's own prover and verifier check ours. Standalone leaves combined with `or` look like rings but hide nothing. |
 | 15 | `typeof` names `int`, `float`, `bool`, `map`. | `number`, `boolean`, `object` (§2), with one exact number kind; `bytes` is new. | One number kind; JSON's names. |
@@ -1591,3 +1591,16 @@ The parser reads only the surface of §1. Programs written for metakit are porte
 | 21 | `prove_dlog_verify`, `prove_dhtuple_verify`, `mpt_verify`, `mpt_prefix_verify`, `smt_verify`, `noop`. | Not operations; the parse error names the operation to use (§1). | Replaced by `sigma_verify` (§8 #14) and the binary trie (`trie.md`). `noop` did nothing. |
 | 22 | Evaluation depth is capped at run time (about 255 evaluated levels; an untaken branch never counts). | The program is bounded before it runs: its canonical form, and its rendered JSON, must fit 256 levels (§1), about 127 nested operations. Every depth violation is `Limit`. | Every program has an identity and an exact rendering; depth is known before any gas is spent. |
 | 23 | `pmt_verify [root, leaf, index, siblings]`: the depth is the number of siblings the prover sends, so the root passes as a leaf on the empty path, and an inner node on a shorter one. | `pmt_verify [root, leaf, index, siblings, depth]`: the program states the depth; a path of another length is a `Crypto` error (`DepthMismatch`). A ported program appends its tree's depth, which metakit's builder defaults to 32 (the conformance vectors' tree has 8). | A proof must not choose its own tree. |
+| 24 | A null collection is an error in every callback but `all`, which gives `false`. | An empty collection in each (§4.3): `{"none": [null, true]}` is `true`. | One rule for every callback. |
+| 25 | `<`, `<=`, `>` and `>=` read two texts as numbers, so `{"<": ["10", "9"]}` is `false`, and text that is no number is an error. | Text is ordered by code point (§2): `{"<": ["10", "9"]}` and `{"<": ["a", "b"]}` are `true`. Text beside a number is a `Type` error. | No coercion, as in #1. |
+| 26 | A string of `0x` and lowercase hex is text: `{"length": ["0xabcd"]}` is 6, and `"0x"` is truthy. | An even number of digits makes it a byte string (§1), in the program and in the data: the length is 2, and `"0x"` is empty, so falsy. | It is how the surface writes bytes (§1). |
+| 27 | A path that starts with `$` reads the data's key of that name. | It reads a binding (§4.1), of a callback, a `let` or the host, whatever the data holds: `{"map": [[1], {"var": "$current"}]}` on `{"$current": 7}` is `[1]`, not `[7]`. An unbound name is `Malformed`, but with a default that is not null it gives the default: `{"var": ["$x", 5]}` on `{"$x": 1}` is 5. The data's key is read with `{"var": [["$x"]]}`. | A name is resolved by the program's text alone (§4.1). |
+| 28 | An array index may have leading zeros or a sign: `xs.01` and `xs.+1` read the element at 1. | `01` and `+1` are keys, not indexes (§4.1), so each reads nothing from an array. | Each index has one spelling. |
+| 29 | A map whose one key is `literal`, `object`, or an operation or alias metakit did not have, is a map, its value evaluated: `{"size": "abc"}` is itself. | It is a call: `{"size": "abc"}` is 3. `{"literal": x}` is `x`, not evaluated, and `{"object": {...}}` is the map inside (§1). A map with such a key is written `{"object": {"size": x}}`. | As in #11, `{"object": {...}}` writes any map. |
+| 30 | `keys`, `values` and `entries` follow no stated order: `{"keys": {"z": 2, "a": 1}}` is `["z", "a"]`, and on one map of eight keys `keys` and `values` gave different orders. | Code-point order of the keys, in all three (§5.4). | The keys alone decide the order. |
+| 31 | `length` of an object, `get` of an array, `entries` of null and `missing_some` with a minimum of 0 or less are errors. | The number of entries; the element at an index (§5.4); null (§5); `[]`. | Each has a value by its rule here. |
+| 32 | `!==` of two nulls is `true`, as `===` of them is. | `!==` is an alias of `!=` (§1): `{"!==": [null, null]}` is `false`. | There is one equality (§1). |
+| 33 | A `let` adds its names to the data: `{"var": ""}` gives them with the data, and a computed path reads them. Null data stays null, whatever the default of `""`. | `{"var": ""}` is the data alone, and a computed path reads the data (§4.1). `{"var": ["", 7]}` on null is 7. | A name is resolved by the program's text alone, and a default replaces null (§4.1). |
+| 34 | A path written as a number is its text: `{"var": 1e1}` reads the key `1e1`, and `{"var": -0}` the key `-0`. | It is the integer's decimal text (§4.1): the keys `10` and `0`. | A number has one value, however it is written. |
+
+Rows 24 to 34, and the array path of row 12, were measured on metakit 1.8.0-rc.7.
