@@ -1559,36 +1559,67 @@ def checkZk (dir : String) : Run Bool := do
 
 /-! ### vrf_v4.json -/
 
-/-- A suite: try-and-increment's, defined here, or another. -/
+/-- A suite: try-and-increment's, defined here, or one of the two that are not. -/
 inductive VrfSuite where
-  | tai | other
-  deriving DecidableEq
+  | tai | ell2 | draft03
+  deriving DecidableEq, Repr
 
 def VrfSuite.named : String → Option VrfSuite
   | "ECVRF-EDWARDS25519-SHA512-TAI" => some .tai
-  | "ECVRF-EDWARDS25519-SHA512-ELL2" | "ECVRF-ED25519-SHA512-Elligator2 (draft-03)" => some .other
+  | "ECVRF-EDWARDS25519-SHA512-ELL2" => some .ell2
+  | "ECVRF-ED25519-SHA512-Elligator2 (draft-03)" => some .draft03
   | _ => none
+
+/-- `rejections` of one suite, in file order: each row's name and refusal, none for a proof that verifies. The final
+suites decode a point strictly; draft-03 reads one whose x is 0 with its sign bit set. -/
+def vrfRejections (keyXZero gammaXZero : Ecvrf.VrfError) : List (String × Option Ecvrf.VrfError) := [
+  ("valid", none),
+  ("wrong-alpha", some .challengeMismatch),
+  ("flipped-challenge", some .challengeMismatch),
+  ("s-plus-l", some .nonCanonicalScalar),
+  ("gamma-not-a-point", some .invalidGamma),
+  ("key-not-a-point", some .invalidPublicKey),
+  ("key-non-canonical", some .invalidPublicKey),
+  ("key-identity", some .smallOrderPublicKey),
+  ("key-x-zero-sign-bit", some keyXZero),
+  ("gamma-x-zero-sign-bit", some gammaXZero),
+  ("gamma-order-8", some .challengeMismatch),
+  ("gamma-not-a-point-s-is-l", some .invalidGamma),
+  ("key-order-8", some .smallOrderPublicKey),
+  ("short-key", some (.malformed .publicKey 32 31)),
+  ("short-proof", some (.malformed .proof 80 79)),
+  ("short-key-and-proof", some (.malformed .proof 80 79))]
+
+/-- The rejections this model does not run, the other two suites', each by suite and name with its whole outcome. -/
+def vrfUnrun : List (Option VrfSuite × Option String × Option Value) :=
+  let rowsOf (suite : VrfSuite) (keyXZero gammaXZero : Ecvrf.VrfError) :
+      List (Option VrfSuite × Option String × Option Value) :=
+    (vrfRejections keyXZero gammaXZero).map fun (name, refusal) =>
+      (some suite, some name, some (refusal.elim (Value.text "valid") fun e => Value.mapOf [("error", e.wire)]))
+  rowsOf .ell2 .invalidPublicKey .invalidGamma ++ rowsOf .draft03 .smallOrderPublicKey .challengeMismatch
 
 def checkVrf (dir : String) : Run Bool := do
   let file ← readFile s!"{dir}/vrf_v4.json"
   let suited (key : String) := ((rows file key).getD []).map fun r => (r, (text r "suite").bind VrfSuite.named)
   let proofs := (suited "suites").flatMap fun (r, suite) =>
     ((rows r "keys").getD []).flatMap fun k => ((rows k "proofs").getD []).map fun p => (k, p, suite)
-  let a ← report "vrf_v4.json proofs" 9 <| (proofs.filter (·.2.2 ≠ some .other)).map fun (k, p, suite) =>
+  let a ← report "vrf_v4.json proofs" 9 <| (proofs.filter fun (_, _, suite) => suite = some .tai || suite = none).map fun (k, p, suite) =>
     compare "proof" do
       let .some .tai := suite | throw .unreadableRow
       let beta := Ecvrf.verify (← bytes k "verifyingKey") (← bytes p "alpha") (← bytes p "pi")
       pure (outcome Ecvrf.VrfError.wire (.bytes ·.val) beta, wanted "value" (.bytes (← bytes p "beta")))
-  let b ← exactly "proofs of the other suites" (proofs.filter (·.2.2 = some .other)).length 18
+  let b ← exactly "proofs of the other suites" (proofs.filter fun (_, _, suite) => suite = some .ell2 || suite = some .draft03).length 18
   let rejections := suited "rejections"
-  let c ← report "vrf_v4.json rejections" 16 <| (rejections.filter (·.2 ≠ some .other)).map fun (r, suite) =>
+  let c ← report "vrf_v4.json rejections" 16 <| (rejections.filter fun (_, suite) => suite = some .tai || suite = none).map fun (r, suite) =>
     compare ((text r "name").getD "(unnamed)") do
       let .some .tai := suite | throw .unreadableRow
       let got := match Ecvrf.verify (← bytes r "verifyingKey") (← bytes r "alpha") (← bytes r "pi") with
         | .ok _ => Value.text "valid"
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
-  let d ← exactly "rejections of the other suites" (rejections.filter (·.2 = some .other)).length 32
+  let others := rejections.filter fun (_, suite) => suite = some .ell2 || suite = some .draft03
+  let d ← exactNames "rejections of the other suites"
+    (others.map fun (r, suite) => (suite, text r "name", (field r "result").map Json.toCanonical)) vrfUnrun
   pure (a && b && c && d)
 
 /-! ### Sigma protocols: sigma_v1.json, sigma_dilf4s_v2.json and sigma_refusals_v4.json -/

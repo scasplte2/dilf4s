@@ -22,13 +22,18 @@ use std::collections::BTreeMap;
 use dilf4s_core::codec::MAX_WIRE_PATH;
 use dilf4s_core::codec::{Model as _, ToCborError};
 use dilf4s_core::generated::codec_errors::{DecodeReason, IntegerBound, NotJson, PathSegment, SchemaReason, ValueKind};
+use dilf4s_core::generated::crypto_errors::{
+    CryptoEncodingReason, CryptoError, CryptoKeyReason, CryptoSubject, SigningScheme as WireScheme,
+};
 use dilf4s_core::generated::jlvm::JlvmOp;
 use dilf4s_core::generated::jlvm_errors::{
     JlvmError as JlvmErrorView, JlvmErrorKind, JlvmRole, JlvmSite, JlvmTypeReason,
 };
 use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmOutcome, JlvmValue};
 use dilf4s_core::generated::kes_vectors::KesCheck;
-use dilf4s_core::generated::signing_vectors::SigningVectors;
+use dilf4s_core::generated::signing_vectors::{
+    SigningVectors, VerificationPart, VerificationRefusal, VerificationResult,
+};
 use dilf4s_core::hash::HashError;
 use dilf4s_core::json;
 use dilf4s_core::{BigInt, CanonicalError, DecodeFailure};
@@ -197,6 +202,60 @@ async fn p256() {
 async fn bls() {
     let cases = vectors::signatures(scheme(&[SchemeId::BlsPop])).unwrap();
     check("bls", cases, &[SyscallCode::BLS12381_FP_MUL, SyscallCode::BLS12381_FP2_MUL]).await;
+}
+
+/// `blsFastAggregate`: the guest has no such call, so each row is left out by its name and whole outcome; the native
+/// tests run them (`signing/tests/verification_vectors.rs`).
+#[test]
+fn the_fast_aggregate_rows_left_out_are_these() {
+    let scheme = WireScheme::Bls12381Pop;
+    let refused = |part, error| VerificationResult::VerificationRefusal(VerificationRefusal { part, error });
+    let short_signature = refused(
+        VerificationPart::Signature,
+        CryptoError::InvalidEncoding {
+            subject: CryptoSubject::Signature { scheme },
+            reason: CryptoEncodingReason::Width { expected: 96, actual: 95 },
+        },
+    );
+    let expected = [
+        ("two-keys", VerificationResult::Valid),
+        ("wrong-message", VerificationResult::Invalid),
+        ("one-key-missing", VerificationResult::Invalid),
+        ("key-and-its-negative-identity-signature", VerificationResult::Invalid),
+        ("no-keys-identity-signature", VerificationResult::Invalid),
+        ("no-keys-short-signature", short_signature.clone()),
+        (
+            "no-keys-signature-not-in-G2",
+            refused(
+                VerificationPart::Signature,
+                CryptoError::InvalidEncoding {
+                    subject: CryptoSubject::Signature { scheme },
+                    reason: CryptoEncodingReason::NotInGroup,
+                },
+            ),
+        ),
+        (
+            "key-not-in-G1-later-short-key",
+            refused(
+                VerificationPart::VerifyingKey,
+                CryptoError::InvalidEncoding {
+                    subject: CryptoSubject::VerifyingKey { scheme },
+                    reason: CryptoEncodingReason::Width { expected: 48, actual: 47 },
+                },
+            ),
+        ),
+        ("identity-key-short-signature", short_signature),
+        (
+            "identity-key-signature-not-in-G2",
+            refused(
+                VerificationPart::VerifyingKey,
+                CryptoError::InvalidKey { reason: CryptoKeyReason::Identity { scheme } },
+            ),
+        ),
+    ];
+    let v = signing_vectors();
+    let rows: Vec<_> = v.bls_fast_aggregate.iter().map(|c| (c.name.as_str(), c.result.clone())).collect();
+    assert_eq!(rows, expected);
 }
 
 #[tokio::test]

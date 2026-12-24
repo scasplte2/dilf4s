@@ -568,8 +568,8 @@ public class ProofVectorsTest {
 
   /**
    * {@code refusals_v4.json}: the binding gives the whole recorded outcome of every case that is not {@link #EXCLUDED}.
-   * Of those, by exact name, the Merkle cases of {@link Unbound#ANSWERED_FALSE} are called too and must be answered
-   * {@code false}, and the rest are not run. The Scala reference replays each excluded case whole
+   * Of the 64 excluded cases, the 16 marked {@link Unbound#ANSWERED_FALSE} are also called and must return
+   * {@code false}, and the other 48 are not run. The Scala reference replays each excluded case whole
    * ({@code RefusalVectors}).
    */
   @Test
