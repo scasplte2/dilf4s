@@ -3,9 +3,9 @@
 Status: normative. Every operation of language version 1 is specified and available.
 Conformance vectors: `shared/vectors/jlvm_v8.json` (schema `shared/schemas/jlvm-vectors.cddl`). Each case is a program
 and its data, each given as its text or, where the case says so, its canonical CBOR, with the outcome (a value's
-canonical CBOR, or an error's kind and `op`, §3) and the gas used under schedule v5. Most are metakit's own test
-programs, rewritten into this surface and stored as its text. They agree with metakit's results, except where §8 says
-otherwise.
+canonical CBOR, or the whole error of §3) and the gas used under schedule v5. Most run each operation over arguments of
+each kind. Those named `metakit` are metakit's own test programs, rewritten into this surface; they agree with metakit's
+results, except where §8 says otherwise.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 An informative overview (the machine, what the language can express, and how it compares with the EVM and Untyped
 Plutus Core) is `docs/guides/jlvm.md`.
@@ -512,7 +512,8 @@ branch is evaluated. A missing `else` is evaluated as the literal `null`, so it 
 | `default` | the first truthy value, which it returns | `null` (metakit) | `null` |
 
 **`let`** takes `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with the bindings in code-point order of
-the names.
+the names. An object with one key is an operation wherever an expression is read (§1), the bindings included, so a
+single binding in the object form is written `{"object": {name: expr}}`.
 - Each binding sees the earlier ones, and the body sees all of them.
 - A name is non-empty, has no `.`, and has no leading `$`. In the array form a name in `0x`-hex form is bytes (§1), so it
   is no name (`BindingShape`); in the object form it is a map key, which never reads as bytes, and a name like any other.

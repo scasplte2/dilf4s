@@ -288,14 +288,14 @@ const SIGNATURES: Readonly<Record<JlvmOp, Signature>> = {
     `{"pk": "0x02${"00".repeat(31)}01"}`,
   ),
   merkle_verify: sig(
-    "[head, leaf, proof] or with \"rfc6962\" (any other fourth argument is a Domain error): whether the proof shows the leaf (committed as merkle.md section 2 says) in the tree of the trusted head {root, size}.",
+    "[head, leaf, proof] or with \"rfc6962\" (any other fourth argument is a Domain error): whether the proof shows the leaf in the tree of the trusted head {root, size}. By default a leaf is any value, committed as merkle.md section 2 says; under \"rfc6962\" it is raw bytes, hashed as they are.",
     [3, 4],
     [p("head", "object"), p("leaf", ...ANY), p("proof", ...ANY), opt("profile", "string")],
     '{"merkle_verify": [{"var": "head"}, {"var": "leaf"}, {"var": "proof"}]}',
     '{"head": {"root": "0x22187c2eed7374813f9b811b31f35a1b6c45dd1c0914c0814024f83dabdeba19", "size": 5}, "leaf": "0x10", "proof": {"index": 2, "path": ["0xa4468dd5a65dc2dc9ddcf5217277d117dc759b26fca3b67e1fd1cb033735c6d6", "0x9b725927062ea8f90e58d47f79007fbb1d96ea0c91f5fb0323d8be331704048e", "0x639da757a29b401080c9d6c16bf95d069ffc4fa42f3b15d1af585102095fe41b"], "size": 5}}',
   ),
   merkle_consistency_verify: sig(
-    "[oldHead, newHead, proof] or with \"rfc6962\": whether the proof shows the older tree is a prefix of the newer.",
+    "[oldHead, newHead, proof] or with \"rfc6962\", for trees hashed as RFC 6962 does: whether the proof shows the older tree is a prefix of the newer.",
     [3, 4],
     [p("oldHead", "object"), p("newHead", "object"), p("proof", ...ANY), opt("profile", "string")],
     '{"merkle_consistency_verify": [{"var": "old"}, {"var": "new"}, {"var": "proof"}]}',
