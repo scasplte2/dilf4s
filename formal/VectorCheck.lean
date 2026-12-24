@@ -419,9 +419,9 @@ def checkJlvm (path : String) : Run Bool := do
   for (k, want) in otherVersions do IO.println s!"  FAIL {k}: got {repr (nat? (field file k))}, want {want}"
   let refusedNames := unparsed.toList == refusedTexts
   if !refusedNames then IO.println s!"  FAIL programs refused as text: {unparsed}"
-  let counts := [("cases", cases.length, 3696), ("given as canonical CBOR", givenCbor, 22),
-    ("with built bindings", givenBuilt, 33), ("values", cases.length - errors, 1271), ("errors", errors, 2425),
-    ("errors as recorded, whole", whole, 2425), ("cryptographic refusals", refusals, 765),
+  let counts := [("cases", cases.length, 3728), ("given as canonical CBOR", givenCbor, 22),
+    ("with built bindings", givenBuilt, 33), ("values", cases.length - errors, 1272), ("errors", errors, 2456),
+    ("errors as recorded, whole", whole, 2456), ("cryptographic refusals", refusals, 765),
     ("canonical forms read back", rereadCount, 3553), ("decodings", (rows "decodings").length, 38),
     ("decodings read as programs", decoded, 5), ("decodings refused as Malformed", decodingsOf .malformed, 26),
     ("decodings refused as Limit", decodingsOf .limit, 7), ("aliases", (rows "aliases").length, 6),

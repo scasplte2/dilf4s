@@ -14,7 +14,7 @@ const vectors = loadVectors("jlvm_v8.json", models.jlvmVectors.JlvmVectors);
 describe("rendering", { timeout: 120_000 }, () => {
   it("reads back as the same program, for every program of the vectors that parses", () => {
     const cases = vectors.cases;
-    expect(cases).toHaveLength(3696);
+    expect(cases).toHaveLength(3728);
     expect(vectors.aliases).toHaveLength(6);
     const expected = readRepoFile("shared/vectors/jlvm_parse_refusals_v4.tsv").trimEnd().split("\n").map(line => line.split("\t"));
     expect(expected).toHaveLength(79);

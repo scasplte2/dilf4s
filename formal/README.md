@@ -314,7 +314,7 @@ typed reason is not in a statement, so these rows do not check them.
 Current shared-corpus checks:
 - encoding: all 138 JSON rows, 67 of them refusals, the 71 accepted encodings decoded back, all 89 CBOR refusals and the
   3 rendering refusals pass;
-- `jlvm_v8.json`: all 3696 cases pass, with none left out: 1271 expect a value and 2425 an error, every one compared
+- `jlvm_v8.json`: all 3728 cases pass, with none left out: 1272 expect a value and 2456 an error, every one compared
   whole: 248 `Malformed`, 734 `Type`, 1177 `Arity`, 17 `Arithmetic`, 24 `Domain`, 117 `Crypto`, 27 `Limit` and 41
   `OutOfGas`. 765 of them are a cryptographic operation's; 22 programs are refused as JSON text; 22 cases give an input
   as canonical CBOR and 33 have `built` bindings. The number of cases that call each of the 25 cryptographic operations

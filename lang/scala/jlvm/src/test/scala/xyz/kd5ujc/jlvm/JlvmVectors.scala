@@ -73,7 +73,7 @@ object JlvmVectors {
 
   /**
    * The metakit-derived cases, then the example contracts' (ContractVectorCases), then metakit's out-of-gas cases at
-   * their own gas limits, then the per-operation coverage (OpCoverageCases), the names', and one case for each typed
+   * their own gas limits, then the per-operation coverage (OpCoverageCases), the curve operations' (CurveCases), the names', and one case for each typed
    * reason no other case reaches.
    */
   val files: List[String] =
@@ -82,6 +82,7 @@ object JlvmVectors {
       "jlvm_contract_cases.json",
       "jlvm_gas_cases.json",
       "jlvm_op_cases.json",
+      "jlvm_curve_cases.json",
       "jlvm_names_cases.json",
       "jlvm_reason_cases.json"
     )
@@ -404,7 +405,7 @@ object JlvmVectorsSuite extends IOSuite {
   def sharedResource: Resource[IO, Res] = Resource.eval((Jlvm.reference[IO], JlvmVectors.inputs).tupled)
 
   test("the committed file holds every input case, each once") {
-    case (_, in) => IO(expect.same(3696, in.cases.size).and(expect.same(3696, in.cases.map(_.name).distinct.size)))
+    case (_, in) => IO(expect.same(3728, in.cases.size).and(expect.same(3728, in.cases.map(_.name).distinct.size)))
   }
 
   test("the values the JSON surface does not show, each with its exact reason") {

@@ -720,9 +720,9 @@ pub enum MerkleProofReason {
     },
     /// A consistency proof from size 0 with a path, or with an old root other than the empty tree's.
     EmptyOldTree,
-    /// A consistency proof between equal sizes with a path, or with different roots.
+    /// A consistency proof between equal sizes, 0 included, with a path, or with different roots.
     EqualSizes,
-    /// A consistency proof between different sizes with no path.
+    /// A consistency proof between different sizes, the old one not 0, with no path.
     EmptyPath,
 }
 

@@ -181,7 +181,7 @@ async function calledOverStdio(c: Case, limit: bigint): Promise<Called> {
 
 describe("jlvm_v8.json through jlvm_evaluate", { timeout: 600_000 }, () => {
   it("the file holds exactly the textual and built cases this test covers", () => {
-    expect(vectors.cases.length, "cases").toBe(3696);
+    expect(vectors.cases.length, "cases").toBe(3728);
     expect(textual.length, "textual cases").toBe(3639);
     expect(vectors.cases.filter((c) => c.built !== undefined).length, "built cases").toBe(35);
     expect(encoded.length, "cases given as canonical CBOR").toBe(22);
@@ -190,7 +190,7 @@ describe("jlvm_v8.json through jlvm_evaluate", { timeout: 600_000 }, () => {
       encoded.map((c) => c.name.slice(0, c.name.indexOf(":"))).reduce((n, g) => n.set(g, (n.get(g) ?? 0) + 1), new Map<string, number>()),
       "their groups",
     ).toEqual(new Map([["contract erc721", 1], ["dilf4s input charges", 20], ["dilf4s gas limit", 1]]));
-    expect(committed.size, "the file's rows, each named once").toBe(3696);
+    expect(committed.size, "the file's rows, each named once").toBe(3728);
   });
 
   it("every text of every case a text carries is within the server's caps, but the rows past the exponent budget and of the program size bound", () => {

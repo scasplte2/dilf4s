@@ -354,7 +354,7 @@ describe("nodes", { timeout: 120_000 }, () => {
     expect(
       [cases.length, cases.filter((c) => c.programCbor !== undefined).length, roots.length, rendered],
       "cases, programs given as encodings, values read, JSON and CBOR of other values",
-    ).toEqual([3696, 8, JLVM_VALUES, JLVM_RENDERED]);
+    ).toEqual([3728, 8, JLVM_VALUES, JLVM_RENDERED]);
     expect(c.parts, "distinct parts checked").toBe(JLVM_PARTS);
   });
 

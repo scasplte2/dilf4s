@@ -34,6 +34,12 @@ object GeneratedInputsSuite extends IOSuite {
     }
   }
 
+  test("jlvm_curve_cases.json is CurveCases' output, each outcome as stated for it") { jlvm =>
+    (committed(CurveCases.path), CurveCases.rendered(jlvm)).mapN { (file, generated) =>
+      expect(file == generated, stale(CurveCases.path, "CurveCases"))
+    }
+  }
+
   test("jlvm_gas_cases.json is GasVectorCases' output") { jlvm =>
     committed(GasVectorCases.path).map(file => expect(file == GasVectorCases.rendered(jlvm), stale(GasVectorCases.path, "GasVectorCases")))
   }

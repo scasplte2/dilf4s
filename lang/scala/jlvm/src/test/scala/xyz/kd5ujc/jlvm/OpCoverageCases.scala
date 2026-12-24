@@ -1248,10 +1248,11 @@ object OpCoverageCases extends IOApp {
     powers ++ affixes ++ positions ++ lookups ++ names ++ depth ++ size :+ entries
   }
 
-  private def render(cases: List[Case]): String =
+  /** A cases file's text: where its cases come from, then the cases. */
+  private[jlvm] def render(source: String, cases: List[Case]): String =
     Json
       .obj(
-        "source" -> "dilf4s: every operation over 0 to 3 arguments of each kind, then real inputs for the operations no other file reaches (OpCoverageCases)".asJson,
+        "source" -> source.asJson,
         "cases" -> cases.map { c =>
           Json.fromFields(
             List("name" -> c.name.asJson, "program" -> c.program.asJson, "data" -> JsonSurface.render(c.data).fixture.asJson) ++
@@ -1418,7 +1419,12 @@ object OpCoverageCases extends IOApp {
         nestedReads ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++ unboundedWork ++
         verdicts(sg) ++ rootVerifiers(sg) ++ dedupBound ++ refusalOrder ++ sigmaReasons ++ resultCeiling ++ bn254Scalars ++ pathSearches ++ callShapes ++ statedRules
       )
-      .map(render)
+      .map(
+        render(
+          "dilf4s: every operation over 0 to 3 arguments of each kind, then real inputs for the operations no other file reaches (OpCoverageCases)",
+          _
+        )
+      )
 
   def run(args: List[String]): IO[ExitCode] =
     rendered.flatMap(text => IO.blocking(Files.write(path, text.getBytes(UTF_8)))).as(ExitCode.Success)

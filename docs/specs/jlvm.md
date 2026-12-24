@@ -414,7 +414,7 @@ then the claims' weight, then the proof. A well-formed proof that
 proves something else is `false`, never a cause. The cause is **normative** whole, as its family's schema types it:
 the vectors record it as `{"kind": family, "error": the family's error}` (`{"kind": "Sigma", "error": {"kind":
 "InvalidPoint", …}}`), present exactly when the reason is `Refused`. A BN254 cause is the pure engines' refusal, as in
-`zk_v3.json`: the reference's production engine, gnark, may give its own `Backend` reason in its place (`conformance.md`
+`zk_v4.json`: the reference's production engine, gnark, may give its own `Backend` reason in its place (`conformance.md`
 §6), which no row holds. An SP1 statement commits less: the error's kind, its `op` and the cause's family and kind
 (`zk-jlvm.md` §2), the same for both engines.
 

@@ -126,7 +126,7 @@ def mismatch(case: Json) -> Mismatch | None:
 
 def test_every_case_gives_its_outcome_and_gas() -> None:
     n = failures(VECTORS["cases"], mismatch)
-    assert n == len(VECTORS["cases"]) == 3696
+    assert n == len(VECTORS["cases"]) == 3728
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
@@ -140,7 +140,7 @@ def test_every_jlvm_error_kind_has_a_row() -> None:
     error row (each case's and each decoding's) reads whole into the family's dataclasses."""
     cases = [row_error(c["outcome"]) for c in VECTORS["cases"] if "error" in c["outcome"]]
     decodings = [row_error(d["outcome"]) for d in VECTORS["decodings"] if "error" in d["outcome"]]
-    assert len(cases) == 2425, f"{len(cases)} case error rows"
+    assert len(cases) == 2456, f"{len(cases)} case error rows"
     assert len(decodings) == 33, f"{len(decodings)} decoding error rows"
     kinds = {e.kind for e in cases}
     assert kinds == set(get_args(jlvm_errors.JlvmErrorKind)), "every kind, and only the family's kinds"
@@ -220,7 +220,7 @@ def vector_programs() -> tuple[Program, ...]:
     refused ones exactly `jlvm_parse_refusals_v4.tsv`'s (each its row's whole error), then each alias row's two texts."""
     expected = dict(line.split("\t") for line in (VECTOR_DIR / "jlvm_parse_refusals_v4.tsv").read_text().splitlines())
     assert len(expected) == 79, "expected program parse refusals"
-    assert len(VECTORS["cases"]) == 3696
+    assert len(VECTORS["cases"]) == 3728
     assert len(VECTORS["aliases"]) == 6
     parsed_cases = [(c, parse(c["program"])) for c in VECTORS["cases"]]
     refused = {c["name"]: r.error.kind for c, r in parsed_cases if isinstance(r, Err)}
