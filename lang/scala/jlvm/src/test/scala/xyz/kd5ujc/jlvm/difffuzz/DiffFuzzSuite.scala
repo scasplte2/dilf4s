@@ -467,8 +467,8 @@ object DiffFuzzSuite extends IOSuite {
     val cases = res.corpus.all
     cases.traverse(c => IO.defer(res.attempt(c).leftMap(Fault.Failure(_)).liftTo[IO]).tupleLeft(c)).map { records =>
       val coverage = expect
-        .same(3761, cases.size)
-        .and(expect.same(3761, res.rows.size))
+        .same(3764, cases.size)
+        .and(expect.same(3764, res.rows.size))
         .and(expect.same(res.rows.keySet, cases.map(_.name).toSet))
       records.foldLeft(coverage) {
         case (acc, (c, record)) =>
@@ -861,15 +861,15 @@ object DiffFuzzSuite extends IOSuite {
         (CaseSource.Rules, JlvmErrorKind.Malformed)        -> 6,
         (CaseSource.Rules, JlvmErrorKind.Limit)            -> 1,
         (CaseSource.Crypto, JlvmErrorKind.Malformed)       -> 10,
-        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 148,
-        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 7,
-        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 3,
+        (CaseSource.FromCorpus, JlvmErrorKind.Malformed)   -> 159,
+        (CaseSource.FromCorpus, JlvmErrorKind.Limit)       -> 4,
+        (CaseSource.SharedVector, JlvmErrorKind.Malformed) -> 2,
         (CaseSource.Deep, JlvmErrorKind.Limit)             -> 17,
-        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 147,
+        (CaseSource.Text, JlvmErrorKind.Malformed)         -> 156,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
-        // 32 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
-        (CaseSource.Form, JlvmErrorKind.Malformed) -> 276,
-        (CaseSource.Form, JlvmErrorKind.Limit)     -> 32
+        // 34 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
+        (CaseSource.Form, JlvmErrorKind.Malformed) -> 278,
+        (CaseSource.Form, JlvmErrorKind.Limit)     -> 31
       )
       // each refusal for a literal with no surface form, by the index of its case and its whole reason: the generator
       // places rationals at the digit and scale bounds and with no terminating decimal, and hex text, in literals,
@@ -906,20 +906,22 @@ object DiffFuzzSuite extends IOSuite {
               1360 -> hexText,
               1363 -> hexText,
               1391 -> overLong,
+              1661 -> nonTerminating,
               1911 -> overLong,
               1962 -> overLong,
               2055 -> overLong,
               2204 -> overLong,
               2355 -> overLong,
+              2379 -> nonTerminating,
               2614 -> nonTerminating,
               2713 -> overLong,
               2717 -> overLong,
               2736 -> overLong,
               3020 -> overLong,
+              3230 -> overLong,
               3242 -> nonTerminating,
               3316 -> hexText,
               3397 -> hexText,
-              3453 -> overLong,
               3482 -> overLong,
               3517 -> overLong,
               3578 -> overLong,

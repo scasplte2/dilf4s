@@ -178,7 +178,7 @@ describe("sigma_refusals_v4.json", { timeout: 60_000 }, () => {
     expect([...schema].sort()).toEqual(["accepted", "rejected"]);
     const pinned = new Set<string>(refusals.cases.map((c) => (typeof c.outcome === "string" ? c.outcome : c.outcome.error.kind)));
     expect(Object.keys(coverage).filter((k) => !pinned.has(k))).toEqual([]);
-    expect(refusals.cases.length).toBe(28);
+    expect(refusals.cases.length).toBe(30);
   });
 });
 

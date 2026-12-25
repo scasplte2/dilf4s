@@ -190,15 +190,17 @@ const REFUSED_PROPOSITIONS = [
   "threshold-k-and-children-of-the-wrong-kind",
   "threshold-k-0-at-depth-65",
   "dhtuple-identity-g-and-off-curve-h",
+  "dhtuple-off-curve-u-and-v",
+  "dhtuple-off-curve-v",
 ] as const;
 
 /** The other rows hold `dlog(42·G)` (`depth-64` twice, one of them 64 deep), which the prover proves from 42; under the file's seed, `valid`'s proof is its row's. */
 const PROVABLE = ["valid", "other-message", "short-proof", "long-proof", "empty-proof", "response-out-of-range", "depth-64"] as const;
 
 describe("sigma_refusals_v4.json: the prover on every row", { timeout: 60_000 }, () => {
-  test("28 rows: 21 refused as InvalidProposition holding the row's error, 7 proved", () => {
+  test("30 rows: 23 refused as InvalidProposition holding the row's error, 7 proved", () => {
     const vectors = loadVectors("sigma_refusals_v4.json", models.sigmaRefusalVectors.SigmaRefusalVectors);
-    expect(vectors.cases.length, "rows").toBe(28);
+    expect(vectors.cases.length, "rows").toBe(30);
     const [refused, provable] = [new Set<string>(), new Set<string>()];
     for (const row of vectors.cases) {
       const form = expectOk(cbor.decode(h(row.proposition)), `${row.name}: canonical CBOR`);

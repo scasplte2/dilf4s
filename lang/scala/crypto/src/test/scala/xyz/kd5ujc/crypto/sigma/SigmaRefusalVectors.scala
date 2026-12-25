@@ -192,6 +192,20 @@ object SigmaRefusalVectors {
         proof,
         message,
         Left(SigmaError.InvalidPoint(PointRole.H, noPoint))
+      ),
+      row(
+        "dhtuple-off-curve-u-and-v",
+        obj("type" -> text("dhtuple"), "g" -> CBytes(pk), "h" -> CBytes(pk), "u" -> CBytes(offCurve), "v" -> CBytes(offCurve)),
+        proof,
+        message,
+        Left(SigmaError.InvalidPoint(PointRole.U, noPoint))
+      ),
+      row(
+        "dhtuple-off-curve-v",
+        obj("type" -> text("dhtuple"), "g" -> CBytes(pk), "h" -> CBytes(pk), "u" -> CBytes(pk), "v" -> CBytes(offCurve)),
+        proof,
+        message,
+        Left(SigmaError.InvalidPoint(PointRole.V, noPoint))
       )
     )
   }

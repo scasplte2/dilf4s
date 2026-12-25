@@ -67235,6 +67235,38 @@
       "gasUsed" : 25059
     },
     {
+      "name" : "dilf4s merkle_verify: a head of a negative size and another profile: the head first",
+      "program" : "{\"merkle_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"},{\"var\":\"a3\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":-1},\"a1\":1,\"a2\":1,\"a3\":\"rfc6963\"}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Crypto",
+          "op" : "merkle_verify",
+          "reason" : {
+            "head" : "head",
+            "kind" : "TreeSize"
+          }
+        }
+      },
+      "gasUsed" : 23830
+    },
+    {
+      "name" : "dilf4s merkle_consistency_verify: a new head of a negative size and a proof that is no record: the new head first",
+      "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":1},\"a1\":{\"root\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"size\":-1},\"a2\":1}",
+      "outcome" : {
+        "error" : {
+          "kind" : "Crypto",
+          "op" : "merkle_consistency_verify",
+          "reason" : {
+            "head" : "newHead",
+            "kind" : "TreeSize"
+          }
+        }
+      },
+      "gasUsed" : 26587
+    },
+    {
       "name" : "dilf4s merkle_consistency_verify: 0 to 0",
       "program" : "{\"merkle_consistency_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
       "data" : "{\"a0\":{\"root\":\"0x90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b\",\"size\":0},\"a1\":{\"root\":\"0x90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b\",\"size\":0},\"a2\":{\"new\":0,\"old\":0,\"path\":[]}}",
@@ -68333,6 +68365,16 @@
         }
       },
       "gasUsed" : 8948
+    },
+    {
+      "name" : "dilf4s rules: a let's one binding in the object form, its name led by an underscore",
+      "program" : "{\"let\": [{\"_x\": 1}, {\"var\": \"$_x\"}]}",
+      "data" : "null",
+      "outcome" : {
+        "json" : "1",
+        "cbor" : "01"
+      },
+      "gasUsed" : 7917
     },
     {
       "name" : "dilf4s rules: a let name spelled as bytes is a name in the object form",

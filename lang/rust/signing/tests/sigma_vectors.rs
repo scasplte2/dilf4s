@@ -608,7 +608,7 @@ fn refusals_whole() {
         })
         .collect();
     assert!(failures.is_empty(), "{failures:#?}");
-    assert_eq!(v.cases.len(), 28, "refusal cases");
+    assert_eq!(v.cases.len(), 30, "refusal cases");
 }
 
 /// The reference's outcome on every case of the two Ergo-checked files, in order: exact where those files allow

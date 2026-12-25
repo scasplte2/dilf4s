@@ -1266,6 +1266,23 @@ object OpCoverageCases extends IOApp {
         bad,
         text("rfc6963")
       ),
+      refused(
+        JlvmError.Crypto(Op.MerkleVerify, CryptoReason.TreeSize(TreeHead.Head)),
+        "a head of a negative size and another profile: the head first",
+        Op.MerkleVerify,
+        head(zeros, -1),
+        bad,
+        bad,
+        text("rfc6963")
+      ),
+      refused(
+        JlvmError.Crypto(Op.MerkleConsistencyVerify, CryptoReason.TreeSize(TreeHead.NewHead)),
+        "a new head of a negative size and a proof that is no record: the new head first",
+        Op.MerkleConsistencyVerify,
+        good,
+        head(zeros, -1),
+        bad
+      ),
       consistent("0 to 0", true, head(none, 0), head(none, 0), path(0, 0)),
       consistent("0 to 0, another new root is false", false, head(none, 0), head(zeros, 0), path(0, 0)),
       consistent("0 to 1", true, head(none, 0), good, path(0, 1)),
@@ -1440,6 +1457,7 @@ object OpCoverageCases extends IOApp {
         """{"let": [[["0x61", 1]], {"var": "$0x61"}]}""",
         JlvmError.Malformed(MalformedReason.BindingShape)
       ),
+      holds("a let's one binding in the object form, its name led by an underscore", """{"let": [{"_x": 1}, {"var": "$_x"}]}""", int(1)),
       holds("a let name spelled as bytes is a name in the object form", """{"let": [{"0x61": 1, "b": 2}, {"var": "$0x61"}]}""", int(1))
     )
     // rendered, the name `+` is quoted, one level more than the text has

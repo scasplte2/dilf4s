@@ -138,7 +138,7 @@ fn every_valid_proof_of_sigma_dilf4s_v2_is_reproduced_from_its_seed() {
 
 /// The rows of `sigma_refusals_v4.json` whose proposition does not decode: the prover refuses each, holding the
 /// row's refusal whole, as `InvalidProposition`.
-const REFUSED_PROPOSITIONS: [&str; 21] = [
+const REFUSED_PROPOSITIONS: [&str; 23] = [
     "not-an-object",
     "unknown-type",
     "missing-field",
@@ -160,6 +160,8 @@ const REFUSED_PROPOSITIONS: [&str; 21] = [
     "threshold-k-and-children-of-the-wrong-kind",
     "threshold-k-0-at-depth-65",
     "dhtuple-identity-g-and-off-curve-h",
+    "dhtuple-off-curve-u-and-v",
+    "dhtuple-off-curve-v",
 ];
 
 /// The other rows: a refusal of the proof (its length or a response), or a verdict, none of which the prover can
@@ -171,7 +173,7 @@ const PROVABLE: [&str; 7] =
 #[test]
 fn the_prover_refuses_every_refusal_row_whose_proposition_it_reaches() {
     let v: SigmaRefusalVectors = load("sigma_refusals_v4.json");
-    assert_eq!(v.cases.len(), 28, "rows");
+    assert_eq!(v.cases.len(), 30, "rows");
     let (mut refused, mut provable) = (BTreeSet::new(), BTreeSet::new());
     for row in &v.cases {
         let form = dilf4s_core::cbor::decode(&bytes(&row.proposition)).unwrap();

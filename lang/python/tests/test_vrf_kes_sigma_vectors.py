@@ -358,7 +358,7 @@ def test_sigma_refusals_whole() -> None:
         got = sigma_outcome(sigma_verify(prop, bytes.fromhex(c["proof"]), bytes.fromhex(c["message"])))
         return differs(c["name"], "outcome", c["outcome"], got)
 
-    assert failures(SIGMA_REFUSALS["cases"], check) == 28
+    assert failures(SIGMA_REFUSALS["cases"], check) == 30
     outcomes = {row_kind(c["outcome"]) for c in SIGMA_REFUSALS["cases"]}
     assert {"accepted", "rejected", *get_args(sigma_errors.SigmaErrorKind)} <= outcomes, "every outcome has a row"
 
@@ -455,6 +455,8 @@ REFUSED_PROPOSITIONS: Final = frozenset(
         "threshold-k-and-children-of-the-wrong-kind",
         "threshold-k-0-at-depth-65",
         "dhtuple-identity-g-and-off-curve-h",
+        "dhtuple-off-curve-u-and-v",
+        "dhtuple-off-curve-v",
     }
 )
 PROVABLE: Final = frozenset(

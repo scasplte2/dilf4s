@@ -18,7 +18,7 @@ The rule is the one in `vectors-v2.md`. A file whose rows changed takes the next
 
 | File | Now | What changes |
 |---|---|---|
-| `jlvm_v7.json` | `jlvm_v8.json` | `cases` 3630 to 3761 (below) |
+| `jlvm_v7.json` | `jlvm_v8.json` | `cases` 3630 to 3764 (below) |
 | `jlvm_parse_refusals_v3.tsv` | `jlvm_parse_refusals_v4.tsv` | 77 rows to 79: the two new `cases` whose text the parser refuses, `dilf4s rules: a program that renders 257 levels deep, from 256 of text, is Limit` and `dilf4s rules: a program of size 2^18 + 1 is Limit` |
 | `zk_jlvm_v7.json` | `zk_jlvm_v8.json` | the same 10 calls, statements and outcomes, proved again (below) |
 | `canonical_encoding_v4.json` | `canonical_encoding_v5.json` | `cborRejections` 87 to 89 (below) |
@@ -26,7 +26,7 @@ The rule is the one in `vectors-v2.md`. A file whose rows changed takes the next
 | `signing_v3.json` | `signing_v4.json` | 27 rows (below) |
 | `vrf_v3.json` | `vrf_v4.json` | 12 rows (below) |
 | `zk_v3.json` | `zk_v4.json` | 19 rows (below) |
-| `sigma_refusals_v3.json` | `sigma_refusals_v4.json` | 7 rows (below) |
+| `sigma_refusals_v3.json` | `sigma_refusals_v4.json` | 9 rows (below) |
 | every other file | unchanged | |
 
 ## What an SDK changes
@@ -49,7 +49,7 @@ The reference's API changes with the trie modes: `KeyMode.fixedWidth` and `KeyMo
 `TrieError.KeyReason`, as on the wire. Code that read the refused width from them has it already: it is the caller's own
 argument.
 
-## `jlvm_v8.json`: 131 added rows
+## `jlvm_v8.json`: 134 added rows
 
 | Row | Outcome | Gas |
 |---|---|---|
@@ -77,6 +77,8 @@ argument.
 | `dilf4s merkle_consistency_verify: another profile and a proof that is no record: the profile first` | `Domain` `MerkleProfile` | 30355 |
 | `dilf4s merkle_consistency_verify: two heads that are no heads: the old head first` | `Crypto` `TreeHead` | 16027 |
 | `dilf4s merkle_consistency_verify: a new head that is no head and another profile: the new head first` | `Crypto` `TreeHead` | 25059 |
+| `dilf4s merkle_verify: a head of a negative size and another profile: the head first` | `Crypto` `TreeSize` | 23830 |
+| `dilf4s merkle_consistency_verify: a new head of a negative size and a proof that is no record: the new head first` | `Crypto` `TreeSize` | 26587 |
 | `dilf4s merkle_consistency_verify: 0 to 0` | `true` | 28067 |
 | `dilf4s merkle_consistency_verify: 0 to 0, another new root is false` | `false` | 28067 |
 | `dilf4s merkle_consistency_verify: 0 to 1` | `true` | 28067 |
@@ -141,6 +143,7 @@ argument.
 | `dilf4s rules: missing_some of keys that are not an array is Arity, before the minimum's kind` | `Arity` | 6176 |
 | `dilf4s rules: a missing key is split on each dot and read as written: an empty part is a key, and a leading $ names no binding` | `["$current.k",".","a.b"]` | 13897 |
 | `dilf4s rules: a let name spelled as bytes is BindingShape in the array form` | `Malformed` `BindingShape` | 8948 |
+| `dilf4s rules: a let's one binding in the object form, its name led by an underscore` | `1` | 7917 |
 | `dilf4s rules: a let name spelled as bytes is a name in the object form` | `1` | 10434 |
 | `dilf4s rules: a program that renders 256 levels deep, from 255 of text` | `0` | 319362 |
 | `dilf4s rules: a program that renders 257 levels deep, from 256 of text, is Limit` | `Limit` `SurfaceDepth` | 319700 |
@@ -262,9 +265,9 @@ row holds it (`bls-fast-aggregate-case` in `signing-vectors.cddl`).
 | `sp1Groth16` | 31 to 32: `public values whose SHA-256 has bit 253 set`, whose digest an implementation that clears two bits and not three gets wrong |
 | `groth16` | 17 to 23: `A.y equal to p`, `B and C the identity: B first`, `gamma 129 bytes and delta 127 bytes: gamma first`, `a 255-byte proof and four inputs: the proof's width first`, `beta 127 bytes and gamma 129 bytes: beta first`, `gamma and delta the identity: gamma first` |
 
-## `sigma_refusals_v4.json`: 7 added rows
+## `sigma_refusals_v4.json`: 9 added rows
 
-`cases` goes from 21 to 28:
+`cases` goes from 21 to 30:
 
 | Row | What it pins |
 |---|---|
@@ -273,6 +276,7 @@ row holds it (`bls-fast-aggregate-case` in `signing-vectors.cddl`).
 | `threshold-k-and-children-of-the-wrong-kind` | `k` is read first: `ThresholdInteger` |
 | `threshold-k-0-at-depth-65` | an outer node's `k` is refused before the depth of its children: `Threshold` |
 | `dhtuple-identity-g-and-off-curve-h` | every point is decoded before any is refused as the identity: `NotOnCurve` of `h` |
+| `dhtuple-off-curve-u-and-v`, `dhtuple-off-curve-v` | the refusal names the point: `u` before `v`, then `v` |
 
 The bound on leaves and the heaviest proposition have no rows here: a row takes about 400 KB. Each implementation's own
 tests cover them.

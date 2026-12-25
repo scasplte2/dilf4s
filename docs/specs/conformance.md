@@ -679,7 +679,8 @@ which it refuses as zk `Backend` (status 4, 192 input bytes); the reference's su
 gnark, name that row and check gnark's refusal whole. The reference's `JlvmErrorCoverageSuite` checks every kind of
 the generated `JlvmErrorKind`, both kinds of site and every recorded cause family have a row, that a cause appears on
 `Refused` rows only, and that the reasons, roles, constructs, path refusals, call names and argument counts no row
-pins are exactly the fourteen reasons `jlvm.md` §3 lists, each generated kind enum read whole. The SP1 guest runs,
+pins are exactly the twelve reasons `jlvm.md` §3 lists by kind (a `Render` holding `TooLarge`, which it lists too, is of
+a kind other rows pin), each generated kind enum read whole. The SP1 guest runs,
 besides its sample, the first case of each kind, of the `var` site and of each recorded cause, and compares what a
 statement commits: kind, `op` and the cause's family and kind (`zk-jlvm.md` §2). The `aliases` rows pin the surface's aliases: the reference, Rust, TypeScript, the Java binding and
 the Python binding parse each row's program and its own-name form to one program and check its canonical form and

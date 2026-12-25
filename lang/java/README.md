@@ -161,7 +161,7 @@ all of `jlvm_v8.json`
 (every case evaluated, with its exact outcome and gas; the aliases; the decodings); and the signing, VRF,
 KES, Merkle, trie, versioned trie, Poseidon and BN254/SP1 files. Of the sigma files they run every row:
 `sigma_v1.json`'s and `sigma_dilf4s_v2.json`'s 120 cases each, against the outcome each case's kind implies and against
-the 240 `ergoCases` and `dilf4sCases` rows, and `sigma_refusals_v4.json`'s 28 `cases`; the binding has no prover, so
+the 240 `ergoCases` and `dilf4sCases` rows, and `sigma_refusals_v4.json`'s 30 `cases`; the binding has no prover, so
 `sigma_dilf4s_v2.json`'s valid proofs are not re-proved (`docs/guides/parity.md`, the sigma files' section). Three
 more suites scan the public API by reflection (no foreign type, every family sealed), call every method and record constructor with nulls (no throw),
 and check every returned array is a fresh copy.

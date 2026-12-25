@@ -124,7 +124,7 @@ public class SigmaVectorsTest {
   @Test
   void refusals() throws IOException {
     final List<Value.Map> rows = rows(file("sigma_refusals_v4.json"), "cases");
-    assertEquals(28, rows.size());
+    assertEquals(30, rows.size());
     final Map<String, Result<Boolean, SigmaError>> got = rows.stream().collect(Collectors.toMap(
       r -> str(r, "name"), r -> Sigma.verify(cbor(str(r, "proposition")), hexAt(r, "proof"), hexAt(r, "message"))));
     assertAll(rows.stream().map(r -> () -> assertEquals(ErrorWire.row(r, "outcome"), outcome(got.get(str(r, "name"))), str(r, "name"))));
@@ -132,7 +132,7 @@ public class SigmaVectorsTest {
     final Map<String, SigmaError.GroupDecodeReason.NotOnCurve> offCurve = got.entrySet().stream()
       .flatMap(e -> notOnCurve(e.getValue()).map(n -> Map.entry(e.getKey(), n)).stream())
       .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-    assertEquals(Set.of("pk-off-curve", "bad-point-and-short-proof", "dhtuple-identity-g-and-off-curve-h"), offCurve.keySet(), "the rows a point off the curve refuses");
+    assertEquals(Set.of("pk-off-curve", "bad-point-and-short-proof", "dhtuple-identity-g-and-off-curve-h", "dhtuple-off-curve-u-and-v", "dhtuple-off-curve-v"), offCurve.keySet(), "the rows a point off the curve refuses");
     assertAll(offCurve.entrySet().stream().map(e -> () -> assertEquals(Optional.of(IllegalArgumentException.class),
       Optional.ofNullable(e.getValue().cause()).map(Object::getClass), e.getKey() + ": BouncyCastle's decompression refusal, kept")));
   }

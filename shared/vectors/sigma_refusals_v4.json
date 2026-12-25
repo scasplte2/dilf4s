@@ -392,6 +392,36 @@
           "role" : "h"
         }
       }
+    },
+    {
+      "name" : "dhtuple-off-curve-u-and-v",
+      "proposition" : "a56167582102fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af6168582102fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af617558210200000000000000000000000000000000000000000000000000000000000000056176582102000000000000000000000000000000000000000000000000000000000000000564747970656764687475706c65",
+      "proof" : "7e419fd432abc8edd2178eef84ab97f4600a9b2a2d41af79da4843b4186368927761489d5e1896094ed747b855b14a430a0d4c75024c055c",
+      "message" : "7369676d61",
+      "outcome" : {
+        "error" : {
+          "kind" : "InvalidPoint",
+          "reason" : {
+            "kind" : "NotOnCurve"
+          },
+          "role" : "u"
+        }
+      }
+    },
+    {
+      "name" : "dhtuple-off-curve-v",
+      "proposition" : "a56167582102fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af6168582102fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af6175582102fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af6176582102000000000000000000000000000000000000000000000000000000000000000564747970656764687475706c65",
+      "proof" : "7e419fd432abc8edd2178eef84ab97f4600a9b2a2d41af79da4843b4186368927761489d5e1896094ed747b855b14a430a0d4c75024c055c",
+      "message" : "7369676d61",
+      "outcome" : {
+        "error" : {
+          "kind" : "InvalidPoint",
+          "reason" : {
+            "kind" : "NotOnCurve"
+          },
+          "role" : "v"
+        }
+      }
     }
   ],
   "ergoCases" : [

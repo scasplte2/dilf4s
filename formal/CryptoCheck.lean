@@ -1702,7 +1702,7 @@ def checkSigma (dir : String) : Run Bool := do
       compare s!"{(text r "name").getD "?"} {(text r "kind").getD "?"}" do
         let .bool ergo := Json.toCanonical (← field r "ergo") | throw .unreadableRow
         pure (sigmaWire (← got), sigmaWire (.ok ergo))) && ok
-  let refusals ← report "sigma_refusals_v4.json" 28 <| ((rows outcomes "cases").getD []).map fun r =>
+  let refusals ← report "sigma_refusals_v4.json" 30 <| ((rows outcomes "cases").getD []).map fun r =>
     compare ((text r "name").getD "(unnamed)") do
       let proposition ← cbor (← bytes r "proposition")
       pure (sigmaWire (Sigma.sigmaVerify (.of proposition) (← bytes r "proof") (← bytes r "message")),

@@ -406,7 +406,7 @@ object JlvmVectorsSuite extends IOSuite {
   def sharedResource: Resource[IO, Res] = Resource.eval((Jlvm.reference[IO], JlvmVectors.inputs).tupled)
 
   test("the committed file holds every input case, each once") {
-    case (_, in) => IO(expect.same(3761, in.cases.size).and(expect.same(3761, in.cases.map(_.name).distinct.size)))
+    case (_, in) => IO(expect.same(3764, in.cases.size).and(expect.same(3764, in.cases.map(_.name).distinct.size)))
   }
 
   test("the values the JSON surface does not show, each with its exact reason") {
