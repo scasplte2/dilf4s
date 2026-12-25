@@ -193,7 +193,7 @@ argument.
 The same 10 calls, with the same programs, data, gas limits, statements and outcomes as in version 7. The guest links
 the evaluator and the proof verifiers, so the changes above move its ELF and its key.
 
-The one proved call, `contract multisig_wallet: 2 of 3 owners sign`, is proved again (6,433,074 cycles), under:
+The one proved call, `contract multisig_wallet: 2 of 3 owners sign`, is proved again (6,417,213 cycles), under:
 
 - `programVKey` `0x000c04953fab3a6485689bd4e3675fec0f33ad5ffc45a82fbde12b59a09f591a`;
 - `elfSha256` `9db1baa4d99397c6837e874b99f7cd54294d42ffe75b81383b1309bc3432d2bc`.
