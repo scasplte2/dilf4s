@@ -424,7 +424,9 @@ Every family of these tables has generated kinds in every language (below), so t
 generated models and checks every row of `refusals_v4.json` is of its check's family. The Rust tests check that every kind of the generated kind enum (`ALL`) has a row, but the exempt ones, which have none;
 the TypeScript tests list each error's kinds in a `Record` keyed by its `kind` union, so a kind added to the schema does
 not compile until it is listed, and check its row. The SP1 guest harness runs every verification call of these files in
-the guest, but `blsFastAggregate`'s, a call the guest does not have (the host pins those rows by name and whole outcome), and checks each refusal by its exact kind: signatures, VRF verification, KES verification and parameters,
+the guest, but two sets of `signing_v4.json`: `blsFastAggregate`'s, a call the guest does not have (the host pins those
+rows by name and whole outcome), and the three `ed25519Bip32` signatures, which are checked natively only (the guest runs
+the same `Ed25519` rule on the `verification` and `signing` rows). It checks each refusal by its exact kind: signatures, VRF verification, KES verification and parameters,
 sigma (its refusal calls, and every case of the Ergo-checked files) and zk. The guest builds the signing SDK without
 its `sign` feature, so key derivation (`KeyError`), VRF signing-key decoding (`KeyMismatch`) and KES generation,
 loading and evolution (`Exhausted`, `InconsistentKey`) are checked natively only.

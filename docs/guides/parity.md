@@ -511,11 +511,11 @@ reference alone `MissingResource`; no row holds either.
 
 | Capability | Scala | Rust | TS |
 |---|---|---|---|
-| §1, §2 Tree, tagged and `rfc6962` hashing, roots | `lang/scala/accumulators/m/merkle/MerkleTree.scala:174`, profiles `:36`, `:45` | `rs/proofs/src/merkle.rs:293` (root), profiles `:90`, `:133` | `ts/proofs/src/merkle.ts:673` (root), profiles `:139`, `:209` |
+| §1, §2 Tree, tagged and `rfc6962` hashing, roots | `lang/scala/accumulators/m/merkle/MerkleTree.scala:174`, profiles `:36`, `:45` | `rs/proofs/src/merkle.rs:293` (root), profiles `:90`, `:133` | `ts/proofs/src/merkle.ts:675` (root), profiles `:139`, `:209` |
 | §3 Producing inclusion and consistency proofs | `lang/scala/accumulators/m/merkle/MerkleTree.scala:116`, `:135` | `rs/proofs/src/merkle.rs:582`, `:598` (`MerkleTree`, built at `:549`); byte for byte on `merkle_v3.json` `trees`, both profiles (section 2) | missing (verifier only) (**GAP-42**) |
 | §3 Checking proofs | `lang/scala/accumulators/m/merkle/MerkleTree.scala:222`, `:248` (`MerkleVerifier`) | `rs/proofs/src/merkle.rs:321`, `:363` | `ts/proofs/src/merkle.ts:475`, `:513` |
 | §4 Proof codecs | `lang/scala/accumulators/m/merkle/MerkleCodec.scala:67` to `:81` | `rs/proofs/src/merkle.rs:212`, `:263` | `ts/proofs/src/merkle.ts:332`, `:409` |
-| JLVM forms (`merkle_verify`, `merkle_consistency_verify`) | `lang/scala/accumulators/m/merkle/MerkleCodec.scala:126`, `:149` (the JLVM's consistency is its own, `lang/scala/jlvm/m/ProofOps.scala:157`) | `rs/proofs/src/merkle.rs:498`, `:520` | `ts/proofs/src/merkle.ts:626`, `:650` |
+| JLVM forms (`merkle_verify`, `merkle_consistency_verify`) | `lang/scala/accumulators/m/merkle/MerkleCodec.scala:126`, `:149` (the JLVM's consistency is its own, `lang/scala/jlvm/m/ProofOps.scala:157`) | `rs/proofs/src/merkle.rs:498`, `:520` | `ts/proofs/src/merkle.ts:628`, `:652` |
 | §5 Persistent log (`merkle-log-state`) | `lang/scala/accumulators/m/merkle/MerkleLog.scala:46`, `:67` | n/a (no store) | n/a (no store) |
 
 ### 3.8 Binary Patricia trie (`trie.md`)

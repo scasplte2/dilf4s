@@ -512,9 +512,9 @@ branch is evaluated. A missing `else` is evaluated as the literal `null`, so it 
 | `default` | the first truthy value, which it returns | `null` (metakit) | `null` |
 
 **`let`** takes `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with the bindings in code-point order of
-the names. The bindings are read as an expression is, and an object with one key is an operation unless the key starts
-with `_` (§1), so a single binding in the object form is written `{"object": {name: expr}}`, which any name may use, or
-`{name: expr}` if its name starts with `_`.
+the names. The bindings are read as an expression is, so §1's rule for an object with one key holds of them: a single
+binding in the object form is written `{"object": {name: expr}}`, which any name may use, or `{name: expr}` if its name
+starts with `_`.
 - Each binding sees the earlier ones, and the body sees all of them.
 - A name is non-empty, has no `.`, and has no leading `$`. In the array form a name in `0x`-hex form is bytes (§1), so it
   is no name (`BindingShape`); in the object form it is a map key, which never reads as bytes, and a name like any other.
