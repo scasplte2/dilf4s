@@ -46,3 +46,16 @@ outcome, and pays less by its call's lowering:
 | `bn254_mul` | 34 | 4,800 |
 | `bn254_add` | 32 | 100 |
 | `bn254_pairing` | 37 | 79,000, and 300 per unit of weight |
+
+## `zk_jlvm_v9.json`: the guest
+
+The same 10 calls, with the same programs, data, bindings, gas limits, gas and outcomes as in version 8. Each statement's
+`schedule` is 6, so its `publicValues` change with it. No call uses one of the four operations.
+
+The proved program changes with the schedule. It is also built differently (`lang/rust/zk/README.md`, "What moves the
+key"): the vector files' models and the harness are no longer in the crates it compiles, and it is a package of its own.
+
+The one proved call, `contract multisig_wallet: 2 of 3 owners sign`, is proved again (6,515,837 cycles), under:
+
+- `programVKey` `0x003c40d422d15124b9b4321be0fc1df94df2d65f141926f790cef17ddb41f968`;
+- `elfSha256` `0e5d49efe851cf26425fdb85de6fc5929f6994129b89b83660f399d0b15a8a5e`.

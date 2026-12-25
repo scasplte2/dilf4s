@@ -191,14 +191,12 @@ argument.
 ## `zk_jlvm_v8.json`: the guest
 
 The same 10 calls, with the same programs, data, gas limits, statements and outcomes as in version 7. The guest links
-the evaluator and the proof verifiers, so the changes above move its ELF and its key. It was then proved once more, when the
-vector files' models and the harness moved out of what the proved program compiles (`lang/rust/zk/README.md`): the same
-statements, under the key below.
+the evaluator and the proof verifiers, so the changes above move its ELF and its key.
 
-The one proved call, `contract multisig_wallet: 2 of 3 owners sign`, is proved again (6,515,837 cycles), under:
+The one proved call, `contract multisig_wallet: 2 of 3 owners sign`, is proved again (6,417,213 cycles), under:
 
-- `programVKey` `0x00e8a3cc103860a91b837b36435f43dc3211890b396e51948400c457efc37076`;
-- `elfSha256` `f497f222cd386e91b2c5082c38a3d0bb49b56bc9862e58e066ce5c797a4dedec`.
+- `programVKey` `0x000c04953fab3a6485689bd4e3675fec0f33ad5ffc45a82fbde12b59a09f591a`;
+- `elfSha256` `9db1baa4d99397c6837e874b99f7cd54294d42ffe75b81383b1309bc3432d2bc`.
 
 ## `canonical_encoding_v5.json`: 2 added rows
 
