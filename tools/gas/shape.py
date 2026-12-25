@@ -65,6 +65,7 @@ class Suite(enum.Enum):
     ELEMENTS = 'elements'
     MAP_BOUND = 'map-bound'
     ED25519 = 'ed25519'
+    BN254 = 'bn254'
     EQUALITY = 'equality'
     MEMBERSHIP = 'membership'
     DEDUP_NESTED = 'dedup-nested'
@@ -326,6 +327,10 @@ SUITES = {
                                                   'map: 1000 bodies returning an integer', 'map: 4000 elements, a literal body')),
     Suite.ED25519: ok(Case(f'{op}: {what}', op, Work.EVALUATE) for op in ('ed25519_verify_strict', 'ed25519_verify')
                       for what in ('18-byte message', '64000-byte message', GROUND)),
+    # every case of the operations BN254's curve arithmetic prices, the pairing at its least and most pairs
+    Suite.BN254: evaluated(
+        ('groth16_verify', 'SP1 proof'), ('bn254_add', 'two points'), ('bn254_mul', 'a point and a scalar'),
+        ('bn254_mul', 'G1 times a 250-bit scalar'), *(('bn254_pairing', f'{n} pairs', Outcome.FALSE) for n in (1, 2, 8, 64))),
     # A suite's first two cases settle the process (a JVM's probe is slower over them while it compiles): the
     # calibration's flat rows, timed elsewhere too.
     # Structural equality on nested values (EqualityCases): R7's DAGs and the shapes that do the most work per gas,
@@ -638,9 +643,8 @@ REST = (Expected(Case('node: map over 1000 elements, against 10', 'callbackRun',
     *(('ecvrf_verify', f'valid, {w}') for w in ('counter 0', '64,000-byte alpha', '12 counters fail first',
                                                 '64,000-byte alpha, 10 counters fail first')),
     *(('sigma_verify', w) for w in ('dlog', 'dhtuple', 'and of 8 dlogs', '4 of 8 dlogs')),
-    ('schnorr_verify', '18-byte message'), ('schnorr_verify', '64,000-byte message'), ('groth16_verify', 'SP1 proof'),
-    ('bn254_add', 'two points'), ('bn254_mul', 'a point and a scalar'), ('bn254_mul', 'G1 times a 250-bit scalar'),
-    *(('bn254_pairing', f'{n} pairs', FALSE) for n in (1, 2, 8, 64)), *(('poseidon', f'{n} inputs') for n in (1, 2, 4)),
+    ('schnorr_verify', '18-byte message'), ('schnorr_verify', '64,000-byte message'),
+    *(('poseidon', f'{n} inputs') for n in (1, 2, 4)),
     *(('pmt_verify', f'{n} siblings', FALSE) for n in (8, 64, 256)))
 
 
@@ -1057,16 +1061,15 @@ def selftest():
     # rest: every case of REST, in its order, each with its outcome
     assert lines(export, Remainder()) == export[:2] + unnamed
     assert outcomes(Remainder()) == [Outcome.OK] * 2 + [e.outcome for e in REST]
-    # REST: exactly 286 cases, each once and none a suite's (so none excluded), all evaluations, these 24 printing false
-    assert len(REST) == 286 and len({e.case.name for e in REST}) == 286, len(REST)
+    # REST: exactly 278 cases, each once and none a suite's (so none excluded), all evaluations, these 20 printing false
+    assert len(REST) == 278 and len({e.case.name for e in REST}) == 278, len(REST)
     assert not {e.case.name for e in REST} & {e.case.name for s in Suite for e in SUITES[s]}
     assert all(e.case.work == Work.EVALUATE for e in REST)
     assert [e.case.name for e in REST if e.outcome == Outcome.FALSE] == [
         '!: size 1', '!: size 8000', '<: 64-bit integers', '<: 4000-bit integers', '<=: 64-bit integers',
         '<=: 4000-bit integers', '==: 64-bit integers', '==: 4000-bit integers', '<: 256-bit rationals', '<: 1000-bit rationals', '<: 2000-bit rationals',
         '!=: equal 64,000-character texts', '<: equal 64,000-character texts', 'in: substring, size 16', "in: substring, a ^32000 b in a^64000 (KMP's worst)",
-        'in: bytes, a 32,000-byte needle in 64,000', 'in: array membership, 4', 'bn254_pairing: 1 pairs',
-        'bn254_pairing: 2 pairs', 'bn254_pairing: 8 pairs', 'bn254_pairing: 64 pairs', 'pmt_verify: 8 siblings',
+        'in: bytes, a 32,000-byte needle in 64,000', 'in: array membership, 4', 'pmt_verify: 8 siblings',
         'pmt_verify: 64 siblings', 'pmt_verify: 256 siblings']
     assert (REST[0].case, REST[-1].case) == (Case('node: map over 1000 elements, against 10', 'callbackRun', Work.EVALUATE),
                                              Case('pmt_verify: 256 siblings', 'pmt_verify', Work.EVALUATE))
@@ -1078,6 +1081,12 @@ def selftest():
     assert [e.case.name for e in REST if '1048576 keys' in e.case.name and e.case.group in ('var', 'missing',
                                                                                             'missing_some')] == [
         'var: a static key, 1048576 keys, 1-character prefix', 'missing: one key, 1048576 keys, 1-character prefix']
+    # bn254: every case of its four operations, and none left in REST
+    assert [(e.case.name, e.outcome) for e in SUITES[Suite.BN254]] == [
+        ('groth16_verify: SP1 proof', Outcome.OK), ('bn254_add: two points', Outcome.OK),
+        ('bn254_mul: a point and a scalar', Outcome.OK), ('bn254_mul: G1 times a 250-bit scalar', Outcome.OK),
+        *((f'bn254_pairing: {n} pairs', Outcome.FALSE) for n in (1, 2, 8, 64))]
+    assert not [e for e in REST if e.case.group.startswith('bn254_') or e.case.group == 'groth16_verify']
     # the exclusions: exactly these seven, by suite, each a case of its suite, none of REST's
     one_key = 'get: 65,536 lookups of one key in 1048576 keys, 1-character prefix'
     assert {s.value: {n: r.value for n, r in out.items()} for s, out in EXCLUDED.items()} == {
@@ -1371,7 +1380,7 @@ def selftest():
         assert error == MismatchedCase(named), repr(error)
     else:
         raise AssertionError('expected MismatchedCase')
-    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 6, 17, 8, 8, 3, 6, 20, 16, 18, 5, 4, 18, 6, 10, 27, 30, 24,
+    assert [len(SUITES[s]) for s in Suite] == [17, 17, 24, 6, 6, 17, 8, 8, 3, 6, 8, 20, 16, 18, 5, 4, 18, 6, 10, 27, 30, 24,
                                                8, 22, 7, 12, 28, 9, 6, 4], [
         len(SUITES[s]) for s in Suite]
     assert all(len({e.case.name for e in SUITES[s]}) == len(SUITES[s]) for s in Suite)
@@ -1381,6 +1390,7 @@ def selftest():
     assert falses == {s: [] for s in Suite} | {
         s: flat_ne for s in (Suite.WALK_ORDER, Suite.HELD_REPEATED, Suite.LAYOUT_PROOFS, Suite.PROOFS, Suite.PAYLOAD,
                              Suite.KEYED_MAPS)} | {
+        Suite.BN254: [f'bn254_pairing: {n} pairs' for n in (1, 2, 8, 64)],
         Suite.EQUALITY: flat_ne + ['!=: [acc, acc] x20 from [1], built twice',
                                    '==: [acc, acc] x20 against one differing in the last leaf'],
         Suite.MEMBERSHIP: ['in: array membership, 8000', 'in: substring, size 64000',
