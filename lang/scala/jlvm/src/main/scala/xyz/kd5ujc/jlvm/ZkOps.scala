@@ -45,8 +45,8 @@ final class ZkOps(engine: Bn254Engine) {
 
   private def poseidon(op: Op, args: Vector[CanonicalValue]): Result = {
     val inputs = args match {
-      case Vector(CArray(vs)) if vs.nonEmpty => vs
-      case _                                 => args
+      case Vector(CArray(vs)) => vs
+      case _                  => args
     }
     for {
       _ <- Either.cond(
@@ -185,9 +185,10 @@ final class ZkOps(engine: Bn254Engine) {
 
   private def pair(op: Op, i: Int, v: CanonicalValue): Either[JlvmError, (FlatBytes, FlatBytes)] =
     v match {
-      case CArray(Vector(a, b)) => (sized(op, Role.PairG1(i), a, G1Bytes), sized(op, Role.PairG2(i), b, G2Bytes)).tupled
-      case CArray(vs)           => crypto(op, CryptoReason.PairWidth(i, vs.size)).asLeft
-      case other => JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.of(other), Role.Pair(i))).asLeft
+      case CArray(Vector(a, b)) =>
+        sized(op, Role.PairG1(i), a, G1Bytes).flatMap(g1 => sized(op, Role.PairG2(i), b, G2Bytes).tupleLeft(g1))
+      case CArray(vs) => crypto(op, CryptoReason.PairWidth(i, vs.size)).asLeft
+      case other      => JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.of(other), Role.Pair(i))).asLeft
     }
 
   // ---- argument decoding

@@ -155,13 +155,13 @@ switch (parsed) {
 ## Tests
 
 `tools/sbt javaApi/test` runs the JUnit Jupiter suites (`sbt-jupiter-interface`), each in a fresh JVM of its own at a 1 MB
-thread stack, so no suite is warmed by another; `DeepInputTest` runs the deepest inputs first, cold. They read the shared vectors through this API: all of `canonical_encoding_v4.json` but its `typedMaps`, a typed
+thread stack, so no suite is warmed by another; `DeepInputTest` runs the deepest inputs first, cold. They read the shared vectors through this API: all of `canonical_encoding_v5.json` but its `typedMaps`, a typed
 text-keyed map's rows, which no entry point here takes (each is left out by exact name, its whole outcome asserted);
-all of `jlvm_v7.json`
+all of `jlvm_v8.json`
 (every case evaluated, with its exact outcome and gas; the aliases; the decodings); and the signing, VRF,
 KES, Merkle, trie, versioned trie, Poseidon and BN254/SP1 files. Of the sigma files they run every row:
 `sigma_v1.json`'s and `sigma_dilf4s_v2.json`'s 120 cases each, against the outcome each case's kind implies and against
-the 240 `ergoCases` and `dilf4sCases` rows, and `sigma_refusals_v3.json`'s 21 `cases`; the binding has no prover, so
+the 240 `ergoCases` and `dilf4sCases` rows, and `sigma_refusals_v4.json`'s 30 `cases`; the binding has no prover, so
 `sigma_dilf4s_v2.json`'s valid proofs are not re-proved (`docs/guides/parity.md`, the sigma files' section). Three
 more suites scan the public API by reflection (no foreign type, every family sealed), call every method and record constructor with nulls (no throw),
 and check every returned array is a fresh copy.

@@ -216,7 +216,7 @@ object PureOps {
         // cheap checks first: both pairs' kinds and widths before either comparison
         comparable(op, a, b)
           .flatMap(_ => comparable(op, b, c))
-          .flatMap(_ => (compare(op, a, b), compare(op, b, c)).mapN((x, y) => bool(holds(x) && holds(y))))
+          .flatMap(_ => compare(op, a, b).flatMap(x => compare(op, b, c).map(y => bool(holds(x) && holds(y)))))
       case _ => arity(op, if (between) ArgumentCount.Between(2, 3) else ArgumentCount.Exactly(2), args.size)
     }
 
@@ -498,11 +498,13 @@ object PureOps {
       case (CNull, _)         => bool(true).asRight
       case (CArray(_), CNull) => bool(false).asRight
       case (a, b) =>
-        (arr(op, a), arr(op, b)).tupled.flatMap((xs, ys) => (dedupBounded(op, xs), dedupBounded(op, ys)).tupled).flatMap { (xs, ys) =>
-          ys.traverse(keyOf(op, kernels))
-            .flatMap(kernels.dedup.subset(xs, keyOf(op, kernels), _))
-            .map { case (found, _) => bool(found) }
-        }
+        (arr(op, a), arr(op, b)).tupled
+          .flatMap((xs, ys) => dedupBounded(op, xs).flatMap(ds => dedupBounded(op, ys).tupleLeft(ds)))
+          .flatMap { (xs, ys) =>
+            ys.traverse(keyOf(op, kernels))
+              .flatMap(kernels.dedup.subset(xs, keyOf(op, kernels), _))
+              .map { case (found, _) => bool(found) }
+          }
     }
 
   /**

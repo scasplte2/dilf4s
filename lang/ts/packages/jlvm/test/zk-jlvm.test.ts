@@ -1,5 +1,5 @@
 /**
- * `shared/vectors/zk_jlvm_v7.json` (docs/specs/zk-jlvm.md), as the reference's `ZkJlvmVectorsSuite` and Rust's
+ * `shared/vectors/zk_jlvm_v8.json` (docs/specs/zk-jlvm.md), as the reference's `ZkJlvmVectorsSuite` and Rust's
  * `zk_jlvm.rs` run it: each call's statement, computed from its texts by this package's `statement`, is the file's, and
  * its public values are that statement's canonical CBOR; `checkStatement` accepts each call's public values and refuses
  * each field changed, naming it, in its order; each real SP1 Groth16 proof the file pins verifies under the guest's key,
@@ -16,7 +16,7 @@ import { bytes, expectOk, hex, loadVectors } from "./vectors.js";
 type Call = models.zkJlvmVectors.ZkJlvmCall;
 type StatementHex = models.zkJlvmVectors.ZkJlvmStatementHex;
 
-const file = loadVectors("zk_jlvm_v7.json", models.zkJlvmVectors.ZkJlvmVectors);
+const file = loadVectors("zk_jlvm_v8.json", models.zkJlvmVectors.ZkJlvmVectors);
 
 /** The file's calls, by name, in its order. */
 const CALLS = [
@@ -90,7 +90,7 @@ function mismatch(s: Statement, committed: Statement, field: StatementField): Mi
 
 const encoded = (s: Statement): Uint8Array => expectOk(publicValues(s), "the public values");
 
-describe("zk_jlvm_v7.json", { timeout: 120_000 }, () => {
+describe("zk_jlvm_v8.json", { timeout: 120_000 }, () => {
   it("each statement is its call's, and the public values are its canonical CBOR", () => {
     expect(file.calls.map((c) => c.name)).toEqual(CALLS);
     for (const c of file.calls) {
@@ -229,7 +229,7 @@ describe("zk_jlvm_v7.json", { timeout: 120_000 }, () => {
 
   it("each pinned proof verifies under the guest's key, by the verifier and through groth16_verify, and only for its public values", () => {
     const proved = file.calls.flatMap((c) => (c.proofBytes === undefined ? [] : [[c, c.proofBytes] as const]));
-    expect(proved.length, 'zk_jlvm_v7.json pins no Groth16 proof: prove one on euler (lang/rust/zk/README.md, "On euler")').toBe(1);
+    expect(proved.length, 'zk_jlvm_v8.json pins no Groth16 proof: prove one on euler (lang/rust/zk/README.md, "On euler")').toBe(1);
     for (const [c, proof] of proved) {
       expect(zk.groth16.sp1.verify(bytes(file.programVKey), bytes(c.publicValues), bytes(proof)), `${c.name}: the verifier`).toEqual({ ok: true, value: undefined });
       expect(run(file.programVKey, c.publicValues, proof), `${c.name}: groth16_verify`).toBe(TRUE);
@@ -255,7 +255,7 @@ describe("zk_jlvm_v7.json", { timeout: 120_000 }, () => {
       expect(decoded(`"programVKey":"${file.programVKey}"`, `"programVKey":"${"0".repeat(digits)}"`), `a key of ${String(digits)} hex digits`).toEqual(byLength([at("programVKey")], digits, 64));
     }
     const proof = file.calls[0]?.proofBytes;
-    if (proof === undefined) throw new Error("zk_jlvm_v7.json's first call has a proof");
+    if (proof === undefined) throw new Error("zk_jlvm_v8.json's first call has a proof");
     for (const changed of [`${proof}00`, proof.slice(0, 710)]) {
       expect(decoded(`"proofBytes":"${proof}"`, `"proofBytes":"${changed}"`), `a proof of ${String(changed.length)} hex digits`).toEqual(byLength([at("calls"), { kind: "Index", index: 0 }, at("proofBytes")], changed.length, 712));
     }

@@ -27,8 +27,8 @@ import weaver.IOSuite
  */
 object JlvmVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "jlvm_v7.json")
-  val parseRefusalsPath: Path = Paths.get("shared", "vectors", "jlvm_parse_refusals_v3.tsv")
+  val path: Path = Paths.get("shared", "vectors", "jlvm_v8.json")
+  val parseRefusalsPath: Path = Paths.get("shared", "vectors", "jlvm_parse_refusals_v4.tsv")
 
   def renderParseRefusals(in: Inputs): String =
     in.cases.flatMap(i => Parser.parse(i.program).left.toOption.map(e => s"${i.name}\t${e.kind.wire}\n")).mkString
@@ -73,7 +73,7 @@ object JlvmVectors {
 
   /**
    * The metakit-derived cases, then the example contracts' (ContractVectorCases), then metakit's out-of-gas cases at
-   * their own gas limits, then the per-operation coverage (OpCoverageCases), the names', and one case for each typed
+   * their own gas limits, then the per-operation coverage (OpCoverageCases), the curve operations' (CurveCases), the names', and one case for each typed
    * reason no other case reaches.
    */
   val files: List[String] =
@@ -82,6 +82,7 @@ object JlvmVectors {
       "jlvm_contract_cases.json",
       "jlvm_gas_cases.json",
       "jlvm_op_cases.json",
+      "jlvm_curve_cases.json",
       "jlvm_names_cases.json",
       "jlvm_reason_cases.json"
     )
@@ -165,7 +166,7 @@ object JlvmVectors {
   /** An error's view as JSON, through its generated codec. */
   def wire(e: JlvmError): Json = views.JlvmError.codec.encode(view(e)).flatMap(CanonicalCirce.toCirce).fixture
 
-  /** A committed error as `zk_jlvm_v7.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
+  /** A committed error as `zk_jlvm_v8.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
   def committedJson(c: zkModel.ZkJlvmError): Json =
     Json.fromFields(
       List("error" -> c.error.wire.asJson) ++ c.op.map(s => "op" -> s.wire.asJson) ++ c.cause.map(x => "cause" -> committedCause(x))
@@ -355,13 +356,14 @@ object JlvmVectors {
     Json
       .obj(
         "spec"     -> "docs/specs/jlvm.md".asJson,
-        "version"  -> 7.asJson,
+        "version"  -> 8.asJson,
         "language" -> Program.Version.asJson,
         "schedule" -> GasSchedule.Latest.version.asJson,
         "gasLimit" -> GasLimit.Default.amount.value.asJson,
         "source"   -> in.source.asJson,
         "cases" -> in.cases.map { i =>
           val o = run(jlvm, i)
+          OpCoverageCases.stated.get(i.name).foreach(e => if (o.result != e) unexpected(o.result, i.name))
           Json.fromFields(
             List("name" -> i.name.asJson, "program" -> i.program.asJson, "data" -> i.data.asJson) ++
             i.env.map(e => "env" -> Json.fromFields(e.toList.sortBy(_._1).map { case (k, v) => k -> v.asJson })) ++
@@ -404,7 +406,7 @@ object JlvmVectorsSuite extends IOSuite {
   def sharedResource: Resource[IO, Res] = Resource.eval((Jlvm.reference[IO], JlvmVectors.inputs).tupled)
 
   test("the committed file holds every input case, each once") {
-    case (_, in) => IO(expect.same(3630, in.cases.size).and(expect.same(3630, in.cases.map(_.name).distinct.size)))
+    case (_, in) => IO(expect.same(3764, in.cases.size).and(expect.same(3764, in.cases.map(_.name).distinct.size)))
   }
 
   test("the values the JSON surface does not show, each with its exact reason") {
@@ -469,7 +471,7 @@ object JlvmVectorsSuite extends IOSuite {
   test("committed program parse refusals name exactly the reference's excluded cases") {
     case (_, in) =>
       IO.blocking(new String(Files.readAllBytes(JlvmVectors.parseRefusalsPath), UTF_8)).map { committed =>
-        expect.same(77L, committed.linesIterator.size.toLong).and(expect.same(JlvmVectors.renderParseRefusals(in), committed))
+        expect.same(79L, committed.linesIterator.size.toLong).and(expect.same(JlvmVectors.renderParseRefusals(in), committed))
       }
   }
 

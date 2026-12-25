@@ -42,7 +42,6 @@ object Groth16 {
   /** The engine validates every point; here only the identities, and A's coordinates, which negating it needs. */
   def verify(engine: Bn254Engine)(vk: Groth16VerifyingKey, proof: ByteVector, inputs: Vector[BigInt]): Either[Groth16Error, Unit] = {
     import Groth16Error.{InvalidReason, MalformedReason, ProofCoordinate, ProofPoint}
-    val (a, b, c) = (proof.take(64), proof.slice(64, 192), proof.drop(192))
     def nonIdentity(p: ByteVector, point: ProofPoint): Either[Groth16Error, Unit] =
       Either.cond(p != ByteVector.low(p.size), (), Groth16Error.InvalidProof(InvalidReason.Identity(point)))
     def field(w: ByteVector, coordinate: ProofCoordinate): Either[Groth16Error, BigInt] = {
@@ -56,6 +55,8 @@ object Groth16 {
         (),
         Groth16Error.Malformed(MalformedReason.Width(Groth16Error.Subject.Proof, ProofSize, proof.size))
       )
+      // not before the width: slicing a buffered proof can copy it
+      (a, b, c) = (proof.take(64), proof.slice(64, 192), proof.drop(192))
       _  <- nonIdentity(a, ProofPoint.A) >> nonIdentity(b, ProofPoint.B) >> nonIdentity(c, ProofPoint.C)
       ax <- field(a.take(32), ProofCoordinate.AX)
       ay <- field(a.drop(32), ProofCoordinate.AY)

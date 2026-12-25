@@ -1,4 +1,4 @@
-"""`merkle_v3.json`, `trie_v4.json`, `poseidon_v1.json`, `zk_v3.json` and `zk_jlvm_v7.json` through the Python API."""
+"""`merkle_v3.json`, `trie_v4.json`, `poseidon_v1.json`, `zk_v4.json` and `zk_jlvm_v8.json` through the Python API."""
 
 import os
 import subprocess
@@ -1126,7 +1126,7 @@ def test_poseidon_malformed_proofs() -> None:
 
 # ------------------------------------------------------------------------------------------------ BN254, Groth16, SP1
 
-ZK: Final = load("zk_v3.json")
+ZK: Final = load("zk_v4.json")
 
 
 def point_result(r: Ok[bytes] | Err[object]) -> Json:
@@ -1134,20 +1134,20 @@ def point_result(r: Ok[bytes] | Err[object]) -> Json:
 
 
 def test_bn254_add_mul_and_pairing() -> None:
-    assert len(ZK["add"]) == 21
+    assert len(ZK["add"]) == 24
     for c in ZK["add"]:
         assert point_result(bn254_add(bytes.fromhex(c["a"]), bytes.fromhex(c["b"]))) == c["result"], c["name"]
-    assert len(ZK["mul"]) == 24
+    assert len(ZK["mul"]) == 25
     for c in ZK["mul"]:
         assert point_result(bn254_mul(bytes.fromhex(c["point"]), bytes.fromhex(c["scalar"]))) == c["result"], c["name"]
-    assert len(ZK["pairing"]) == 22
+    assert len(ZK["pairing"]) == 30
     for c in ZK["pairing"]:
         got = bn254_pairing([(bytes.fromhex(p["g1"]), bytes.fromhex(p["g2"])) for p in c["pairs"]])
         assert ({"value": got.value} if isinstance(got, Ok) else refusal(got.error)) == c["result"], c["name"]
 
 
 def test_sp1_groth16() -> None:
-    assert len(ZK["sp1Groth16"]) == 31
+    assert len(ZK["sp1Groth16"]) == 32
     vk = ok(Groth16VerifyingKey.sp1(), "the SP1 verifying key")
     assert vk.public_inputs == 5
     for c in ZK["sp1Groth16"]:
@@ -1158,7 +1158,7 @@ def test_sp1_groth16() -> None:
 
 
 def test_groth16_under_a_key_built_from_its_points() -> None:
-    assert len(ZK["groth16"]) == 17
+    assert len(ZK["groth16"]) == 23
     for c in ZK["groth16"]:
         k = c["key"]
         alpha, beta, gamma, delta = (bytes.fromhex(k[f]) for f in ("alpha", "beta", "gamma", "delta"))
@@ -1206,9 +1206,9 @@ def test_a_groth16_key_with_an_identity_point_is_refused() -> None:
     )
 
 
-# ------------------------------------------------------------------------------------------------ zk_jlvm_v7.json
+# ------------------------------------------------------------------------------------------------ zk_jlvm_v8.json
 
-ZK_JLVM: Final = load("zk_jlvm_v7.json")
+ZK_JLVM: Final = load("zk_jlvm_v8.json")
 
 
 def commitment_digest(tag: str, v: Value) -> str:
@@ -1244,7 +1244,7 @@ def statement_of(call: Json) -> Json:
 
 
 def test_each_statement_is_its_call_and_the_public_values_its_encoding() -> None:
-    assert len(ZK_JLVM["calls"]) == 10, "zk_jlvm_v7.json call coverage"
+    assert len(ZK_JLVM["calls"]) == 10, "zk_jlvm_v8.json call coverage"
     for c in ZK_JLVM["calls"]:
         expected = dict(c["statement"])
         if "error" in expected["outcome"]:

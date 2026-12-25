@@ -1,4 +1,4 @@
-"""`shared/vectors/signing_v3.json` through the Python API: every scheme signs and verifies byte for byte, every verdict
+"""`shared/vectors/signing_v4.json` through the Python API: every scheme signs and verifies byte for byte, every verdict
 and refusal, key decoding, BIP-39, SLIP-10, BIP-32, Icarus and path strictness."""
 
 import ctypes
@@ -61,7 +61,7 @@ from tests.support import (
 )
 from tests.test_proofs_vectors import Traced, in_own_tracer
 
-VECTORS: Final = load("signing_v3.json")
+VECTORS: Final = load("signing_v4.json")
 RANDOMISED: Final = {"BIP-340", "secp256k1-tagged-Schnorr", "ristretto255-Schnorr"}
 
 
@@ -172,11 +172,11 @@ def verdict(c: Json) -> Json:
 def test_verification_verdicts() -> None:
     rows = VECTORS["verification"]
     failures(rows, lambda c: differs(f"{c['scheme']} {c['name']}", "verdict", c["result"], verdict(c)))
-    assert len(rows) == 708, f"{len(rows)} verification cases"
+    assert len(rows) == 721, f"{len(rows)} verification cases"
 
 
 def test_verifying_key_decoding() -> None:
-    assert len(VECTORS["keyDecoding"]) == 105, "every keyDecoding row is a signing key's or a verifying key's"
+    assert len(VECTORS["keyDecoding"]) == 109, "every keyDecoding row is a signing key's or a verifying key's"
     rows = [c for c in VECTORS["keyDecoding"] if c["part"] == "verifyingKey"]
 
     def check(c: Json) -> Mismatch | None:
@@ -184,7 +184,7 @@ def test_verifying_key_decoding() -> None:
         got = "accepted" if isinstance(r, Ok) else {"error": as_row(r.error)}
         return differs(f"{c['scheme']} {c['name']}", "decoding", c["result"], got)
 
-    assert failures(rows, check) == 57
+    assert failures(rows, check) == 61
 
 
 def test_signing_key_decoding() -> None:
@@ -217,6 +217,20 @@ def test_bls_proofs_of_possession() -> None:
         assert bls_pop_verify(vk, proof) == Ok(True), "PopVerify"
         assert verify("BLS12-381-PoP", vk, vk, proof) == Ok(False), "a PoP is not a message signature"
     assert len(VECTORS["blsPop"]) == 3
+
+
+def test_bls_fast_aggregate_verification() -> None:
+    def check(c: Json) -> Mismatch | None:
+        keys = [bytes.fromhex(k) for k in c["verifyingKeys"]]
+        got: Json
+        match bls_fast_aggregate_verify(keys, bytes.fromhex(c["message"]), bytes.fromhex(c["signature"])):
+            case Ok(verified):
+                got = "valid" if verified else "invalid"
+            case Err(e):
+                got = {"part": part(e), "error": as_row(e)}
+        return differs(c["name"], "verdict", c["result"], got)
+
+    assert failures(VECTORS["blsFastAggregate"], check) == 10
 
 
 def test_bls_verification_of_several_keys_refuses_in_section_5_order() -> None:

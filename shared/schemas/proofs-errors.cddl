@@ -82,9 +82,9 @@ merkle-proof-reason = {
   "proof": merkle-proof-form //
   ; A consistency proof from size 0 with a path, or with an old root other than the empty tree's.
   "kind": "EmptyOldTree" //
-  ; A consistency proof between equal sizes with a path, or with different roots.
+  ; A consistency proof between equal sizes with different roots or, above size 0, with a path.
   "kind": "EqualSizes" //
-  ; A consistency proof between different sizes with no path.
+  ; A consistency proof between different sizes, the old one not 0, with no path.
   "kind": "EmptyPath"
 }
 

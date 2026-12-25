@@ -297,6 +297,102 @@ func (Bip39VectorCodec) Decode(v core.Value) (Bip39Vector, error) {
 // IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
 func (c *Bip39VectorCodec) IsNil() bool { return c == nil }
 
+// BlsFastAggregateCase is `bls-fast-aggregate-case` (shared/schemas/signing-vectors.cddl).
+//
+// FastAggregateVerify over raw encodings (section 1.6): "signature" over the one "message" by every key. A call with
+// several faults is refused for the first in conformance.md section 5's order: every key's width, then the signature's,
+// then each key's rules, then the signature's. No keys, or keys whose sum is the identity, are "invalid".
+type BlsFastAggregateCase struct {
+	// Name is the `name` entry.
+	Name string
+
+	// VerifyingKeys is the `verifyingKeys` entry.
+	VerifyingKeys []Hex
+
+	// Message is the `message` entry.
+	Message Hex
+
+	// Signature is the `signature` entry.
+	Signature Hex
+
+	// Result is the `result` entry.
+	Result VerificationResult
+}
+
+// EncodeBlsFastAggregateCase is the canonical value of x, encoded at at.
+func EncodeBlsFastAggregateCase(x BlsFastAggregateCase, at core.Encoding) (core.Value, error) {
+	inner, err := at.Nested()
+	if err != nil {
+		return core.Value{}, err
+	}
+	f0, err := core.EncodeText(x.Name, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f1, err := core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}}.Encode(x.VerifyingKeys, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f2, err := EncodeHex(x.Message, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f3, err := EncodeHex(x.Signature, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	f4, err := EncodeVerificationResult(x.Result, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("name", f0), core.Req("verifyingKeys", f1), core.Req("message", f2), core.Req("signature", f3), core.Req("result", f4))
+}
+
+// DecodeBlsFastAggregateCase is the BlsFastAggregateCase of v.
+func DecodeBlsFastAggregateCase(v core.Value) (BlsFastAggregateCase, error) {
+	f, err := core.RecordFields(v, "name", "verifyingKeys", "message", "signature", "result")
+	if err != nil {
+		return BlsFastAggregateCase{}, err
+	}
+	f0, err := core.Required(f, "name", core.TextCodec{})
+	if err != nil {
+		return BlsFastAggregateCase{}, err
+	}
+	f1, err := core.Required(f, "verifyingKeys", core.VecOf[Hex]{Lo: 0, Hi: core.None[int](), Elem: HexCodec{}})
+	if err != nil {
+		return BlsFastAggregateCase{}, err
+	}
+	f2, err := core.Required(f, "message", HexCodec{})
+	if err != nil {
+		return BlsFastAggregateCase{}, err
+	}
+	f3, err := core.Required(f, "signature", HexCodec{})
+	if err != nil {
+		return BlsFastAggregateCase{}, err
+	}
+	f4, err := core.Required(f, "result", VerificationResultCodec{})
+	if err != nil {
+		return BlsFastAggregateCase{}, err
+	}
+	return BlsFastAggregateCase{Name: f0, VerifyingKeys: f1, Message: f2, Signature: f3, Result: f4}, nil
+}
+
+// BlsFastAggregateCaseCodec is BlsFastAggregateCase's codec (EncodeBlsFastAggregateCase, DecodeBlsFastAggregateCase), as composites and entry points take it.
+type BlsFastAggregateCaseCodec struct{ core.NoMisuse }
+
+// Encode is EncodeBlsFastAggregateCase.
+func (BlsFastAggregateCaseCodec) Encode(x BlsFastAggregateCase, at core.Encoding) (core.Value, error) {
+	return EncodeBlsFastAggregateCase(x, at)
+}
+
+// Decode is DecodeBlsFastAggregateCase.
+func (BlsFastAggregateCaseCodec) Decode(v core.Value) (BlsFastAggregateCase, error) {
+	return DecodeBlsFastAggregateCase(v)
+}
+
+// IsNil reports whether c is nil: a nil one is NotACodec (NilCodec).
+func (c *BlsFastAggregateCaseCodec) IsNil() bool { return c == nil }
+
 // BlsPopVector is `bls-pop-vector` (shared/schemas/signing-vectors.cddl).
 //
 // PopProve of each seed's BLS key (DST BLS_POP_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_).
@@ -2264,6 +2360,9 @@ type SigningVectors struct {
 	// BlsPop is the `blsPop` entry.
 	BlsPop []BlsPopVector
 
+	// BlsFastAggregate is the `blsFastAggregate` entry.
+	BlsFastAggregate []BlsFastAggregateCase
+
 	// Verification is the `verification` entry.
 	Verification []VerificationCase
 
@@ -2293,7 +2392,7 @@ func EncodeSigningVectors(x SigningVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(3, inner)
+	f1, err := core.EncodeLiteralInt(4, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -2325,43 +2424,47 @@ func EncodeSigningVectors(x SigningVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f9, err := core.VecOf[VerificationCase]{Lo: 0, Hi: core.None[int](), Elem: VerificationCaseCodec{}}.Encode(x.Verification, inner)
+	f9, err := core.VecOf[BlsFastAggregateCase]{Lo: 0, Hi: core.None[int](), Elem: BlsFastAggregateCaseCodec{}}.Encode(x.BlsFastAggregate, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f10, err := core.VecOf[KeyDecodingCase]{Lo: 0, Hi: core.None[int](), Elem: KeyDecodingCaseCodec{}}.Encode(x.KeyDecoding, inner)
+	f10, err := core.VecOf[VerificationCase]{Lo: 0, Hi: core.None[int](), Elem: VerificationCaseCodec{}}.Encode(x.Verification, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f11, err := core.VecOf[PathCase]{Lo: 0, Hi: core.None[int](), Elem: PathCaseCodec{}}.Encode(x.Paths, inner)
+	f11, err := core.VecOf[KeyDecodingCase]{Lo: 0, Hi: core.None[int](), Elem: KeyDecodingCaseCodec{}}.Encode(x.KeyDecoding, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f12, err := core.VecOf[KeyRefusal]{Lo: 0, Hi: core.None[int](), Elem: KeyRefusalCodec{}}.Encode(x.KeyRefusals, inner)
+	f12, err := core.VecOf[PathCase]{Lo: 0, Hi: core.None[int](), Elem: PathCaseCodec{}}.Encode(x.Paths, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f13, err := EncodeEcrecoverVectors(x.Ecrecover, inner)
+	f13, err := core.VecOf[KeyRefusal]{Lo: 0, Hi: core.None[int](), Elem: KeyRefusalCodec{}}.Encode(x.KeyRefusals, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	f14, err := EncodeEip2333Vectors(x.Eip2333, inner)
+	f14, err := EncodeEcrecoverVectors(x.Ecrecover, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
-	return inner.Record(core.Req("spec", f0), core.Req("version", f1), core.Req("randomness", f2), core.Req("signing", f3), core.Req("bip39", f4), core.Req("slip10Ed25519", f5), core.Req("bip32Secp256k1", f6), core.Req("ed25519Bip32", f7), core.Req("blsPop", f8), core.Req("verification", f9), core.Req("keyDecoding", f10), core.Req("paths", f11), core.Req("keyRefusals", f12), core.Req("ecrecover", f13), core.Req("eip2333", f14))
+	f15, err := EncodeEip2333Vectors(x.Eip2333, inner)
+	if err != nil {
+		return core.Value{}, err
+	}
+	return inner.Record(core.Req("spec", f0), core.Req("version", f1), core.Req("randomness", f2), core.Req("signing", f3), core.Req("bip39", f4), core.Req("slip10Ed25519", f5), core.Req("bip32Secp256k1", f6), core.Req("ed25519Bip32", f7), core.Req("blsPop", f8), core.Req("blsFastAggregate", f9), core.Req("verification", f10), core.Req("keyDecoding", f11), core.Req("paths", f12), core.Req("keyRefusals", f13), core.Req("ecrecover", f14), core.Req("eip2333", f15))
 }
 
 // DecodeSigningVectors is the SigningVectors of v.
 func DecodeSigningVectors(v core.Value) (SigningVectors, error) {
-	f, err := core.RecordFields(v, "spec", "version", "randomness", "signing", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "blsPop", "verification", "keyDecoding", "paths", "keyRefusals", "ecrecover", "eip2333")
+	f, err := core.RecordFields(v, "spec", "version", "randomness", "signing", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "blsPop", "blsFastAggregate", "verification", "keyDecoding", "paths", "keyRefusals", "ecrecover", "eip2333")
 	if err != nil {
 		return SigningVectors{}, err
 	}
 	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/signing.md"}); err != nil {
 		return SigningVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 3}); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 4}); err != nil {
 		return SigningVectors{}, err
 	}
 	f2, err := core.Required(f, "randomness", HexCodec{})
@@ -2392,31 +2495,35 @@ func DecodeSigningVectors(v core.Value) (SigningVectors, error) {
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f9, err := core.Required(f, "verification", core.VecOf[VerificationCase]{Lo: 0, Hi: core.None[int](), Elem: VerificationCaseCodec{}})
+	f9, err := core.Required(f, "blsFastAggregate", core.VecOf[BlsFastAggregateCase]{Lo: 0, Hi: core.None[int](), Elem: BlsFastAggregateCaseCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f10, err := core.Required(f, "keyDecoding", core.VecOf[KeyDecodingCase]{Lo: 0, Hi: core.None[int](), Elem: KeyDecodingCaseCodec{}})
+	f10, err := core.Required(f, "verification", core.VecOf[VerificationCase]{Lo: 0, Hi: core.None[int](), Elem: VerificationCaseCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f11, err := core.Required(f, "paths", core.VecOf[PathCase]{Lo: 0, Hi: core.None[int](), Elem: PathCaseCodec{}})
+	f11, err := core.Required(f, "keyDecoding", core.VecOf[KeyDecodingCase]{Lo: 0, Hi: core.None[int](), Elem: KeyDecodingCaseCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f12, err := core.Required(f, "keyRefusals", core.VecOf[KeyRefusal]{Lo: 0, Hi: core.None[int](), Elem: KeyRefusalCodec{}})
+	f12, err := core.Required(f, "paths", core.VecOf[PathCase]{Lo: 0, Hi: core.None[int](), Elem: PathCaseCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f13, err := core.Required(f, "ecrecover", EcrecoverVectorsCodec{})
+	f13, err := core.Required(f, "keyRefusals", core.VecOf[KeyRefusal]{Lo: 0, Hi: core.None[int](), Elem: KeyRefusalCodec{}})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	f14, err := core.Required(f, "eip2333", Eip2333VectorsCodec{})
+	f14, err := core.Required(f, "ecrecover", EcrecoverVectorsCodec{})
 	if err != nil {
 		return SigningVectors{}, err
 	}
-	return SigningVectors{Randomness: f2, Signing: f3, Bip39: f4, Slip10Ed25519: f5, Bip32Secp256k1: f6, Ed25519Bip32: f7, BlsPop: f8, Verification: f9, KeyDecoding: f10, Paths: f11, KeyRefusals: f12, Ecrecover: f13, Eip2333: f14}, nil
+	f15, err := core.Required(f, "eip2333", Eip2333VectorsCodec{})
+	if err != nil {
+		return SigningVectors{}, err
+	}
+	return SigningVectors{Randomness: f2, Signing: f3, Bip39: f4, Slip10Ed25519: f5, Bip32Secp256k1: f6, Ed25519Bip32: f7, BlsPop: f8, BlsFastAggregate: f9, Verification: f10, KeyDecoding: f11, Paths: f12, KeyRefusals: f13, Ecrecover: f14, Eip2333: f15}, nil
 }
 
 // SigningVectorsCodec is SigningVectors's codec (EncodeSigningVectors, DecodeSigningVectors), as composites and entry points take it.

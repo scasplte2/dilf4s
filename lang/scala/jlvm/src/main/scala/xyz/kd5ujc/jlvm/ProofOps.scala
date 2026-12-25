@@ -85,13 +85,12 @@ object ProofOps {
       case CMap(m) if m.size == 2 =>
         (m.get("root"), m.get("size")) match {
           case (scala.Some(root), scala.Some(size)) =>
-            (
-              digest(op, Role.HeadRoot(what))(root),
+            digest(op, Role.HeadRoot(what))(root).flatMap { r =>
               size match {
-                case CInt(n) if n >= 0 && n.isValidLong => n.toLong.asRight
+                case CInt(n) if n >= 0 && n.isValidLong => (r, n.toLong).asRight
                 case _                                  => crypto(op)(CryptoReason.TreeSize(what)).asLeft
               }
-            ).tupled
+            }
           case _ => crypto(op)(CryptoReason.TreeHead(what)).asLeft
         }
       case _ => crypto(op)(CryptoReason.TreeHead(what)).asLeft
@@ -135,38 +134,36 @@ object ProofOps {
 
   private def merkle(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
-      case h +: leaf +: proof +: rest =>
-        (
-          head(op, TreeHead.Head)(h),
-          profile(op, rest)
-        ).tupled.flatMap {
-          case (hd, pr @ (_, kindOk, _)) =>
-            // in order, each step only after the last succeeds (conformance.md, "Decoding order"): the leaf's kind, then
-            // its weight, and the proof is not decoded once the claim is refused
-            kindOk(leaf) >> claims(merkleTooLarge(op))(List(leaf)) >>
-            MerkleCodec.decodeInclusion[H](proof).bimap(merkleFailure(op), (hd, pr, _))
-        }.flatMap {
-          case ((root, size), (m, _, leafBytes), p) =>
-            // the size comes from the trusted head: a smaller tree's root can satisfy a proof claiming a larger size
-            leafBytes(leaf).flatMap(d =>
-              if (p.size != size) False.asRight else outcome(op)(MerkleVerifier.inclusion(root, m.leafOf(d), p)(using m))
-            )
-        }
+      case h +: leaf +: proof +: rest if rest.size <= 1 =>
+        head(op, TreeHead.Head)(h)
+          .flatMap(hd => profile(op, rest).tupleLeft(hd))
+          .flatMap {
+            case (hd, pr @ (_, kindOk, _)) =>
+              // in order, each step only after the last succeeds (conformance.md, "Decoding order"): the leaf's kind, then
+              // its weight, and the proof is not decoded once the claim is refused
+              kindOk(leaf) >> claims(merkleTooLarge(op))(List(leaf)) >>
+              MerkleCodec.decodeInclusion[H](proof).bimap(merkleFailure(op), (hd, pr, _))
+          }
+          .flatMap {
+            case ((root, size), (m, _, leafBytes), p) =>
+              // the size comes from the trusted head: a smaller tree's root can satisfy a proof claiming a larger size
+              leafBytes(leaf).flatMap(d =>
+                if (p.size != size) False.asRight else outcome(op)(MerkleVerifier.inclusion(root, m.leafOf(d), p)(using m))
+              )
+          }
       case _ => JlvmError.Arity(op, ArgumentCount.Between(3, 4), args.size).asLeft
     }
 
   private def consistency(op: Op, args: Vector[CanonicalValue]): Result =
     args match {
-      case o +: n +: proof +: rest =>
+      case o +: n +: proof +: rest if rest.size <= 1 =>
         // the heads and the profile, then the proof: it is not decoded once an argument is refused
-        (
-          head(op, TreeHead.OldHead)(o),
-          head(op, TreeHead.NewHead)(n),
-          profile(op, rest)
-        ).tupled.flatMap {
-          case (oh, nh, pr) =>
-            MerkleCodec.decodeConsistency[H](proof).bimap(merkleFailure(op), (oh, nh, pr, _))
-        }.flatMap {
+        (for {
+          oh <- head(op, TreeHead.OldHead)(o)
+          nh <- head(op, TreeHead.NewHead)(n)
+          pr <- profile(op, rest)
+          p  <- MerkleCodec.decodeConsistency[H](proof).leftMap(merkleFailure(op))
+        } yield (oh, nh, pr, p)).flatMap {
           case ((oldRoot, oldSize), (newRoot, newSize), (m, _, _), p) =>
             if (p.oldSize != oldSize || p.newSize != newSize) False.asRight
             else outcome(op)(MerkleVerifier.consistency(oldRoot, newRoot, p)(using m))
@@ -181,11 +178,11 @@ object ProofOps {
   private def mode(op: Op)(v: CanonicalValue): Either[JlvmError, KeyMode] =
     v match {
       case CMap(m) =>
-        m.toList match {
-          case List(("fixed", CInt(n))) if n.isValidInt =>
-            KeyMode.fixedWidth(n.toInt).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
-          case List(("variable", CInt(n))) if n.isValidInt =>
-            KeyMode.variableWidth(n.toInt).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
+        Option.when(m.size == 1)(m.toList).flatMap(_.headOption) match {
+          case Some(("fixed", CInt(n))) =>
+            KeyMode.fixedWidth(n).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
+          case Some(("variable", CInt(n))) =>
+            KeyMode.variableWidth(n).leftMap(r => JlvmError.Domain(op, DomainReason.TrieMode(r)))
           case _ => JlvmError.Domain(op, DomainReason.TrieModeShape).asLeft
         }
       case other => JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Map), ValueKind.of(other), Role.Mode)).asLeft

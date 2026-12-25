@@ -7,17 +7,18 @@ import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
 
 import xyz.kd5ujc.accumulators.ProofInput
-import xyz.kd5ujc.accumulators.merkle.MerkleCodec
-import xyz.kd5ujc.accumulators.poseidon.PoseidonMerkleTree
+import xyz.kd5ujc.accumulators.merkle.{MerkleCodec, MerkleError, MerkleHashing, MerkleTree}
+import xyz.kd5ujc.accumulators.poseidon.{PoseidonMerkleError, PoseidonMerkleTree}
+import xyz.kd5ujc.accumulators.trie.TrieError
 import xyz.kd5ujc.core.canonical.CanonicalValue._
-import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue}
+import xyz.kd5ujc.core.canonical.{BuiltValues, CanonicalValue, ValueKind}
 import xyz.kd5ujc.core.circe.CanonicalCirce
-import xyz.kd5ujc.core.hash.{Fr, Poseidon}
+import xyz.kd5ujc.core.hash.{Fr, Poseidon, Sha256}
 import xyz.kd5ujc.crypto.sigma.Secp256k1Group
 import xyz.kd5ujc.crypto.signing._
 import xyz.kd5ujc.crypto.vrf.{EcVrfTai, Vrf}
 import xyz.kd5ujc.crypto.zk.Bn254
-import xyz.kd5ujc.models.codec_errors.ValueKind
+import xyz.kd5ujc.models.codec_errors.{ValueKind => WireKind}
 import xyz.kd5ujc.models.jlvm_vectors.{JlvmSweep, JlvmSweepEmpty, JlvmSweepRepeated}
 import xyz.kd5ujc.models.sigma_vectors.{SigmaKind, SigmaType}
 import xyz.kd5ujc.test.{absent, fixture, fixtureAt, unexpected}
@@ -26,6 +27,7 @@ import io.circe.Json
 import io.circe.syntax._
 import scodec.bits.ByteVector
 
+import JlvmError.{ArgumentCount, Construct, CryptoReason, DomainReason, LimitReason, MalformedReason, Role, TypeReason}
 import ProofFixtures._
 
 /**
@@ -58,16 +60,19 @@ object OpCoverageCases extends IOApp {
     programCbor: Option[ByteVector] = scala.None
   )
 
+  /** A case and its outcome, stated from the specification: `JlvmVectors` writes no row whose reference outcome differs. */
+  final case class Row(input: Case, expected: Either[JlvmError, CanonicalValue])
+
   /** The kind of value a sweep row repeats, by the word its name spells and the value kind its row records. */
-  enum Sample(val word: String, val kind: ValueKind) {
-    case Null extends Sample("null", ValueKind.Null)
-    case Bool extends Sample("boolean", ValueKind.Bool)
-    case Integer extends Sample("integer", ValueKind.Int)
-    case Rational extends Sample("rational", ValueKind.Rational)
-    case Text extends Sample("string", ValueKind.Text)
-    case Bytes extends Sample("bytes", ValueKind.Bytes)
-    case Arr extends Sample("array", ValueKind.Array)
-    case Obj extends Sample("object", ValueKind.Map)
+  enum Sample(val word: String, val kind: WireKind) {
+    case Null extends Sample("null", WireKind.Null)
+    case Bool extends Sample("boolean", WireKind.Bool)
+    case Integer extends Sample("integer", WireKind.Int)
+    case Rational extends Sample("rational", WireKind.Rational)
+    case Text extends Sample("string", WireKind.Text)
+    case Bytes extends Sample("bytes", WireKind.Bytes)
+    case Arr extends Sample("array", WireKind.Array)
+    case Obj extends Sample("object", WireKind.Map)
   }
 
   /** `{"<op>": [{"var": "a0"}, ...]}` over the arguments as data, so a null argument stays null. */
@@ -140,6 +145,27 @@ object OpCoverageCases extends IOApp {
     inputs.flatMap { case (n, x) => List(probe(n, Op.Lower, text(x)), probe(n, Op.Upper, text(x))) }
   }
 
+  /** `trim`'s 25 `White_Space` code points (jlvm.md §2), and those beside them it leaves. */
+  val trimming: List[Row] = {
+    val white = ((0x09 to 0x0d) ++ List(0x20, 0x85, 0xa0, 0x1680) ++ (0x2000 to 0x200a) ++ List(0x2028, 0x2029, 0x202f, 0x205f, 0x3000))
+      .map(Character.toString)
+      .mkString
+    // each alone at both ends, so none hides another
+    val kept = a(List("\u0008", "\u000e", "\u001f", "\u180e", "\u200b", "\u2060", "\ufeff").map(c => text(s"$c a $c"))*)
+    List(
+      Row(probe("every White_Space code point, at both ends", Op.Trim, text(s"${white}a${white}b$white")), Right(text(s"a${white}b"))),
+      Row(probe("White_Space alone is empty text", Op.Trim, text(white)), Right(text(""))),
+      Row(
+        Case(
+          "dilf4s trim: no code point beside White_Space, each alone at both ends",
+          """{"map": [{"var": "xs"}, {"trim": [{"var": "$current"}]}]}""",
+          m("xs" -> kept)
+        ),
+        Right(kept)
+      )
+    )
+  }
+
   private val message = ByteVector("transfer 10 to bob".getBytes(UTF_8))
   private val other = ByteVector("transfer 99 to eve".getBytes(UTF_8))
   private def seed(n: Int): ByteVector = ByteVector.fill(32)(n.toByte)
@@ -167,7 +193,7 @@ object OpCoverageCases extends IOApp {
   }
 
   /**
-   * ZIP-215's non-canonical encodings (`y` at or above `p`, reduced mod `p`), from `signing_v3.json`'s small-order
+   * ZIP-215's non-canonical encodings (`y` at or above `p`, reduced mod `p`), from `signing_v4.json`'s small-order
    * rows: a key and an `R` with one, and `x = 0` with the sign bit set. Each verifies; the challenge hashes the
    * encodings as given. SP1's curve25519-dalek patch refuses a non-canonical `y` unless it is reduced first. Each is
    * also run under `ed25519_verify_strict`, which refuses non-canonical and small-order points: false.
@@ -331,6 +357,8 @@ object OpCoverageCases extends IOApp {
     )
   }
 
+  private val siblingsFirst = "one sibling and an index of 4 at depth 2: the number of siblings first"
+
   /**
    * `pmt_verify` binds the verifier's depth (zk.md §4). In a depth-2 tree of 5 at 0 and 9 at 1, a path of another
    * length is refused both ways, so an inner node is no leaf; so is the audit's forgery, `R = poseidon(L, Rr)` checked
@@ -388,7 +416,8 @@ object OpCoverageCases extends IOApp {
         int(2),
         int(-4)
       ),
-      pmt("a depth that is not an integer", root, fe(l), path, text("2"))
+      pmt("a depth that is not an integer", root, fe(l), path, text("2")),
+      pmt(siblingsFirst, root, fe(l), path.take(1), int(2), int(4))
     )
   }
 
@@ -901,7 +930,7 @@ object OpCoverageCases extends IOApp {
    * (#298): those rows pass a proof as a map, so they are now refused for its kind. Each proposition here is a metakit
    * row's (named in each), with that row's proof as the bytes of its fields and its message, so the proposition is what
    * is refused: a 64-byte (BN254 G1) key or `g` is `InvalidPoint` of its width, `xor` and a third field are
-   * `InvalidProposition`. The first is a proved call (`zk_jlvm_v7.json`): its `Crypto` error commits a cause.
+   * `InvalidProposition`. The first is a proved call (`zk_jlvm_v8.json`): its `Crypto` error commits a cause.
    */
   val sigmaReasons: List[Case] = {
     val message = "0x617574686f72697a65207369676d61"
@@ -1103,10 +1132,388 @@ object OpCoverageCases extends IOApp {
     folds ++ reads ++ bound
   }
 
-  private def render(cases: List[Case]): String =
+  /**
+   * The shapes the proof operations and `poseidon` refuse (jlvm.md §6): no element, an argument too many, a width past any
+   * machine integer; then the order of two faults, and a consistency proof's edges (merkle.md §3).
+   */
+  val callShapes: List[Row] = {
+    val empty = MerkleTree.fromLeafHashes[Sha256](Nil)(using MerkleHashing.tagged[Sha256]).root
+    val zeros = CBytes(ByteVector.low(32))
+    def head(root: CanonicalValue, size: BigInt) = m("root" -> root, "size" -> int(size))
+    def path(from: BigInt, to:           BigInt, digests: CanonicalValue*) = m("old" -> int(from), "new" -> int(to), "path" -> a(digests*))
+    val (good, none, bad) = (head(zeros, 1), CBytes(empty.bytes), int(1))
+    val fixed = m("fixed" -> int(1))
+    val logged = List.tabulate(5)(i => ByteVector(i))
+    def log(n: Int) = {
+      val rfc = MerkleHashing.rfc6962[Sha256]
+      MerkleTree.fromLeafHashes[Sha256](logged.take(n).map(rfc.leaf))(using rfc)
+    }
+    def logHead(n: Int) = head(CBytes(log(n).root.bytes), n)
+    val logInclusion = log(5).inclusionProof(2L).flatMap(MerkleCodec.encodeInclusion(_)).fixture
+    val logConsistency = log(5).consistencyProof(2L).flatMap(MerkleCodec.encodeConsistency(_)).fixture
+    val rfc6962 = text("rfc6962")
+
+    def refused(e: JlvmError, name: String, op: Op, args: CanonicalValue*) = Row(probe(name, op, args*), Left(e))
+    def input(name: String, args: CanonicalValue*) =
+      refused(
+        JlvmError.Type(Op.Poseidon, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Array, Role.Input(0))),
+        name,
+        Op.Poseidon,
+        args*
+      )
+    def count(name: String, op: Op, args: CanonicalValue*) =
+      refused(JlvmError.Arity(op, ArgumentCount.Between(3, 4), args.size), name, op, args*)
+    def profile(name: String, args: CanonicalValue*) =
+      refused(JlvmError.Domain(Op.MerkleVerify, DomainReason.MerkleProfile), name, Op.MerkleVerify, args*)
+    def verdict(name: String, holds: Boolean, op: Op, args: CanonicalValue*) = Row(probe(name, op, args*), Right(CBool(holds)))
+    def consistent(name: String, holds: Boolean, old: CanonicalValue, now: CanonicalValue, proof: CanonicalValue) =
+      verdict(name, holds, Op.MerkleConsistencyVerify, old, now, proof)
+    def fixedWidth(op: Op, n: String, width: BigInt, rest: CanonicalValue*) =
+      refused(
+        JlvmError.Domain(op, DomainReason.TrieMode(TrieError.KeyReason.FixedWidth(1024))),
+        s"a fixed width of $n is TrieMode",
+        op,
+        m("fixed" -> int(width)) +: rest*
+      )
+    def variableWidth(op: Op, n: String, width: BigInt, rest: CanonicalValue*) =
+      refused(
+        JlvmError.Domain(op, DomainReason.TrieMode(TrieError.KeyReason.VariableWidth(65535))),
+        s"a variable width of $n is TrieMode",
+        op,
+        m("variable" -> int(width)) +: rest*
+      )
+    def shape(name: String, mode: CanonicalValue) =
+      refused(JlvmError.Domain(Op.TrieVerify, DomainReason.TrieModeShape), name, Op.TrieVerify, mode, zeros, bad, bad, bad)
+
+    val past32 = BigInt(1) << 31
+    val widths = List(
+      "2^31"      -> past32,
+      "2^32 + 1"  -> ((BigInt(1) << 32) + 1),
+      "2^64 + 1"  -> ((BigInt(1) << 64) + 1),
+      "-2^31 - 1" -> (-past32 - 1),
+      "1 - 2^64"  -> (1 - (BigInt(1) << 64)),
+      "2^4096"    -> (BigInt(1) << 4096)
+    )
+    List(
+      refused(
+        JlvmError.Arity(Op.Poseidon, ArgumentCount.Between(1, 4), 0),
+        "one empty array is no element: Arity",
+        Op.Poseidon,
+        a()
+      ),
+      input("an array holding an empty array is Type at its element", a(a())),
+      input("an empty array and an element are two elements: Type at the first", a(), zeros),
+      count("five arguments are Arity", Op.MerkleVerify, good, bad, bad, text("rfc6962"), bad),
+      count("five arguments are Arity, before the head", Op.MerkleVerify, CNull, bad, bad, bad, bad),
+      count("six arguments are Arity", Op.MerkleVerify, good, bad, bad, bad, bad, bad),
+      count("five arguments are Arity", Op.MerkleConsistencyVerify, good, good, bad, text("rfc6962"), bad),
+      count("five arguments are Arity, before the heads", Op.MerkleConsistencyVerify, CNull, CNull, bad, bad, bad),
+      profile("another profile and a leaf that is not bytes: the profile first", good, bad, bad, text("rfc6963")),
+      profile("a profile that is not text is Domain", good, bad, bad, bad),
+      refused(
+        JlvmError.Crypto(Op.MerkleVerify, CryptoReason.TreeHead(TreeHead.Head)),
+        "a head that is no head and another profile: the head first",
+        Op.MerkleVerify,
+        CNull,
+        bad,
+        bad,
+        text("rfc6963")
+      ),
+      verdict("an rfc6962 leaf 2 of 5", true, Op.MerkleVerify, logHead(5), CBytes(logged(2)), logInclusion, rfc6962),
+      verdict("another rfc6962 leaf is false", false, Op.MerkleVerify, logHead(5), CBytes(logged(3)), logInclusion, rfc6962),
+      verdict("an rfc6962 leaf under the default profile is false", false, Op.MerkleVerify, logHead(5), CBytes(logged(2)), logInclusion),
+      verdict("rfc6962, 2 to 5", true, Op.MerkleConsistencyVerify, logHead(2), logHead(5), logConsistency, rfc6962),
+      verdict(
+        "rfc6962, 2 to 5, another old root is false",
+        false,
+        Op.MerkleConsistencyVerify,
+        head(zeros, 2),
+        logHead(5),
+        logConsistency,
+        rfc6962
+      ),
+      verdict(
+        "rfc6962, 2 to 5, under the default profile is false",
+        false,
+        Op.MerkleConsistencyVerify,
+        logHead(2),
+        logHead(5),
+        logConsistency
+      ),
+      refused(
+        JlvmError.Domain(Op.MerkleConsistencyVerify, DomainReason.MerkleProfile),
+        "another profile and a proof that is no record: the profile first",
+        Op.MerkleConsistencyVerify,
+        good,
+        good,
+        bad,
+        text("rfc6963")
+      ),
+      refused(
+        JlvmError.Crypto(Op.MerkleConsistencyVerify, CryptoReason.TreeHead(TreeHead.OldHead)),
+        "two heads that are no heads: the old head first",
+        Op.MerkleConsistencyVerify,
+        CNull,
+        CNull,
+        bad
+      ),
+      refused(
+        JlvmError.Crypto(Op.MerkleConsistencyVerify, CryptoReason.TreeHead(TreeHead.NewHead)),
+        "a new head that is no head and another profile: the new head first",
+        Op.MerkleConsistencyVerify,
+        good,
+        CNull,
+        bad,
+        text("rfc6963")
+      ),
+      refused(
+        JlvmError.Crypto(Op.MerkleVerify, CryptoReason.TreeSize(TreeHead.Head)),
+        "a head of a negative size and another profile: the head first",
+        Op.MerkleVerify,
+        head(zeros, -1),
+        bad,
+        bad,
+        text("rfc6963")
+      ),
+      refused(
+        JlvmError.Crypto(Op.MerkleConsistencyVerify, CryptoReason.TreeSize(TreeHead.NewHead)),
+        "a new head of a negative size and a proof that is no record: the new head first",
+        Op.MerkleConsistencyVerify,
+        good,
+        head(zeros, -1),
+        bad
+      ),
+      consistent("0 to 0", true, head(none, 0), head(none, 0), path(0, 0)),
+      consistent("0 to 0, another new root is false", false, head(none, 0), head(zeros, 0), path(0, 0)),
+      consistent("0 to 1", true, head(none, 0), good, path(0, 1)),
+      consistent("0 to 1, another old root is false", false, head(zeros, 0), good, path(0, 1)),
+      consistent("0 to 1, with a path, is false", false, head(none, 0), good, path(0, 1, zeros)),
+      consistent("1 to 1, with a path, is false", false, good, good, path(1, 1, zeros)),
+      refused(
+        JlvmError.Type(Op.TriePrefixVerify, TypeReason.Expected(Vector(ValueKind.Bytes), ValueKind.Int, Role.Prefix)),
+        "a prefix that is not bytes and entries that are not an array: the prefix first",
+        Op.TriePrefixVerify,
+        fixed,
+        zeros,
+        bad,
+        bad,
+        bad
+      ),
+      Row(
+        Case(
+          "dilf4s merkle_verify: a leaf over the proof weight and a proof that is no record: the leaf first",
+          """{"merkle_verify": [{"var": "head"}, {"var": "$leaf"}, 1]}""",
+          m("head" -> good),
+          Option(1L << 40),
+          Map("leaf" -> BuiltValues.ofWeight(ProofInput.MaxProofWeight + 1))
+        ),
+        Left(JlvmError.Crypto(Op.MerkleVerify, CryptoReason.Refused(CryptoCause.Merkle(MerkleError.TooLarge(1L << 24)))))
+      )
+    ) ++ widths.flatMap {
+      case (name, n) =>
+        List(fixedWidth(Op.TrieVerify, name, n, zeros, bad, bad, bad), variableWidth(Op.TrieVerify, name, n, zeros, bad, bad, bad))
+    } ++ List(
+      fixedWidth(Op.TriePrefixVerify, "2^31", past32, zeros, bad, bad, bad),
+      variableWidth(Op.TrieRangeVerify, "2^31", past32, zeros, bad, bad, bad, bad),
+      shape("a width of 2^31 under another name is TrieModeShape", m("width" -> int(past32))),
+      shape("a rational width is TrieModeShape", m("fixed" -> surface("0.5")))
+    )
+  }
+
+  /** Rules of jlvm.md §1, §2, §4 and §5 that no other row reaches, each named by what it says. */
+  val statedRules: List[Row] = {
+    def holds(name: String, program: String, value: CanonicalValue, data: CanonicalValue = CNull) =
+      Row(Case(s"dilf4s rules: $name", program, data), Right(value))
+    def refused(name: String, program: String, error: JlvmError) = Row(Case(s"dilf4s rules: $name", program, CNull), Left(error))
+    val wide = "1e1300"
+    val tooWide = JlvmError.Limit(LimitReason.NumberBits(Op.Pow, 4096))
+    val powers = List(
+      holds("pow of 5 bits to 819 is within the size estimate, 4095 bits", """{"pow": [16, 819]}""", int(BigInt(1) << 3276)),
+      refused("pow of 5 bits to 820 is Limit by the estimate, 4100 bits, though the result has 3281", """{"pow": [16, 820]}""", tooWide),
+      refused("pow of -256 to 512 is Limit by its result, 4097 bits, though the estimate is 4096", """{"pow": [-256, 512]}""", tooWide),
+      refused(
+        "pow to -820 estimates by the exponent's size and the wider part, the denominator here",
+        """{"pow": [{"/": [3, 16]}, -820]}""",
+        tooWide
+      ),
+      holds("pow of 4096 bits to 1 is itself", """{"==": [{"pow": [1e1233, 1]}, 1e1233]}""", CBool(true)),
+      holds("pow of 0 to 999 is 0", """{"pow": [0, 999]}""", int(0))
+    )
+    val affixes = List(Op.StartsWith, Op.EndsWith).flatMap(op =>
+      List(
+        holds(s"${op.wire} of a null string is false, whatever the affix", s"""{"${op.wire}": [null, 1]}""", CBool(false)),
+        holds(s"${op.wire} of text and a null affix is false", s"""{"${op.wire}": ["a", null]}""", CBool(false)),
+        refused(
+          s"${op.wire} of a number and a null affix is Type: the string's kind",
+          s"""{"${op.wire}": [1, null]}""",
+          JlvmError.Type(op, TypeReason.Expected(Vector(ValueKind.Text), ValueKind.Int))
+        )
+      )
+    )
+    val positions = List(
+      holds("a substr start past the number bound is past the end", s"""{"substr": ["hello", $wide]}""", text("")),
+      holds("a negative substr start past the number bound is the beginning", s"""{"substr": ["hello", -$wide]}""", text("hello")),
+      holds("a substr length past the number bound is the rest", s"""{"substr": ["hello", 1, $wide]}""", text("ello")),
+      holds("a negative substr length past the number bound is nothing", s"""{"substr": ["hello", 1, -$wide]}""", text("")),
+      holds("a slice start past the number bound is past the end", s"""{"slice": [[1, 2, 3], $wide]}""", a()),
+      holds(
+        "slice bounds past the number bound are the whole array",
+        s"""{"slice": [[1, 2, 3], -$wide, $wide]}""",
+        a(int(1), int(2), int(3))
+      )
+    )
+    val keysShape = JlvmError.Arity(Op.MissingSome, ArgumentCount.Exactly(2), 2)
+    val lookups = List(
+      refused(
+        "+ of text, then a too-wide integer, is Type: the first operand whole first",
+        """{"+": ["a", 8e9999]}""",
+        JlvmError.Type(Op.Add, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
+      ),
+      refused(
+        "* of text, then a too-wide integer, is Type: the first operand whole first",
+        """{"*": ["a", 8e9999]}""",
+        JlvmError.Type(Op.Mul, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
+      ),
+      refused(
+        "- of text, then a too-wide integer, is Type: the first operand whole first",
+        """{"-": ["a", 8e9999]}""",
+        JlvmError.Type(Op.Sub, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
+      ),
+      refused(
+        "* of two 4096-bit integers, then text, is Type: before the too-wide product",
+        """{"*": [1e1233, 1e1233, "a"]}""",
+        JlvmError.Type(Op.Mul, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
+      ),
+      refused(
+        "- of a too-wide integer, then text, is Limit: the first operand whole first",
+        """{"-": [8e9999, "a"]}""",
+        JlvmError.Limit(LimitReason.NumberBits(Op.Sub, 4096))
+      ),
+      refused(
+        "intersect of text and null is Type: only an array's null superset is false",
+        """{"intersect": ["x", null]}""",
+        JlvmError.Type(Op.Intersect, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.Text))
+      ),
+      holds("intersect of null and text is true, whatever the superset", """{"intersect": [null, "x"]}""", CBool(true)),
+      holds("in of null and an array holding null is false", """{"in": [null, [null]]}""", CBool(false)),
+      holds("in of null and a number is false, whatever the haystack", """{"in": [null, 1]}""", CBool(false)),
+      refused(
+        "in of a number and null is Type",
+        """{"in": [1, null]}""",
+        JlvmError.Type(Op.In, TypeReason.Membership(ValueKind.Int, ValueKind.Null))
+      ),
+      holds("join renders null as empty", """{"join": [[1, null, 2], "-"]}""", text("1--2")),
+      refused(
+        "intersect of text and a number is Type: the first argument's kind first",
+        """{"intersect": ["x", 1]}""",
+        JlvmError.Type(Op.Intersect, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.Text))
+      ),
+      refused(
+        "cat of a too-wide integer, then a map, is Limit: the first piece whole first",
+        """{"cat": [8e9999, {}]}""",
+        JlvmError.Limit(LimitReason.NumberBits(Op.Cat, 4096))
+      ),
+      refused(
+        "cat of a map, then a too-wide integer, is Type: the first piece whole first",
+        """{"cat": [{}, 8e9999]}""",
+        JlvmError.Type(Op.Cat, TypeReason.TextRendering(ValueKind.Map))
+      ),
+      refused(
+        "join of a too-wide integer, then a map, is Limit: the first piece whole first",
+        """{"join": [[8e9999, {}], ","]}""",
+        JlvmError.Limit(LimitReason.NumberBits(Op.Join, 4096))
+      ),
+      refused(
+        "join of a map, then a too-wide integer, is Type: the first piece whole first",
+        """{"join": [[{}, 8e9999], ","]}""",
+        JlvmError.Type(Op.Join, TypeReason.TextRendering(ValueKind.Map))
+      ),
+      refused(
+        "join of text by a number is Type: the array's kind first",
+        """{"join": ["x", 1]}""",
+        JlvmError.Type(Op.Join, TypeReason.Expected(Vector(ValueKind.Array), ValueKind.Text))
+      ),
+      refused(
+        "join of a map by a number is Type: the separator's kind before any piece's",
+        """{"join": [[{}], 1]}""",
+        JlvmError.Type(Op.Join, TypeReason.Expected(Vector(ValueKind.Text), ValueKind.Int))
+      ),
+      refused("missing_some of keys that are not an array is Arity", """{"missing_some": [1, "a"]}""", keysShape),
+      refused(
+        "missing_some of keys that are not an array is Arity, before the minimum's kind",
+        """{"missing_some": ["x", "a"]}""",
+        keysShape
+      ),
+      holds(
+        "a missing key is split on each dot and read as written: an empty part is a key, and a leading $ names no binding",
+        """{"missing": ["a..b", "$x", "$current.k", ".", "a.b"]}""",
+        a(text("$current.k"), text("."), text("a.b")),
+        m("a" -> m("" -> m("b" -> int(1))), "$x" -> int(2))
+      )
+    )
+    val names = List(
+      refused(
+        "a let name spelled as bytes is BindingShape in the array form",
+        """{"let": [[["0x61", 1]], {"var": "$0x61"}]}""",
+        JlvmError.Malformed(MalformedReason.BindingShape)
+      ),
+      holds("a let's one binding in the object form, its name led by an underscore", """{"let": [{"_x": 1}, {"var": "$_x"}]}""", int(1)),
+      holds("a let name spelled as bytes is a name in the object form", """{"let": [{"0x61": 1, "b": 2}, {"var": "$0x61"}]}""", int(1))
+    )
+    // rendered, the name `+` is quoted, one level more than the text has
+    val quoted = """{"var":[""" * 125 + """{"var":[["+"]]}""" + ",0]}" * 125
+    val depth = List(
+      holds("a program that renders 256 levels deep, from 255 of text", s"""{"if": [true, 0, $quoted]}""", int(0)),
+      refused(
+        "a program that renders 257 levels deep, from 256 of text, is Limit",
+        s"""{"if": [true, 0, [$quoted]]}""",
+        JlvmError.Limit(LimitReason.SurfaceDepth(257, 256))
+      )
+    )
+    val size = {
+      // `if`, `true` and two `0`s are 7 units, and the object and its key 2 more besides the key's length
+      def program(key: Int) = s"""{"if": [true, 0, {"object": {"${"k" * key}": 0}}]}"""
+      val most = (1 << 18) - 9
+      List(
+        holds("a program of size 2^18, its one key counted by its length and one more", program(most), int(0)),
+        refused("a program of size 2^18 + 1 is Limit", program(most + 1), JlvmError.Limit(LimitReason.ProgramSize(1L << 18)))
+      ).map(r => r.copy(input = r.input.copy(gasLimit = Option(1L << 26))))
+    }
+    // `v`, 255 levels deep, weighs 2^24: beside its key it is past the weight bound, and in the result too deep
+    val entries = {
+      // the first 23 levels double the weight, and each of the others adds one
+      val nested = 233
+      val v = BuiltValues.ofWeight(Values.MaxWeight - nested).wrap(a(BuiltValues.Hole), nested)
+      val value = BuiltValues.build(v).fixture
+      if (value.weight != Values.MaxWeight || value.depth != 255)
+        unexpected((value.weight, value.depth), "entries: the weight and depth of v")
+      Row(
+        Case(
+          "dilf4s rules: entries bounds each pair before the array of them: the weight, not the depth",
+          """{"entries": [{"var": "$o"}]}""",
+          CNull,
+          Option(1L << 40),
+          Map("o" -> v.wrap(m("v" -> BuiltValues.Hole)))
+        ),
+        Left(JlvmError.Limit(LimitReason.ValueWeight(Construct.Operation(Op.Entries), 1L << 24)))
+      )
+    }
+    powers ++ affixes ++ positions ++ lookups ++ names ++ depth ++ size :+ entries
+  }
+
+  /** The rows of this file whose outcomes are stated, by name. */
+  val stated: Map[String, Either[JlvmError, CanonicalValue]] =
+    (trimming ++ callShapes ++ statedRules).map(r => r.input.name -> r.expected).toMap +
+    (s"dilf4s pmt_verify: depth binding: $siblingsFirst" -> Left(
+      JlvmError
+        .Crypto(Op.PmtVerify, CryptoReason.Refused(CryptoCause.PoseidonMerkle(PoseidonMerkleError.DepthMismatch(2, 1)), Role.Siblings))
+    ))
+
+  /** A cases file's text: where its cases come from, then the cases. */
+  private[jlvm] def render(source: String, cases: List[Case]): String =
     Json
       .obj(
-        "source" -> "dilf4s: every operation over 0 to 3 arguments of each kind, then real inputs for the operations no other file reaches (OpCoverageCases)".asJson,
+        "source" -> source.asJson,
         "cases" -> cases.map { c =>
           Json.fromFields(
             List("name" -> c.name.asJson, "program" -> c.program.asJson, "data" -> JsonSurface.render(c.data).fixture.asJson) ++
@@ -1144,7 +1551,7 @@ object OpCoverageCases extends IOApp {
 
   /**
    * `bn254_mul` takes any 32-byte scalar (zk.md §1, EIP-196): one not below `r` multiplies as itself, so `r` gives the
-   * identity and 2^256 - 1 a point, as `zk_v3.json`'s `mul` rows give them.
+   * identity and 2^256 - 1 a point, as `zk_v4.json`'s `mul` rows give them.
    */
   val bn254Scalars: List[Case] = {
     val g = CBytes(Bn254.be32(1) ++ Bn254.be32(2))
@@ -1267,13 +1674,24 @@ object OpCoverageCases extends IOApp {
   def rendered: IO[String] =
     (Secp256k1.load[IO], vector("merkle_v3.json"), vector("trie_v4.json"), vector("sigma_v1.json"))
       .mapN((secp, mk, tr, sg) =>
-        sweep ++ bytesAndHashing ++ casing ++ signatures(secp) ++ merkle(mk) ++ poseidonMerkle ++ proofWeight(mk) ++ tries(
+        sweep ++ bytesAndHashing ++ casing ++ trimming.map(_.input) ++ signatures(secp) ++ merkle(mk) ++ poseidonMerkle ++ proofWeight(
+          mk
+        ) ++ tries(
           tr
         ) ++ sigmaBounds ++
         nestedReads ++ nonCanonicalEd25519 ++ surfaceReading ++ gasShapes ++ errorSites ++ gasLimits ++ exponentBudget ++ sortKeyCeiling ++ hostBindings ++ lookupBounds ++ resultBounds ++ unboundedWork ++
-        verdicts(sg) ++ rootVerifiers(sg) ++ dedupBound ++ refusalOrder ++ sigmaReasons ++ resultCeiling ++ bn254Scalars ++ pathSearches
+        verdicts(sg) ++ rootVerifiers(
+          sg
+        ) ++ dedupBound ++ refusalOrder ++ sigmaReasons ++ resultCeiling ++ bn254Scalars ++ pathSearches ++ callShapes.map(
+          _.input
+        ) ++ statedRules.map(_.input)
       )
-      .map(render)
+      .map(
+        render(
+          "dilf4s: every operation over 0 to 3 arguments of each kind, then real inputs for the operations no other file reaches (OpCoverageCases)",
+          _
+        )
+      )
 
   def run(args: List[String]): IO[ExitCode] =
     rendered.flatMap(text => IO.blocking(Files.write(path, text.getBytes(UTF_8)))).as(ExitCode.Success)

@@ -1,5 +1,5 @@
 /**
- * The conformance vectors `shared/vectors/jlvm_v7.json`, run as the reference's `JlvmVectors.run` runs them: parse the
+ * The conformance vectors `shared/vectors/jlvm_v8.json`, run as the reference's `JlvmVectors.run` runs them: parse the
  * program, the data and the host bindings in code-point order of their names (the first failure is the outcome, with no
  * gas, and nothing after it is read), add the bindings built with shared parts, then evaluate with the case's gas
  * limit (the file's when absent) and the latest schedule. Every case must give the same value (canonical CBOR) or the
@@ -13,12 +13,12 @@ import { describe, expect, it } from "vitest";
 import { fromCanonical, opNamed, parse, render } from "../src/index.js";
 import { built, compared, expected, expectOk, hex, jlvmError, loadVectors, readRepoFile, refused, run, same, shown } from "./vectors.js";
 
-const vectors = loadVectors("jlvm_v7.json", models.jlvmVectors.JlvmVectors);
+const vectors = loadVectors("jlvm_v8.json", models.jlvmVectors.JlvmVectors);
 
-describe("jlvm_v7.json", { timeout: 600_000 }, () => {
+describe("jlvm_v8.json", { timeout: 600_000 }, () => {
   it("every case gives the vector's outcome, whole, and its gas", () => {
-    expect(vectors.cases).toHaveLength(3630);
-    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2385);
+    expect(vectors.cases).toHaveLength(3764);
+    expect(vectors.cases.filter((c) => "error" in c.outcome)).toHaveLength(2481);
     const filter = process.env["JLVM_CASE"];
     let passed = 0;
     const failures: string[] = [];
@@ -33,7 +33,7 @@ describe("jlvm_v7.json", { timeout: 600_000 }, () => {
         passed++;
       }
     }
-    console.log(`jlvm_v7.json: ${passed.toString()} of ${vectors.cases.length.toString()} cases pass`);
+    console.log(`jlvm_v8.json: ${passed.toString()} of ${vectors.cases.length.toString()} cases pass`);
     for (const f of failures.slice(0, 60)) console.log(`  ${f}`);
     expect(failures, `${failures.length.toString()} cases differ`).toEqual([]);
     const selected = vectors.cases.filter(c => filter === undefined || c.name.includes(filter)).length;
@@ -42,8 +42,8 @@ describe("jlvm_v7.json", { timeout: 600_000 }, () => {
   });
 
   it("every program the parser refuses is refused with its case row's whole error", () => {
-    const refusals = readRepoFile("shared/vectors/jlvm_parse_refusals_v3.tsv").trimEnd().split("\n").map((l) => l.split("\t")[0] ?? "");
-    expect(refusals).toHaveLength(77);
+    const refusals = readRepoFile("shared/vectors/jlvm_parse_refusals_v4.tsv").trimEnd().split("\n").map((l) => l.split("\t")[0] ?? "");
+    expect(refusals).toHaveLength(79);
     const byName = new Map(vectors.cases.map((c) => [c.name, c] as const));
     for (const name of refusals) {
       const c = byName.get(name) ?? expect.unreachable(`${name} is a case`);

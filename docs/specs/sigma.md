@@ -1,10 +1,11 @@
 # dilf4s sigma protocols (v1)
 
 Status: normative. Conformance vectors:
-- `shared/vectors/sigma_v1.json`: proofs made by Ergo's prover.
-- `shared/vectors/sigma_dilf4s_v2.json`: proofs made by ours, each accepted by Ergo's verifier.
-- `shared/vectors/sigma_refusals_v3.json`: malformed calls, each with its refusal kind (§6), and our outcome on every case
-  of the two files above.
+- `shared/vectors/sigma_v1.json`: 20 proofs made by Ergo's prover, each as made and changed in five ways
+  (another message, a flipped response or challenge, a trailing byte, truncated).
+- `shared/vectors/sigma_dilf4s_v2.json`: the same with 20 proofs made by ours, each accepted by Ergo's verifier as made.
+- `shared/vectors/sigma_refusals_v4.json`: calls, most of them malformed, each `accepted`, `rejected` (a well-formed proof
+  that does not verify) or refused, the refusal whole (§6); and our outcome on every case of the two files above.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 
 The first two carry Ergo's verdict on every case. They are produced by `tools/sigma-vectors` (dev-only, Scala 2.13,

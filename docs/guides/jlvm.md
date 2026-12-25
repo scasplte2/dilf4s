@@ -11,7 +11,7 @@ The JLVM is a strict, metered, total expression language for ledgers, written in
 or a typed refusal, with the gas used) is a function of exactly the program, the input data, the host bindings, the gas
 limit, the language version and the gas-schedule version (`jlvm.md`, introduction). Scala is the reference
 implementation; Rust and TypeScript implement it independently; Java binds Scala and Python binds Rust. The shared
-vectors (`shared/vectors/jlvm_v7.json`) pin every value, refusal and gas amount across them.
+vectors (`shared/vectors/jlvm_v8.json`) pin every value, refusal and gas amount across them.
 
 A program is a JSON expression:
 
@@ -44,7 +44,7 @@ checks, never a translation into another language:
 3. `Program.from`, the only way to make a program in every implementation, checks the size and depth bounds, the
    shapes no surface text writes, the rendered depth and the canonical form, and last that every literal and default
    has a surface form (`lang/scala/jlvm/src/main/scala/xyz/kd5ujc/jlvm/Ast.scala:252`,
-   `lang/rust/jlvm/src/ast.rs:185`, `lang/ts/packages/jlvm/src/ast.ts:472`).
+   `lang/rust/jlvm/src/ast.rs:202`, `lang/ts/packages/jlvm/src/ast.ts:491`).
 4. Compilation checks each special form's shape and the bindings in scope, giving an evaluation tree of the same shape
    (`Node.compile`, `lang/scala/jlvm/src/main/scala/xyz/kd5ujc/jlvm/Node.scala:106`). It does no constant folding, no
    inlining and no lowering into another instruction set, and its result is never stored, hashed or shipped.

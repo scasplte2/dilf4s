@@ -110,7 +110,7 @@ object TypedProofErrorSuite extends FunSuite {
       MerkleError.TooLarge(1)
     )
     val trie = Vector(
-      TrieError.InvalidKey(TrieError.KeyReason.FixedWidth(0, 1024)),
+      TrieError.InvalidKey(TrieError.KeyReason.FixedWidth(1024)),
       TrieError.MissingNode(ByteVector(1)),
       TrieError.InvalidNode(TrieError.NodeReason.BranchChildren),
       TrieError.InvalidProof(TrieError.ProofReason.BranchChildren),
@@ -147,7 +147,7 @@ object TypedProofErrorSuite extends FunSuite {
       typeCheckErrors(
         "import xyz.kd5ujc.accumulators.merkle.MerkleError.*; Encoding(EncodingReason.HeadSize(xyz.kd5ujc.accumulators.merkle.MerkleHead.Head, true, 1L))"
       ),
-      typeCheckErrors("import xyz.kd5ujc.accumulators.trie.TrieError.*; InvalidKey(KeyReason.FixedWidth(0, 1024))"),
+      typeCheckErrors("import xyz.kd5ujc.accumulators.trie.TrieError.*; InvalidKey(KeyReason.FixedWidth(1024))"),
       typeCheckErrors("import xyz.kd5ujc.accumulators.trie.TrieError.*; MissingNode(scodec.bits.ByteVector(1))"),
       typeCheckErrors("import xyz.kd5ujc.accumulators.trie.TrieError.*; InvalidNode(NodeReason.BranchChildren)"),
       typeCheckErrors("import xyz.kd5ujc.accumulators.trie.TrieError.*; InvalidProof(ProofReason.IncompleteListing)"),

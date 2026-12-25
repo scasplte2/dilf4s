@@ -27,7 +27,7 @@ import scodec.bits.ByteVector
 import weaver.{Expectations, SimpleIOSuite}
 
 /**
- * Conformance vectors for docs/specs/conformance.md (shared/vectors/refusals_v3.json): calls into the verifiers and the
+ * Conformance vectors for docs/specs/conformance.md (shared/vectors/refusals_v4.json): calls into the verifiers and the
  * versioned trie, each with its outcome, a whole typed refusal (its family's wire view), or "accepted". A case is written as
  * JSON first, and its outcome is what [[run]] gives on that JSON, so the reference reads the cases exactly as every
  * SDK's loader does. Heavy inputs are recipes (`BuiltValues`), built with sharing and never encoded here.
@@ -56,7 +56,7 @@ object RefusalVectors {
 
   type H = Sha256
 
-  val path: Path = Paths.get("shared", "vectors", "refusals_v3.json")
+  val path: Path = Paths.get("shared", "vectors", "refusals_v4.json")
 
   // ---------------------------------------------------------------------------------------------------- outcomes
 
@@ -768,6 +768,58 @@ object RefusalVectors {
         ),
         digestWidth(MerkleError.DigestSubject.NewRoot, 33L)
       )
+    ) ++ consistencyReasons
+  }
+
+  /**
+   * Every reason a consistency proof that decodes proves nothing (merkle.md section 3), in the order the sizes choose them:
+   * an old size of 0, equal sizes, a path that is empty, short or long, then the old root and the new one.
+   */
+  private def consistencyReasons: List[Case] = {
+    implicit val M: MerkleHashing[H] = MerkleHashing.tagged[H]
+    val leaves = (1 to 4).toList.map(i => M.leaf(ByteVector(i.toByte)))
+    def tree(size: Int): MerkleTree[H] = MerkleTree.fromLeafHashes[H](leaves.take(size))
+    def root(size: Int): Digest[H] = tree(size).root
+    def path(from: Int, to: Int): Vector[Digest[H]] = get(tree(to).consistencyProof(from.toLong)).path.toVector
+    def c(name: String, from: Int, to: Int, oldRoot: Digest[H], newRoot: Digest[H], path: Vector[Digest[H]])(
+      expected: Option[Either[ProofRefusal, ProofSuccess]]
+    ) =
+      Case(
+        s"merkle consistency: $name",
+        RefusalCheck.MerkleConsistency,
+        List(
+          "oldRoot" -> hex(oldRoot.bytes),
+          "root"    -> hex(newRoot.bytes),
+          input(literal(obj("old" -> int(from), "new" -> int(to), "path" -> arr(path.map(d => CBytes(d.bytes))*))))
+        ),
+        expected
+      )
+    def unproved(reason: MerkleError.ProofReason) = refused(ProofRefusal.Merkle(MerkleError.InvalidProof(reason)))
+    def mismatch(expected: Digest[H], computed: Digest[H]) =
+      refused(ProofRefusal.Merkle(MerkleError.rootMismatch(expected.bytes, computed.bytes)))
+    import MerkleError.ProofForm.Consistency
+    import MerkleError.ProofReason._
+    val (empty, other) = (root(0), leaves.last)
+    List(
+      c("0 to 0", 0, 0, empty, empty, Vector.empty)(verified),
+      c("0 to 0, against another new root", 0, 0, empty, other, Vector.empty)(unproved(EqualSizes)),
+      c("0 to 0, two equal roots that are not the empty tree's", 0, 0, other, other, Vector.empty)(unproved(EmptyOldTree)),
+      c("0 to 0, with a path: the empty old tree's reason, not equal sizes'", 0, 0, empty, empty, Vector(other))(unproved(EmptyOldTree)),
+      c("0 to 3", 0, 3, empty, root(3), Vector.empty)(verified),
+      c("0 to 3, against another old root", 0, 3, other, root(3), Vector.empty)(unproved(EmptyOldTree)),
+      c("0 to 3, with a path", 0, 3, empty, root(3), Vector(other))(unproved(EmptyOldTree)),
+      c("2 to 2", 2, 2, root(2), root(2), Vector.empty)(verified),
+      c("2 to 2, with a path", 2, 2, root(2), root(2), Vector(other))(unproved(EqualSizes)),
+      c("2 to 2, against another new root", 2, 2, root(2), root(3), Vector.empty)(unproved(EqualSizes)),
+      c("1 to 2, no path: a perfect old tree's root is not one", 1, 2, root(1), root(2), Vector.empty)(unproved(EmptyPath)),
+      c("3 to 4, no path", 3, 4, root(3), root(4), Vector.empty)(unproved(EmptyPath)),
+      c("1 to 4, a path one digest short", 1, 4, root(1), root(4), path(1, 4).init)(unproved(PathTooShort(Consistency))),
+      c("3 to 4, a path one digest short", 3, 4, root(3), root(4), path(3, 4).init)(unproved(PathTooShort(Consistency))),
+      c("1 to 4, a path one digest long", 1, 4, root(1), root(4), path(1, 4) :+ other)(unproved(PathTooLong(Consistency))),
+      c("3 to 4, against another old root and another new one: the old first", 3, 4, other, other, path(3, 4))(
+        mismatch(other, root(3))
+      ),
+      c("3 to 4, against another new root", 3, 4, root(3), other, path(3, 4))(mismatch(other, root(4)))
     )
   }
 
@@ -821,6 +873,20 @@ object RefusalVectors {
           input(literal(proof))
         ),
         trieRefused(TrieError.InvalidProof(TrieError.ProofReason.LeafEnd(8L, get(KeyMode.fixed(2)))))
+      ),
+      // a branch with a value whose segment ends at the key's end: both a value and a depth fixed(1) has no branch of
+      c(
+        "precedence: a branch with a value at the end of a fixed(1) key: its value first, then its depth",
+        t.root,
+        ByteVector(0x01),
+        literal(
+          arr(
+            obj("s" -> obj("n" -> int(8), "b" -> CBytes(ByteVector(0x01))), "v" -> CBytes(T.value(ByteVector(0x01)).bytes), "c" -> int(3)),
+            obj("h" -> CBytes(T.empty.bytes)),
+            obj("h" -> CBytes(T.empty.bytes))
+          )
+        ),
+        trieRefused(TrieError.InvalidProof(TrieError.ProofReason.BranchValue(8L, m)))
       ),
       // the caller's root is checked before the proof is decoded: a 31-byte root answers before the structure
       Case(
@@ -1001,6 +1067,17 @@ object RefusalVectors {
       leaf("a leaf of weight exactly 2^24", BuiltValues.ofWeight(cap), holds(false)),
       leaf("a leaf of weight 2^24 + 1, refused before it is hashed", BuiltValues.ofWeight(cap + 1), merkleTooLarge),
       leaf("a leaf of saturated weight", BuiltValues.of(CNull).wrap(Pair, 70), merkleTooLarge),
+      Case(
+        "merkle verify: precedence: a leaf over the cap, and a proof that is no record: the leaf first",
+        RefusalCheck.MerkleVerify,
+        List(
+          "root"  -> hex(one.root.bytes),
+          "size"  -> 1.asJson,
+          "claim" -> builtJson(BuiltValues.ofWeight(cap + 1)),
+          input(literal(CNull))
+        ),
+        merkleTooLarge
+      ),
       // competing refusals: the trusted head is checked before the claim
       Case(
         "merkle verify: a leaf over the cap with a 31-byte root: the head is checked first",
@@ -1198,6 +1275,15 @@ object RefusalVectors {
       // the largest size in the range is a size: the proof's own (1) differs, so the verdict is false
       leaf("a head size of 2^63 - 1, not the proof's", twoTo63 - 1, literal(int(1)), holds(false)),
       consistency("1 to 3", o, 1, n, 3, literal(c1), holds(true)),
+      consistency(
+        "0 to 0, against another new root: false",
+        MerkleTree.fromLeafHashes[H](Nil).root.bytes,
+        0,
+        n,
+        0,
+        literal(obj("old" -> int(0), "new" -> int(0), "path" -> arr())),
+        holds(false)
+      ),
       consistency("heads of sizes 2 and 3, against a proof from 1: false", two.root.bytes, 2, n, 3, literal(c1), holds(false)),
       consistency("against another new root: false", o, 1, two.root.bytes, 3, literal(c1), holds(false)),
       consistency(
@@ -1509,7 +1595,7 @@ object RefusalVectors {
         )
       })
       .map { cs =>
-        Json.obj("spec" -> "docs/specs/conformance.md".asJson, "version" -> 3.asJson, "hash" -> "SHA-256".asJson, "cases" -> cs.asJson)
+        Json.obj("spec" -> "docs/specs/conformance.md".asJson, "version" -> 4.asJson, "hash" -> "SHA-256".asJson, "cases" -> cs.asJson)
       }
 
   def render: IO[String] = build.map(_.spaces2 + "\n")
@@ -1547,12 +1633,30 @@ object RefusalVectorsSuite extends SimpleIOSuite {
       "merkle consistency: precedence: a 31-byte old root, and sizes 3 to 1: the old root first",
       "merkle consistency: precedence: a 31-byte old root, and a 33-byte new root: the old root first",
       "merkle consistency: precedence: a 33-byte new root, and a saturated weight: the root first",
+      "merkle consistency: 0 to 0",
+      "merkle consistency: 0 to 0, against another new root",
+      "merkle consistency: 0 to 0, two equal roots that are not the empty tree's",
+      "merkle consistency: 0 to 0, with a path: the empty old tree's reason, not equal sizes'",
+      "merkle consistency: 0 to 3",
+      "merkle consistency: 0 to 3, against another old root",
+      "merkle consistency: 0 to 3, with a path",
+      "merkle consistency: 2 to 2",
+      "merkle consistency: 2 to 2, with a path",
+      "merkle consistency: 2 to 2, against another new root",
+      "merkle consistency: 1 to 2, no path: a perfect old tree's root is not one",
+      "merkle consistency: 3 to 4, no path",
+      "merkle consistency: 1 to 4, a path one digest short",
+      "merkle consistency: 3 to 4, a path one digest short",
+      "merkle consistency: 1 to 4, a path one digest long",
+      "merkle consistency: 3 to 4, against another old root and another new one: the old first",
+      "merkle consistency: 3 to 4, against another new root",
       "trie: key 0x01",
       "trie: against another root",
       "trie: key 0x02, behind a stub",
       "trie: a two-byte key in a fixed(1) trie",
       "trie: a saturated weight",
       "trie: precedence: a proof invalid for the mode, against another root: the structure first",
+      "trie: precedence: a branch with a value at the end of a fixed(1) key: its value first, then its depth",
       "trie: precedence: a proof invalid for the mode, against a 31-byte root: the root first",
       "trie: precedence: a saturated weight, against a 33-byte root: the root first",
       "poseidon: position 3 of depth 2",
@@ -1564,6 +1668,7 @@ object RefusalVectorsSuite extends SimpleIOSuite {
       "merkle verify: a leaf of weight exactly 2^24",
       "merkle verify: a leaf of weight 2^24 + 1, refused before it is hashed",
       "merkle verify: a leaf of saturated weight",
+      "merkle verify: precedence: a leaf over the cap, and a proof that is no record: the leaf first",
       "merkle verify: a leaf over the cap with a 31-byte root: the head is checked first",
       "merkle verify: a leaf over the cap with a 33-byte root: the head is checked first",
       "trie verify: absence claimed",
@@ -1585,6 +1690,7 @@ object RefusalVectorsSuite extends SimpleIOSuite {
       "merkle verify: a head size of -2^63",
       "merkle verify: a head size of 2^63 - 1, not the proof's",
       "merkle consistency verify: 1 to 3",
+      "merkle consistency verify: 0 to 0, against another new root: false",
       "merkle consistency verify: heads of sizes 2 and 3, against a proof from 1: false",
       "merkle consistency verify: against another new root: false",
       "merkle consistency verify: a saturated weight",
@@ -1670,7 +1776,7 @@ object RefusalVectorsSuite extends SimpleIOSuite {
   test("each accepted case of a Boolean check records its verdict, exactly as the reference gives it, and no other case does") {
     RefusalVectors.cases.map { generated =>
       val accepted = generated.filter(c => RefusalVectors.BooleanChecks(c.check) && c.expected.exists(_.isRight))
-      expect.same(15, accepted.size) |+|
+      expect.same(16, accepted.size) |+|
       expect.same(
         List(
           "merkle verify: a leaf of weight exactly 2^24"                                                -> false,
@@ -1679,6 +1785,7 @@ object RefusalVectorsSuite extends SimpleIOSuite {
           "trie prefix verify: two values of 2^23, together 2^24"                                       -> false,
           "merkle verify: a head size of 2^63 - 1, not the proof's"                                     -> false,
           "merkle consistency verify: 1 to 3"                                                           -> true,
+          "merkle consistency verify: 0 to 0, against another new root: false"                          -> false,
           "merkle consistency verify: heads of sizes 2 and 3, against a proof from 1: false"            -> false,
           "merkle consistency verify: against another new root: false"                                  -> false,
           "trie range verify: [0x01, 0x02) lists key 0x01"                                              -> true,

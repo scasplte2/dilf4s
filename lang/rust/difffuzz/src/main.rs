@@ -2,7 +2,7 @@
 //! lines, from a file named as its one argument or from standard input, and writes one record line per case to
 //! standard output, flushed per record, so a driver can stream to it.
 //!
-//! A case is a `jlvm_v7.json` input case, every text as the hex of its UTF-8 (so no transport parser reads it before
+//! A case is a `jlvm_v8.json` input case, every text as the hex of its UTF-8 (so no transport parser reads it before
 //! the JLVM's own parser does): `name`; `program` (surface text) or `form` (a canonical form's CBOR, read by
 //! [`decode`]); `data`; `dataCbor`, the data's canonical encoding given in place of its text; `env`, `[name, text]`
 //! pairs; `built`, `[name, built-value]` pairs; `gasLimit`. It is run as the reference's `JlvmVectors.run` runs a
@@ -381,7 +381,7 @@ mod tests {
         r#"{"gasUsed":7912,"name":"d","outcome":{"error":{"kind":"Malformed","reason":"#,
         r#"{"cause":{"kind":"UnexpectedEnd","offset":36},"kind":"Canonical"}}}}"#
     );
-    /// A one-byte key: the signing family's refusal, whole, as `jlvm_v7.json` holds it for the row
+    /// A one-byte key: the signing family's refusal, whole, as `jlvm_v8.json` holds it for the row
     /// `dilf4s ed25519_verify: 3 × bytes`. The gas is this text's: the run's 20,036, the program's 44 bytes and the
     /// data's 4 (208 × 44 + 53 × 4).
     const ED25519_RECORD: &str = concat!(

@@ -912,10 +912,10 @@ object Errors {
         new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.FixedLength(bytes, actual)
       case xyz.kd5ujc.accumulators.trie.TrieError.KeyReason.VariableLength(maxBytes, actual) =>
         new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.VariableLength(maxBytes, actual)
-      case xyz.kd5ujc.accumulators.trie.TrieError.KeyReason.FixedWidth(bytes, maximum) =>
-        new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.FixedWidth(bytes, maximum)
-      case xyz.kd5ujc.accumulators.trie.TrieError.KeyReason.VariableWidth(maxBytes, maximum) =>
-        new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.VariableWidth(maxBytes, maximum)
+      case xyz.kd5ujc.accumulators.trie.TrieError.KeyReason.FixedWidth(maximum) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.FixedWidth(maximum)
+      case xyz.kd5ujc.accumulators.trie.TrieError.KeyReason.VariableWidth(maximum) =>
+        new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.VariableWidth(maximum)
       case xyz.kd5ujc.accumulators.trie.TrieError.KeyReason.StoreMode(store, trie) =>
         new xyz.kd5ujc.dilf4s.error.TrieError.KeyReason.StoreMode(trieKeyMode(store), trieKeyMode(trie))
     }

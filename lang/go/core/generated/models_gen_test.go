@@ -414,6 +414,7 @@ func models() []modelCodec {
 		model("signing-vectors:bip32-public-derivation", signingvectors.DecodeBip32PublicDerivation, signingvectors.EncodeBip32PublicDerivation),
 		model("signing-vectors:bip32-vector", signingvectors.DecodeBip32Vector, signingvectors.EncodeBip32Vector),
 		model("signing-vectors:bip39-vector", signingvectors.DecodeBip39Vector, signingvectors.EncodeBip39Vector),
+		model("signing-vectors:bls-fast-aggregate-case", signingvectors.DecodeBlsFastAggregateCase, signingvectors.EncodeBlsFastAggregateCase),
 		model("signing-vectors:bls-pop-vector", signingvectors.DecodeBlsPopVector, signingvectors.EncodeBlsPopVector),
 		model("signing-vectors:crypto-refusal", signingvectors.DecodeCryptoRefusal, signingvectors.EncodeCryptoRefusal),
 		model("signing-vectors:ecrecover-address", signingvectors.DecodeEcrecoverAddress, signingvectors.EncodeEcrecoverAddress),

@@ -263,6 +263,21 @@ theorem consistencyHolds_sound (p : Profile) (old new : List (List UInt8)) (w : 
     · next hs =>
       exact consistency_sound p old new proof (by omega) (by omega) (verdict_true h)
 
+/-- Between two empty trees only the empty tree's root is accepted, as the old root and as the new one. -/
+theorem consistency_empty (p : Profile) (oldRoot newRoot : Digest) (proof : Consistency) (hn : proof.newSize = 0)
+    (h : verifyConsistency p oldRoot newRoot proof = .ok ()) : oldRoot = p.empty ∧ newRoot = p.empty := by
+  have h0 : proof.oldSize = 0 := by have := proof.inOrder; omega
+  unfold verifyConsistency at h
+  rw [ite_eq_left h0] at h
+  split at h
+  · next hc =>
+    split at h
+    · cases h
+    · next hr =>
+      have he : oldRoot = newRoot := Classical.byContradiction fun hne => hr ⟨hn, hne⟩
+      exact ⟨hc.2, he ▸ hc.2⟩
+  · cases h
+
 /-- Why the size must come with the root. For any four leaves, the proof from size 2 to size 3 whose path is the last
 two leaves' parent is accepted against the root of all four. So acceptance does not show that the new size is the
 root's. -/
@@ -445,7 +460,11 @@ theorem consistency_complete (p : Profile) (data : List (List UInt8)) (m : Nat) 
   by_cases h0 : m = 0
   · subst h0
     simp only [ite_true]
-    rw [consistencyPath, subproof, dite_eq_right (by omega), ite_eq_left (by simp [rootOf, treeHash])]; rfl
+    rw [consistencyPath, subproof, dite_eq_right (by omega), ite_eq_left (by simp [rootOf, treeHash]),
+      ite_eq_right (by
+        rintro ⟨hn, hne⟩
+        exact hne (by rw [List.length_eq_zero_iff.mp hn]; rfl))]
+    rfl
   · simp only [h0, ite_false]
     by_cases he : m = data.length
     · subst he

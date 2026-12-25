@@ -1,0 +1,190 @@
+{
+  "source" : "dilf4s: a mixed-order R under ed25519_verify_strict, and the curve operations with faults in two arguments (CurveCases)",
+  "cases" : [
+    {
+      "name" : "dilf4s ed25519_verify_strict: an R of mixed order verifies: the equation takes the cofactor",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8\",\"a1\":\"0x616263\",\"a2\":\"0x9c552dd1ee19e75962c4cac6678a857dca64348e6c76f507341fcd8b2d74f2a531da8a031629225a4ebcf1d4fcddf74c92ee4ec0e338adc24b59799276a9a208\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify: a number for the key and text for the message: the key's kind first",
+      "program" : "{\"ed25519_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":1,\"a1\":\"ab\",\"a2\":\"0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify: a number for the message and text for the signature: the message's kind first",
+      "program" : "{\"ed25519_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify: a 1-byte key and text for the signature: every kind before any width",
+      "program" : "{\"ed25519_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: a number for the key and text for the message: the key's kind first",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":1,\"a1\":\"ab\",\"a2\":\"0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: a number for the message and text for the signature: the message's kind first",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ed25519_verify_strict: a 1-byte key and text for the signature: every kind before any width",
+      "program" : "{\"ed25519_verify_strict\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s secp256k1_verify: a number for the key and text for the message: the key's kind first",
+      "program" : "{\"secp256k1_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":1,\"a1\":\"ab\",\"a2\":\"0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s secp256k1_verify: a number for the message and text for the signature: the message's kind first",
+      "program" : "{\"secp256k1_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s secp256k1_verify: a 1-byte key and text for the signature: every kind before any width",
+      "program" : "{\"secp256k1_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s bip340_verify: a number for the key and text for the message: the key's kind first",
+      "program" : "{\"bip340_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":1,\"a1\":\"ab\",\"a2\":\"0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s bip340_verify: a number for the message and text for the signature: the message's kind first",
+      "program" : "{\"bip340_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s bip340_verify: a 1-byte key and text for the signature: every kind before any width",
+      "program" : "{\"bip340_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s bls_verify: a number for the key and text for the message: the key's kind first",
+      "program" : "{\"bls_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":1,\"a1\":\"ab\",\"a2\":\"0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s bls_verify: a number for the message and text for the signature: the message's kind first",
+      "program" : "{\"bls_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s bls_verify: a 1-byte key and text for the signature: every kind before any width",
+      "program" : "{\"bls_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s schnorr_verify: a number for the key and text for the message: the key's kind first",
+      "program" : "{\"schnorr_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":1,\"a1\":\"ab\",\"a2\":\"0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s schnorr_verify: a number for the message and text for the signature: the message's kind first",
+      "program" : "{\"schnorr_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s schnorr_verify: a 1-byte key and text for the signature: every kind before any width",
+      "program" : "{\"schnorr_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ecrecover: a number for the digest and text for the signature: the digest's kind first",
+      "program" : "{\"ecrecover\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":1,\"a1\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ecrecover: a 31-byte digest and text for the signature: every kind before any width",
+      "program" : "{\"ecrecover\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":\"0x00000000000000000000000000000000000000000000000000000000000000\",\"a1\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s bls_aggregate_verify: text for the keys and a number for the message: the keys' kind first",
+      "program" : "{\"bls_aggregate_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"ab\",\"a1\":1,\"a2\":\"0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s bls_aggregate_verify: a number among the keys and text for the message: the key's kind first",
+      "program" : "{\"bls_aggregate_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":[1],\"a1\":\"ab\",\"a2\":\"0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s bls_aggregate_verify: a number for the message and text for the signature: the message's kind first",
+      "program" : "{\"bls_aggregate_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":[\"0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"],\"a1\":1,\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s bls_aggregate_verify: a 1-byte key and a number for the message: every kind before any width",
+      "program" : "{\"bls_aggregate_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":[\"0x00\"],\"a1\":1,\"a2\":\"0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s bls_aggregate_verify: a 1-byte key and text for the signature: every kind before any width",
+      "program" : "{\"bls_aggregate_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":[\"0x00\"],\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s bls_aggregate_verify: a 1-byte key, then a number among the keys: every kind before any width",
+      "program" : "{\"bls_aggregate_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":[\"0x00\",1],\"a1\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a2\":\"0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s ecvrf_verify: a number for alpha and a 1-byte proof: alpha's kind first",
+      "program" : "{\"ecvrf_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"0x00\"}"
+    },
+    {
+      "name" : "dilf4s ecvrf_verify: a number for alpha and text for the proof: alpha's kind first",
+      "program" : "{\"ecvrf_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s ecvrf_verify: a 31-byte key and a number for alpha: the key's width first",
+      "program" : "{\"ecvrf_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x00000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name" : "dilf4s groth16_verify: a number for the public values and text for the proof: the public values' kind first",
+      "program" : "{\"groth16_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"ab\"}"
+    },
+    {
+      "name" : "dilf4s groth16_verify: a 31-byte key and a number for the public values: the key's width first",
+      "program" : "{\"groth16_verify\":[{\"var\":\"a0\"},{\"var\":\"a1\"},{\"var\":\"a2\"}]}",
+      "data" : "{\"a0\":\"0x00000000000000000000000000000000000000000000000000000000000000\",\"a1\":1,\"a2\":\"0x00\"}"
+    },
+    {
+      "name" : "dilf4s bn254_add: a 1-byte first point and a number for the second: the first's width first",
+      "program" : "{\"bn254_add\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":1}"
+    },
+    {
+      "name" : "dilf4s bn254_mul: a 1-byte point and a number for the scalar: the point's width first",
+      "program" : "{\"bn254_mul\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":\"0x00\",\"a1\":1}"
+    },
+    {
+      "name" : "dilf4s bn254_pairing: a 1-byte G1 point and a number for the G2 point: the G1 point's width first",
+      "program" : "{\"bn254_pairing\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":[[\"0x00\",1]]}"
+    },
+    {
+      "name" : "dilf4s bn254_pairing: a 1-byte G1 point in the first pair, then a number: the first pair whole first",
+      "program" : "{\"bn254_pairing\":[{\"var\":\"a0\"},{\"var\":\"a1\"}]}",
+      "data" : "{\"a0\":[\"0x00\",\"0x00\"],\"a1\":1}"
+    },
+    {
+      "name" : "dilf4s bn254_pairing: one array of a pair and a number is itself a pair: Type at its G1 point",
+      "program" : "{\"bn254_pairing\":[{\"var\":\"a0\"}]}",
+      "data" : "{\"a0\":[[\"0x00\",\"0x00\"],1]}"
+    }
+  ]
+}

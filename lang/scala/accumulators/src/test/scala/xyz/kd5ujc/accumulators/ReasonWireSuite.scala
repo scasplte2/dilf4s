@@ -57,10 +57,10 @@ object ReasonWireSuite extends FunSuite {
 
   test("a trie's key, node, proof and digest reasons and queries project case by case") {
     val keys: List[(TrieError.KeyReason, wire.TrieKeyReason)] = List(
-      TrieError.KeyReason.FixedLength(2, 3L)       -> wire.TrieKeyReason.FixedLength(2L, 3L),
-      TrieError.KeyReason.VariableLength(4, 5L)    -> wire.TrieKeyReason.VariableLength(4L, 5L),
-      TrieError.KeyReason.FixedWidth(0, 1024)      -> wire.TrieKeyReason.FixedWidth(1024L),
-      TrieError.KeyReason.VariableWidth(-1, 65535) -> wire.TrieKeyReason.VariableWidth(65535L),
+      TrieError.KeyReason.FixedLength(2, 3L)    -> wire.TrieKeyReason.FixedLength(2L, 3L),
+      TrieError.KeyReason.VariableLength(4, 5L) -> wire.TrieKeyReason.VariableLength(4L, 5L),
+      TrieError.KeyReason.FixedWidth(1024)      -> wire.TrieKeyReason.FixedWidth(1024L),
+      TrieError.KeyReason.VariableWidth(65535)  -> wire.TrieKeyReason.VariableWidth(65535L),
       TrieError.KeyReason.StoreMode(fixed2, variable4) -> wire.TrieKeyReason
         .StoreMode(wire.TrieKeyMode.Fixed(2L), wire.TrieKeyMode.Variable(4L))
     )

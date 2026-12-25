@@ -66,7 +66,7 @@ pub fn utf16_len(s: &str) -> u64 {
     usize_u64(units).saturating_add(usize_u64(pairs))
 }
 
-fn usize_u64(n: usize) -> u64 {
+pub(crate) fn usize_u64(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 

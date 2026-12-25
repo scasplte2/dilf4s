@@ -224,24 +224,24 @@ object MerkleVerifier {
   ): Either[MerkleError, Unit] =
     if (proof.index < 0 || proof.index >= proof.size) MerkleError.IndexOutOfRange(proof.index, proof.size).asLeft
     else
-      walkInclusion(proof.path.toList, proof.index, proof.size - 1, leafHash).flatMap {
+      walkInclusion(proof.path, 0, proof.index, proof.size - 1, leafHash).flatMap {
         case (sn, computed) =>
           if (sn != 0) MerkleError.InvalidProof(MerkleError.ProofReason.PathTooShort(MerkleError.ProofForm.Inclusion)).asLeft
           else Either.cond(computed == root, (), MerkleError.rootMismatch(root.bytes, computed.bytes))
       }
 
   @tailrec
-  private def walkInclusion[H](path: List[Digest[H]], fn: Long, sn: Long, r: Digest[H])(
+  private def walkInclusion[H](path: Vector[Digest[H]], i: Int, fn: Long, sn: Long, r: Digest[H])(
     implicit M: MerkleHashing[H]
   ): Either[MerkleError, (Long, Digest[H])] =
-    path match {
-      case Nil               => (sn, r).asRight
-      case _ :: _ if sn == 0 => MerkleError.InvalidProof(MerkleError.ProofReason.PathTooLong(MerkleError.ProofForm.Inclusion)).asLeft
-      case p :: rest =>
+    path.lift(i) match {
+      case None               => (sn, r).asRight
+      case Some(_) if sn == 0 => MerkleError.InvalidProof(MerkleError.ProofReason.PathTooLong(MerkleError.ProofForm.Inclusion)).asLeft
+      case Some(p) =>
         if ((fn & 1) == 1 || fn == sn) {
           val (f, s) = if ((fn & 1) == 0) shiftUntilOddOrZero(fn, sn) else (fn, sn)
-          walkInclusion(rest, f >> 1, s >> 1, M.node(p, r))
-        } else walkInclusion(rest, fn >> 1, sn >> 1, M.node(r, p))
+          walkInclusion(path, i + 1, f >> 1, s >> 1, M.node(p, r))
+        } else walkInclusion(path, i + 1, fn >> 1, sn >> 1, M.node(r, p))
     }
 
   /** RFC 9162 §2.1.4.2. */
@@ -250,38 +250,39 @@ object MerkleVerifier {
   ): Either[MerkleError, Unit] = {
     val (m, n) = (proof.oldSize, proof.newSize)
     if (m < 0 || m > n) MerkleError.InvalidSizes(m, n).asLeft
-    else if (m == 0)
-      Either.cond(proof.path.isEmpty && oldRoot == M.empty, (), MerkleError.InvalidProof(MerkleError.ProofReason.EmptyOldTree))
+    else if (m == 0 && (proof.path.nonEmpty || oldRoot != M.empty))
+      MerkleError.InvalidProof(MerkleError.ProofReason.EmptyOldTree).asLeft
     else if (m == n)
       Either.cond(proof.path.isEmpty && oldRoot == newRoot, (), MerkleError.InvalidProof(MerkleError.ProofReason.EqualSizes))
-    else {
-      val path = if (java.lang.Long.bitCount(m) == 1) oldRoot :: proof.path.toList else proof.path.toList
-      path match {
-        case Nil => MerkleError.InvalidProof(MerkleError.ProofReason.EmptyPath).asLeft
-        case first :: rest =>
+    else if (m == 0) ().asRight
+    else
+      proof.path.headOption match {
+        case None       => MerkleError.InvalidProof(MerkleError.ProofReason.EmptyPath).asLeft
+        case Some(head) =>
+          // a perfect old tree is itself the path's first node
+          val (first, start) = if (java.lang.Long.bitCount(m) == 1) (oldRoot, 0) else (head, 1)
           val (fn, sn) = shiftWhileOdd(m - 1, n - 1)
-          walkConsistency(rest, fn, sn, first, first).flatMap {
+          walkConsistency(proof.path, start, fn, sn, first, first).flatMap {
             case (s, fr, sr) =>
               if (s != 0) MerkleError.InvalidProof(MerkleError.ProofReason.PathTooShort(MerkleError.ProofForm.Consistency)).asLeft
               else if (fr != oldRoot) MerkleError.rootMismatch(oldRoot.bytes, fr.bytes).asLeft
               else Either.cond(sr == newRoot, (), MerkleError.rootMismatch(newRoot.bytes, sr.bytes))
           }
       }
-    }
   }
 
   @tailrec
-  private def walkConsistency[H](path: List[Digest[H]], fn: Long, sn: Long, fr: Digest[H], sr: Digest[H])(
+  private def walkConsistency[H](path: Vector[Digest[H]], i: Int, fn: Long, sn: Long, fr: Digest[H], sr: Digest[H])(
     implicit M: MerkleHashing[H]
   ): Either[MerkleError, (Long, Digest[H], Digest[H])] =
-    path match {
-      case Nil               => (sn, fr, sr).asRight
-      case _ :: _ if sn == 0 => MerkleError.InvalidProof(MerkleError.ProofReason.PathTooLong(MerkleError.ProofForm.Consistency)).asLeft
-      case c :: rest =>
+    path.lift(i) match {
+      case None               => (sn, fr, sr).asRight
+      case Some(_) if sn == 0 => MerkleError.InvalidProof(MerkleError.ProofReason.PathTooLong(MerkleError.ProofForm.Consistency)).asLeft
+      case Some(c) =>
         if ((fn & 1) == 1 || fn == sn) {
           val (f, s) = if ((fn & 1) == 0) shiftUntilOddOrZero(fn, sn) else (fn, sn)
-          walkConsistency(rest, f >> 1, s >> 1, M.node(c, fr), M.node(c, sr))
-        } else walkConsistency(rest, fn >> 1, sn >> 1, fr, M.node(sr, c))
+          walkConsistency(path, i + 1, f >> 1, s >> 1, M.node(c, fr), M.node(c, sr))
+        } else walkConsistency(path, i + 1, fn >> 1, sn >> 1, fr, M.node(sr, c))
     }
 
   @tailrec

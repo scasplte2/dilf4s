@@ -124,6 +124,48 @@ impl c::Model for Bip39Vector {
     }
 }
 
+/// `bls-fast-aggregate-case` (`shared/schemas/signing-vectors.cddl`).
+///
+/// FastAggregateVerify over raw encodings (section 1.6): "signature" over the one "message" by every key. A call with
+/// several faults is refused for the first in conformance.md section 5's order: every key's width, then the signature's,
+/// then each key's rules, then the signature's. No keys, or keys whose sum is the identity, are "invalid".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlsFastAggregateCase {
+    /// The `name` entry.
+    pub name: String,
+    /// The `verifyingKeys` entry.
+    pub verifying_keys: Vec<Hex>,
+    /// The `message` entry.
+    pub message: Hex,
+    /// The `signature` entry.
+    pub signature: Hex,
+    /// The `result` entry.
+    pub result: VerificationResult,
+}
+
+impl c::Model for BlsFastAggregateCase {
+    fn to_value_at(&self, at: c::Encoding<'_>) -> Result<c::Value, c::ToCborError> {
+        let inner = at.nested()?;
+        inner.record([
+            c::field("name", &c::Text, &self.name, inner)?,
+            c::field("verifyingKeys", &c::VecOf { element: HEX, min: 0, max: None }, &self.verifying_keys, inner)?,
+            c::field("message", &HEX, &self.message, inner)?,
+            c::field("signature", &HEX, &self.signature, inner)?,
+            c::field("result", &c::ModelOf::<VerificationResult>::NEW, &self.result, inner)?,
+        ])
+    }
+
+    fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
+        let fields = c::Fields::of(value, &["name", "verifyingKeys", "message", "signature", "result"])?;
+        let f0 = fields.required("name", &c::Text)?;
+        let f1 = fields.required("verifyingKeys", &c::VecOf { element: HEX, min: 0, max: None })?;
+        let f2 = fields.required("message", &HEX)?;
+        let f3 = fields.required("signature", &HEX)?;
+        let f4 = fields.required("result", &c::ModelOf::<VerificationResult>::NEW)?;
+        Ok(Self { name: f0, verifying_keys: f1, message: f2, signature: f3, result: f4 })
+    }
+}
+
 /// `bls-pop-vector` (`shared/schemas/signing-vectors.cddl`).
 ///
 /// PopProve of each seed's BLS key (DST BLS_POP_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_).
@@ -1072,6 +1114,8 @@ pub struct SigningVectors {
     pub ed25519_bip32: IcarusVector,
     /// The `blsPop` entry.
     pub bls_pop: Vec<BlsPopVector>,
+    /// The `blsFastAggregate` entry.
+    pub bls_fast_aggregate: Vec<BlsFastAggregateCase>,
     /// The `verification` entry.
     pub verification: Vec<VerificationCase>,
     /// The `keyDecoding` entry.
@@ -1091,7 +1135,7 @@ impl c::Model for SigningVectors {
         let inner = at.nested()?;
         inner.record([
             c::field("spec", &c::LiteralText("docs/specs/signing.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(3), &(), inner)?,
+            c::field("version", &c::LiteralInt(4), &(), inner)?,
             c::field("randomness", &HEX, &self.randomness, inner)?,
             c::field("signing", &c::VecOf { element: c::ModelOf::<SigningScheme>::NEW, min: 0, max: None }, &self.signing, inner)?,
             c::field("bip39", &c::VecOf { element: c::ModelOf::<Bip39Vector>::NEW, min: 0, max: None }, &self.bip39, inner)?,
@@ -1099,6 +1143,7 @@ impl c::Model for SigningVectors {
             c::field("bip32Secp256k1", &c::ModelOf::<Bip32Vector>::NEW, &self.bip32_secp256k1, inner)?,
             c::field("ed25519Bip32", &c::ModelOf::<IcarusVector>::NEW, &self.ed25519_bip32, inner)?,
             c::field("blsPop", &c::VecOf { element: c::ModelOf::<BlsPopVector>::NEW, min: 0, max: None }, &self.bls_pop, inner)?,
+            c::field("blsFastAggregate", &c::VecOf { element: c::ModelOf::<BlsFastAggregateCase>::NEW, min: 0, max: None }, &self.bls_fast_aggregate, inner)?,
             c::field("verification", &c::VecOf { element: c::ModelOf::<VerificationCase>::NEW, min: 0, max: None }, &self.verification, inner)?,
             c::field("keyDecoding", &c::VecOf { element: c::ModelOf::<KeyDecodingCase>::NEW, min: 0, max: None }, &self.key_decoding, inner)?,
             c::field("paths", &c::VecOf { element: c::ModelOf::<PathCase>::NEW, min: 0, max: None }, &self.paths, inner)?,
@@ -1109,9 +1154,9 @@ impl c::Model for SigningVectors {
     }
 
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
-        let fields = c::Fields::of(value, &["spec", "version", "randomness", "signing", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "blsPop", "verification", "keyDecoding", "paths", "keyRefusals", "ecrecover", "eip2333"])?;
+        let fields = c::Fields::of(value, &["spec", "version", "randomness", "signing", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "blsPop", "blsFastAggregate", "verification", "keyDecoding", "paths", "keyRefusals", "ecrecover", "eip2333"])?;
         fields.required("spec", &c::LiteralText("docs/specs/signing.md"))?;
-        fields.required("version", &c::LiteralInt(3))?;
+        fields.required("version", &c::LiteralInt(4))?;
         let f2 = fields.required("randomness", &HEX)?;
         let f3 = fields.required("signing", &c::VecOf { element: c::ModelOf::<SigningScheme>::NEW, min: 0, max: None })?;
         let f4 = fields.required("bip39", &c::VecOf { element: c::ModelOf::<Bip39Vector>::NEW, min: 0, max: None })?;
@@ -1119,13 +1164,14 @@ impl c::Model for SigningVectors {
         let f6 = fields.required("bip32Secp256k1", &c::ModelOf::<Bip32Vector>::NEW)?;
         let f7 = fields.required("ed25519Bip32", &c::ModelOf::<IcarusVector>::NEW)?;
         let f8 = fields.required("blsPop", &c::VecOf { element: c::ModelOf::<BlsPopVector>::NEW, min: 0, max: None })?;
-        let f9 = fields.required("verification", &c::VecOf { element: c::ModelOf::<VerificationCase>::NEW, min: 0, max: None })?;
-        let f10 = fields.required("keyDecoding", &c::VecOf { element: c::ModelOf::<KeyDecodingCase>::NEW, min: 0, max: None })?;
-        let f11 = fields.required("paths", &c::VecOf { element: c::ModelOf::<PathCase>::NEW, min: 0, max: None })?;
-        let f12 = fields.required("keyRefusals", &c::VecOf { element: c::ModelOf::<KeyRefusal>::NEW, min: 0, max: None })?;
-        let f13 = fields.required("ecrecover", &c::ModelOf::<EcrecoverVectors>::NEW)?;
-        let f14 = fields.required("eip2333", &c::ModelOf::<Eip2333Vectors>::NEW)?;
-        Ok(Self { randomness: f2, signing: f3, bip39: f4, slip10_ed25519: f5, bip32_secp256k1: f6, ed25519_bip32: f7, bls_pop: f8, verification: f9, key_decoding: f10, paths: f11, key_refusals: f12, ecrecover: f13, eip2333: f14 })
+        let f9 = fields.required("blsFastAggregate", &c::VecOf { element: c::ModelOf::<BlsFastAggregateCase>::NEW, min: 0, max: None })?;
+        let f10 = fields.required("verification", &c::VecOf { element: c::ModelOf::<VerificationCase>::NEW, min: 0, max: None })?;
+        let f11 = fields.required("keyDecoding", &c::VecOf { element: c::ModelOf::<KeyDecodingCase>::NEW, min: 0, max: None })?;
+        let f12 = fields.required("paths", &c::VecOf { element: c::ModelOf::<PathCase>::NEW, min: 0, max: None })?;
+        let f13 = fields.required("keyRefusals", &c::VecOf { element: c::ModelOf::<KeyRefusal>::NEW, min: 0, max: None })?;
+        let f14 = fields.required("ecrecover", &c::ModelOf::<EcrecoverVectors>::NEW)?;
+        let f15 = fields.required("eip2333", &c::ModelOf::<Eip2333Vectors>::NEW)?;
+        Ok(Self { randomness: f2, signing: f3, bip39: f4, slip10_ed25519: f5, bip32_secp256k1: f6, ed25519_bip32: f7, bls_pop: f8, bls_fast_aggregate: f9, verification: f10, key_decoding: f11, paths: f12, key_refusals: f13, ecrecover: f14, eip2333: f15 })
     }
 }
 

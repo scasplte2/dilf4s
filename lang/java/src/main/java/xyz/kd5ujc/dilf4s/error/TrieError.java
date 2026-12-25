@@ -198,7 +198,7 @@ public sealed interface TrieError
     }
 
     /** {@code fixed(bytes)} outside {@code 1..maximum}. */
-    record FixedWidth(int bytes, int maximum) implements KeyReason {
+    record FixedWidth(int maximum) implements KeyReason {
       @Override
       public String message() {
         return "fixed key length must be 1.." + maximum;
@@ -206,7 +206,7 @@ public sealed interface TrieError
     }
 
     /** {@code variable(maxBytes)} outside {@code 0..maximum}. */
-    record VariableWidth(int maxBytes, int maximum) implements KeyReason {
+    record VariableWidth(int maximum) implements KeyReason {
       @Override
       public String message() {
         return "variable key limit must be 0.." + maximum;

@@ -2,7 +2,7 @@ package xyz.kd5ujc.jlvm
 
 import cats.Show
 
-import scala.collection.immutable.TreeMap
+import scala.collection.immutable.{SortedMap, TreeMap}
 
 import xyz.kd5ujc.core.canonical.CanonicalError.NotJsonRepresentable
 import xyz.kd5ujc.core.canonical.CanonicalJson.RenderError
@@ -67,6 +67,33 @@ object ParserSuite extends SimpleIOSuite with Checkers {
           .same(Left(JlvmError.Malformed(MalformedReason.BindingName(Preview.of(name)))), compiled.map(_ => ()))
           .and(expect(compiled.left.exists(_.message.length <= 1024), "the refusal renders within a bound"))
       }
+  }
+
+  /** An object of the keys `k` and each of `ids`. */
+  private final class Keys(ids: => Iterator[Int]) extends SortedMap[String, Expr] {
+    private val value = Expr.Lit(CNull)
+    def ordering: Ordering[String] = Ordering.String
+    def iterator: Iterator[(String, Expr)] = ids.map(i => s"k$i" -> value)
+    def iteratorFrom(start:     String): Iterator[(String, Expr)] = iterator
+    def keysIteratorFrom(start: String): Iterator[String] = keysIterator
+    def rangeImpl(from:         Option[String], until: Option[String]): SortedMap[String, Expr] = this
+    def get(key:                String): Option[Expr] = Option.when(key.startsWith("k"))(value)
+    def updated[V >: Expr](key: String, v:             V): SortedMap[String, V] = this
+    def removed(key:            String): SortedMap[String, Expr] = this
+  }
+
+  pureTest("an object past the size bound is refused before the rest of it is read") {
+    val tooLarge = Left(JlvmError.Limit(LimitReason.ProgramSize(Program.MaxSize)))
+    // reading all of the first's keys never finishes, nor does reading one of the second's
+    val endless = Expr.Obj(new Keys(Iterator.from(0)))
+    val unreadable = Expr.Obj(new Keys(Iterator.from(0).filter(_ => false)))
+    // the array, this literal and its text's weight are the whole bound
+    val filler = text("a" * (Program.MaxSize - 3).toInt)
+    expect
+      .same(tooLarge, Program.from(endless).map(_ => ()))
+      .and(expect.same(tooLarge, Program.from(Expr.Arr(Vector(int(1), endless))).map(_ => ())))
+      .and(expect(Program.from(Expr.Arr(Vector(filler))).isRight, "a program of the bound's size is read"))
+      .and(expect.same(tooLarge, Program.from(Expr.Arr(Vector(filler, unreadable))).map(_ => ())))
   }
 
   pureTest("operations, arguments, arrays as data, and the null literal") {

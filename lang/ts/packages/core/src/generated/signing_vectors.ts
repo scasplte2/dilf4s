@@ -60,6 +60,29 @@ export const Bip39Vector: c.Codec<Bip39Vector> = c.record<Bip39Vector>({
 });
 
 /**
+ * `bls-fast-aggregate-case` (`shared/schemas/signing-vectors.cddl`).
+ *
+ * FastAggregateVerify over raw encodings (section 1.6): "signature" over the one "message" by every key. A call with
+ * several faults is refused for the first in conformance.md section 5's order: every key's width, then the signature's,
+ * then each key's rules, then the signature's. No keys, or keys whose sum is the identity, are "invalid".
+ */
+export interface BlsFastAggregateCase {
+  readonly name: string;
+  readonly verifyingKeys: readonly Hex[];
+  readonly message: Hex;
+  readonly signature: Hex;
+  readonly result: VerificationResult;
+}
+
+export const BlsFastAggregateCase: c.Codec<BlsFastAggregateCase> = c.record<BlsFastAggregateCase>({
+  name: c.required("name", c.text),
+  verifyingKeys: c.required("verifyingKeys", c.vector(c.defer(() => Hex), 0, null)),
+  message: c.required("message", c.defer(() => Hex)),
+  signature: c.required("signature", c.defer(() => Hex)),
+  result: c.required("result", c.defer(() => VerificationResult)),
+});
+
+/**
  * `bls-pop-vector` (`shared/schemas/signing-vectors.cddl`).
  *
  * PopProve of each seed's BLS key (DST BLS_POP_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_).
@@ -463,7 +486,7 @@ export const SigningScheme: c.Codec<SigningScheme> = c.record<SigningScheme>({
 /** `signing-vectors` (`shared/schemas/signing-vectors.cddl`). */
 export interface SigningVectors {
   readonly spec: "docs/specs/signing.md";
-  readonly version: 3n;
+  readonly version: 4n;
   readonly randomness: Hex;
   readonly signing: readonly SigningScheme[];
   readonly bip39: readonly Bip39Vector[];
@@ -471,6 +494,7 @@ export interface SigningVectors {
   readonly bip32Secp256k1: Bip32Vector;
   readonly ed25519Bip32: IcarusVector;
   readonly blsPop: readonly BlsPopVector[];
+  readonly blsFastAggregate: readonly BlsFastAggregateCase[];
   readonly verification: readonly VerificationCase[];
   readonly keyDecoding: readonly KeyDecodingCase[];
   readonly paths: readonly PathCase[];
@@ -481,7 +505,7 @@ export interface SigningVectors {
 
 export const SigningVectors: c.Codec<SigningVectors> = c.record<SigningVectors>({
   spec: c.required("spec", c.literalText("docs/specs/signing.md")),
-  version: c.required("version", c.literalInt(3n)),
+  version: c.required("version", c.literalInt(4n)),
   randomness: c.required("randomness", c.defer(() => Hex)),
   signing: c.required("signing", c.vector(c.defer(() => SigningScheme), 0, null)),
   bip39: c.required("bip39", c.vector(c.defer(() => Bip39Vector), 0, null)),
@@ -489,6 +513,7 @@ export const SigningVectors: c.Codec<SigningVectors> = c.record<SigningVectors>(
   bip32Secp256k1: c.required("bip32Secp256k1", c.defer(() => Bip32Vector)),
   ed25519Bip32: c.required("ed25519Bip32", c.defer(() => IcarusVector)),
   blsPop: c.required("blsPop", c.vector(c.defer(() => BlsPopVector), 0, null)),
+  blsFastAggregate: c.required("blsFastAggregate", c.vector(c.defer(() => BlsFastAggregateCase), 0, null)),
   verification: c.required("verification", c.vector(c.defer(() => VerificationCase), 0, null)),
   keyDecoding: c.required("keyDecoding", c.vector(c.defer(() => KeyDecodingCase), 0, null)),
   paths: c.required("paths", c.vector(c.defer(() => PathCase), 0, null)),

@@ -504,7 +504,7 @@ func EncodeZkJlvmVectors(x ZkJlvmVectors, at core.Encoding) (core.Value, error) 
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(7, inner)
+	f1, err := core.EncodeLiteralInt(8, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -540,7 +540,7 @@ func DecodeZkJlvmVectors(v core.Value) (ZkJlvmVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/zk-jlvm.md"}); err != nil {
 		return ZkJlvmVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 7}); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 8}); err != nil {
 		return ZkJlvmVectors{}, err
 	}
 	f2, err := core.Required(f, "sp1", core.TextCodec{})

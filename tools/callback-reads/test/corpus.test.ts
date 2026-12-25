@@ -45,7 +45,7 @@ describe("this repository's programs", () => {
 });
 
 describe("the shared vectors' programs", () => {
-  const texts = [...new Set((JSON.parse(readFileSync(`${repository}shared/vectors/jlvm_v7.json`, "utf8")) as { readonly cases: readonly { readonly program: string }[] }).cases.map((c) => c.program))];
+  const texts = [...new Set((JSON.parse(readFileSync(`${repository}shared/vectors/jlvm_v8.json`, "utf8")) as { readonly cases: readonly { readonly program: string }[] }).cases.map((c) => c.program))];
   const read = texts.filter((t) => json.parse(t).ok);
 
   it("a program is refused here exactly when the JLVM refuses it", { timeout: 60_000 }, () => {
@@ -54,7 +54,7 @@ describe("the shared vectors' programs", () => {
       return !p.ok || !compile(p.value).ok;
     };
     expect(read.filter((t) => reviewed(t).refusals.length > 0 !== refused(t))).toEqual([]);
-    expect([texts.length, read.length, read.filter(refused).length]).toEqual([1298, 1277, 100]);
+    expect([texts.length, read.length, read.filter(refused).length]).toEqual([1352, 1331, 103]);
     // text that is not JSON the JLVM reads is refused whole, by both
     expect(texts.filter((t) => !json.parse(t).ok && parse(t).ok)).toEqual([]);
   });
@@ -62,6 +62,6 @@ describe("the shared vectors' programs", () => {
   it("the reads listed are those of the parser's tree", { timeout: 60_000 }, () => {
     const compared = read.flatMap((t) => (parse(t).ok ? [bothReads(t)] : []));
     for (const { walk, tree } of compared) expect(walk).toEqual(tree);
-    expect([compared.length, compared.flatMap((c) => c.walk).length]).toEqual([1222, 69]);
+    expect([compared.length, compared.flatMap((c) => c.walk).length]).toEqual([1274, 69]);
   });
 });

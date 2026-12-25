@@ -97,8 +97,8 @@ object JlvmErrorAdapterSuite extends FunSuite {
       )
       .and(
         expect.same(
-          new JError.Domain(JError.Op.TRIE_VERIFY, new JError.DomainReason.TrieMode(new JTrie.KeyReason.FixedWidth(0, 1024))),
-          Errors.jlvmError(JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.KeyReason.FixedWidth(0, 1024))))
+          new JError.Domain(JError.Op.TRIE_VERIFY, new JError.DomainReason.TrieMode(new JTrie.KeyReason.FixedWidth(1024))),
+          Errors.jlvmError(JlvmError.Domain(Op.TrieVerify, DomainReason.TrieMode(TrieError.KeyReason.FixedWidth(1024))))
         )
       )
       .and(

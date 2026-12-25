@@ -32,10 +32,10 @@ function exampleArgs(e: Entry): readonly string[] {
 const FORMS: ReadonlySet<string> = new Set<string>(FORM_OPS);
 
 /**
- * The operations that refuse too many arguments otherwise than with `Arity`: a Merkle verifier reads a fourth as its
- * profile (`Domain` unless it is the one "rfc6962"), and bn254_pairing counts its pairs (`Crypto` past 64).
+ * The operation that refuses too many arguments otherwise than with `Arity`: bn254_pairing counts its pairs (`Crypto`
+ * past 64).
  */
-const TOO_MANY: Readonly<Partial<Record<JlvmOp, string>>> = { merkle_verify: "Domain", merkle_consistency_verify: "Domain", bn254_pairing: "Crypto" };
+const TOO_MANY: Readonly<Partial<Record<JlvmOp, string>>> = { bn254_pairing: "Crypto" };
 
 describe("the operation catalogue", { timeout: 120_000 }, () => {
   it("is exactly the closed op list, in the schema's order, with the schedule's costs", () => {

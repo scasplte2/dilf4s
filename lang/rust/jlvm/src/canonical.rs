@@ -22,10 +22,10 @@ use core::cell::Cell;
 
 use dilf4s_core::codec::{self as c, Model as _};
 use dilf4s_core::error::PathSegment;
-use dilf4s_core::value::{Entries, Map};
+use dilf4s_core::value::{Entries, Map, Text};
 use dilf4s_core::{DecodeFailure, Preview, Value, cbor};
 
-use crate::ast::{Expr, MAX_CANONICAL_WEIGHT, MAX_SIZE, Program, VarRef, canonical_error, size};
+use crate::ast::{Expr, MAX_CANONICAL_WEIGHT, MAX_SIZE, Program, VarRef, canonical_error};
 use crate::error::{JlvmError, LimitReason, MalformedReason, PathRefusal, Raise, ValueKind};
 use crate::op::Op;
 
@@ -92,7 +92,7 @@ enum Shape {
 enum Node<'v> {
     Null,
     Lit(&'v Value),
-    Var(&'v str, Option<&'v Value>),
+    Var(&'v Text, Option<&'v Value>),
     VarAt(&'v Value, Option<&'v Value>),
     Apply(Op, &'v [Value]),
     Spread(Op, &'v Value),
@@ -124,7 +124,7 @@ fn node(v: &Value) -> Result<Node<'_>, DecodeFailure> {
         Shape::Null => Ok(Node::Null),
         Shape::Lit => field("lit").map(Node::Lit),
         Shape::Var => match field("var")? {
-            Value::Text(t) => Ok(Node::Var(t.as_str(), m.get("default"))),
+            Value::Text(t) => Ok(Node::Var(t, m.get("default"))),
             other => Err(c::expected(ValueKind::Text, other).at_key("var")),
         },
         Shape::VarAt => field("path").map(|p| Node::VarAt(p, m.get("default"))),
@@ -199,10 +199,36 @@ impl<'v> Node<'v> {
         }
     }
 
+    /// `seen` and the size of the expression this node reads as ([`crate::ast::counted`]), or a number past
+    /// [`MAX_SIZE`] once the two are larger than that; saturating. Every length is a cached one, so nothing is copied
+    /// or scanned. The text of a `var` path that parses has one `.` fewer than it has segments.
+    fn counted(self, seen: u64) -> u64 {
+        let default = |d: Option<&Value>| d.map_or(0, Value::weight);
+        let own = match self {
+            Self::Null => Value::Null.weight().saturating_add(1),
+            Self::Lit(v) => v.weight().saturating_add(1),
+            Self::Var(p, d) => {
+                let plain = !p.as_str().is_empty() && !p.as_str().starts_with('$');
+                p.utf16_len().saturating_add(if plain { 2 } else { 1 }).saturating_add(default(d))
+            }
+            Self::VarAt(_, d) => default(d).saturating_add(1),
+            Self::Apply(..) | Self::Spread(..) | Self::Arr(_) => 1,
+            Self::Map(m) => {
+                let total = m.keys().try_fold(seen.saturating_add(1), |n, k| {
+                    if n > MAX_SIZE { Err(n) } else { Ok(n.saturating_add(1).saturating_add(k.utf16_len())) }
+                });
+                return match total {
+                    Ok(n) | Err(n) => n,
+                };
+            }
+        };
+        seen.saturating_add(own)
+    }
+
     /// A `var` path's refusal, if this node is a `var` whose path does not parse.
     fn var_path(self) -> Option<PathRefusal> {
         match self {
-            Self::Var(p, _) => VarRef::parse(p).err(),
+            Self::Var(p, _) => VarRef::parse(p.as_str()).err(),
             Self::Null
             | Self::Lit(_)
             | Self::VarAt(..)
@@ -279,7 +305,7 @@ fn finish(node: Node<'_>, built: Vec<Expr>) -> Result<Expr, JlvmError> {
     Ok(match node {
         Node::Null => Expr::Lit(Value::Null),
         Node::Lit(v) => Expr::Lit(v.clone()),
-        Node::Var(p, d) => Expr::Var(VarRef::parsed(p)?, d.cloned()),
+        Node::Var(p, d) => Expr::Var(VarRef::parsed(p.as_str())?, d.cloned()),
         Node::VarAt(_, d) => Expr::VarAt(only(built)?, d.cloned()),
         Node::Apply(op, _) => Expr::Apply(op, built),
         Node::Spread(op, _) => Expr::Spread(op, only(built)?),
@@ -293,28 +319,30 @@ fn finish(node: Node<'_>, built: Vec<Expr>) -> Result<Expr, JlvmError> {
 }
 
 /// The tree of a form whose shape and paths [`read`] has checked, built bottom-up on an explicit stack, each node's
-/// size (`Program.size`) counted as it is finished: past [`MAX_SIZE`] it is `Limit` at once, as [`Program::from`]
-/// would refuse it, so the tree built never holds more than the largest program. `opened` counts the nodes begun.
+/// size (`Program.size`) counted as it is reached, before any of it is copied: past [`MAX_SIZE`] it is `Limit` at once,
+/// as [`Program::from`] would refuse it, so the tree built never holds more than the largest program. `opened` counts
+/// the nodes begun.
 fn build(expr: &Value, opened: &Cell<u64>) -> Result<Expr, JlvmError> {
     let begin = |v| {
         opened.set(opened.get().saturating_add(1));
         Building::of(v)
     };
-    let mut seen = 0u64;
-    let mut todo: Vec<Building<'_>> = alloc::vec![begin(expr).map_err(|e| located(core::iter::empty(), e))?];
+    let within = |seen: u64| {
+        if seen > MAX_SIZE { Err(JlvmError::limit(LimitReason::ProgramSize(MAX_SIZE))) } else { Ok(seen) }
+    };
+    let root = begin(expr).map_err(|e| located(core::iter::empty(), e))?;
+    let mut seen = within(root.node.counted(0))?;
+    let mut todo: Vec<Building<'_>> = alloc::vec![root];
     while let Some(top) = todo.last_mut() {
         if let Some((step, v)) = top.parts.next() {
             top.at = Some(step);
             let next = begin(v).map_err(|e| located(todo.iter().filter_map(|b| b.at), e))?;
+            seen = within(next.node.counted(seen))?;
             todo.push(next);
             continue;
         }
         let Some(Building { node, built, .. }) = todo.pop() else { break };
         let e = finish(node, built)?;
-        seen = seen.saturating_add(size(&e));
-        if seen > MAX_SIZE {
-            return Err(JlvmError::limit(LimitReason::ProgramSize(MAX_SIZE)));
-        }
         match todo.last_mut() {
             Some(parent) => parent.built.push(e),
             None => return Ok(e),
@@ -442,7 +470,7 @@ mod tests {
     }
 
     fn vector_programs() -> (Vec<Program>, Vec<Program>) {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../shared/vectors/jlvm_v7.json");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../shared/vectors/jlvm_v8.json");
         let text = std::fs::read_to_string(path).unwrap();
         let v = JlvmVectors::from_value(&json::parse(&text).unwrap()).unwrap();
         let programs = programs::read(&v, |text| crate::parse(text).map_err(|e| e.kind()));
@@ -460,7 +488,7 @@ mod tests {
     fn the_reader_reads_every_form_as_the_generated_decoder_does() {
         let (programs, aliases) = vector_programs();
         assert_eq!(aliases.len(), 12, "both spellings of each alias are mutated");
-        assert_eq!(programs.len(), 3565, "vector programs including aliases");
+        assert_eq!(programs.len(), 3697, "vector programs including aliases");
         let mut forms: Vec<Value> = programs.iter().map(|p| p.canonical().unwrap()).collect();
         for p in programs.iter().step_by(20).chain(&aliases) {
             let f = p.canonical().unwrap();
@@ -475,6 +503,7 @@ mod tests {
             match (&mine, &theirs) {
                 (Ok(e), Ok(tree)) => {
                     assert_eq!(build(e, &Cell::new(0)).as_ref(), Ok(tree), "the tree of {f:?}");
+                    assert_eq!(size_read(e), size_built(tree), "the size of {f:?}");
                     accepted = accepted.saturating_add(1);
                 }
                 (Err(a), Err(b)) => {
@@ -488,8 +517,45 @@ mod tests {
             assert_eq!(from_canonical(f), reference, "{f:?}");
         }
         std::println!("{accepted} forms accepted and {refused} refused alike");
-        assert_eq!(accepted, 10372, "accepted canonical forms");
-        assert_eq!(refused, 19204, "refused canonical forms");
+        assert_eq!(accepted, 10745, "accepted canonical forms");
+        assert_eq!(refused, 19974, "refused canonical forms");
+    }
+
+    /// The size of a form as [`build`] counts it, from the nodes read.
+    fn size_read(form: &Value) -> u64 {
+        let seen = Cell::new(0);
+        let counted = first(form, |n| {
+            seen.set(n.counted(seen.get()));
+            None::<core::convert::Infallible>
+        });
+        assert_eq!(counted, Ok(None));
+        seen.get()
+    }
+
+    /// The size of a tree as [`Program::from`] counts it.
+    fn size_built(tree: &Expr) -> u64 {
+        let (mut seen, mut todo) = (0, alloc::vec![tree]);
+        while let Some(e) = todo.pop() {
+            seen = crate::ast::counted(e, seen);
+            todo.extend(e.each_child());
+        }
+        seen
+    }
+
+    /// A map node's keys are counted before the map is built: one key far past the bound is refused with no field
+    /// begun, as is a map of many, at the key that passes the bound.
+    #[test]
+    fn a_map_past_the_size_bound_is_refused_before_its_fields_are_built() {
+        let null = || Value::map([]).unwrap();
+        let one = Value::map([("k".repeat(1 << 20), null())]).unwrap();
+        let many = Value::map((0..1u32 << 17).map(|i| (std::format!("{i:06}"), null()))).unwrap();
+        for fields in [one, many] {
+            let expr = Value::map([(String::from("map"), fields)]).unwrap();
+            assert_eq!(read(&expr), Ok(()));
+            let opened = Cell::new(0);
+            assert_eq!(build(&expr, &opened), Err(JlvmError::limit(LimitReason::ProgramSize(MAX_SIZE))));
+            assert_eq!(opened.get(), 1, "the map node alone");
+        }
     }
 
     /// The tree is built only while it is within the size bound: a form of 2^20 shared nulls (about 2^20 in weight,

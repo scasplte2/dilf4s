@@ -1,6 +1,6 @@
 // The sigma prover (`docs/specs/sigma.md` section 7), as Rust's `signing/tests/sigma_prover.rs` checks its own: every
 // valid proof of `sigma_dilf4s_v2.json` reproduced byte for byte from its seed, the refusal of every
-// `sigma_refusals_v3.json` row whose proposition does not decode, the reference's recorded proofs of wide thresholds,
+// `sigma_refusals_v4.json` row whose proposition does not decode, the reference's recorded proofs of wide thresholds,
 // the closed GAP-40 nonce reuse, the prover's own behaviour and its arguments' types. Every proof made is checked by the
 // verifier, at its exact length, for its message only.
 import { describe, expect, it, test, vi } from "vitest";
@@ -165,7 +165,7 @@ describe("sigma_dilf4s_v2.json: every valid proof reproduced from its seed", { t
   });
 });
 
-// ------------------------------------------------------------------ sigma_refusals_v3.json
+// ------------------------------------------------------------------ sigma_refusals_v4.json
 
 /** The rows whose proposition does not decode: the prover refuses each, holding the row's refusal whole. */
 const REFUSED_PROPOSITIONS = [
@@ -184,15 +184,23 @@ const REFUSED_PROPOSITIONS = [
   "pk-off-curve",
   "bad-proposition-and-short-proof",
   "bad-point-and-short-proof",
+  "depth-65",
+  "threshold-k-negative",
+  "threshold-k-2^31",
+  "threshold-k-and-children-of-the-wrong-kind",
+  "threshold-k-0-at-depth-65",
+  "dhtuple-identity-g-and-off-curve-h",
+  "dhtuple-off-curve-u-and-v",
+  "dhtuple-off-curve-v",
 ] as const;
 
-/** The other rows hold `dlog(42·G)`, which the prover proves from 42; under the file's seed, `valid`'s proof is its row's. */
-const PROVABLE = ["valid", "other-message", "short-proof", "long-proof", "empty-proof", "response-out-of-range"] as const;
+/** The other rows hold `dlog(42·G)` (`depth-64` twice, one of them 64 deep), which the prover proves from 42; under the file's seed, `valid`'s proof is its row's. */
+const PROVABLE = ["valid", "other-message", "short-proof", "long-proof", "empty-proof", "response-out-of-range", "depth-64"] as const;
 
-describe("sigma_refusals_v3.json: the prover on every row", { timeout: 60_000 }, () => {
-  test("21 rows: 15 refused as InvalidProposition holding the row's error, 6 proved", () => {
-    const vectors = loadVectors("sigma_refusals_v3.json", models.sigmaRefusalVectors.SigmaRefusalVectors);
-    expect(vectors.cases.length, "rows").toBe(21);
+describe("sigma_refusals_v4.json: the prover on every row", { timeout: 60_000 }, () => {
+  test("30 rows: 23 refused as InvalidProposition holding the row's error, 7 proved", () => {
+    const vectors = loadVectors("sigma_refusals_v4.json", models.sigmaRefusalVectors.SigmaRefusalVectors);
+    expect(vectors.cases.length, "rows").toBe(30);
     const [refused, provable] = [new Set<string>(), new Set<string>()];
     for (const row of vectors.cases) {
       const form = expectOk(cbor.decode(h(row.proposition)), `${row.name}: canonical CBOR`);

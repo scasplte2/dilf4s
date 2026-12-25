@@ -1153,7 +1153,7 @@ func EncodeRefusalVectors(x RefusalVectors, at core.Encoding) (core.Value, error
 	if err != nil {
 		return core.Value{}, err
 	}
-	f1, err := core.EncodeLiteralInt(3, inner)
+	f1, err := core.EncodeLiteralInt(4, inner)
 	if err != nil {
 		return core.Value{}, err
 	}
@@ -1177,7 +1177,7 @@ func DecodeRefusalVectors(v core.Value) (RefusalVectors, error) {
 	if _, err := core.Required(f, "spec", core.LiteralText{Lit: "docs/specs/conformance.md"}); err != nil {
 		return RefusalVectors{}, err
 	}
-	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 3}); err != nil {
+	if _, err := core.Required(f, "version", core.LiteralInt{Lit: 4}); err != nil {
 		return RefusalVectors{}, err
 	}
 	if _, err := core.Required(f, "hash", core.LiteralText{Lit: "SHA-256"}); err != nil {

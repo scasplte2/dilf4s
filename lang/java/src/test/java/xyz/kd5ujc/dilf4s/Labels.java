@@ -4,7 +4,7 @@ package xyz.kd5ujc.dilf4s;
 final class Labels {
   private Labels() {}
 
-  /** A key-derivation check of {@code signing_v3.json} {@code keyRefusals} ({@code key-check} of signing-vectors.cddl). */
+  /** A key-derivation check of {@code signing_v4.json} {@code keyRefusals} ({@code key-check} of signing-vectors.cddl). */
   enum KeyCheck implements V.Wire {
     BIP39_ENTROPY("bip39-entropy"),
     BIP39_PHRASE("bip39-phrase"),
@@ -99,7 +99,7 @@ final class Labels {
     }
   }
 
-  /** A check of {@code refusals_v3.json} {@code cases} ({@code refusal-check} of refusal-vectors.cddl). */
+  /** A check of {@code refusals_v4.json} {@code cases} ({@code refusal-check} of refusal-vectors.cddl). */
   enum RefusalCheck implements V.Wire {
     VT_VALUE("vt-value"),
     VT_CHUNK("vt-chunk"),
@@ -169,7 +169,7 @@ final class Labels {
     }
   }
 
-  /** A well-formed signature that recovers no key, in {@code signing_v3.json} {@code ecrecover}. */
+  /** A well-formed signature that recovers no key, in {@code signing_v4.json} {@code ecrecover}. */
   enum Recovered implements V.Wire {
     NO_KEY("noKey");
 
@@ -185,7 +185,7 @@ final class Labels {
     }
   }
 
-  /** A signature's verdict in {@code signing_v3.json} {@code verification}. */
+  /** A signature's verdict in {@code signing_v4.json} {@code verification}. */
   enum Verdict implements V.Wire {
     VALID("valid"),
     INVALID("invalid");
@@ -281,7 +281,7 @@ final class Labels {
     }
   }
 
-  /** A {@code limits} row's encoding in {@code canonical_encoding_v4.json}. */
+  /** A {@code limits} row's encoding in {@code canonical_encoding_v5.json}. */
   enum LimitEncoding implements V.Wire {
     CBOR("cbor"),
     JSON("json"),
@@ -299,7 +299,7 @@ final class Labels {
     }
   }
 
-  /** A signature scheme of {@code signing_v3.json}, by the name its rows write. */
+  /** A signature scheme of {@code signing_v4.json}, by the name its rows write. */
   enum Scheme implements V.Wire {
     ED25519("Ed25519"),
     ED25519_STRICT("Ed25519-strict"),
@@ -345,6 +345,29 @@ final class Labels {
     private final String wire;
 
     Part(String wire) {
+      this.wire = wire;
+    }
+
+    @Override
+    public String wire() {
+      return wire;
+    }
+  }
+
+  /** The schemes of {@code keyDecoding}: those whose keys have a decoding of their own. */
+  enum KeyScheme implements V.Wire {
+    ED25519("Ed25519"),
+    ED25519_BIP32("Ed25519-BIP32"),
+    P256("P-256-ECDSA"),
+    RISTRETTO255("ristretto255-Schnorr"),
+    SECP256K1("secp256k1-ECDSA"),
+    BIP340("BIP-340"),
+    TAGGED_SCHNORR("secp256k1-tagged-Schnorr"),
+    BLS_POP("BLS12-381-PoP");
+
+    private final String wire;
+
+    KeyScheme(String wire) {
       this.wire = wire;
     }
 

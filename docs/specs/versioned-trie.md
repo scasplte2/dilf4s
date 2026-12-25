@@ -132,7 +132,7 @@ batch:
    store serves is one every replica decodes. The delta is weighed as it would be served: the parent head (none for
    the first commit), the head, every upsert with its value and every removed key. That is at most about sixteen
    values of 1 MiB, or many more smaller ones; a larger change is several commits. The `vt-commit` vectors
-   (`shared/vectors/refusals_v3.json`) pin the bound at exactly 2^24 and one over.
+   (`shared/vectors/refusals_v4.json`) pin the bound at exactly 2^24 and one over.
 2. **Recommit.** If the next version is the head's and the expected version is the head's parent, the commit is a
    retry: it succeeds without writing if the batch, applied to the parent's state, gives the head's state root, and is
    refused as a rewrite otherwise. Only the head can be recommitted.

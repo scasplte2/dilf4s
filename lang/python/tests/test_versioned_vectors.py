@@ -1,4 +1,4 @@
-"""`versioned_trie_v3.json` and `refusals_v3.json` through the Python API."""
+"""`versioned_trie_v3.json` and `refusals_v4.json` through the Python API."""
 
 import threading
 import tracemalloc
@@ -596,9 +596,9 @@ def test_every_proof_answers_its_claims() -> None:
         assert VT.verify_head(VT.empty_state_root, proof) == Err(unbound), f"{p['name']}: the binding fails"
 
 
-# ------------------------------------------------------------------------------------------------ refusals_v3.json
+# ------------------------------------------------------------------------------------------------ refusals_v4.json
 
-REFUSALS: Final = load("refusals_v3.json")
+REFUSALS: Final = load("refusals_v4.json")
 TAGGED: Final = ok(MerkleHashing.tagged(), "tagged")
 T: Final = ok(TrieHashing.of(), "trie")
 # proofs that decode, so a check of them refuses a caller's digest of the wrong width before anything else: the SDK
@@ -612,7 +612,7 @@ def mode_of(m: Json) -> KeyMode:
 
 
 class Check(Enum):
-    """A check of `refusals_v3.json` (`refusal-check` of refusal-vectors.cddl), read from its label once: an unknown
+    """A check of `refusals_v4.json` (`refusal-check` of refusal-vectors.cddl), read from its label once: an unknown
     label fails the read."""
 
     VT_VALUE = "vt-value"
@@ -822,7 +822,7 @@ def run(c: Json) -> object:
 
 def test_every_refusal_case_gives_its_whole_outcome() -> None:
     cases = REFUSALS["cases"]
-    assert len(cases) == 123, "refusal cases"
+    assert len(cases) == 143, "refusal cases"
     assert {Check(c["check"]) for c in cases} == set(Check), "a case for every check"
     rows = [recorded(c["outcome"]) for c in cases]
     families = (
@@ -832,16 +832,16 @@ def test_every_refusal_case_gives_its_whole_outcome() -> None:
         sum(isinstance(o, trie_errors.TrieError) for o in rows),
         sum(isinstance(o, pmt_errors.PoseidonMerkleError) for o in rows),
     )
-    assert families == (25, 37, 28, 29, 4), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
+    assert families == (29, 37, 43, 30, 4), "rows accepted, and refused as the versioned trie, Merkle, trie, Poseidon"
     verdicts = [c["name"] for c in cases if "holds" in c]
-    assert len(verdicts) == 15, "the accepted rows of the Boolean checks, each with its verdict"
+    assert len(verdicts) == 16, "the accepted rows of the Boolean checks, each with its verdict"
     assert all(c["outcome"] == "accepted" for c in cases if "holds" in c), "a verdict only on an accepted row"
-    assert failures(cases, lambda c: differs(c["name"], "outcome", expected(c), run(c))) == 123
+    assert failures(cases, lambda c: differs(c["name"], "outcome", expected(c), run(c))) == 143
 
 
 def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:
     """The gate of conformance.md section 6, read from the rows' whole errors: every kind has a row in
-    `refusals_v3.json` (a versioned trie's wrapped Trie refusal among the trie's), the malformed sections of
+    `refusals_v4.json` (a versioned trie's wrapped Trie refusal among the trie's), the malformed sections of
     `merkle_v3.json` and `trie_v4.json`, or `versioned_trie_v3.json`'s version errors, or is exempt; no exempt kind
     has one."""
     rows = [recorded(c["outcome"]) for c in REFUSALS["cases"]]
@@ -860,7 +860,7 @@ def test_every_kind_of_the_proof_families_has_a_row_or_is_exempt() -> None:
     assert set(get_args(merkle_errors.MerkleErrorKind)) == merkles, "every Merkle kind has a row"
     for k in get_args(trie_errors.TrieErrorKind):
         assert (k in tries) != (k in {"MissingNode", "InvalidNode"}), f"trie {k}: a row exactly when not exempt"
-    # DepthMismatch is a verifier's, which poseidon-proof (a decoding) never reaches: jlvm_v7.json's pmt_verify rows pin it
+    # DepthMismatch is a verifier's, which poseidon-proof (a decoding) never reaches: jlvm_v8.json's pmt_verify rows pin it
     exempt_poseidon = {"Depth", "OccupiedPosition", "DepthMismatch"}
     for k in get_args(pmt_errors.PoseidonMerkleErrorKind):
         assert (k in poseidons) != (k in exempt_poseidon), f"Poseidon {k}: a row exactly when not exempt"

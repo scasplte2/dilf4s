@@ -1,11 +1,11 @@
 # dilf4s JLVM (language v1, gas schedule v5)
 
 Status: normative. Every operation of language version 1 is specified and available.
-Conformance vectors: `shared/vectors/jlvm_v7.json` (schema `shared/schemas/jlvm-vectors.cddl`). Each case is a program
+Conformance vectors: `shared/vectors/jlvm_v8.json` (schema `shared/schemas/jlvm-vectors.cddl`). Each case is a program
 and its data, each given as its text or, where the case says so, its canonical CBOR, with the outcome (a value's
-canonical CBOR, or an error's kind and `op`, §3) and the gas used under schedule v5. Most are metakit's own test
-programs, rewritten into this surface and stored as its text. They agree with metakit's results, except where §8 says
-otherwise.
+canonical CBOR, or the whole error of §3) and the gas used under schedule v5. Most run each operation over arguments of
+each kind. Those named `metakit` are metakit's own test programs, rewritten into this surface; they agree with metakit's
+results, except where §8 says otherwise.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
 An informative overview (the machine, what the language can express, and how it compares with the EVM and Untyped
 Plutus Core) is `docs/guides/jlvm.md`.
@@ -63,7 +63,7 @@ string's or a number's span is read, so reading costs at most twice the text how
   - Any other single-key object is a parse error.
   - Any other object is a map expression, whose fields are evaluated.
 - **Aliases.** `getKey`, `setKey`, `deleteKey`, `size`, `===` and `!==` are accepted for `get`, `set`, `unset`,
-  `length`, `==` and `!=`. There is one equality (§2), so it has one name. The canonical form records the operation's own name, so an alias never changes a program's identity. `jlvm_v7.json`'s
+  `length`, `==` and `!=`. There is one equality (§2), so it has one name. The canonical form records the operation's own name, so an alias never changes a program's identity. `jlvm_v8.json`'s
   `aliases` pin each one: the program it writes, the same program with the own name, their one canonical form and
   its identity.
 - **Arrays** are evaluated element-wise. There are no array-form operations.
@@ -144,10 +144,11 @@ too (§2): its denominator, or its numerator, is wider than 4096 bits, so no pro
 - **Size.** Compilation is not metered (a program's bytes are, §7), so a program's size is bounded before it is
   compiled: at most 2^18
   (`Program.MaxSize`), counting one per expression, plus the weight of each literal and default, plus the length in
-  UTF-16 code units of each object key, binding name and path segment, plus one per segment. A larger program is
+  UTF-16 code units of each object key, path segment and binding name a `var` reads, plus one for each of these. The
+  name a `let` pair `[name, expression]` declares is a text literal, counted as any literal is. A larger program is
   `Limit`. `let` carries its scope forward in one pass, in a sorted set of names. Checking the canonical form builds
   sorted maps of literal keys, compared and never hashed, so compilation is O(n log n) rather than linear in this
-  size. The largest conformance program is under 2^14. The host bounds the JSON text itself.
+  size. The conformance programs reach the bound: one of size 2^18 runs, and one of 2^18 + 1 is `Limit`. The host bounds the JSON text itself.
 
 **Reading a canonical form.** A program is read back from its canonical form (`Parser.fromCanonical`), or from
 that form's CBOR (`Parser.decode`). The refusals come in this order, which is normative:
@@ -170,7 +171,7 @@ that form's CBOR (`Parser.decode`). The refusals come in this order, which is no
    the text writes (above). This is the costliest check, since it factors every rational's denominator (above), so
    it comes last.
 
-`jlvm_v7.json`'s `decodings` pin the order, each a form built with shared parts.
+`jlvm_v8.json`'s `decodings` pin the order, each a form built with shared parts.
 
 **Compilation.** Before evaluation, a program is checked into its evaluation form. These are parse errors
 (`Malformed`), reported with the gas the inputs' charges took (§7, "The order of an evaluation"); compilation itself is
@@ -247,7 +248,9 @@ The number bound is far inside the data model's (33219 bits for an integer and f
 `canonical-encoding.md` §1), so no operation produces a number the data model refuses: a result past 4096 bits is
 `Limit` first. An operand is read against the number bound before any arithmetic, so data or a literal as wide as the
 data model allows (`8e9999`) is `Limit` to every operation that reads it as a number, and only passes through those
-that do not (`var`, `if`, `==`).
+that do not (`var`, `if`, `==`). A position in text or an array is no such operand: the `start` and `len` of `substr`,
+the bounds of `slice` and `get`'s index take an integer of any width, and one past either end is that end (to `get`, no
+element).
 
 The result-weight bound applies to every value an operation builds, a map it updates included (`set`, `unset`,
 `merge`, whichever way a key is removed). It does not apply to the input data or to the host bindings, which the host
@@ -310,7 +313,7 @@ An evaluation ends with a value or one of the following errors. **Either way it 
 | `OutOfGas` | The gas limit was reached. |
 
 **What conformance compares** (`conformance.md` §1-3). The whole error, as `shared/schemas/jlvm-errors.cddl` types
-it and `jlvm_v7.json` records it: its kind, and for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto` its
+it and `jlvm_v8.json` records it: its kind, and for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto` its
 **`op`**: where it arose, the wire name of the operation that refused (its own name, never an alias), or `var` for the
 read of a computed path (§4.1: a path that is neither text nor an array, text that does not parse as a path, or a
 segment of the wrong kind or wider than 64 bits). The innermost operation that refuses names it:
@@ -340,7 +343,7 @@ wherever a vector records it, and never free text:
   or a gas limit that is negative or over the maximum (`GasRange`, by its bit length).
 
 Every reason, role, construct, path refusal, call name and argument count a program's text or canonical form can
-reach has a row of `jlvm_v7.json`. The other reasons no input reaches, and no row holds them:
+reach has a row of `jlvm_v8.json`. The other reasons no input reaches, and no row holds them:
 - the evaluator's own faults: `NotJson`, `MissingSubexpression` and `UnsupportedOperation` (`Malformed`), which a
   parsed program never reaches, `Unavailable` (`Crypto`), a cryptographic operation the evaluator has no
   implementation of, and `IndexFault` (`Malformed`), an operation's deduplicating index found inconsistent (the Rust
@@ -357,7 +360,8 @@ reach has a row of `jlvm_v7.json`. The other reasons no input reaches, and no ro
 
 **Which refusal comes first.** An operation checks its evaluated arguments in a fixed order, and where more than one
 check fails, the first is reported. The order is per operation, and part of the language; in particular (these
-examples are normative, and `jlvm_v7.json`'s `dilf4s refusal order` rows pin each):
+examples are normative, and `jlvm_v8.json` pins each, in its `dilf4s refusal order` and `dilf4s rules` rows and, for a
+cryptographic operation, in the rows named after it):
 - `+`, `-` and `*` check every operand's kind and width, left to right, before any arithmetic, and `-` then checks
   its arity: `{"+": [8e9999, "a"]}` is `Limit` (the first operand is too wide), not `Type`, and
   `{"+": [1e1233, 1e1233, "a"]}` is `Type` (the third operand is refused before the too-wide sum is formed);
@@ -365,11 +369,17 @@ examples are normative, and `jlvm_v7.json`'s `dilf4s refusal order` rows pin eac
   `!! 2 ×` and `== 1 ×` each kind, are `Arity`; `== 2 ×` each kind is a value);
 - `unique` checks its arity, then that its argument is an array, then the array's length (§2); `intersect` checks its
   arity, gives `true` for a null first argument and `false` for an array and a null (§5), and otherwise checks that
-  both are arrays, first then second, before either length, first then second: `intersect` of an array past 2^22
-  elements and `"x"` is `Type`, and of that array and null is `false`;
+  both are arrays, first then second, before either length: `intersect` of an array past 2^22 elements and `"x"` is
+  `Type`, and of that array and null is `false`. The refusal of a length names neither array, so which length is
+  checked first cannot be observed;
 - `sigma_verify` checks that its proof, then its message, is bytes before it decodes the proposition (§6):
   `{"sigma_verify": [{"type": "xor", "children": []}, 1, "0x00"]}` is `Type` (the proof), not `Crypto` (the
   proposition), and a proposition that does not decode is refused only once both are bytes;
+- the signature operations of §6 (`ed25519_verify` to `ecrecover`, and `schnorr_verify`) check every
+  argument's kind, in order, before any width; `ecvrf_verify`, `groth16_verify` and the `bn254_*` operations check each
+  argument whole, its kind and then its width, before the next;
+- `entries` checks each `[key, value]` pair's weight and depth, in its result's order, before the array of them: a value
+  that is too heavy beside its key, and too deep inside the result, is refused for its weight;
 - `cat` of text and `join` check every piece's kind and, for a number, its width, left to right, before they render
   any piece (§2, "Rendering numbers"); `join` checks its array's kind and its separator's first:
   `{"cat": [{"/": [1, 3]}, {}]}` is `Type` (the map), not `Arithmetic` (1/3 has no terminating decimal), and
@@ -401,13 +411,13 @@ head's root of the wrong length), or a proof structure's refusal (`proofs-errors
 
 It has none for the operation's own checks of its arguments' shape (a type, a width, a count, a head's fields), except
 `pmt_verify`'s depth, path length and index, which are the Poseidon tree's refusals. The proof operations check in the
-order `conformance.md` §5 ("Decoding order") gives: each argument's shape in argument order (a trie's root before its
-key, prefix or bounds; a Merkle head before its leaf; `pmt_verify`'s depth, path length and index before its siblings),
+order `conformance.md` §5 ("Decoding order") gives for each: the arguments' shapes (a trie's root before its
+key, prefix or bounds; a Merkle call's heads, then its profile, then its leaf; `pmt_verify`'s depth, path length and index before its siblings),
 then the claims' weight, then the proof. A well-formed proof that
 proves something else is `false`, never a cause. The cause is **normative** whole, as its family's schema types it:
 the vectors record it as `{"kind": family, "error": the family's error}` (`{"kind": "Sigma", "error": {"kind":
 "InvalidPoint", …}}`), present exactly when the reason is `Refused`. A BN254 cause is the pure engines' refusal, as in
-`zk_v3.json`: the reference's production engine, gnark, may give its own `Backend` reason in its place (`conformance.md`
+`zk_v4.json`: the reference's production engine, gnark, may give its own `Backend` reason in its place (`conformance.md`
 §6), which no row holds. An SP1 statement commits less: the error's kind, its `op` and the cause's family and kind
 (`zk-jlvm.md` §2), the same for both engines.
 
@@ -470,7 +480,7 @@ path:
 - A name bound to null is bound, whether a host or a `let` binds it: it reads as null, and so does a path into it,
   and a default replaces that null as it replaces a null in the data. Only a name with no binding at all is
   `Malformed`. So a host passes a binding to null as it passes any other, never drops it, and `zk-jlvm.md` §2
-  commits it with the rest. The `dilf4s host bindings:` rows of `jlvm_v7.json` pin each case.
+  commits it with the rest. The `dilf4s host bindings:` rows of `jlvm_v8.json` pin each case.
 - The host supplies its context this way (decision B): for example, the ottochain adapter binds `ordinal`,
   `epochProgress` and `lastSnapshotHash`, rather than putting them in the data.
 - Host bindings must be identical on every node that evaluates the program: consensus context such as the snapshot
@@ -502,9 +512,12 @@ branch is evaluated. A missing `else` is evaluated as the literal `null`, so it 
 | `default` | the first truthy value, which it returns | `null` (metakit) | `null` |
 
 **`let`** takes `[[[name, expr], ...], body]`, or `[{name: expr, ...}, body]` with the bindings in code-point order of
-the names.
+the names. The bindings are read as an expression is, so §1's rule for an object with one key holds of them: a single
+binding in the object form is written `{"object": {name: expr}}`, which any name may use, or `{name: expr}` if its name
+starts with `_`.
 - Each binding sees the earlier ones, and the body sees all of them.
-- A name is non-empty, has no `.`, and has no leading `$`.
+- A name is non-empty, has no `.`, and has no leading `$`. In the array form a name in `0x`-hex form is bytes (§1), so it
+  is no name (`BindingShape`); in the object form it is a map key, which never reads as bytes, and a name like any other.
 - A name may not be bound twice in one `let`.
 - Compiling a `let` (§1, Compilation), after the program has parsed, refuses it (`Malformed`) in this order; a fault
   the parse finds, such as an unknown operation in a binding's expression, is refused before any of them (§1):
@@ -550,9 +563,13 @@ metakit refused in every callback but `all` (§8 #24). Anything else is a `Type`
 
 ### 4.4 Lookups
 
-`missing [keys...]` (or `missing [[keys...]]`) returns the keys whose data path is absent.
+`missing [keys...]` (or `missing [[keys...]]`) returns the keys whose data path is absent. A key is text. The empty
+key is the empty path: it reads the whole data, so it is absent when the data is null alone. Any other is split at each
+`.` and read as it is written: one that is no path of a `var`, with an empty segment (`a..b`) or a leading `$`, is never
+refused, and names the data's keys of those exact segments.
 
-`missing_some [min, [keys]]` returns `[]` if at least `min` keys are present, and otherwise the missing keys.
+`missing_some [min, [keys]]` returns `[]` if at least `min` keys are present, and otherwise the missing keys. A second
+argument that is no array is `Arity`, whatever the first.
 
 Their paths read the data, as plain `var` paths do, inside a callback too (§4.1). They never read bindings.
 
@@ -563,8 +580,10 @@ array argument; only the syntax spreads (§1).
 
 **The one exception: absence.** Where metakit treated null as "absent", that behaviour is kept:
 - `in`: a null needle gives `false`;
-- `intersect`: a null subset gives `true`, and a null superset gives `false`;
-- `startsWith` and `endsWith`: a null string or a null affix gives `false`;
+- `intersect`: a null subset gives `true`, whatever the superset, and an array with a null superset gives `false`; a
+  subset that is neither is `Type`, a null superset or not;
+- `startsWith` and `endsWith`: a null string gives `false`, whatever the affix, and so does a null affix beside text; a
+  string that is neither is `Type`, a null affix or not;
 - `keys` and `values` of null give null, and so does `entries`, which metakit refused (§8 #31);
 - `cat` and `join` render null as empty.
 
@@ -584,7 +603,7 @@ array argument; only the syntax spreads (§1).
 | `round` | Half to even. |
 | `round_half_up` | Half away from zero. |
 | `floor` `ceil` | Floor and ceiling. |
-| `pow` | Integer exponent in `-999..999`. The result size is checked **before** computing it. |
+| `pow` | Integer exponent in `-999..999`. The result size is checked **before** computing it, by an estimate: `w·abs(e) > 4096` is `Limit`, for `w` the `bitLength` (§2) of the wider of the base's numerator and denominator. It may be over the result's: `16^820` is refused at `5·820 = 4100`, though the result has 3,281 bits. It is under it by one bit for a negative power of two to an even exponent, so the result is held to the number bound (§2) as every other is: `(-256)^512` passes the estimate at 4096, and is refused, at 4,097 bits. |
 
 ### 5.2 Text
 
@@ -699,7 +718,7 @@ must be canonical (less than their modulus). A `bn254_mul` scalar is any 32 byte
 
 | Operation | Arguments | Result |
 |---|---|---|
-| `poseidon` | 1–4 field elements, as separate arguments or one array | 32 bytes |
+| `poseidon` | 1–4 field elements, as separate arguments or one array; no element, `[]` included, is `Arity` | 32 bytes |
 | `pmt_verify` | `[root, leaf, index, [sibling, ...], depth]`, siblings root-first, exactly `depth` of them | boolean |
 | `groth16_verify` | `[vkey32, publicValues, proof]` (an SP1 Groth16 proof) | boolean |
 | `ecvrf_verify` | `[key32, alpha, proof80]` (RFC 9381, Edwards25519 TAI) | `{valid: true, beta}` or `{valid: false}` |
@@ -707,7 +726,18 @@ must be canonical (less than their modulus). A `bn254_mul` scalar is any 32 byte
 | `bn254_mul` | `[g1, scalar32]`, with the scalar reduced mod r | `g1` |
 | `bn254_pairing` | at most 64 `[g1, g2]` pairs, as separate arguments or one array; no pairs is `true` | boolean |
 
-`bn254_pairing` is priced by weight, so both argument forms cost the same.
+A single argument of `bn254_pairing` that is an array of arrays alone is the list of pairs. Any other arguments are the
+pairs themselves, so `[[[g1, g2], 1]]` is one pair whose first member is an array: `Type` at `g1`. The operation is
+priced by its arguments' weight (§7), and the list is itself an array, so the list form weighs one more.
+
+`groth16_verify` is an error only for an argument count other than three (`Arity`), or where its arguments are not the
+bytes a proof is written in: a kind (`Type`), a verifying key that is not 32 bytes (`Crypto` `ByteWidth`), or a refusal
+that `zk.md` §2 calls malformed (`Crypto` `Refused`, with its `Groth16` cause), which is a width, or a coordinate of
+`A`, `B` or `C` not below the modulus. An engine that is a native library can also fail itself, and that failure is the
+same `Refused`, its cause a `Backend` or `BackendFailure` (the reference's gnark; no pure engine has one). Every other refusal is `false`, in `zk.md` §2's order, so the first fault decides: SP1's framing (`Rejected`), a point or an input that is invalid (`InvalidProof`), or the pairing
+(`PairingCheckFailed`). `ecvrf_verify` is the same: an argument count
+other than three (`Arity`), a kind (`Type`), or a key or proof of another width (`Crypto` `ByteWidth`) is an error, and
+every other refusal `{valid: false}`, a key or a `Gamma` that is no point included.
 
 `pmt_verify`'s depth is the verifier's, from the program, never from the proof (`zk.md` §4): a shorter path would fold
 an inner node, or the root itself, to the root. It refuses, in order: an argument count other than five (`Arity`);
@@ -772,9 +802,12 @@ A versioned trie (`versioned-trie.md`) is verified with these same trie ops. Its
 | `trie_prefix_verify` | `[mode, root, prefix, entries, proof]` | boolean |
 | `trie_range_verify` | `[mode, root, from, until, entries, proof]`; `until` null is unbounded | boolean |
 
+- **The profile comes first.** More than four arguments is `Arity`. A fourth that is not the text `"rfc6962"` is `Domain`
+  (`MerkleProfile`), refused once the head, or both heads, are read and before the leaf's kind under that profile.
 - **A head is `{root, size}`**, taken from one trusted tree head. A proof whose own size differs from the head's is
   `false`: a root from a smaller tree can satisfy a proof that claims a larger size (`merkle.md` §3).
-- **A mode is `{"fixed": n}` or `{"variable": max}`.** A key of the wrong length for the mode is a `Crypto` error.
+- **A mode is `{"fixed": n}` or `{"variable": max}`**, of any integer: one outside the mode's range, however wide, is
+  `Domain` `TrieMode`, and a map of any other shape `Domain` `TrieModeShape`. A key of the wrong length for the mode is a `Crypto` error.
 - **Entries are `[key, value]` pairs in key order** (bitwise, a prefix before its extensions). True means they are
   exactly the trie's entries under the prefix, or in `[from, until)`.
 - **"Not covered" is an error.** A proof that does not reach the queried key, or reaches a stub inside the queried
@@ -1079,7 +1112,7 @@ a 4096-bit rational result.
   A collection's encoding is built once, within 32 bytes per unit of its weight (no encoding is longer) and never
   past 2^31 - 9 bytes (the encoding ceiling, `conformance.md` §4): on every backend, a collection whose
   encoding would be longer is a `Limit`, refused from its weight when the weight is over 2^31 - 9. `intersect` keys
-  its second array whole, then its first only up to the first element missing from the second. `jlvm_v7.json` pins
+  its second array whole, then its first only up to the first element missing from the second. `jlvm_v8.json` pins
   both, past the ceiling.
 
 GasCalibration measures these with the argument `metering`.

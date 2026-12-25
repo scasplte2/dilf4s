@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 
 import cats.syntax.all._
 
+import xyz.kd5ujc.core.canonical.WireProjection
 import xyz.kd5ujc.crypto.bls.{Bls12381, BlsPop}
 import xyz.kd5ujc.crypto.keys.{Ed25519Bip32, Secret}
 import xyz.kd5ujc.crypto.signing._
@@ -21,7 +22,8 @@ import scodec.bits.{ByteVector, hex}
  * rows with two faults pin for every scheme.
  */
 object SigningRejections {
-  import xyz.kd5ujc.models.crypto_errors.CryptoErrorKind
+  import xyz.kd5ujc.models.crypto_errors.{CryptoEncodingReason, CryptoErrorKind, CryptoKeyReason, CryptoSubject, SigningScheme}
+  import xyz.kd5ujc.models.{crypto_errors => wire}
   import xyz.kd5ujc.models.signing_vectors.VerificationPart
   import xyz.kd5ujc.crypto.keys.KeyError
   import xyz.kd5ujc.crypto.signing.CryptoError.Subject
@@ -61,17 +63,45 @@ object SigningRejections {
       valid => if (valid) Valid -> "valid".asJson else Invalid -> "invalid".asJson
     )
 
+  /** The whole refusal a row states, where another fault, or another reason, would be refused for the same part. */
+  private def ensureRefusal(stated: Option[wire.CryptoError], refusal: Option[CryptoError]): Unit =
+    stated.foreach { e =>
+      val actual = refusal.map(WireProjection[CryptoError, wire.CryptoError].wire)
+      FixtureViolation.ensure(actual.contains(e), FixtureInvariant.VerificationRefusal(e, actual))
+    }
+
+  private def badSignature(scheme: SigningScheme, reason: CryptoEncodingReason): Option[wire.CryptoError] =
+    Some(wire.CryptoError.InvalidEncoding(CryptoSubject.Signature(scheme), reason))
+
   /** A row of a scheme whose messages have any length, verified by [[SchemeCodec.verifyAnyBytes]]. */
-  private def row[S](scheme: String, name: String, vk: ByteVector, m: ByteVector, sig: ByteVector, expected: VerificationVerdict)(
+  private def row[S](
+    scheme:   String,
+    name:     String,
+    vk:       ByteVector,
+    m:        ByteVector,
+    sig:      ByteVector,
+    expected: VerificationVerdict,
+    refusal:  Option[wire.CryptoError] = None
+  )(
     implicit C: SchemeCodec[S],
     V:          Verifier[S]
-  ): Json = rowOf(scheme, name, vk, m, sig, expected)(SchemeCodec.verifyAnyBytes(C, V))
+  ): Json = rowOf(scheme, name, vk, m, sig, expected, refusal)(SchemeCodec.verifyAnyBytes(C, V))
 
-  private def rowOf(scheme: String, name: String, vk: ByteVector, m: ByteVector, sig: ByteVector, expected: VerificationVerdict)(
+  private def rowOf(
+    scheme:   String,
+    name:     String,
+    vk:       ByteVector,
+    m:        ByteVector,
+    sig:      ByteVector,
+    expected: VerificationVerdict,
+    refusal:  Option[wire.CryptoError] = None
+  )(
     verify: (ByteVector, ByteVector, ByteVector) => Either[CryptoError, Boolean]
   ): Json = {
-    val (result, recorded) = verdict(verify(vk, m, sig))
+    val verified = verify(vk, m, sig)
+    val (result, recorded) = verdict(verified)
     FixtureViolation.ensure(expected == result, FixtureInvariant.Verification(expected, result))
+    ensureRefusal(refusal, verified.left.toOption)
     Json.obj(
       "scheme"       -> scheme.asJson,
       "name"         -> name.asJson,
@@ -116,10 +146,14 @@ object SigningRejections {
 
   private def edwards(b: ByteVector) = Either.catchNonFatal(new CompressedEdwardsY(b.toArray).decompress())
 
+  /** The candidates a search tries: far more than any needs, so one that finds nothing fails with its own violation. */
+  private val Tries = 256
+
   /** The smallest `y` whose 32-byte encoding decodes to no point. */
   private val notAPoint: ByteVector =
     LazyList
       .from(2)
+      .take(Tries)
       .map(y => le32(BigInt(y)))
       .find(edwards(_).isLeft)
       .toRight(FixtureViolation(FixtureInvariant.MissingEdwardsPoint))
@@ -130,6 +164,7 @@ object SigningRejections {
   private def offCurve(codec: ByteVector => Either[?, ?], prefix: ByteVector, size: Long): ByteVector =
     LazyList
       .from(1)
+      .take(Tries)
       .map(x => prefix ++ ByteVector.view(BigInt(x).toByteArray).dropWhile(_ == 0).padLeft(size - prefix.size))
       .find(codec(_).isLeft)
       .toRight(FixtureViolation(FixtureInvariant.MissingOffCurvePoint))
@@ -186,6 +221,19 @@ object SigningRejections {
     val smallOrderA = honestR ++ ByteVector.view(nonce.toByteArray)
     val smallRChallenge = Scalar.fromBytesModOrderWide(sha512(orderEight ++ vk ++ abc).toArray)
     val smallOrderR = orderEight ++ ByteVector.view(smallRChallenge.multiply(secret).toByteArray)
+    // The same two roles where the cofactorless equation holds too, so libsodium's rule refuses the small order alone: an
+    // order-8 key beside a message whose challenge is a multiple of 8, so [k]A = 0; and the identity as R.
+    val smallAMessage = LazyList
+      .from(0)
+      .take(Tries)
+      .map(i => ByteVector.fromInt(i))
+      .find(m => (Scalar.fromBytesModOrderWide(sha512(honestR ++ orderEight ++ m).toArray).toByteArray()(0) & 7) == 0)
+      .toRight(FixtureViolation(FixtureInvariant.MissingCofactorChallenge))
+      .toTry
+      .get
+    val canonicalIdentity = smallOrder.head
+    val identityR = canonicalIdentity ++
+      ByteVector.view(Scalar.fromBytesModOrderWide(sha512(canonicalIdentity ++ vk ++ abc).toArray).multiply(secret).toByteArray)
     def rules(
       name:   String,
       k:      ByteVector,
@@ -216,17 +264,59 @@ object SigningRejections {
     rules("mixed-order-r", vk, abc, mixedOrderR, Valid, Invalid, Valid) ++
     rules("mixed-order-a", mixedA, abc, mixedOrderA, Valid, Invalid, Valid) ++
     rules("small-order-a-only", orderEight, abc, smallOrderA, Valid, Invalid, Invalid) ++
-    rules("small-order-r-only", vk, abc, smallOrderR, Valid, Invalid, Invalid)
+    rules("small-order-r-only", vk, abc, smallOrderR, Valid, Invalid, Invalid) ++
+    rules("small-order-a-cofactorless", orderEight, smallAMessage, smallOrderA, Valid, Invalid, Invalid) ++
+    rules("identity-r-cofactorless", vk, abc, identityR, Valid, Invalid, Invalid)
   }
 
-  private def ecdsa[S](scheme: String, n: BigInt, kp: KeyPair[S], sig: ByteVector)(
+  /** The smallest `x >= from` of a point on the curve, below its field modulus. */
+  private def curveX(curveName: String, from: BigInt): BigInt = {
+    val curve = org.bouncycastle.crypto.ec.CustomNamedCurves.getByName(curveName).getCurve
+    LazyList
+      .iterate(from)(_ + 1)
+      .take(Tries)
+      .find(x => Either.catchNonFatal(curve.decodePoint((ByteVector(0x02) ++ be32(x)).toArray)).isRight)
+      .toRight(FixtureViolation(FixtureInvariant.MissingCurvePoint))
+      .toTry
+      .get
+  }
+
+  /**
+   * A key and a signature of `m` whose nonce point `R` has an `x` of at least `n`, so `r = x - n`: with `s = 1`, the key
+   * is `r^-1 (R - z G)`. A verifier that compared `x` itself with `r` would refuse it.
+   */
+  private def wrappedR(curveName: String, n: BigInt, m: ByteVector): (ByteVector, ByteVector) = {
+    val params = org.bouncycastle.crypto.ec.CustomNamedCurves.getByName(curveName)
+    val x = curveX(curveName, n + 1)
+    val z = beInt(xyz.kd5ujc.core.hash.Hasher[xyz.kd5ujc.core.hash.Sha256].digest(m).bytes)
+    val point = params.getCurve.decodePoint((ByteVector(0x02) ++ be32(x)).toArray)
+    val key = point
+      .subtract(params.getG.multiply(z.mod(n).bigInteger))
+      .multiply((x - n).modInverse(n).bigInteger)
+    (ByteVector.view(key.getEncoded(true)), be32(x - n) ++ be32(1))
+  }
+
+  private def ecdsa[S](signing: SigningScheme, curveName: String, n: BigInt, kp: KeyPair[S], sig: ByteVector)(
     implicit C: SchemeCodec[S],
     V:          Verifier[S]
   ): List[Json] = {
+    val scheme = signing.wire
     val (r, s) = (beInt(sig.take(32)), beInt(sig.drop(32)))
     val vk = kp.verifying.bytes
+    val (wrappedKey, wrappedSig) = wrappedR(curveName, n, abc)
     List(
       row[S](scheme, "valid", vk, abc, sig, Valid),
+      row[S](scheme, "r-point-x-not-below-n", wrappedKey, abc, wrappedSig, Valid),
+      // both scalars' range before the low-S rule
+      row[S](
+        scheme,
+        "r-zero-high-s",
+        vk,
+        abc,
+        be32(0) ++ be32(n - s),
+        MalformedSignature,
+        badSignature(signing, CryptoEncodingReason.ScalarRange)
+      ),
       row[S](scheme, "wrong-message", vk, abd, sig, Invalid),
       row[S](scheme, "high-s", vk, abc, be32(r) ++ be32(n - s), MalformedSignature),
       row[S](scheme, "r-zero", vk, abc, be32(0) ++ be32(s), MalformedSignature),
@@ -354,6 +444,16 @@ object SigningRejections {
       // on the curves but outside the order-r subgroups (ethereum/bls12-381-tests' not_in_G1, not_in_G2)
       val keyNotInG1 = BlsOffSubgroup.g1
       val sigNotInG2 = BlsOffSubgroup.g2
+      // the first of ours whose leading 381-bit coordinate leaves room for p above it, beside the three flag bits
+      def liftable(encodings: LazyList[ByteVector]): ByteVector =
+        encodings
+          .find(e => leading(e) + pBls < (BigInt(1) << 381))
+          .toRight(FixtureViolation(FixtureInvariant.MissingLiftableCoordinate))
+          .toTry
+          .get
+      val numbered = LazyList.from(0).take(Tries).map(i => ByteVector.fromInt(i))
+      val liftableKey = liftable(numbered.map(i => get(bls.seedDerivation.fromSeed(i.padLeft(32))).verifying.bytes))
+      val liftableSig = liftable(numbered.map(m => get(bls.sign(kp.signing, m)).bytes))
       List(
         row[BlsPop](scheme, "valid", vk, abc, sig, Valid),
         row[BlsPop](scheme, "wrong-message", vk, abd, sig, Invalid),
@@ -370,13 +470,41 @@ object SigningRejections {
         // two faults: every width in argument order, then the key's point, then the signature's rules
         row[BlsPop](scheme, "short-key-short-signature", vk.take(47), abc, sig.take(95), MalformedKey),
         row[BlsPop](scheme, "identity-key-short-signature", identityKey, abc, sig.take(95), MalformedSignature),
-        row[BlsPop](scheme, "key-not-in-G1-signature-not-in-G2", keyNotInG1, abc, sigNotInG2, MalformedKey)
+        row[BlsPop](scheme, "key-not-in-G1-signature-not-in-G2", keyNotInG1, abc, sigNotInG2, MalformedKey),
+        // a coordinate is below p: a valid point's plus p is no second encoding of it
+        row[BlsPop](
+          scheme,
+          "key-x-plus-p",
+          plusP(liftableKey, 0),
+          abc,
+          sig,
+          MalformedKey,
+          Some(blsKey(CryptoKeyReason.NotInGroup(SigningScheme.Bls12381Pop)))
+        ),
+        row[BlsPop](
+          scheme,
+          "signature-x-c1-plus-p",
+          vk,
+          abc,
+          plusP(liftableSig, 0),
+          MalformedSignature,
+          badSignature(SigningScheme.Bls12381Pop, CryptoEncodingReason.NotInGroup)
+        ),
+        row[BlsPop](
+          scheme,
+          "signature-x-c0-plus-p",
+          vk,
+          abc,
+          plusP(sig, 48),
+          MalformedSignature,
+          badSignature(SigningScheme.Bls12381Pop, CryptoEncodingReason.NotInGroup)
+        )
       )
     }
 
     ed25519(seed) ++
-    ecdsa[P256Ecdsa]("P-256-ECDSA", nP256, p256, get(P256Ecdsa.signer.sign(p256.signing, abc)).bytes) ++
-    ecdsa[Secp256k1Ecdsa]("secp256k1-ECDSA", nSecp256k1, k1, get(ecdsaSigner.sign(k1.signing, abc)).bytes) ++
+    ecdsa[P256Ecdsa](SigningScheme.P256Ecdsa, "secp256r1", nP256, p256, get(P256Ecdsa.signer.sign(p256.signing, abc)).bytes) ++
+    ecdsa[Secp256k1Ecdsa](SigningScheme.Secp256k1Ecdsa, "secp256k1", nSecp256k1, k1, get(ecdsaSigner.sign(k1.signing, abc)).bytes) ++
     bipCases ++ taggedCases ++ ristretto ++ blsCases
   }
 
@@ -386,12 +514,20 @@ object SigningRejections {
    * A decoder's row: `"accepted"`, or the whole [[CryptoError]] as its view; `expected` checks the kind the case is
    * for.
    */
-  private def keyRow(scheme: String, name: String, part: String, bytes: ByteVector, expected: Option[CryptoErrorKind])(
+  private def keyRow(
+    scheme:   String,
+    name:     String,
+    part:     String,
+    bytes:    ByteVector,
+    expected: Option[CryptoErrorKind],
+    stated:   Option[wire.CryptoError] = None
+  )(
     decode: ByteVector => Either[CryptoError, ?]
   ): Json = {
     val refusal = decode(bytes).left.toOption
     val result = refusal.map(_.kind)
     FixtureViolation.ensure(expected == result, FixtureInvariant.KeyDecode(expected, result))
+    ensureRefusal(stated, refusal)
     Json.obj(
       "scheme" -> scheme.asJson,
       "name"   -> name.asJson,
@@ -434,6 +570,18 @@ object SigningRejections {
 
   private val pSecp256k1: BigInt = BigInt("fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f", 16)
   private val pP256: BigInt = BigInt("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff", 16)
+  private def blsKey(reason: CryptoKeyReason): wire.CryptoError = wire.CryptoError.InvalidKey(reason)
+
+  private val pBls: BigInt =
+    BigInt("1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab", 16)
+
+  /** A compressed BLS point's leading coordinate, without the three flag bits above it. */
+  private def leading(encoded: ByteVector): BigInt = beInt(encoded.take(48)).mod(BigInt(1) << 381)
+
+  /** `p` added to the 48-byte coordinate at `offset`; the flag bits above the leading one stay. */
+  private def plusP(encoded: ByteVector, offset: Long): ByteVector =
+    encoded.patch(offset, ByteVector.view((beInt(encoded.slice(offset, offset + 48)) + pBls).toByteArray).takeRight(48).padLeft(48))
+
   private val rBls: BigInt = BigInt("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001", 16)
 
   /** The 65-byte SEC1 uncompressed form (`04 || x || y`) of a compressed key. */
@@ -442,27 +590,51 @@ object SigningRejections {
     ByteVector.view(curve.getCurve.decodePoint(compressed.toArray).getEncoded(false))
   }
 
-  private def ecdsaKeys[S](scheme: String, curveName: String, n: BigInt, p: BigInt, kp: KeyPair[S])(
+  private def ecdsaKeys[S](signing: SigningScheme, curveName: String, n: BigInt, p: BigInt, kp: KeyPair[S])(
     implicit C: SchemeCodec[S]
-  ): List[Json] =
+  ): List[Json] = {
+    val scheme = signing.wire
     signingKeys[S](scheme, kp.signing.bytes, List("zero" -> ByteVector.low(32), "n" -> be32(n), "above-n" -> be32(n + 1))) ++
     verifyingKeys[S](
       scheme,
       kp.verifying.bytes,
-      List("off-curve" -> offCurve(C.verifyingKey, ByteVector(0x02), 33), "x-is-p" -> (ByteVector(0x02) ++ be32(p))) ++
+      List(
+        "off-curve" -> offCurve(C.verifyingKey, ByteVector(0x02), 33),
+        "x-is-p"    -> (ByteVector(0x02) ++ be32(p))
+      ) ++
       badTags(kp.verifying.bytes)
     ) :+
+    // a point's x plus p: reduced instead of refused, it would be that point
+    notAPointRow(signing, ByteVector(0x02) ++ be32(curveX(curveName, 1) + p))(C.verifyingKey) :+
     keyRow(scheme, "uncompressed", "verifyingKey", uncompressed(curveName, kp.verifying.bytes), Some(CryptoErrorKind.InvalidEncoding))(
       C.verifyingKey
     )
+  }
 
-  private def schnorrKeys[S](scheme: String, kp: KeyPair[?])(implicit C: SchemeCodec[S]): List[Json] =
+  private def schnorrKeys[S](signing: SigningScheme, kp: KeyPair[?])(implicit C: SchemeCodec[S]): List[Json] = {
+    val scheme = signing.wire
     signingKeys[S](scheme, kp.signing.bytes, List("zero" -> ByteVector.low(32), "n" -> be32(nSecp256k1))) ++
     verifyingKeys[S](
       scheme,
       kp.verifying.bytes,
-      List("off-curve" -> offCurve(C.verifyingKey, ByteVector.empty, 32), "x-is-p" -> be32(pSecp256k1))
-    )
+      List(
+        "off-curve" -> offCurve(C.verifyingKey, ByteVector.empty, 32),
+        "x-is-p"    -> be32(pSecp256k1)
+      )
+    ) :+
+    notAPointRow(signing, be32(curveX("secp256k1", 1) + pSecp256k1))(C.verifyingKey)
+
+  }
+
+  private def notAPointRow(signing: SigningScheme, key: ByteVector)(decode: ByteVector => Either[CryptoError, ?]): Json =
+    keyRow(
+      signing.wire,
+      "x-plus-p",
+      "verifyingKey",
+      key,
+      Some(CryptoErrorKind.InvalidKey),
+      Some(wire.CryptoError.InvalidKey(CryptoKeyReason.NotAPoint(signing)))
+    )(decode)
 
   /** How every scheme's decoders classify signing and verifying keys (signing.md §4). */
   def keyDecoding(secp: Secp256k1, bls: Bls12381): List[Json] = {
@@ -484,15 +656,17 @@ object SigningRejections {
         "kl-top-bit"           -> icarus.update(31, (icarus(31) | 0x80).toByte)
       )
     )(using Ed25519Bip32.codec) ++
-    ecdsaKeys[P256Ecdsa]("P-256-ECDSA", "secp256r1", nP256, pP256, get(P256Ecdsa.seedDerivation.fromSeed(seed)))(using P256Ecdsa.codec) ++
+    ecdsaKeys[P256Ecdsa](SigningScheme.P256Ecdsa, "secp256r1", nP256, pP256, get(P256Ecdsa.seedDerivation.fromSeed(seed)))(
+      using P256Ecdsa.codec
+    ) ++
     // P-256 has points at x = 0 (b is a square); secp256k1 has none (7 is not)
     List("x-zero" -> 0x02, "x-zero-odd" -> 0x03).map {
       case (name, tag) =>
         keyRow("P-256-ECDSA", name, "verifyingKey", ByteVector(tag.toByte) ++ ByteVector.low(32), None)(P256Ecdsa.codec.verifyingKey)
     } ++
-    ecdsaKeys[Secp256k1Ecdsa]("secp256k1-ECDSA", "secp256k1", nSecp256k1, pSecp256k1, get(ecdsaSeedDerivation.fromSeed(seed))) ++
-    schnorrKeys[Bip340]("BIP-340", bip) ++
-    schnorrKeys[Secp256k1TaggedSchnorr]("secp256k1-tagged-Schnorr", bip) ++
+    ecdsaKeys[Secp256k1Ecdsa](SigningScheme.Secp256k1Ecdsa, "secp256k1", nSecp256k1, pSecp256k1, get(ecdsaSeedDerivation.fromSeed(seed))) ++
+    schnorrKeys[Bip340](SigningScheme.Bip340, bip) ++
+    schnorrKeys[Secp256k1TaggedSchnorr](SigningScheme.Secp256k1TaggedSchnorr, bip) ++
     signingKeys[Ristretto255Schnorr]("ristretto255-Schnorr", rist.signing.bytes, List("zero" -> ByteVector.low(32), "l" -> le32(L)))(
       using Ristretto255Schnorr.codec
     ) ++
@@ -529,6 +703,66 @@ object SigningRejections {
       )
     }
 
+  /**
+   * `FastAggregateVerify` over raw encodings (signing.md section 1.6), in conformance.md section 5's order: every key's
+   * width and the signature's, then each key, then the signature.
+   */
+  def blsFastAggregate(bls: Bls12381): List[Json] = {
+    val List(first, second) = CryptoVectors.seeds.take(2).map(s => get(bls.seedDerivation.fromSeed(s))): @unchecked
+    val (one, two) = (first.verifying.bytes, second.verifying.bytes)
+    // the negative of a compressed point has the other y, which its sign flag alone names
+    val negative = one.update(0, (one(0) ^ 0x20).toByte)
+    val sum = get(List(first, second).traverse(k => bls.sign(k.signing, abc)).flatMap(bls.aggregate)).bytes
+    val identitySig = ByteVector(0xc0) ++ ByteVector.low(95)
+    val identityKey = ByteVector(0xc0) ++ ByteVector.low(47)
+    def verify(keys: List[ByteVector], m: ByteVector, sig: ByteVector): Either[CryptoError, Boolean] =
+      for {
+        _  <- keys.traverse_(bls.codec.verifyingKeyWidth)
+        _  <- bls.codec.signatureWidth(sig)
+        ks <- keys.traverse(bls.codec.verifyingKey)
+        s  <- bls.codec.signature(sig)
+      } yield bls.fastAggregateVerify(ks, m, s)
+    def row(
+      name:     String,
+      keys:     List[ByteVector],
+      m:        ByteVector,
+      sig:      ByteVector,
+      expected: VerificationVerdict,
+      refusal:  Option[wire.CryptoError] = None
+    ): Json = {
+      val verified = verify(keys, m, sig)
+      val (result, recorded) = verdict(verified)
+      FixtureViolation.ensure(expected == result, FixtureInvariant.Verification(expected, result))
+      ensureRefusal(refusal, verified.left.toOption)
+      Json.obj(
+        "name"          -> name.asJson,
+        "verifyingKeys" -> keys.map(_.toHex).asJson,
+        "message"       -> m.toHex.asJson,
+        "signature"     -> sig.toHex.asJson,
+        "result"        -> recorded
+      )
+    }
+    val shortSignature = badSignature(SigningScheme.Bls12381Pop, CryptoEncodingReason.Width(96, 95))
+    val shortKey =
+      wire.CryptoError.InvalidEncoding(CryptoSubject.VerifyingKey(SigningScheme.Bls12381Pop), CryptoEncodingReason.Width(48, 47))
+    val notInG2 = badSignature(SigningScheme.Bls12381Pop, CryptoEncodingReason.NotInGroup)
+    val identity = blsKey(CryptoKeyReason.Identity(SigningScheme.Bls12381Pop))
+    List(
+      row("two-keys", List(one, two), abc, sum, Valid),
+      row("wrong-message", List(one, two), abd, sum, Invalid),
+      row("one-key-missing", List(one), abc, sum, Invalid),
+      // the keys' sum is the identity: the pairing equation holds, and it is refused all the same
+      row("key-and-its-negative-identity-signature", List(one, negative), abc, identitySig, Invalid),
+      row("no-keys-identity-signature", Nil, abc, identitySig, Invalid),
+      row("no-keys-short-signature", Nil, abc, identitySig.dropRight(1), MalformedSignature, shortSignature),
+      row("no-keys-signature-not-in-G2", Nil, abc, BlsOffSubgroup.g2, MalformedSignature, notInG2),
+      // two faults: every width in argument order, then each key, then the signature
+      row("key-not-in-G1-later-short-key", List(BlsOffSubgroup.g1, two.dropRight(1)), abc, sum, MalformedKey, Some(shortKey)),
+      row("identity-key-short-signature", List(one, identityKey), abc, sum.dropRight(1), MalformedSignature, shortSignature),
+      row("identity-key-signature-not-in-G2", List(one, identityKey), abc, BlsOffSubgroup.g2, MalformedKey, Some(identity))
+    )
+  }
+
   // ---- VRF
 
   /** The whole refusal is checked, and the vectors pin it whole: its wire view. */
@@ -562,6 +796,10 @@ object SigningRejections {
     val vk = kp.verifying.bytes
     val pi = get(V.prove(kp.signing, abc))._1.bytes
     val (gamma, c, s) = (pi.take(32), pi.slice(32, 48), pi.drop(48))
+    def signedZero(strict: VrfError, draft03: VrfError): VrfError = suite match {
+      case Vrf.Suite.Tai | Vrf.Suite.Ell2 => strict
+      case Vrf.Suite.Draft03              => draft03
+    }
     List(
       vrfRow[S]("valid", vk, abc, pi, None),
       vrfRow[S]("wrong-alpha", vk, abd, pi, Some(VrfError.ChallengeMismatch)),
@@ -571,6 +809,18 @@ object SigningRejections {
       vrfRow[S]("key-not-a-point", notAPoint, abc, pi, Some(VrfError.InvalidPublicKey)),
       vrfRow[S]("key-non-canonical", nonCanonicalPoint, abc, pi, Some(VrfError.InvalidPublicKey)),
       vrfRow[S]("key-identity", smallOrder.head, abc, pi, Some(VrfError.SmallOrderPublicKey)),
+      // x = 0 with the sign bit: no point under RFC 8032's decoding, the identity under draft-03's
+      vrfRow[S]("key-x-zero-sign-bit", smallOrder(8), abc, pi, Some(signedZero(VrfError.InvalidPublicKey, VrfError.SmallOrderPublicKey))),
+      vrfRow[S](
+        "gamma-x-zero-sign-bit",
+        vk,
+        abc,
+        smallOrder(8) ++ c ++ s,
+        Some(signedZero(VrfError.InvalidGamma, VrfError.ChallengeMismatch))
+      ),
+      // no rule refuses a Gamma for its order: the challenge does not match
+      vrfRow[S]("gamma-order-8", vk, abc, smallOrder(4) ++ c ++ s, Some(VrfError.ChallengeMismatch)),
+      vrfRow[S]("gamma-not-a-point-s-is-l", vk, abc, notAPoint ++ c ++ le32(L), Some(VrfError.InvalidGamma)),
       vrfRow[S]("key-order-8", smallOrder(4), abc, pi, Some(VrfError.SmallOrderPublicKey)),
       vrfRow[S]("short-key", vk.take(31), abc, pi, Some(VrfError.Malformed(VrfError.Subject.PublicKey(suite), 32, 31))),
       vrfRow[S]("short-proof", vk, abc, pi.take(79), Some(VrfError.Malformed(VrfError.Subject.Proof(suite), 80, 79))),

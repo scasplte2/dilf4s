@@ -3,7 +3,7 @@
  * decoding and evaluating a program at the depth limit run at the native stack depth of a program one level deep.
  *
  * The probe is an engine method the package calls at the bottom of a deep program: `String.prototype.split`, which
- * reads a `var` path's segments, a static one while the program is parsed, measured, checked and compiled, and a
+ * reads a `var` path's segments, a static one while the program is parsed, checked and compiled, and a
  * computed one while it is evaluated. It notes the native stack's depth each time; a walk that recursed would call it
  * deeper, one or more frames per level. (Core's classes are frozen, so their methods cannot be probed.)
  */

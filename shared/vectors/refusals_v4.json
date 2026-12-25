@@ -1,6 +1,6 @@
 {
   "spec" : "docs/specs/conformance.md",
-  "version" : 3,
+  "version" : 4,
   "hash" : "SHA-256",
   "cases" : [
     {
@@ -1600,6 +1600,275 @@
     },
     {
       "outcome" : "accepted",
+      "name" : "merkle consistency: 0 to 0",
+      "check" : "merkle-consistency",
+      "oldRoot" : "90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b",
+      "root" : "90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b",
+      "input" : {
+        "leaf" : "a3636e657700636f6c6400647061746880"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "EqualSizes"
+          }
+        }
+      },
+      "name" : "merkle consistency: 0 to 0, against another new root",
+      "check" : "merkle-consistency",
+      "oldRoot" : "90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b",
+      "root" : "f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667",
+      "input" : {
+        "leaf" : "a3636e657700636f6c6400647061746880"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "EmptyOldTree"
+          }
+        }
+      },
+      "name" : "merkle consistency: 0 to 0, two equal roots that are not the empty tree's",
+      "check" : "merkle-consistency",
+      "oldRoot" : "f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667",
+      "root" : "f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667",
+      "input" : {
+        "leaf" : "a3636e657700636f6c6400647061746880"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "EmptyOldTree"
+          }
+        }
+      },
+      "name" : "merkle consistency: 0 to 0, with a path: the empty old tree's reason, not equal sizes'",
+      "check" : "merkle-consistency",
+      "oldRoot" : "90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b",
+      "root" : "90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b",
+      "input" : {
+        "leaf" : "a3636e657700636f6c64006470617468815820f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "merkle consistency: 0 to 3",
+      "check" : "merkle-consistency",
+      "oldRoot" : "90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b",
+      "root" : "15292b7cd5ca6c0298194a836a2e445b4b4354654cb2a504fb248759953cc180",
+      "input" : {
+        "leaf" : "a3636e657703636f6c6400647061746880"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "EmptyOldTree"
+          }
+        }
+      },
+      "name" : "merkle consistency: 0 to 3, against another old root",
+      "check" : "merkle-consistency",
+      "oldRoot" : "f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667",
+      "root" : "15292b7cd5ca6c0298194a836a2e445b4b4354654cb2a504fb248759953cc180",
+      "input" : {
+        "leaf" : "a3636e657703636f6c6400647061746880"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "EmptyOldTree"
+          }
+        }
+      },
+      "name" : "merkle consistency: 0 to 3, with a path",
+      "check" : "merkle-consistency",
+      "oldRoot" : "90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b",
+      "root" : "15292b7cd5ca6c0298194a836a2e445b4b4354654cb2a504fb248759953cc180",
+      "input" : {
+        "leaf" : "a3636e657703636f6c64006470617468815820f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667"
+      }
+    },
+    {
+      "outcome" : "accepted",
+      "name" : "merkle consistency: 2 to 2",
+      "check" : "merkle-consistency",
+      "oldRoot" : "f9f811f3efcbbc409597f7b6477ec91935ad8685501af5b0720bf701616834f9",
+      "root" : "f9f811f3efcbbc409597f7b6477ec91935ad8685501af5b0720bf701616834f9",
+      "input" : {
+        "leaf" : "a3636e657702636f6c6402647061746880"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "EqualSizes"
+          }
+        }
+      },
+      "name" : "merkle consistency: 2 to 2, with a path",
+      "check" : "merkle-consistency",
+      "oldRoot" : "f9f811f3efcbbc409597f7b6477ec91935ad8685501af5b0720bf701616834f9",
+      "root" : "f9f811f3efcbbc409597f7b6477ec91935ad8685501af5b0720bf701616834f9",
+      "input" : {
+        "leaf" : "a3636e657702636f6c64026470617468815820f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "EqualSizes"
+          }
+        }
+      },
+      "name" : "merkle consistency: 2 to 2, against another new root",
+      "check" : "merkle-consistency",
+      "oldRoot" : "f9f811f3efcbbc409597f7b6477ec91935ad8685501af5b0720bf701616834f9",
+      "root" : "15292b7cd5ca6c0298194a836a2e445b4b4354654cb2a504fb248759953cc180",
+      "input" : {
+        "leaf" : "a3636e657702636f6c6402647061746880"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "EmptyPath"
+          }
+        }
+      },
+      "name" : "merkle consistency: 1 to 2, no path: a perfect old tree's root is not one",
+      "check" : "merkle-consistency",
+      "oldRoot" : "cd6eba74fb973805dd40cd4cf51b6dfea2f9a7f5c68c4a8c47cd0991f7c98b51",
+      "root" : "f9f811f3efcbbc409597f7b6477ec91935ad8685501af5b0720bf701616834f9",
+      "input" : {
+        "leaf" : "a3636e657702636f6c6401647061746880"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "EmptyPath"
+          }
+        }
+      },
+      "name" : "merkle consistency: 3 to 4, no path",
+      "check" : "merkle-consistency",
+      "oldRoot" : "15292b7cd5ca6c0298194a836a2e445b4b4354654cb2a504fb248759953cc180",
+      "root" : "4921b097eace72f40bae59ee41f930ff5ebe3cd2cce72685810915f7fffa2e09",
+      "input" : {
+        "leaf" : "a3636e657704636f6c6403647061746880"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "PathTooShort",
+            "proof" : "consistency"
+          }
+        }
+      },
+      "name" : "merkle consistency: 1 to 4, a path one digest short",
+      "check" : "merkle-consistency",
+      "oldRoot" : "cd6eba74fb973805dd40cd4cf51b6dfea2f9a7f5c68c4a8c47cd0991f7c98b51",
+      "root" : "4921b097eace72f40bae59ee41f930ff5ebe3cd2cce72685810915f7fffa2e09",
+      "input" : {
+        "leaf" : "a3636e657704636f6c64016470617468815820ec92f6fcc14e4d26ead5c4e33c2513242c11638b9d8c720e0549ad2712b638aa"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "PathTooShort",
+            "proof" : "consistency"
+          }
+        }
+      },
+      "name" : "merkle consistency: 3 to 4, a path one digest short",
+      "check" : "merkle-consistency",
+      "oldRoot" : "15292b7cd5ca6c0298194a836a2e445b4b4354654cb2a504fb248759953cc180",
+      "root" : "4921b097eace72f40bae59ee41f930ff5ebe3cd2cce72685810915f7fffa2e09",
+      "input" : {
+        "leaf" : "a3636e657704636f6c64036470617468825820b67a68768def3005c8ce7827fb35879ff794a33a27f20b191d707756beba0fdc5820f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "kind" : "PathTooLong",
+            "proof" : "consistency"
+          }
+        }
+      },
+      "name" : "merkle consistency: 1 to 4, a path one digest long",
+      "check" : "merkle-consistency",
+      "oldRoot" : "cd6eba74fb973805dd40cd4cf51b6dfea2f9a7f5c68c4a8c47cd0991f7c98b51",
+      "root" : "4921b097eace72f40bae59ee41f930ff5ebe3cd2cce72685810915f7fffa2e09",
+      "input" : {
+        "leaf" : "a3636e657704636f6c64016470617468835820ec92f6fcc14e4d26ead5c4e33c2513242c11638b9d8c720e0549ad2712b638aa5820fb9a47ffecfc6e9e0eb49fd90101ff40fa27c77c5e3260977accd74e41ec22755820f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "computed" : "15292b7cd5ca6c0298194a836a2e445b4b4354654cb2a504fb248759953cc180",
+          "expected" : "f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667",
+          "kind" : "RootMismatch"
+        }
+      },
+      "name" : "merkle consistency: 3 to 4, against another old root and another new one: the old first",
+      "check" : "merkle-consistency",
+      "oldRoot" : "f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667",
+      "root" : "f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667",
+      "input" : {
+        "leaf" : "a3636e657704636f6c64036470617468835820b67a68768def3005c8ce7827fb35879ff794a33a27f20b191d707756beba0fdc5820f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab7336675820f9f811f3efcbbc409597f7b6477ec91935ad8685501af5b0720bf701616834f9"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "computed" : "4921b097eace72f40bae59ee41f930ff5ebe3cd2cce72685810915f7fffa2e09",
+          "expected" : "f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667",
+          "kind" : "RootMismatch"
+        }
+      },
+      "name" : "merkle consistency: 3 to 4, against another new root",
+      "check" : "merkle-consistency",
+      "oldRoot" : "15292b7cd5ca6c0298194a836a2e445b4b4354654cb2a504fb248759953cc180",
+      "root" : "f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab733667",
+      "input" : {
+        "leaf" : "a3636e657704636f6c64036470617468835820b67a68768def3005c8ce7827fb35879ff794a33a27f20b191d707756beba0fdc5820f8c3e5974fb492dc6f2b98b4741c1b36539a77e5cb1c4b3b634acc25ab7336675820f9f811f3efcbbc409597f7b6477ec91935ad8685501af5b0720bf701616834f9"
+      }
+    },
+    {
+      "outcome" : "accepted",
       "name" : "trie: key 0x01",
       "check" : "trie-lookup",
       "mode" : {
@@ -1729,6 +1998,31 @@
       "key" : "0100",
       "input" : {
         "leaf" : "85a26163036173a2616240616e00a26163036173a261624100616e05a26173a261624180616e016176582077e417b20f2e144a7c3a2636e980aaac8b8f6fabba500881b0d9b7cbfc9e2804a161685820aeea23ec67a11961055d885b909c06b154c1783ee979a47f035cf0b82aba8c41a16168582082c78868a61b23b32525479bda60de15aabdc64e4da6d6655c65d239b55bc494"
+      }
+    },
+    {
+      "outcome" : {
+        "trie" : {
+          "kind" : "InvalidProof",
+          "reason" : {
+            "bit" : 8,
+            "kind" : "BranchValue",
+            "mode" : {
+              "bytes" : 1,
+              "kind" : "Fixed"
+            }
+          }
+        }
+      },
+      "name" : "trie: precedence: a branch with a value at the end of a fixed(1) key: its value first, then its depth",
+      "check" : "trie-lookup",
+      "mode" : {
+        "fixed" : 1
+      },
+      "root" : "39a0455449fb53815ff5126b3a49410ed91992142c6ab498f8cd2ddcbaba2665",
+      "key" : "01",
+      "input" : {
+        "leaf" : "83a36163036173a261624101616e086176582077e417b20f2e144a7c3a2636e980aaac8b8f6fabba500881b0d9b7cbfc9e2804a161685820fa45c59da4e14bf0042dfeadde89c591e0293e53e657d7eee6d42b6f0ed052a4a161685820fa45c59da4e14bf0042dfeadde89c591e0293e53e657d7eee6d42b6f0ed052a4"
       }
     },
     {
@@ -2180,6 +2474,118 @@
       },
       "input" : {
         "leaf" : "a36470617468806473697a650165696e64657800"
+      }
+    },
+    {
+      "outcome" : {
+        "merkle" : {
+          "kind" : "TooLarge",
+          "limit" : 16777216
+        }
+      },
+      "name" : "merkle verify: precedence: a leaf over the cap, and a proof that is no record: the leaf first",
+      "check" : "merkle-verify",
+      "root" : "48fb715f9497fc79d2ee408b17c445a25ada2a098c20dfe470b131ec046fc5cb",
+      "size" : 1,
+      "claim" : {
+        "leaf" : "f6",
+        "steps" : [
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          },
+          {
+            "template" : "8361246124f6",
+            "times" : 1
+          },
+          {
+            "template" : "8261246124",
+            "times" : 1
+          }
+        ]
+      },
+      "input" : {
+        "leaf" : "f6"
       }
     },
     {
@@ -4029,6 +4435,19 @@
       "size" : 3,
       "input" : {
         "leaf" : "a3636e657703636f6c640164706174688258204117e9376b2fd4889c37bac165abca50815a68bf2801bb6dec03d58209fda8e758200c270a8d26f630304809509c0f76cc15876cba2cbd5427a242349504f014c132"
+      }
+    },
+    {
+      "holds" : false,
+      "outcome" : "accepted",
+      "name" : "merkle consistency verify: 0 to 0, against another new root: false",
+      "check" : "merkle-consistency-verify",
+      "oldRoot" : "90b3220a46ac4db9f3b25ac8d7771f89d07ff383e007eaaba987a7a9cac3150b",
+      "oldSize" : 0,
+      "root" : "fd9059f90b02335e997391cf63cc3c4643189a71df05d8becc43f06875365b7d",
+      "size" : 0,
+      "input" : {
+        "leaf" : "a3636e657700636f6c6400647061746880"
       }
     },
     {

@@ -1,4 +1,4 @@
-// Groth16 and SP1's wrapper (zk.md section 2) against zk_v3.json, as the Rust SDK's zk tests run them: every sp1Groth16
+// Groth16 and SP1's wrapper (zk.md section 2) against zk_v4.json, as the Rust SDK's zk tests run them: every sp1Groth16
 // and groth16 row gives the row's verdict or whole refusal. Then what the rows leave implicit: the key's checks, the
 // general verifier on the rows' own proofs, the reference's refusal order where two refusals meet, and what is not of
 // its type.
@@ -14,7 +14,7 @@ import { bytes, expectOk, loadVectors, refusedArg } from "./vectors.js";
 const { groth16 } = zk;
 const { sp1 } = groth16;
 
-const vectors = loadVectors("zk_v3.json", models.zkVectors.ZkVectors);
+const vectors = loadVectors("zk_v4.json", models.zkVectors.ZkVectors);
 const rows = vectors.sp1Groth16;
 
 type Got = { ok: true; value: undefined } | { ok: false; error: { kind: string } };
@@ -49,7 +49,7 @@ const ZERO128 = new Uint8Array(128);
 
 const vk = expectOk(sp1.verifyingKey(), "SP1's verifying key");
 const [premium] = rows;
-if (premium === undefined) throw new Error("zk_v3.json has sp1Groth16 rows");
+if (premium === undefined) throw new Error("zk_v4.json has sp1Groth16 rows");
 
 /** A row's proof (its last 256 bytes) and the public inputs SP1 derives for it. */
 function general(row: models.zkVectors.ZkSp1Groth16): { proof: Uint8Array; inputs: bigint[] } {
@@ -66,9 +66,9 @@ function patched(b: Uint8Array, at: number, with_: Uint8Array): Uint8Array {
   return out;
 }
 
-describe("zk_v3.json sp1Groth16", { timeout: 120_000 }, () => {
+describe("zk_v4.json sp1Groth16", { timeout: 120_000 }, () => {
   it("every row, under a key built once", () => {
-    expect(rows).toHaveLength(31);
+    expect(rows).toHaveLength(32);
     expect(vk.publicInputs).toBe(5);
     for (const c of rows) expect(rowOutcome(sp1.verifyWith(vk, bytes(c.programVKey), bytes(c.publicValues), bytes(c.proofBytes))), c.name).toEqual(c.result);
   });
@@ -95,9 +95,9 @@ describe("zk_v3.json sp1Groth16", { timeout: 120_000 }, () => {
   });
 });
 
-describe("zk_v3.json groth16", { timeout: 120_000 }, () => {
+describe("zk_v4.json groth16", { timeout: 120_000 }, () => {
   it("every row: the key built from its points, then the proof verified for the row's inputs", () => {
-    expect(vectors.groth16).toHaveLength(17);
+    expect(vectors.groth16).toHaveLength(23);
     for (const c of vectors.groth16) {
       const key = groth16.VerifyingKey.of(bytes(c.key.alpha), bytes(c.key.beta), bytes(c.key.gamma), bytes(c.key.delta), c.key.ic.map((p) => bytes(p)));
       const got = key.ok ? groth16.verify(key.value, bytes(c.proof), c.inputs.map(inputWord)) : key;
@@ -108,7 +108,7 @@ describe("zk_v3.json groth16", { timeout: 120_000 }, () => {
   it("an input of any width but 32 bytes does not fit the schema: refused at its path, by its length, before it is read", () => {
     const { ZkGroth16 } = models.zkVectors;
     const [row] = vectors.groth16;
-    if (row === undefined) throw new Error("zk_v3.json has groth16 rows");
+    if (row === undefined) throw new Error("zk_v4.json has groth16 rows");
     const text = expectOk(json.renderWithin(expectOk(ZkGroth16.encode(row), "the row"), json.MAX_RENDER_BYTES), "renders");
     const first = `"inputs":["${row.inputs[0] ?? ""}"`;
     expect(text).toContain(first);
@@ -242,7 +242,7 @@ describe("groth16.VerifyingKey", { timeout: 120_000 }, () => {
     expect(refusalOf(groth16.VerifyingKey.of(G1, G2, G2, G2, [G1, G1, new Uint8Array(63)]))).toEqual(width("ic", 64, 63, 2));
     expect(refusalOf(groth16.VerifyingKey.of(bytes(be32(P) + be32(2n)), G2, G2, G2, [G1]))).toEqual(curve({ kind: "NonCanonical", coordinate: "g1X" }));
     expect(refusalOf(groth16.VerifyingKey.of(bytes(be32(1n) + be32(3n)), G2, G2, G2, [G1]))).toEqual(curvePoint({ kind: "NotOnCurve", group: "g1" }));
-    // a point on the twist outside the order-r subgroup (zk_v3.json's "B outside the subgroup" row's B)
+    // a point on the twist outside the order-r subgroup (zk_v4.json's "B outside the subgroup" row's B)
     const outside = rows.find((c) => c.name === "B outside the subgroup");
     if (outside === undefined) throw new Error("the row");
     const b = bytes(outside.proofBytes).subarray(164, 292);

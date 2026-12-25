@@ -20,6 +20,12 @@ private[crypto] enum VerificationVerdict {
 
 private[crypto] enum FixtureInvariant {
   case Verification(expected: VerificationVerdict, actual: VerificationVerdict)
+
+  /** A call refused for the right part and another reason, or a fault other than the first. */
+  case VerificationRefusal(
+    expected: xyz.kd5ujc.models.crypto_errors.CryptoError,
+    actual:   Option[xyz.kd5ujc.models.crypto_errors.CryptoError]
+  )
   case KeyDecode(
     expected: Option[xyz.kd5ujc.models.crypto_errors.CryptoErrorKind],
     actual:   Option[xyz.kd5ujc.models.crypto_errors.CryptoErrorKind]
@@ -67,7 +73,7 @@ private[crypto] enum FixtureInvariant {
   case Eip2333Refusal(expected: CryptoError, actual: Option[CryptoError])
   case EcrecoverPrecompile, EcrecoverGeneratorAddress, EcrecoverReducedPoint, Eip2333Bip39Seed
   case MissingEdwardsPoint, MissingOffCurvePoint, MissingNonCanonicalPoint, NotSmallOrder, PopRejected, DerivationMismatch, ZeroScalar,
-    NotTheIdentity
+    NotTheIdentity, Sp1DigestBits, MissingCurvePoint, MissingLiftableCoordinate, MissingCofactorChallenge
 }
 
 private[crypto] final case class FixtureViolation(reason: FixtureInvariant) extends RuntimeException {

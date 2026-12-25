@@ -1,4 +1,4 @@
-//! `shared/vectors/vrf_v3.json` (every suite's keys, proofs and rejections) and the reference corpora in
+//! `shared/vectors/vrf_v4.json` (every suite's keys, proofs and rejections) and the reference corpora in
 //! `docs/test-vectors/vrf`: RFC 9381 B.3/B.4, draft-03 A.4, RFC 9380 (expand_message_xmd and ELL2), and the
 //! libsodium (Cardano) draft-03 oracle corpus.
 
@@ -85,8 +85,8 @@ fn prove(suite: SuiteId, seed: &[u8], alpha: &[u8]) -> (Vec<u8>, Vec<u8>, [u8; 8
 }
 
 #[test]
-fn vrf_v3_keys_proofs_and_outputs() {
-    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v3.json");
+fn vrf_v4_keys_proofs_and_outputs() {
+    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
     let mut count = 0;
     for suite in &v.suites {
         let id = SuiteId::from_name(&suite.suite).unwrap_or_else(|| panic!("unknown suite {}", suite.suite));
@@ -110,8 +110,8 @@ fn vrf_v3_keys_proofs_and_outputs() {
 }
 
 #[test]
-fn vrf_v3_rejections() {
-    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v3.json");
+fn vrf_v4_rejections() {
+    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
     let failures: Vec<String> = v
         .rejections
         .iter()
@@ -124,7 +124,7 @@ fn vrf_v3_rejections() {
         })
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(v.rejections.len(), 36, "rejection cases");
+    assert_eq!(v.rejections.len(), 48, "rejection cases");
     assert!(v.rejections.iter().all(|r| SuiteId::from_name(&r.suite).is_some()));
 }
 
@@ -132,11 +132,11 @@ fn vrf_v3_rejections() {
 /// `KeyMismatch`.
 #[cfg(feature = "sign")]
 #[test]
-fn vrf_v3_signing_key_decoding() {
+fn vrf_v4_signing_key_decoding() {
     fn decode<S: vrf::Suite>(b: &[u8]) -> Result<(), VrfError> {
         vrf::SigningKey::<S>::from_bytes(b).map(|_| ())
     }
-    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v3.json");
+    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
     let failures: Vec<String> = v
         .key_decoding
         .iter()
@@ -210,7 +210,7 @@ fn measuring_refuses_the_widths_verification_refuses_first() {
 /// SDK's `VrfError` is generated with those kinds, so a kind added to the schema is a variant here, and needs a row.
 #[test]
 fn every_vrf_error_kind_has_a_row() {
-    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v3.json");
+    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
     let rejected = |r: &VrfResult| match r {
         VrfResult::VrfRefusal(VrfRefusal { error }) => Some(error.kind()),
         VrfResult::Valid => None,

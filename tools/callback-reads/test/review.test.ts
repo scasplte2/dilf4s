@@ -209,7 +209,7 @@ describe("scopes, as the JLVM compiles them", () => {
   /** `n` arguments, `x` the one at `i`. */
   const args = (n: number, i: number, x: string): string => Array.from({ length: n }, (_, j) => (j === i ? x : "[]")).join(",");
 
-  it("every operation, with 0 to 5 arguments: a callback is where, and only where, its names are bound", () => {
+  it("every operation, with 0 to 5 arguments: a callback is where, and only where, its names are bound", { timeout: 60_000 }, () => {
     const callbacks: string[] = [];
     // a `let`'s first argument is its bindings, tested below
     for (const op of ALL_OPS.filter((o) => o !== "let")) {

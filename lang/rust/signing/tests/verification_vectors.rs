@@ -1,4 +1,4 @@
-//! The verification side of `shared/vectors/signing_v3.json`, without the `sign` feature (the SP1 guest's build):
+//! The verification side of `shared/vectors/signing_v4.json`, without the `sign` feature (the SP1 guest's build):
 //! every committed signature and proof of possession verifies, and every `verification` verdict is reproduced.
 
 #![allow(
@@ -17,13 +17,14 @@ mod common;
 
 use common::{bytes, load};
 use dilf4s_core::generated::signing_vectors::{
-    CryptoRefusal, KeyDecodingCase, KeyDecodingResult, KeyPart, KeyRefusalError, PathIndices, PathResult,
-    SigningVectors, VerificationCase, VerificationPart, VerificationRefusal, VerificationResult,
+    BlsFastAggregateCase, CryptoRefusal, KeyDecodingCase, KeyDecodingResult, KeyPart, KeyRefusalError, PathIndices,
+    PathResult, SigningVectors, VerificationCase, VerificationPart, VerificationRefusal, VerificationResult,
 };
 use dilf4s_signing::keys::path;
+use dilf4s_signing::scheme::BlsPop;
 use dilf4s_signing::{
-    CryptoBackendOperation, CryptoError, CryptoErrorKind, CryptoSubject, KeyError, PathRefusal, SchemeId, bls, ecdsa,
-    ed25519, ristretto255, schnorr,
+    CryptoBackendOperation, CryptoError, CryptoErrorKind, CryptoSubject, KeyError, PathRefusal, Scheme, SchemeId, bls,
+    ecdsa, ed25519, ristretto255, schnorr,
 };
 
 /// A verification refusal as the row records it: the part and the whole error.
@@ -123,7 +124,7 @@ fn key_decoding_holds(c: &KeyDecodingCase) -> Result<(), Miss> {
 /// the verdicts no consistent SDK gives.
 #[test]
 fn the_harness_names_its_misses_by_type() {
-    let v: SigningVectors = load("signing_v3.json");
+    let v: SigningVectors = load("signing_v4.json");
     let valid = v.verification.iter().find(|c| c.result == VerificationResult::Valid).unwrap();
     assert_eq!(verification_holds(valid), Ok(()));
     let unknown = VerificationCase { scheme: String::from("Ed448"), ..valid.clone() };
@@ -152,16 +153,16 @@ fn the_harness_names_its_misses_by_type() {
 
 #[test]
 fn verification_verdicts() {
-    let v: SigningVectors = load("signing_v3.json");
+    let v: SigningVectors = load("signing_v4.json");
     let failures: Vec<(&VerificationCase, Miss)> =
         v.verification.iter().filter_map(|c| verification_holds(c).err().map(|m| (c, m))).collect();
     assert!(failures.is_empty(), "{} failures:\n{failures:#?}", failures.len());
-    assert_eq!(v.verification.len(), 708, "verification cases");
+    assert_eq!(v.verification.len(), 721, "verification cases");
 }
 
 #[test]
 fn every_committed_signature_verifies() {
-    let v: SigningVectors = load("signing_v3.json");
+    let v: SigningVectors = load("signing_v4.json");
     let mut count = 0;
     for scheme in &v.signing {
         let id = SchemeId::from_name(&scheme.scheme).unwrap();
@@ -190,7 +191,7 @@ fn every_committed_signature_verifies() {
 
 #[test]
 fn proofs_of_possession_verify() {
-    let v: SigningVectors = load("signing_v3.json");
+    let v: SigningVectors = load("signing_v4.json");
     for p in &v.bls_pop {
         let vk = bls::VerifyingKey::from_bytes(&bytes(&p.verifying_key)).unwrap();
         let proof = bls::Signature::from_bytes(&bytes(&p.proof)).unwrap();
@@ -200,12 +201,32 @@ fn proofs_of_possession_verify() {
     assert_eq!(v.bls_pop.len(), 3);
 }
 
+/// `FastAggregateVerify` over raw encodings: every key's width and the signature's, then each key, then the signature.
+fn fast_aggregate(c: &BlsFastAggregateCase) -> Result<bool, CryptoError> {
+    let keys: Vec<Vec<u8>> = c.verifying_keys.iter().map(|k| bytes(k)).collect();
+    let signature = bytes(&c.signature);
+    keys.iter().try_for_each(|k| BlsPop::VERIFYING_KEY.measure(k.len()))?;
+    BlsPop::SIGNATURE.measure(signature.len())?;
+    let keys = keys.iter().map(|k| bls::VerifyingKey::from_bytes(k)).collect::<Result<Vec<_>, _>>()?;
+    let signature = bls::Signature::from_bytes(&signature)?;
+    Ok(bls::fast_aggregate_verify(&keys, &bytes(&c.message), &signature))
+}
+
+#[test]
+fn fast_aggregate_verdicts() {
+    let v: SigningVectors = load("signing_v4.json");
+    for c in &v.bls_fast_aggregate {
+        assert_eq!(verdict(Ok(()), fast_aggregate(c)), Ok(c.result.clone()), "{}", c.name);
+    }
+    assert_eq!(v.bls_fast_aggregate.len(), 10);
+}
+
 /// The coverage gate (conformance.md section 6) for `CryptoError`: every kind of the schema has a `keyDecoding` row
 /// and a `verification` row, but `BackendFailure` (a JVM provider's own failure, which no SDK has), which has none. The
 /// SDK's `CryptoError` is generated with those kinds, so a kind added to the schema is a variant here, and needs rows.
 #[test]
 fn every_signing_error_kind_has_a_row() {
-    let v: SigningVectors = load("signing_v3.json");
+    let v: SigningVectors = load("signing_v4.json");
     let exempt = |k: &CryptoErrorKind| *k == CryptoErrorKind::BackendFailure;
     for kind in CryptoErrorKind::ALL {
         let decoded = v
@@ -229,12 +250,12 @@ fn every_signing_error_kind_has_a_row() {
 /// bytes that are no key (an ECDSA key not tagged 02 or 03 among them) are `InvalidKey`, each with its reason.
 #[test]
 fn verifying_key_decoding() {
-    let v: SigningVectors = load("signing_v3.json");
+    let v: SigningVectors = load("signing_v4.json");
     let rows: Vec<_> = v.key_decoding.iter().filter(|c| c.part == KeyPart::VerifyingKey).collect();
     let failures: Vec<(&KeyDecodingCase, Miss)> =
         rows.iter().filter_map(|c| key_decoding_holds(c).err().map(|m| (*c, m))).collect();
     assert!(failures.is_empty(), "{} failures:\n{failures:#?}", failures.len());
-    assert_eq!(rows.len(), 57, "verifying-key rows");
+    assert_eq!(rows.len(), 61, "verifying-key rows");
 }
 
 /// Every `paths` row: nothing trimmed, ASCII digits only, no empty segment or leading zero, at most ten digits and 255
@@ -242,7 +263,7 @@ fn verifying_key_decoding() {
 /// the segment and its digits where the refusal names them).
 #[test]
 fn path_strictness() {
-    let v: SigningVectors = load("signing_v3.json");
+    let v: SigningVectors = load("signing_v4.json");
     assert_eq!(v.paths.len(), 54, "path rows");
     for c in &v.paths {
         let actual = path::parse(&c.path).map_or_else(
@@ -262,7 +283,7 @@ fn path_strictness() {
 /// row too.
 #[test]
 fn every_path_refusal_has_a_row() {
-    let v: SigningVectors = load("signing_v3.json");
+    let v: SigningVectors = load("signing_v4.json");
     let refused: Vec<&KeyError> = v
         .paths
         .iter()

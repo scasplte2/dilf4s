@@ -247,7 +247,7 @@ private def endsIn (record : Option String) (outcome : String) (gas : Nat) : Boo
   "{\"error\":{\"kind\":\"Malformed\",\"reason\":{\"kind\":\"UnknownOperation\",\"name\":{\"head\":\"nope\",\"length\":4}}}}" 2133
 #guard endsIn (recordOf "1" "null" ",\"env\":[[\"61\",\"5b\"]]")
   "{\"error\":{\"kind\":\"Malformed\",\"reason\":{\"kind\":\"Canonical\",\"cause\":{\"kind\":\"JsonSyntax\",\"offset\":1,\"reason\":\"expectedValue\"}}}}" 0
--- the model's side of the driver's three known differences (`KnownDifference`, docs/guides/parity.md)
+-- refusals of a call's shape: no input, an argument too many, and a width past 32 bits
 #guard endsIn (recordOf "{\"poseidon\":[[]]}" "null")
   "{\"error\":{\"op\":\"poseidon\",\"kind\":\"Arity\",\"actual\":0,\"expected\":{\"max\":4,\"min\":1,\"kind\":\"Between\"}}}" 5558
 #guard endsIn (recordOf "{\"merkle_verify\":[null,1,2,3,4]}" "null")

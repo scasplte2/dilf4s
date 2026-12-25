@@ -22,13 +22,13 @@ import xyz.kd5ujc.dilf4s.error.SigmaError;
 /**
  * The sigma vectors ({@code docs/specs/sigma.md}) through the Java API: every case of the two files Ergo's verifier
  * checked, {@code sigma_v1.json} (Ergo's proofs) and {@code sigma_dilf4s_v2.json} (the reference prover's), held to the
- * outcome its kind implies beside Ergo's verdict and to the outcome {@code sigma_refusals_v3.json} records for it
+ * outcome its kind implies beside Ergo's verdict and to the outcome {@code sigma_refusals_v4.json} records for it
  * ({@code ergoCases}, {@code dilf4sCases}); and that file's {@code cases}, each refusal whole. The binding has no
  * prover, so the valid proofs are not re-proved from their seeds as the Scala, Rust, TypeScript and Python suites do.
  */
 public class SigmaVectorsTest {
 
-  /** A file of cases Ergo's verifier checked, and the key under which {@code sigma_refusals_v3.json} records ours. */
+  /** A file of cases Ergo's verifier checked, and the key under which {@code sigma_refusals_v4.json} records ours. */
   private enum Checked {
     ERGO("sigma_v1.json", "ergoCases"),
     DILF4S("sigma_dilf4s_v2.json", "dilf4sCases");
@@ -107,7 +107,7 @@ public class SigmaVectorsTest {
 
   @Test
   void recordedOutcomes() throws IOException {
-    final Value.Map refusals = file("sigma_refusals_v3.json");
+    final Value.Map refusals = file("sigma_refusals_v4.json");
     assertAll(Stream.of(Checked.values()).map(f -> () -> {
       final List<Value.Map> cases = f.cases();
       final List<Value> outcomes = items(get(refusals, f.outcomes));
@@ -123,8 +123,8 @@ public class SigmaVectorsTest {
 
   @Test
   void refusals() throws IOException {
-    final List<Value.Map> rows = rows(file("sigma_refusals_v3.json"), "cases");
-    assertEquals(21, rows.size());
+    final List<Value.Map> rows = rows(file("sigma_refusals_v4.json"), "cases");
+    assertEquals(30, rows.size());
     final Map<String, Result<Boolean, SigmaError>> got = rows.stream().collect(Collectors.toMap(
       r -> str(r, "name"), r -> Sigma.verify(cbor(str(r, "proposition")), hexAt(r, "proof"), hexAt(r, "message"))));
     assertAll(rows.stream().map(r -> () -> assertEquals(ErrorWire.row(r, "outcome"), outcome(got.get(str(r, "name"))), str(r, "name"))));
@@ -132,7 +132,7 @@ public class SigmaVectorsTest {
     final Map<String, SigmaError.GroupDecodeReason.NotOnCurve> offCurve = got.entrySet().stream()
       .flatMap(e -> notOnCurve(e.getValue()).map(n -> Map.entry(e.getKey(), n)).stream())
       .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-    assertEquals(Set.of("pk-off-curve", "bad-point-and-short-proof"), offCurve.keySet(), "the rows a public key off the curve refuses");
+    assertEquals(Set.of("pk-off-curve", "bad-point-and-short-proof", "dhtuple-identity-g-and-off-curve-h", "dhtuple-off-curve-u-and-v", "dhtuple-off-curve-v"), offCurve.keySet(), "the rows a point off the curve refuses");
     assertAll(offCurve.entrySet().stream().map(e -> () -> assertEquals(Optional.of(IllegalArgumentException.class),
       Optional.ofNullable(e.getValue().cause()).map(Object::getClass), e.getKey() + ": BouncyCastle's decompression refusal, kept")));
   }

@@ -11,7 +11,7 @@ import scala.concurrent.duration._
 
 import xyz.kd5ujc.core.canonical.CanonicalJson
 import xyz.kd5ujc.core.circe.CanonicalCirce
-import xyz.kd5ujc.jlvm.{CryptoOps, Expr, Jlvm, JlvmErrorKind, Op, Parser, Site}
+import xyz.kd5ujc.jlvm.{Expr, Jlvm, JlvmErrorKind, Op, Parser, Site}
 import xyz.kd5ujc.models.{jlvm_errors => views, jlvm_vectors => vectorModel}
 
 import io.circe.Json
@@ -149,8 +149,8 @@ enum Field {
   case Program, Outcome, Gas, Fault, Invariant
 }
 
-final case class Diff(lang: String, field: Field) {
-  override def toString: String = s"$lang:${field.toString.toLowerCase(java.util.Locale.ROOT)}"
+final case class Diff(side: Side, field: Field) {
+  override def toString: String = s"${side.label}:${field.toString.toLowerCase(java.util.Locale.ROOT)}"
 }
 
 /**
@@ -164,10 +164,10 @@ final case class Replies(
   model:  Option[ModelReply] = None
 ) {
 
-  /** The runners the deadline cut off before they answered, by their labels. */
-  def cut: Vector[String] =
-    others.collect { case (peer, Left(Fault.Late())) => peer.label } ++
-    model.collect { case ModelReply.Faulted(Fault.Late()) => ModelVerdict.label }
+  /** The runners the deadline cut off before they answered. */
+  def cut: Vector[Side] =
+    others.collect { case (peer, Left(Fault.Late())) => peer.side } ++
+    model.collect { case ModelReply.Faulted(Fault.Late()) => Side.Lean }
 
   def late: Boolean = cut.nonEmpty
 }
@@ -256,53 +256,46 @@ object DiffFuzz extends IOApp {
 
   /** The reference's record of `c` against `peer`'s, a position in JSON text counted as `peer` counts it. */
   private def compare(c: FuzzCase, peer: Peer, ref: Either[Fault, Record], other: Either[Fault, Record]): Set[Diff] = {
-    val lang = peer.label
+    val side = peer.side
     (ref.map(Evaluate.measured(c, peer.units, _)), other) match {
       case (_, Left(Fault.Late())) => Set.empty
-      case (Left(_), _)            => Set(Diff("scala", Field.Fault))
-      case (_, Left(_))            => Set(Diff(lang, Field.Fault))
+      case (Left(_), _)            => Set(Diff(Side.Scala, Field.Fault))
+      case (_, Left(_))            => Set(Diff(side, Field.Fault))
       case (Right(a), Right(b)) =>
         Set(
-          Option.when(a.program != b.program)(Diff(lang, Field.Program)),
-          Option.when(a.outcome != b.outcome)(Diff(lang, Field.Outcome)),
-          Option.when(a.gasUsed != b.gasUsed)(Diff(lang, Field.Gas))
+          Option.when(a.program != b.program)(Diff(side, Field.Program)),
+          Option.when(a.outcome != b.outcome)(Diff(side, Field.Outcome)),
+          Option.when(a.gasUsed != b.gasUsed)(Diff(side, Field.Gas))
         ).flatten
     }
   }
 
-  /**
-   * Where each runner's record of `c` differs from the reference's, one the deadline cut off having none. `refused` finds the
-   * call a refusal of `c` is about ([[Trace.refused]]).
-   */
-  def signature(c: FuzzCase, r: Replies, refused: FuzzCase => Option[Call]): Set[Diff] =
+  /** Where each runner's record of `c` differs from the reference's, one the deadline cut off having none. */
+  def signature(c: FuzzCase, r: Replies): Set[Diff] =
     r.others.flatMap { case (peer, o) => compare(c, peer, r.scala, o) }.toSet ++
-    r.model.fold(Set.empty[Diff])(ModelVerdict.of(refused(c), c.gasLimit, r.scala, _).diffs)
+    r.model.fold(Set.empty[Diff])(ModelVerdict.of(c.gasLimit, r.scala, _))
 
   /**
    * The runners: the reference in process, the others in child processes, each language's batch split among its workers,
    * and the Lean model's workers, if it runs, given the cases no [[Exclusion]] keeps from it.
    */
-  final class Runners(jlvm: Jlvm, trace: Trace, children: Vector[(Peer, Vector[Child])], model: Option[Vector[Child]] = None) {
+  final class Runners(jlvm: Jlvm, children: Vector[(Peer, Vector[Child])], model: Option[Vector[Child]] = None) {
 
     /** Ends every worker, and gives what went wrong with no case to blame ([[Child.finish]]). */
     val finish: IO[Vector[RunFailure]] =
       (children.flatMap(_._2) ++ model.toVector.flatten).parFlatTraverse(w => w.finish.map(_.map(RunFailure.Runner(w.lang, _))))
 
-    /** The known difference that explains the model's outcome of `c`, if one does. */
-    def known(c: FuzzCase, r: Replies): Option[KnownDifference] =
-      r.model.flatMap(ModelVerdict.of(trace.refused(c), c.gasLimit, r.scala, _).known)
-
     def message(c: FuzzCase): Option[String] = Evaluate.message(jlvm, c)
 
     def invariant(c: FuzzCase, ref: Either[Fault, Record]): Set[Diff] =
       ref.flatMap(Evaluate.metered(attempt, c, _)) match {
-        case Left(_)      => Set(Diff("scala", Field.Fault))
+        case Left(_)      => Set(Diff(Side.Scala, Field.Fault))
         case Right(true)  => Set.empty
-        case Right(false) => Set(Diff("scala", Field.Invariant))
+        case Right(false) => Set(Diff(Side.Scala, Field.Invariant))
       }
 
     /** Every difference: between the runners, and of the reference from its own rules. */
-    def diffs(c: FuzzCase, r: Replies): Set[Diff] = signature(c, r, trace.refused) ++ invariant(c, r.scala)
+    def diffs(c: FuzzCase, r: Replies): Set[Diff] = signature(c, r) ++ invariant(c, r.scala)
 
     /** The reference's record, or its fault: a case it cannot run, or an exception, which would be a bug of its own. */
     def attempt(c: FuzzCase): Either[Fault, Record] =
@@ -376,7 +369,7 @@ object DiffFuzz extends IOApp {
     }
   }
 
-  private def runners(o: Options, jlvm: Jlvm, trace: Trace): Resource[IO, Runners] = {
+  private def runners(o: Options, jlvm: Jlvm): Resource[IO, Runners] = {
     val cwd = Paths.get("").toAbsolutePath
     def log(name: String) = o.out.resolve(s"$name.stderr").toFile
     val rust =
@@ -396,9 +389,9 @@ object DiffFuzz extends IOApp {
         )
       )
     )
-    val lean = o.lean.map(bin => (0 until o.leanWorkers).toVector.map(i => Child(s"lean$i", List(bin), cwd, log(ModelVerdict.label))))
+    val lean = o.lean.map(bin => (0 until o.leanWorkers).toVector.map(i => Child(s"lean$i", List(bin), cwd, log(Side.Lean.label))))
     ((rust ++ ts).traverse { case (peer, ws) => ws.sequence.map(peer -> _) }, lean.traverse(_.sequence))
-      .mapN(new Runners(jlvm, trace, _, _))
+      .mapN(new Runners(jlvm, _, _))
   }
 
   // ─── coverage ───
@@ -413,8 +406,8 @@ object DiffFuzz extends IOApp {
       case _                  => None
     })
 
-  private def modelled(s: Stats, g: Generated, replies: Replies, known: Option[KnownDifference]): Option[ModelStats] =
-    replies.model.fold(s.model)(m => Some(s.model.getOrElse(ModelStats()).count(g.source, root(g.c), known, replies.scala, m)))
+  private def modelled(s: Stats, g: Generated, replies: Replies): Option[ModelStats] =
+    replies.model.fold(s.model)(m => Some(s.model.getOrElse(ModelStats()).count(g.source, root(g.c), replies.scala, m)))
 
   /** The cases compared with each runner so far, `replies`' with those that gave a record beside the reference's. */
   private def comparedWith(s: Stats, replies: Replies): Map[Peer, Long] =
@@ -422,10 +415,10 @@ object DiffFuzz extends IOApp {
       .foldLeft(s.compared)((m, peer) => m.updatedWith(peer)(n => Some(n.getOrElse(0L) + 1)))
 
   /** A case the deadline cut a runner off from: only what the others and the model answered of it is counted, as it was compared. */
-  private def cut(s: Stats, g: Generated, replies: Replies, known: Option[KnownDifference]): Stats =
-    s.copy(late = s.late + 1, compared = comparedWith(s, replies), model = modelled(s, g, replies, known))
+  private def cut(s: Stats, g: Generated, replies: Replies): Stats =
+    s.copy(late = s.late + 1, compared = comparedWith(s, replies), model = modelled(s, g, replies))
 
-  private def count(s: Stats, g: Generated, replies: Replies, known: Option[KnownDifference]): Stats = {
+  private def count(s: Stats, g: Generated, replies: Replies): Stats = {
     val rec = replies.scala.toOption
     val called = root(g.c)
     val kind = rec.map(_.outcome).fold[OutcomeKind](OutcomeKind.Fault) {
@@ -467,7 +460,7 @@ object DiffFuzz extends IOApp {
       boundary = s.boundary + (if (g.boundary) 1L else 0L),
       compared = comparedWith(s, replies),
       crypto = crypto.fold(s.crypto)(k => s.crypto.updatedWith(k)(n => Some(n.getOrElse(0L) + 1))),
-      model = modelled(s, g, replies, known)
+      model = modelled(s, g, replies)
     )
   }
 
@@ -561,8 +554,8 @@ object DiffFuzz extends IOApp {
 
   /** Every runner's record of a case, by its label. */
   private def recordsJson(r: Replies): List[(String, Json)] =
-    ("scala" -> recordJson(r.scala)) :: r.others.toList.map { case (peer, x) => peer.label -> recordJson(x) } ++
-    r.model.map(m => ModelVerdict.label -> ModelReply.json(m))
+    (Side.Scala.label -> recordJson(r.scala)) :: r.others.toList.map { case (peer, x) => peer.label -> recordJson(x) } ++
+    r.model.map(m => Side.Lean.label -> ModelReply.json(m))
 
   /** A finding's line: `stage` is `found` for the case as generated (written before shrinking starts), then `shrunk`. */
   private def findingJson(f: Finding, stage: String): Json =
@@ -593,8 +586,7 @@ object DiffFuzz extends IOApp {
   ): IO[Stats] = {
     val counted = gs.zip(rs).foldLeft(stats) {
       case (s, (g, r)) =>
-        val known = runners.known(g.c, r)
-        if (r.late) cut(s, g, r, known) else count(s, g, r, known)
+        if (r.late) cut(s, g, r) else count(s, g, r)
     }
     val dumped = o.dump.fold(IO.unit) { path =>
       append(
@@ -619,7 +611,7 @@ object DiffFuzz extends IOApp {
     val unanswered = gs.zip(rs).collect { case (g, r) if r.late => FuzzCase.row(g.c).noSpaces }
     val firsts = gs.zip(rs).flatMap { case (g, r) => r.cut.map(_ -> g.c.name) }.distinctBy(_._1)
     val kept = (append(Options.late(o), unanswered.mkString("\n")) *>
-      say(s"cut off by the deadline: ${firsts.map { case (runner, name) => s"$runner from $name" }.mkString(", ")}"))
+      say(s"cut off by the deadline: ${firsts.map { case (side, name) => s"${side.label} from $name" }.mkString(", ")}"))
       .whenA(unanswered.nonEmpty)
     dumped *> kept *> gs.zip(rs).foldLeftM(counted) {
       case (s, (g, r)) =>
@@ -684,7 +676,7 @@ object DiffFuzz extends IOApp {
     IO.monotonic.flatMap(loop(0, Stats(), _))
   }
 
-  /** The `jlvm_v7.json` cases, each record checked against its row as well as the reference's against the others'. */
+  /** The `jlvm_v8.json` cases, each record checked against its row as well as the reference's against the others'. */
   private def vectors(runners: Runners): IO[Stats] =
     IO.blocking(new String(Files.readAllBytes(xyz.kd5ujc.jlvm.JlvmVectors.path), UTF_8))
       .flatMap(text =>
@@ -709,16 +701,16 @@ object DiffFuzz extends IOApp {
             runners.batch(group).flatMap { rs =>
               group.zip(rs).foldLeftM(stats) {
                 case (s, (c, r)) =>
-                  val against = (r.others.map { case (peer, x) => peer.label -> x } :+ ("scala" -> r.scala)).flatMap {
-                    case (lang, rec) =>
+                  val against = (r.others.map { case (peer, x) => peer.side -> x } :+ (Side.Scala -> r.scala)).flatMap {
+                    case (side, rec) =>
                       val ok = rec.toOption.zip(expected.get(c.name)).exists {
                         case (x, (out, g)) =>
                           Record.outcomeJson(x.outcome) == out && BigInt(x.gasUsed) == g
                       }
-                      Option.unless(ok)(Diff(lang, Field.Outcome))
+                      Option.unless(ok)(Diff(side, Field.Outcome))
                   }.toSet
                   val sig = runners.diffs(c, r) ++ against
-                  val counted = count(s, Generated(c, CaseSource.SharedVector, false), r, runners.known(c, r))
+                  val counted = count(s, Generated(c, CaseSource.SharedVector, false), r)
                   if (sig.isEmpty) IO.pure(counted)
                   else
                     say(s"MISMATCH ${sig.mkString(" ")}: ${c.name}") *>
@@ -776,9 +768,8 @@ object DiffFuzz extends IOApp {
             _ <- say(
               s"difffuzz: seed $seed (reproduce: --seed $seed), runners: scala${o.rust.fold("")(_ => " rust")}${o.ts.fold("")(_ => " ts")}${o.lean.fold("")(_ => " lean")}"
             )
-            jlvm  <- Jlvm.reference[IO]
-            trace <- CryptoOps.reference[IO].map(new Trace(_))
-            ran <- runners(o, jlvm, trace).use { rs =>
+            jlvm <- Jlvm.reference[IO]
+            ran <- runners(o, jlvm).use { rs =>
               ((o.vectors, o.replay) match {
                 case (true, _)    => vectors(rs)
                 case (_, Some(p)) => replay(o, rs, p)

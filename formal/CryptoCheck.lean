@@ -7,7 +7,7 @@ import Jlvm.VectorFile
 /-
 Runs the hash functions, the proof verifiers and the curves (Jlvm/Crypto) against published test values and the shared
 vectors that call them outside a program: each expected value and each refusal compared whole. The rows left out are
-counted exactly. The JLVM operations over them run in VectorCheck.lean, with their gas.
+counted exactly and pinned whole. The JLVM operations over them run in VectorCheck.lean, with their gas.
 -/
 
 open Jlvm Jlvm.Crypto Jlvm.Json
@@ -169,6 +169,14 @@ def exactNames {α : Type} [DecidableEq α] [Repr α] (label : String) (got want
   if got ≠ want then IO.println s!"  FAIL {label}: got {repr got}"
   pure (got = want)
 
+/-- Rows not run here: how many, and the SHA-256 of the canonical CBOR of them all, in file order, each whole: its name,
+inputs and outcome. A row added, dropped or changed fails, so a new outcome is not left out unseen. -/
+def leftOut (label : String) (rows : List Json) (count : Nat) (digest : String) : IO Bool := do
+  let got := Wire.hex (Algorithm.sha256.hash (Cbor.encode (.arr (rows.map Json.toCanonical)))).val
+  IO.println s!"  {label}, left out: {rows.length}"
+  if got ≠ digest then IO.println s!"  FAIL {label}, left out: the rows' digest is {got}, not the one pinned"
+  pure ((← exactly s!"{label}, left out" rows.length count) && got = digest)
+
 /-! ### Published values -/
 
 def algorithms : List Algorithm := [.sha256, .sha3_256, .keccak256, .blake2b256]
@@ -244,7 +252,7 @@ def checkPublished : Run Bool := do
   let constants ← report "Poseidon constants usable" 4 usable
   pure (hashes && constants)
 
-/-! ### Rules the vectors do not pin -/
+/-! ### Rules checked directly -/
 
 instance {ε α : Type} [BEq ε] [BEq α] : BEq (Except ε α) where
   beq
@@ -276,7 +284,7 @@ def checkRules : Run Bool := do
   let template := Value.mapOf [("k", .text "$")]
   let tag : DomainTag := ⟨"dilf4s/vectors/canonical/v1", by decide⟩
   let none0 : TooLarge := ⟨0⟩
-  report "rules the vectors do not pin" 29 [
+  report "rules checked directly" 32 [
     -- conformance.md section 4: a negative limit is 0
     states "null encoded within -1" (encodeWithin bad (-1)) (.error none0),
     states "null committed within -1" (commitWithin bad (-1)) (.error none0),
@@ -303,6 +311,10 @@ def checkRules : Run Bool := do
     -- merkle.md section 3
     states "size 0 with its empty root" (consistency hashing.empty ones 0 2 []) (.ok ()),
     states "size 0 with another old root" (consistency zeros ones 0 2 []) (.error (.invalidProof .emptyOldTree)),
+    states "two empty trees" (consistency hashing.empty hashing.empty 0 0 []) (.ok ()),
+    states "two empty trees, the new root another" (consistency hashing.empty ones 0 0 [])
+      (.error (.invalidProof .equalSizes)),
+    states "two empty trees, both roots another" (consistency ones ones 0 0 []) (.error (.invalidProof .emptyOldTree)),
     states "equal sizes with a path" (consistency zeros zeros 2 2 [ones]) (.error (.invalidProof .equalSizes)),
     states "a consistency path past the root" (consistency ones ones 1 2 [ones, zeros])
       (.error (.invalidProof (.pathTooLong .consistency))),
@@ -341,7 +353,7 @@ def checkRules : Run Bool := do
     states "trie_verify: a fixed width of 2^31" (HashOp.trieVerify.run [fixed (2 ^ 31), bad, bad, bad, bad])
       (.error (.domain (.trieMode (.fixedWidth 1024))))]
 
-/-! ### canonical_encoding_v4.json: digests, tagged hashes and content hashes -/
+/-! ### canonical_encoding_v5.json: digests, tagged hashes and content hashes -/
 
 def outcome {ε α : Type} (refusal : ε → Value) (value : α → Value) : Except ε α → Value
   | .ok x => Value.mapOf [("value", value x)]
@@ -377,26 +389,26 @@ def LimitEncoding.named : String → Option LimitEncoding
   | _ => none
 
 def checkHashing (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/canonical_encoding_v4.json"
+  let file ← readFile s!"{dir}/canonical_encoding_v5.json"
   let named (key : String) := ((rows file key).getD []).map fun r => (r, (text r "algorithm").bind NamedAlgorithm.named)
   let digests (key : String) (hash : Algorithm → Json → Read Digest) : List Check :=
     (named key).filterMap fun (r, a) => match a with
       | none => some (compareDigest key (throw .unreadableRow))
       | some .wide => none
       | some (.here a) => some <| compareDigest key do pure (← hash a r, ← digest r "digest")
-  let wide (key : String) : Nat := ((named key).filter fun (_, a) => match a with
-    | some .wide => true
-    | some (.here _) | none => false).length
-  let a ← report "canonical_encoding_v4.json digests" 12 <| digests "digests" fun a r => do
+  let wide (key : String) : List Json := (named key).filterMap fun (r, a) => match a with
+    | some .wide => some r
+    | some (.here _) | none => none
+  let a ← report "canonical_encoding_v5.json digests" 12 <| digests "digests" fun a r => do
     pure (a.hash (← bytes r "message"))
-  let b ← report "canonical_encoding_v4.json taggedHash" 12 <| digests "taggedHash" fun a r => do
+  let b ← report "canonical_encoding_v5.json taggedHash" 12 <| digests "taggedHash" fun a r => do
     pure (tagged a (← domainTag (← text r "tag")) (← bytes r "message"))
-  let c ← exactly "digests of the 64-byte functions" (wide "digests") 9
-  let d ← exactly "tagged hashes of the 64-byte functions" (wide "taggedHash") 9
+  let c ← leftOut "digests of the 64-byte functions" (wide "digests") 9 "0a190c9b8a14e988fe95c5f3dc23b093b4ed6c023f5b240fa19c5f2a10f1e3be"
+  let d ← leftOut "tagged hashes of the 64-byte functions" (wide "taggedHash") 9 "e686c97dd5ca8f11385ea54426e43bf42d5c59de2f6d7d882806f13c4746aae7"
   let contentTag : Read DomainTag := do domainTag (← text file "contentHashTag")
   let (hashed, unhashed) := ((rows file "json").getD [] ++ (rows file "model").getD []).partition fun r =>
     (field r "contentHash").isSome
-  let e ← report "canonical_encoding_v4.json contentHash" 82 <| hashed.map fun r =>
+  let e ← report "canonical_encoding_v5.json contentHash" 82 <| hashed.map fun r =>
     compareDigest "content hash" do
       let v ← cbor (← bytes r "cbor")
       pure (tagged .sha256 (← contentTag) (Cbor.encode v), ← digest r "contentHash")
@@ -405,13 +417,13 @@ def checkHashing (dir : String) : Run Bool := do
   let within (which : LimitEncoding) (write : Weighed → Int → Read (Except TooLarge (List UInt8))) : List Check :=
     (limits.filter (·.2 = some which)).map fun (r, _) => compare ((text r "name").getD "(unnamed)") do
       pure (withinOutcome (← write (← withinValue r) (← int r "maxBytes")), ← withinWanted r "output")
-  let f ← report "canonical_encoding_v4.json limits, cbor" 11 <| within .cbor fun v n => pure (encodeWithin v n)
-  let g ← report "canonical_encoding_v4.json limits, contentHash" 5 <| within .contentHash fun v n => do
+  let f ← report "canonical_encoding_v5.json limits, cbor" 11 <| within .cbor fun v n => pure (encodeWithin v n)
+  let g ← report "canonical_encoding_v5.json limits, contentHash" 5 <| within .contentHash fun v n => do
     pure ((contentHashWithin .sha256 (← contentTag) v n).map (·.val))
-  let h ← exactly "limits, JSON renderings" (limits.filter (·.2 = some .json)).length 12
+  let h ← leftOut "limits, JSON renderings" ((limits.filter (·.2 = some .json)).map (·.1)) 12 "8de0a856f05214f2eee2bce525c3f7941e3f543b95f8b19b54c3eb85bdf8a22b"
   let i ← exactly "limits" limits.length 28
   let tags := ((rows file "domainTags").getD []).map fun r => (r, (text r "tag").map DomainTag.parse)
-  let j ← report "canonical_encoding_v4.json domainTags" 18 <| tags.map fun (r, tag) =>
+  let j ← report "canonical_encoding_v5.json domainTags" 18 <| tags.map fun (r, tag) =>
     compare s!"domain tag {repr (text r "tag")}" do
       let own ← text r "tag"
       let got := match ← tag with
@@ -692,7 +704,7 @@ def checkPoseidon (dir : String) : Run Bool := do
     pure (root (PoseidonMerkle.build (← nat r "depth") entries) (← number r "root"))
   pure (a && b && c && d)
 
-/-! ### refusals_v3.json -/
+/-! ### refusals_v4.json -/
 
 /-- The checks of `refusal-check` that these modules define. -/
 inductive ProofCheck where
@@ -761,7 +773,7 @@ where
   trie := rowOutcome "trie" TrieError.wire
 
 def checkRefusals (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/refusals_v3.json"
+  let file ← readFile s!"{dir}/refusals_v4.json"
   let cases := ((rows file "cases").getD []).map fun r => (r, (text r "check").bind RowCheck.named)
   let versioned := cases.filter fun (_, c) => match c with
     | some .versionedTrie => true
@@ -775,8 +787,9 @@ def checkRefusals (dir : String) : Run Bool := do
       let want := Value.mapOf
         [("outcome", Json.toCanonical (← field r "outcome")), ("holds", Json.toCanonical ((field r "holds").getD .null))]
       pure (← runProofCheck r check, want)
-  let a ← report "refusals_v3.json proof checks" 80 checks
-  let b ← exactly "the versioned trie's checks" versioned.length 43
+  let a ← report "refusals_v4.json proof checks" 100 checks
+  let b ← leftOut "the versioned trie's checks" (versioned.map (·.1)) 43
+    "dc0986834c07d9b7267f116fcece8b166f4c32640b4be78c8fe3204d065d595a"
   pure (a && b)
 
 /-! ### BIP-340's own test vectors -/
@@ -1149,7 +1162,7 @@ def checkBls : Run Bool := do
     pure (.bool holds, .bool r.verifies)
   pure (a && b && c && d)
 
-/-! ### Curve rules the vectors do not pin -/
+/-! ### Curve rules checked directly -/
 
 /-- `k` as 32 big-endian bytes. -/
 def word (k : Nat) : List UInt8 := toBe 32 k
@@ -1363,16 +1376,16 @@ def blsRules : List Check :=
     states "bls_aggregate_verify: no keys" (op [Weighed.of (.arr []), bytes abc, bytes identity]) (.ok (.bool false))]
 
 def checkCurveRules : Run Bool := do
-  let a ← report "secp256k1 rules the vectors do not pin" 7 secp256k1Rules
-  let b ← report "sigma rules the vectors do not pin" 12 sigmaRules
-  let c ← report "Ed25519 and ECVRF rules the vectors do not pin" 11 edwardsRules
-  let d ← report "BN254 and Groth16 rules the vectors do not pin" 19 bn254Rules
-  let e ← report "BLS rules the vectors do not pin" 19 blsRules
+  let a ← report "secp256k1 rules checked directly" 7 secp256k1Rules
+  let b ← report "sigma rules checked directly" 12 sigmaRules
+  let c ← report "Ed25519 and ECVRF rules checked directly" 11 edwardsRules
+  let d ← report "BN254 and Groth16 rules checked directly" 19 bn254Rules
+  let e ← report "BLS rules checked directly" 19 blsRules
   pure (a && b && c && d && e)
 
-/-! ### signing_v3.json -/
+/-! ### signing_v4.json -/
 
-/-- A verification rule of `signing_v3.json`: one defined here, or another scheme's. -/
+/-- A verification rule of `signing_v4.json`: one defined here, or another scheme's. -/
 inductive RowRule where
   | ed25519 (rule : Edwards25519.Rule)
   | secp256k1
@@ -1454,30 +1467,43 @@ def KeyPart.named : String → Option KeyPart
   | _ => none
 
 def checkSigning (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/signing_v3.json"
+  let file ← readFile s!"{dir}/signing_v4.json"
   let ruled (key : String) := ((rows file key).getD []).map fun r => (r, (text r "scheme").bind RowRule.named)
   let label (r : Json) := s!"{(text r "scheme").getD "?"} {(text r "name").getD "(unnamed)"}"
   let verification := ruled "verification"
-  let a ← report "signing_v3.json verification" 683 <| verification.filterMap fun (r, rule) =>
+  let a ← report "signing_v4.json verification" 694 <| verification.filterMap fun (r, rule) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.verify.map fun verify => compare (label r) do
       pure (verdictWire (verify (← bytes r "verifyingKey") (← bytes r "message") (← bytes r "signature")),
         Json.toCanonical (← field r "result"))
+  let others := (verification.filter (·.2 = some .other)).map (·.1)
+  let n ← leftOut "verification of the other schemes" others 27 "a2297af141eeb318cfb4073860f425ecb1a5999292cee34cb647b40c150a844d"
   let b ← ruleCounts "verification" (verification.filterMap (·.2))
-    [(.ed25519 .zip215, 211), (.ed25519 .strict, 211), (.ed25519 .libsodium, 211), (.secp256k1, 14), (.bip340, 13),
-     (.taggedSchnorr, 8), (.bls, 15), (.other, 25)]
+    [(.ed25519 .zip215, 213), (.ed25519 .strict, 213), (.ed25519 .libsodium, 213), (.secp256k1, 16), (.bip340, 13),
+     (.taggedSchnorr, 8), (.bls, 18), (.other, 27)]
+  let schemes ← exactNames "signing schemes, each with its keys' signatures" (((rows file "signing").getD []).map fun r =>
+      (text r "scheme", ((rows r "keys").getD []).map fun k => ((rows k "signatures").getD []).length))
+    [(some "Ed25519", [3, 3, 3]),
+      (some "P-256-ECDSA", [3, 3, 3]),
+      (some "secp256k1-ECDSA", [3, 3, 3]),
+      (some "BIP-340", [3, 3, 3]),
+      (some "secp256k1-tagged-Schnorr", [3, 3, 3]),
+      (some "ristretto255-Schnorr", [3, 3, 3]),
+      (some "BLS12-381-PoP", [3, 3, 3])]
   let signatures := (ruled "signing").flatMap fun (r, rule) =>
     ((rows r "keys").getD []).flatMap fun k => ((rows k "signatures").getD []).map fun s => (r, rule, k, s)
-  let c ← report "signing_v3.json signatures" 45 <| signatures.filterMap fun (r, rule, k, s) =>
+  let c ← report "signing_v4.json signatures" 45 <| signatures.filterMap fun (r, rule, k, s) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.verify.map fun verify => compare (label r) do
       pure (verdictWire (verify (← bytes k "verifyingKey") (← bytes s "message") (← bytes s "signature")), .text "valid")
-  let d ← exactly "signatures of the other schemes" (signatures.filter (·.2.1 = some .other)).length 18
+  let d ← leftOut "keys and signatures of the other schemes"
+    (((ruled "signing").filter (·.2 = some .other)).map (·.1)) 2 "75625e583974f73dcf25cd2a82dc1a638cba8daea39b4bb78719f0b26e29ba96"
+  let o ← exactly "signatures of the other schemes" (signatures.filter (·.2.1 = some .other)).length 18
   let decodings := (ruled "keyDecoding").map fun row => (row, (text row.1 "part").bind KeyPart.named)
   let keys := (decodings.filter (·.2 ≠ some .signingKey)).map fun (row, part) => (row.1, part *> row.2)
-  let e ← report "signing_v3.json verifying keys" 36 <| keys.filterMap fun (r, rule) =>
+  let e ← report "signing_v4.json verifying keys" 39 <| keys.filterMap fun (r, rule) =>
     match rule with
     | none => some (compare (label r) (throw .unreadableRow))
     | some rule => rule.decodeKey.map fun decode => compare (label r) do
@@ -1485,32 +1511,39 @@ def checkSigning (dir : String) : Run Bool := do
         | .ok () => Value.text "accepted"
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
-  let f ← exactly "verifying keys of the other schemes" (keys.filter (·.2 = some .other)).length 21
-  let j ← exactly "signing keys, left out" (decodings.filter (·.2 = some .signingKey)).length 48
+  let f ← leftOut "verifying keys of the other schemes" ((keys.filter (·.2 = some .other)).map (·.1)) 22
+    "44748f83619e613d008afbc51b26f3b466cf298b23795a491fb71061cc380ae7"
+  let j ← leftOut "signing keys" ((decodings.filter (·.2 = some .signingKey)).map (·.1.1)) 48
+    "444eab50d23cb92d0e8af743ab46c218596238c3c648e2e3a61278dff24ee6a5"
   let derived := (field file "ed25519Bip32").getD .null
-  let l ← report "signing_v3.json Ed25519-BIP32 signatures" 3 <| ((rows derived "signatures").getD []).map fun s =>
+  let l ← report "signing_v4.json Ed25519-BIP32 signatures" 3 <| ((rows derived "signatures").getD []).map fun s =>
     compare "under the address's verifying key" do
       let key ← bytes derived "addressVerifyingKey"
       pure (verdictWire (Edwards25519.verify .zip215 key (← bytes s "message") (← bytes s "signature")), .text "valid")
-  let h ← report "signing_v3.json proofs of possession" 3 <| ((rows file "blsPop").getD []).map fun r =>
+  let h ← report "signing_v4.json proofs of possession" 3 <| ((rows file "blsPop").getD []).map fun r =>
     compare "proof of possession" do
       pure (verdictWire (Bls.verifyPossession (← bytes r "verifyingKey") (← bytes r "proof")), .text "valid")
+  let m ← report "signing_v4.json fast aggregate" 10 <| ((rows file "blsFastAggregate").getD []).map fun r =>
+    compare ((text r "name").getD "(unnamed)") do
+      let keys ← (← rows r "verifyingKeys").mapM fun k => do pure (← hexOf k)
+      pure (verdictWire (Bls.verifyAggregate keys (← bytes r "message") (← bytes r "signature")),
+        Json.toCanonical (← field r "result"))
   let recoveries := ((field file "ecrecover").bind (rows · "recoveries")).getD []
-  let g ← report "signing_v3.json ecrecover" 38 <| recoveries.map fun r =>
+  let g ← report "signing_v4.json ecrecover" 38 <| recoveries.map fun r =>
     compare ((text r "name").getD "(unnamed)") do
       let got := match Secp256k1.ecrecover (← bytes r "digest") (← bytes r "signature") with
         | .ok (some address) => Value.mapOf [("address", .text (Wire.hex address))]
         | .ok none => .text "noKey"
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
-  let i ← exactly "addresses of given public keys, left out"
-    (((field file "ecrecover").bind (rows · "publicKeys")).getD []).length 34
-  pure (a && b && c && d && e && f && g && h && i && j && l)
+  let i ← leftOut "addresses of given public keys"
+    (((field file "ecrecover").bind (rows · "publicKeys")).getD []) 34 "2260339bb521fbb02c61238d2973b98db026e99eabe051eb09b6582eb9f999af"
+  pure (schemes && a && b && c && d && e && f && g && h && i && j && l && m && n && o)
 
-/-! ### zk_v3.json -/
+/-! ### zk_v4.json -/
 
 def checkZk (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/zk_v3.json"
+  let file ← readFile s!"{dir}/zk_v4.json"
   let each (key : String) (check : Json → Read (Value × Value)) : List Check :=
     ((rows file key).getD []).map fun r => compare s!"{key}: {(text r "name").getD "(unnamed)"}" (check r)
   -- a result is `{field: value}` or `{"error": refusal}`
@@ -1524,27 +1557,21 @@ def checkZk (dir : String) : Run Bool := do
     match ← fieldIf (m := Option) result "point" hexOf with
     | some point => pure (Value.mapOf [("point", .bytes point)])
     | none => recorded r
-  let a ← report "zk_v3.json add" 21 <| each "add" fun r => do
+  let a ← report "zk_v4.json add" 24 <| each "add" fun r => do
     pure (answered "point" .bytes (Bn254.add (← bytes r "a") (← bytes r "b")), ← recordedPoint r)
-  let b ← report "zk_v3.json mul" 24 <| each "mul" fun r => do
+  let b ← report "zk_v4.json mul" 25 <| each "mul" fun r => do
     pure (answered "point" .bytes (Bn254.mul (← bytes r "point") (← bytes r "scalar")), ← recordedPoint r)
-  let c ← report "zk_v3.json pairing" 22 <| each "pairing" fun r => do
+  let c ← report "zk_v4.json pairing" 30 <| each "pairing" fun r => do
     let pairs ← (← rows r "pairs").mapM fun p => do pure (← bytes p "g1", ← bytes p "g2")
     pure (answered "value" .bool (Bn254.pairing pairs), ← recorded r)
   let verified (r : Except Groth16.Groth16Error Unit) : Value :=
     match r with
     | .ok () => .text "verified"
     | .error e => Value.mapOf [("error", e.wire)]
-  let d ← report "zk_v3.json sp1Groth16" 31 <| each "sp1Groth16" fun r => do
+  let d ← report "zk_v4.json sp1Groth16" 32 <| each "sp1Groth16" fun r => do
     let got := Groth16.verifySp1 (← bytes r "programVKey") (← bytes r "publicValues") (← bytes r "proofBytes")
     pure (verified got, ← recorded r)
-  -- the one byte 8 has a digest whose low 254 bits are not below the group's order, and whose low 253 are
-  let masked ← report "zk_v3.json, the digest's low 253 bits alone" 1 [
-    compare "premium: other public values" do
-      let r ← (← rows file "sp1Groth16").head?
-      let got := Groth16.verifySp1 (← bytes r "programVKey") [8] (← bytes r "proofBytes")
-      pure (verified got, verified (.error .pairingCheckFailed))]
-  let e ← report "zk_v3.json groth16" 17 <| each "groth16" fun r => do
+  let e ← report "zk_v4.json groth16" 23 <| each "groth16" fun r => do
     let key ← field r "key"
     let ic ← (← rows key "ic").mapM fun b => do pure (← hexOf b)
     let inputs ← (← rows r "inputs").mapM fun b => do pure (← hexOf b)
@@ -1552,43 +1579,82 @@ def checkZk (dir : String) : Run Bool := do
     let built := Groth16.Key.build (← bytes key "alpha") (← bytes key "beta") (← bytes key "gamma")
       (← bytes key "delta") ic
     pure (verified (do Groth16.verify (← built) proof inputs), ← recorded r)
-  pure (a && b && c && d && masked && e)
+  pure (a && b && c && d && e)
 
-/-! ### vrf_v3.json -/
+/-! ### vrf_v4.json -/
 
-/-- A suite: try-and-increment's, defined here, or another. -/
+/-- A suite: try-and-increment's, defined here, or one of the two that are not. -/
 inductive VrfSuite where
-  | tai | other
-  deriving DecidableEq
+  | tai | ell2 | draft03
+  deriving DecidableEq, Repr
 
 def VrfSuite.named : String → Option VrfSuite
   | "ECVRF-EDWARDS25519-SHA512-TAI" => some .tai
-  | "ECVRF-EDWARDS25519-SHA512-ELL2" | "ECVRF-ED25519-SHA512-Elligator2 (draft-03)" => some .other
+  | "ECVRF-EDWARDS25519-SHA512-ELL2" => some .ell2
+  | "ECVRF-ED25519-SHA512-Elligator2 (draft-03)" => some .draft03
   | _ => none
 
+/-- `rejections` of one suite, in file order: each row's name and refusal, none for a proof that verifies. The final
+suites decode a point strictly; draft-03 reads one whose x is 0 with its sign bit set. -/
+def vrfRejections (keyXZero gammaXZero : Ecvrf.VrfError) : List (String × Option Ecvrf.VrfError) := [
+  ("valid", none),
+  ("wrong-alpha", some .challengeMismatch),
+  ("flipped-challenge", some .challengeMismatch),
+  ("s-plus-l", some .nonCanonicalScalar),
+  ("gamma-not-a-point", some .invalidGamma),
+  ("key-not-a-point", some .invalidPublicKey),
+  ("key-non-canonical", some .invalidPublicKey),
+  ("key-identity", some .smallOrderPublicKey),
+  ("key-x-zero-sign-bit", some keyXZero),
+  ("gamma-x-zero-sign-bit", some gammaXZero),
+  ("gamma-order-8", some .challengeMismatch),
+  ("gamma-not-a-point-s-is-l", some .invalidGamma),
+  ("key-order-8", some .smallOrderPublicKey),
+  ("short-key", some (.malformed .publicKey 32 31)),
+  ("short-proof", some (.malformed .proof 80 79)),
+  ("short-key-and-proof", some (.malformed .proof 80 79))]
+
+/-- The rejections this model does not run, the other two suites', each by suite and name with its whole outcome. -/
+def vrfUnrun : List (Option VrfSuite × Option String × Option Value) :=
+  let rowsOf (suite : VrfSuite) (keyXZero gammaXZero : Ecvrf.VrfError) :
+      List (Option VrfSuite × Option String × Option Value) :=
+    (vrfRejections keyXZero gammaXZero).map fun (name, refusal) =>
+      (some suite, some name, some (refusal.elim (Value.text "valid") fun e => Value.mapOf [("error", e.wire)]))
+  rowsOf .ell2 .invalidPublicKey .invalidGamma ++ rowsOf .draft03 .smallOrderPublicKey .challengeMismatch
+
 def checkVrf (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/vrf_v3.json"
+  let file ← readFile s!"{dir}/vrf_v4.json"
   let suited (key : String) := ((rows file key).getD []).map fun r => (r, (text r "suite").bind VrfSuite.named)
+  let suites ← exactNames "suites, each with its keys' proofs" (((rows file "suites").getD []).map fun r =>
+      (text r "suite", ((rows r "keys").getD []).map fun k => ((rows k "proofs").getD []).length))
+    [(some "ECVRF-EDWARDS25519-SHA512-TAI", [3, 3, 3]),
+      (some "ECVRF-EDWARDS25519-SHA512-ELL2", [3, 3, 3]),
+      (some "ECVRF-ED25519-SHA512-Elligator2 (draft-03)", [3, 3, 3])]
   let proofs := (suited "suites").flatMap fun (r, suite) =>
     ((rows r "keys").getD []).flatMap fun k => ((rows k "proofs").getD []).map fun p => (k, p, suite)
-  let a ← report "vrf_v3.json proofs" 9 <| (proofs.filter (·.2.2 ≠ some .other)).map fun (k, p, suite) =>
+  let a ← report "vrf_v4.json proofs" 9 <| (proofs.filter fun (_, _, suite) => suite = some .tai || suite = none).map fun (k, p, suite) =>
     compare "proof" do
       let .some .tai := suite | throw .unreadableRow
       let beta := Ecvrf.verify (← bytes k "verifyingKey") (← bytes p "alpha") (← bytes p "pi")
       pure (outcome Ecvrf.VrfError.wire (.bytes ·.val) beta, wanted "value" (.bytes (← bytes p "beta")))
-  let b ← exactly "proofs of the other suites" (proofs.filter (·.2.2 = some .other)).length 18
+  let b ← leftOut "keys and proofs of the other suites"
+    (((suited "suites").filter fun (_, suite) => suite = some .ell2 || suite = some .draft03).map (·.1)) 2 "d5486d904cdd74401b88d6f98c04a2314ee83815eaf1b9f045d89c9afc312580"
+  let e ← exactly "proofs of the other suites"
+    (proofs.filter fun (_, _, suite) => suite = some .ell2 || suite = some .draft03).length 18
   let rejections := suited "rejections"
-  let c ← report "vrf_v3.json rejections" 12 <| (rejections.filter (·.2 ≠ some .other)).map fun (r, suite) =>
+  let c ← report "vrf_v4.json rejections" 16 <| (rejections.filter fun (_, suite) => suite = some .tai || suite = none).map fun (r, suite) =>
     compare ((text r "name").getD "(unnamed)") do
       let .some .tai := suite | throw .unreadableRow
       let got := match Ecvrf.verify (← bytes r "verifyingKey") (← bytes r "alpha") (← bytes r "pi") with
         | .ok _ => Value.text "valid"
         | .error e => Value.mapOf [("error", e.wire)]
       pure (got, Json.toCanonical (← field r "result"))
-  let d ← exactly "rejections of the other suites" (rejections.filter (·.2 = some .other)).length 24
-  pure (a && b && c && d)
+  let others := rejections.filter fun (_, suite) => suite = some .ell2 || suite = some .draft03
+  let d ← exactNames "rejections of the other suites"
+    (others.map fun (r, suite) => (suite, text r "name", (field r "result").map Json.toCanonical)) vrfUnrun
+  pure (suites && a && b && c && d && e)
 
-/-! ### Sigma protocols: sigma_v1.json, sigma_dilf4s_v2.json and sigma_refusals_v3.json -/
+/-! ### Sigma protocols: sigma_v1.json, sigma_dilf4s_v2.json and sigma_refusals_v4.json -/
 
 /-- `sigma-kind`: a proof, or what was done to it. -/
 inductive SigmaKind where
@@ -1613,7 +1679,7 @@ def sigmaWire : Except Sigma.SigmaError Bool → Value
   | .error e => Value.mapOf [("error", e.wire)]
 
 def checkSigma (dir : String) : Run Bool := do
-  let outcomes ← readFile s!"{dir}/sigma_refusals_v3.json"
+  let outcomes ← readFile s!"{dir}/sigma_refusals_v4.json"
   let surface (r : Json) (k : String) : Read Value := do pure (Json.toValue (← field r k))
   let bytesOf (r : Json) (k : String) : Read (List UInt8) := do
     let .bytes b ← surface r k | throw .unreadableRow
@@ -1636,21 +1702,21 @@ def checkSigma (dir : String) : Run Bool := do
       compare s!"{(text r "name").getD "?"} {(text r "kind").getD "?"}" do
         let .bool ergo := Json.toCanonical (← field r "ergo") | throw .unreadableRow
         pure (sigmaWire (← got), sigmaWire (.ok ergo))) && ok
-  let refusals ← report "sigma_refusals_v3.json" 21 <| ((rows outcomes "cases").getD []).map fun r =>
+  let refusals ← report "sigma_refusals_v4.json" 30 <| ((rows outcomes "cases").getD []).map fun r =>
     compare ((text r "name").getD "(unnamed)") do
       let proposition ← cbor (← bytes r "proposition")
       pure (sigmaWire (Sigma.sigmaVerify (.of proposition) (← bytes r "proof") (← bytes r "message")),
         Json.toCanonical (← field r "outcome"))
   pure (ok && refusals)
 
-/-! ### zk_jlvm_v7.json -/
+/-! ### zk_jlvm_v8.json -/
 
 /-- The calls whose proof is pinned. -/
 def provedCalls : List String := ["contract multisig_wallet: 2 of 3 owners sign"]
 
 /-- Each pinned proof of the guest verifies under the guest's key, and only for its own public values. -/
 def checkZkJlvm (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/zk_jlvm_v7.json"
+  let file ← readFile s!"{dir}/zk_jlvm_v8.json"
   let calls := (rows file "calls").getD []
   let proved := calls.filter fun c => (field c "proofBytes").isSome
   let named ← exactNames "calls with a proof" (proved.map fun c => (text c "name").getD "(unnamed)") provedCalls
@@ -1663,15 +1729,93 @@ def checkZkJlvm (dir : String) : Run Bool := do
       pure (outcome id id got, wanted "value" (.bool holds))
     [verify "the guest's proof" id id true, verify "other public values" id flipped false,
       verify "another key" flipped id false]
-  let a ← report "zk_jlvm_v7.json groth16_verify" 3 checks
+  let a ← report "zk_jlvm_v8.json groth16_verify" 3 checks
   pure (named && count && a)
+
+/-! ### Sections left out -/
+
+/-- A file's sections: those the checks here or VectorCheck.lean read, and those left out in whole or in part, pinned by
+the SHA-256 of the canonical CBOR of their values, in this order. -/
+structure Sections where
+  file : String
+  read : List String
+  leftOut : List String
+  digest : String
+
+/-- Every file read here but `zk_jlvm_v8.json`, whose other fields describe the guest's build. Left out are each file's
+heading, the typed encoders' and the registry's rows, key derivation and the VRF's signing keys. -/
+def allSections : List Sections := [
+  ⟨"canonical_encoding_v5.json",
+    ["contentHashTag", "json", "model", "renderRejections", "limits", "cborRejections", "taggedHash", "digests",
+      "domainTags"],
+    ["spec", "version", "contentHashAlgorithm", "typedMaps", "algorithms", "digestHex", "expansions"],
+    "4d8fef29b520821eb95bfcc3a7cafc0e5483ebb75f665a895eff7b1809a76ee6"⟩,
+  ⟨"merkle_v3.json",
+    ["leaves", "leafHashes", "trees", "valueCommitments", "commitmentLimits", "malformed"],
+    ["spec", "version", "hash"],
+    "0f9ba764c7330e762c71173016899f6fb49cae39eca03b207b47fa88ad6fdd0b"⟩,
+  ⟨"trie_v4.json",
+    ["emptyRoot", "nodeHashes", "fixtures", "malformed"],
+    ["spec", "version", "hash"],
+    "bf4cc50b29098b0ecd4cc6ff0a2804b71a647bcaec25a2292ad15723b193112d"⟩,
+  ⟨"poseidon_v1.json",
+    ["poseidon", "merkle", "builds"],
+    ["spec", "version"],
+    "eaa65b68990ff0f1ff806d69547b0f55cdfb274191142fbe4d2b65107a5cf2f7"⟩,
+  ⟨"refusals_v4.json",
+    ["cases"],
+    ["spec", "version", "hash"],
+    "46957ce804b6d163096c34617cd185609f9b2736793de45c4fb946e271f25ba1"⟩,
+  ⟨"signing_v4.json",
+    ["signing", "ed25519Bip32", "blsPop", "blsFastAggregate", "verification", "keyDecoding", "ecrecover"],
+    ["spec", "version", "randomness", "bip39", "slip10Ed25519", "bip32Secp256k1", "ed25519Bip32", "paths",
+      "keyRefusals", "eip2333"],
+    "d6d07be69bfde4e0c430450e19b1262b752c634db383ccea9bb55b2c6496f3f0"⟩,
+  ⟨"vrf_v4.json",
+    ["suites", "rejections"],
+    ["spec", "version", "keyDecoding"],
+    "6936db82aa98f2e90bd6b503f6efc66212b8253477f31ff28bdfc3d7d54b82d2"⟩,
+  ⟨"zk_v4.json",
+    ["add", "mul", "pairing", "sp1Groth16", "groth16"],
+    ["spec", "version", "source"],
+    "17d7ea5bdf1dbf8c0b2fe3151d2a35738b3d1df737a72e201328149379579ace"⟩,
+  ⟨"sigma_v1.json",
+    ["cases"],
+    ["spec", "version", "source"],
+    "0d596a7a82fd8caa1e943f1824d951f1b0221b4c87c56bc6108deb542ee40652"⟩,
+  ⟨"sigma_dilf4s_v2.json",
+    ["cases"],
+    ["spec", "version", "source"],
+    "ccecb8d5ef562e39d4a8ef56dba36d10b7cbd8a7a7a1567131a4118a64a1119b"⟩,
+  ⟨"sigma_refusals_v4.json",
+    ["cases", "ergoCases", "dilf4sCases"],
+    ["spec", "version"],
+    "eb9d2c5776fb1083f8eba6d01dfe40d747eebaaf4bc2794e7e89d0b78c381a04"⟩]
+
+def checkSections (dir : String) : Run Bool := do
+  let mut ok := true
+  for s in allSections do
+    let file ← readFile s!"{dir}/{s.file}"
+    -- a file that is no object, or lacks a section, fails below
+    let fields := match file with
+      | .obj fields => fields
+      | _ => []
+    let unlisted := fields.filterMap fun (k, _) => if (s.read ++ s.leftOut).contains k then none else some k
+    ok := (← exactNames s!"{s.file}, sections no list names" unlisted []) && ok
+    for k in s.read do
+      if (field file k).isNone then
+        IO.println s!"  FAIL {s.file}: no section {k}"
+        ok := false
+    let values := s.leftOut.map fun k => (field file k).getD .null
+    ok := (← leftOut s!"{s.file}, sections" values s.leftOut.length s.digest) && ok
+  pure ok
 
 def main (args : List String) : IO UInt32 := do
   let dir := args.headD "../shared/vectors"
   let start ← IO.monoMsNow
   let results ← [checkPublished, checkRules, checkHashing dir, checkMerkle dir, checkTrie dir, checkPoseidon dir,
     checkRefusals dir, checkBip340, checkEdwards, checkBls, checkCurveRules, checkSigning dir, checkVrf dir, checkZk dir,
-    checkSigma dir, checkZkJlvm dir].mapM fun check => do
+    checkSigma dir, checkZkJlvm dir, checkSections dir].mapM fun check => do
       let ok ← match ← check.run with
         | .ok ok => pure ok
         | .error e => IO.println s!"  FAIL {e.render}"; pure false

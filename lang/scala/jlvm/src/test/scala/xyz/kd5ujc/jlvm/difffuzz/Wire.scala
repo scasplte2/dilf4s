@@ -51,7 +51,7 @@ object WireError {
 /**
  * One case of a differential batch: a program (its JSON surface text, or a canonical form's CBOR read by `decode`), the
  * input data and host bindings as JSON surface text, host bindings built with shared parts (`built-value` recipes,
- * `jlvm-vectors.cddl`), and the gas limit (the default, 2^24, when absent). It is a `jlvm_v7.json` input case, plus the
+ * `jlvm-vectors.cddl`), and the gas limit (the default, 2^24, when absent). It is a `jlvm_v8.json` input case, plus the
  * canonical-bytes mode.
  */
 /**
@@ -62,10 +62,20 @@ enum TextUnits {
   case Utf16, Utf8
 }
 
-/** A runner in a child process: its label in records and signatures, and how it counts a position in JSON text. */
-enum Peer(val label: String, val units: TextUnits) {
-  case Rust extends Peer("rust", TextUnits.Utf8)
-  case Ts extends Peer("ts", TextUnits.Utf16)
+/** Who runs a case, by the label records and signatures print: the reference, the implementations beside it, and the model. */
+enum Side(val label: String) {
+  case Scala extends Side("scala")
+  case Rust extends Side("rust")
+  case Ts extends Side("ts")
+  case Lean extends Side("lean")
+}
+
+/** An implementation in a child process, and how it counts a position in JSON text. */
+enum Peer(val side: Side, val units: TextUnits) {
+  case Rust extends Peer(Side.Rust, TextUnits.Utf8)
+  case Ts extends Peer(Side.Ts, TextUnits.Utf16)
+
+  def label: String = side.label
 }
 
 /**
@@ -156,7 +166,7 @@ object FuzzCase {
     }
 
   /**
-   * The case as a `jlvm_v7.json` input row (`jlvm-vectors.cddl` `jlvm-case`, without its outcome), with `form` (hex)
+   * The case as a `jlvm_v8.json` input row (`jlvm-vectors.cddl` `jlvm-case`, without its outcome), with `form` (hex)
    * in place of `program` for a canonical form: what a finding is written as, and what `--replay` reads.
    */
   def row(c: FuzzCase): Json =
@@ -174,7 +184,7 @@ object FuzzCase {
     )
 
   /**
-   * A `jlvm_v7.json` case, or a finding row, as a case; extra fields (an outcome, gas) are ignored. A vector row's
+   * A `jlvm_v8.json` case, or a finding row, as a case; extra fields (an outcome, gas) are ignored. A vector row's
    * `programCbor` is its program as given, a canonical form, in place of its text.
    */
   def fromRow(c: HCursor): Either[WireError, FuzzCase] =

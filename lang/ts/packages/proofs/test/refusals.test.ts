@@ -1,5 +1,5 @@
 /**
- * `shared/vectors/refusals_v3.json` (docs/specs/conformance.md): every case run as section 6 of the spec defines its
+ * `shared/vectors/refusals_v4.json` (docs/specs/conformance.md): every case run as section 6 of the spec defines its
  * check, and its outcome compared with the vector's: "accepted", or the refusal whole and typed, every field of it
  * normative (the reference's, `RefusalVectors.scala`, projected to the wire families).
  */
@@ -14,7 +14,7 @@ type Case = models.refusalVectors.RefusalCase;
 type Check = models.refusalVectors.RefusalCheck;
 type Outcome = models.refusalVectors.RefusalOutcome;
 
-const vectors = loadVectors("refusals_v3.json", models.refusalVectors.RefusalVectors);
+const vectors = loadVectors("refusals_v4.json", models.refusalVectors.RefusalVectors);
 const vt = expectOk(versioned.VersionedTrie.of("SHA-256", expectOk(versioned.VersionKey.unsignedLong(8), "version key")), "profile");
 
 /** `template` with every text `"$"` replaced by `v`; templates are a few levels deep. */
@@ -306,14 +306,14 @@ function rootRefusal(check: Check, actual: number): Refusal | undefined {
   }
 }
 
-describe("refusals_v3.json", { timeout: 120_000 }, () => {
-  it("has 123 cases over every check: 25 accepted, and 37, 28, 29 and 4 refusals of each family", () => {
-    expect(vectors.cases.length, "the corpus's cases").toBe(123);
+describe("refusals_v4.json", { timeout: 120_000 }, () => {
+  it("has 143 cases over every check: 29 accepted, and 37, 43, 30 and 4 refusals of each family", () => {
+    expect(vectors.cases.length, "the corpus's cases").toBe(143);
     expect(new Set(vectors.cases.map((c) => c.check)), "the checks").toEqual(new Set(Object.keys(FAMILY)));
     const counts = new Map<Family | "accepted", number>();
     for (const c of vectors.cases) counts.set(outcomeKind(c.outcome), (counts.get(outcomeKind(c.outcome)) ?? 0) + 1);
-    expect(Object.fromEntries(counts), "the outcomes").toEqual({ accepted: 25, versionedTrie: 37, merkle: 28, trie: 29, poseidonMerkle: 4 });
-    expect(vectors.cases.filter((c) => c.holds !== undefined).length, "the accepted rows of the Boolean checks").toBe(15);
+    expect(Object.fromEntries(counts), "the outcomes").toEqual({ accepted: 29, versionedTrie: 37, merkle: 43, trie: 30, poseidonMerkle: 4 });
+    expect(vectors.cases.filter((c) => c.holds !== undefined).length, "the accepted rows of the Boolean checks").toBe(16);
   });
 
   for (const c of vectors.cases) {
@@ -350,7 +350,7 @@ describe("refusals_v3.json", { timeout: 120_000 }, () => {
 /**
  * The gate of conformance.md section 6, total over each family's generated kinds: a `Record` keyed by the kind union,
  * so a kind added to the schema does not compile until it is listed, as pinned by a row or exempt (a kind no input
- * reaches through an SDK's verifier). The rows are refusals_v3.json's (each of its check's family), with the refusal a
+ * reaches through an SDK's verifier). The rows are refusals_v4.json's (each of its check's family), with the refusal a
  * versioned trie's `Trie` or `Key` wraps; the `malformed` rows of merkle_v3.json and trie_v4.json; and
  * versioned_trie_v3.json's version errors and state key outcomes. Every kind is read from a row's whole error.
  */
@@ -395,7 +395,7 @@ describe("every kind of the proof families has a row, or is exempt", () => {
     Position: "row",
     Depth: "exempt",
     OccupiedPosition: "exempt",
-    // only verifying reaches it, which no refusals_v3.json row does: jlvm_v7.json's pmt_verify rows pin it
+    // only verifying reaches it, which no refusals_v4.json row does: jlvm_v8.json's pmt_verify rows pin it
     DepthMismatch: "exempt",
     Encoding: "row",
   };

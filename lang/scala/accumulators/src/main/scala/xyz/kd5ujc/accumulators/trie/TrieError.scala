@@ -75,8 +75,8 @@ object TrieError {
   given WireProjection[KeyReason, wire.TrieKeyReason] = {
     case KeyReason.FixedLength(bytes, actual)       => wire.TrieKeyReason.FixedLength(bytes.toLong, actual)
     case KeyReason.VariableLength(maxBytes, actual) => wire.TrieKeyReason.VariableLength(maxBytes.toLong, actual)
-    case KeyReason.FixedWidth(_, maximum)           => wire.TrieKeyReason.FixedWidth(maximum.toLong)
-    case KeyReason.VariableWidth(_, maximum)        => wire.TrieKeyReason.VariableWidth(maximum.toLong)
+    case KeyReason.FixedWidth(maximum)              => wire.TrieKeyReason.FixedWidth(maximum.toLong)
+    case KeyReason.VariableWidth(maximum)           => wire.TrieKeyReason.VariableWidth(maximum.toLong)
     case KeyReason.StoreMode(store, trie)           => wire.TrieKeyReason.StoreMode(mode(store), mode(trie))
   }
 
@@ -144,10 +144,10 @@ object TrieError {
     case VariableLength(maxBytes: Int, actual: Long)
 
     /** `fixed(bytes)` outside `1..maximum`. */
-    case FixedWidth(bytes: Int, maximum: Int)
+    case FixedWidth(maximum: Int)
 
     /** `variable(maxBytes)` outside `0..maximum`. */
-    case VariableWidth(maxBytes: Int, maximum: Int)
+    case VariableWidth(maximum: Int)
 
     /** A trie restored into a store of another mode. */
     case StoreMode(store: KeyMode, trie: KeyMode)
@@ -155,8 +155,8 @@ object TrieError {
     def message: String = this match {
       case FixedLength(bytes, actual)       => s"fixed($bytes) mode needs $bytes-byte keys, got $actual"
       case VariableLength(maxBytes, actual) => s"variable($maxBytes) mode allows at most $maxBytes bytes, got $actual"
-      case FixedWidth(_, maximum)           => s"fixed key length must be 1..$maximum"
-      case VariableWidth(_, maximum)        => s"variable key limit must be 0..$maximum"
+      case FixedWidth(maximum)              => s"fixed key length must be 1..$maximum"
+      case VariableWidth(maximum)           => s"variable key limit must be 0..$maximum"
       case StoreMode(store, trie)           => s"a $store store cannot hold a $trie trie"
     }
   }
