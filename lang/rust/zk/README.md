@@ -80,7 +80,7 @@ CI runs the same commands in the `sp1-guest` job of `.github/workflows/ci.yml`.
 
 | Family | Cases |
 |---|---|
-| Ed25519 and libsodium | Every `verification` row and committed signature |
+| Ed25519 and libsodium | Every `verification` row and committed signature, BIP32-Ed25519's included |
 | ristretto255 | Every `verification` row and committed signature |
 | secp256k1 | ECDSA, BIP-340 and tagged Schnorr |
 | P-256 | ECDSA |

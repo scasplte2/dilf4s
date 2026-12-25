@@ -733,7 +733,8 @@ priced by its arguments' weight (§7), and the list is itself an array, so the l
 `groth16_verify` is an error only for an argument count other than three (`Arity`), or where its arguments are not the
 bytes a proof is written in: a kind (`Type`), a verifying key that is not 32 bytes (`Crypto` `ByteWidth`), or a refusal
 that `zk.md` §2 calls malformed (`Crypto` `Refused`, with its `Groth16` cause), which is a width, or a coordinate of
-`A`, `B` or `C` not below the modulus. Every other refusal is `false`, in `zk.md` §2's order, so the first fault decides: SP1's framing (`Rejected`), a point or an input that is invalid (`InvalidProof`), or the pairing
+`A`, `B` or `C` not below the modulus. An engine that is a native library can also fail itself, and that failure is the
+same `Refused`, its cause a `Backend` or `BackendFailure` (the reference's gnark; no pure engine has one). Every other refusal is `false`, in `zk.md` §2's order, so the first fault decides: SP1's framing (`Rejected`), a point or an input that is invalid (`InvalidProof`), or the pairing
 (`PairingCheckFailed`). `ecvrf_verify` is the same: an argument count
 other than three (`Arity`), a kind (`Type`), or a key or proof of another width (`Crypto` `ByteWidth`) is an error, and
 every other refusal `{valid: false}`, a key or a `Gamma` that is no point included.

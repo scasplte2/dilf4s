@@ -343,6 +343,18 @@ pub fn signatures(keep: impl Fn(SchemeId) -> bool) -> Result<Vec<Named>, VectorE
             out.extend(committed_signatures(id, s)?);
         }
     }
+    if keep(SchemeId::Ed25519) {
+        // BIP32-Ed25519 signatures are Ed25519's, under the address key
+        for (i, s) in v.ed25519_bip32.signatures.iter().enumerate() {
+            let case = Case::Verify {
+                scheme: SchemeId::Ed25519,
+                key: bytes(&v.ed25519_bip32.address_verifying_key)?,
+                message: bytes(&s.message)?,
+                signature: bytes(&s.signature)?,
+            };
+            out.push(named(format!("ed25519Bip32 {i}"), case, Expect::Output(Output::Bool(true))));
+        }
+    }
     if keep(SchemeId::BlsPop) {
         for (i, p) in v.bls_pop.iter().enumerate() {
             let case = Case::BlsPop { key: bytes(&p.verifying_key)?, proof: bytes(&p.proof)? };

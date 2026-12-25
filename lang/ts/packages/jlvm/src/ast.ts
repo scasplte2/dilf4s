@@ -137,14 +137,15 @@ export class Fields implements ReadonlyMap<string, Expr> {
   forEach(f: (value: Expr, key: string, map: ReadonlyMap<string, Expr>) => void, thisArg?: unknown): void {
     for (const [k, v] of this.#entries) f.call(thisArg, v, k, this);
   }
-  entries(): MapIterator<[string, Expr]> {
-    return this.#entries.map(([k, v]): [string, Expr] => [k, v]).values();
+  // each read as it is asked for: the size walk stops inside a map past the bound
+  *entries(): Generator<[string, Expr], undefined> {
+    for (const [k, v] of this.#entries) yield [k, v];
   }
-  keys(): MapIterator<string> {
-    return this.#entries.map(([k]) => k).values();
+  *keys(): Generator<string, undefined> {
+    for (const [k] of this.#entries) yield k;
   }
-  values(): MapIterator<Expr> {
-    return this.#entries.map(([, v]) => v).values();
+  *values(): Generator<Expr, undefined> {
+    for (const [, v] of this.#entries) yield v;
   }
   [Symbol.iterator](): MapIterator<[string, Expr]> {
     return this.entries();
@@ -178,49 +179,67 @@ export function children(e: Expr): readonly Expr[] {
 
 const defaultWeight = (d: Value | undefined): number => (d === undefined ? 0 : amount(d.weight));
 
-const pathSize = (p: readonly string[]): number => p.reduce((n, s) => n + s.length + 1, 0);
-
-/** One node's contribution to the size (`Program.size`); a malformed path counts as its text. */
-function size(e: Expr): number {
-  const v = view(e);
-  switch (v.t) {
-    case "lit":
-      return (v.value === undefined ? 1 : amount(v.value.weight)) + 1;
-    case "var": {
-      const r = parseVar(v.path);
-      if (!r.ok) return v.path.length + 2 + defaultWeight(v.default);
-      return r.value.bound ? r.value.name.length + 2 + pathSize(r.value.path) + defaultWeight(v.default) : pathSize(r.value.path) + 1 + defaultWeight(v.default);
-    }
-    case "varAt":
-      return defaultWeight(v.default) + 1;
-    case "map": {
-      let n = 1;
-      for (const k of v.fields.keys()) n += 1 + k.length;
-      return n;
-    }
-    case "arr":
-    case "apply":
-    case "spread":
-      return 1;
+/** `seen` and one more than each name's length, counted until the sum is past the bound: a wider node is not read on. */
+export function named(names: Iterable<string>, seen: number): number {
+  let n = seen;
+  for (const name of names) {
+    if (n > MAX_PROGRAM_SIZE) break;
+    n += 1 + name.length;
   }
+  return n;
 }
 
 /**
- * The size and depth bounds, before anything else reads the tree: each node counts as it is reached, and the walk
- * stops as soon as a bound is exceeded. An explicit stack.
+ * A `var` path's size, in O(1) from its text: one for the node, one more than each segment's length and, of a binding,
+ * two more than its name's. Of a path that parses, as {@link paths} has checked: the text has one `.` fewer than segments.
+ */
+const pathSize = (path: string): number => (path.length === 0 ? 1 : path.length + (path.startsWith("$") ? 1 : 2));
+
+/** `seen` and one node's size (`Program.size`), or a number past the bound once the two are larger than that. */
+function counted(e: Expr, seen: number): number {
+  const v = view(e);
+  switch (v.t) {
+    case "lit":
+      return seen + 1 + (v.value === undefined ? 1 : amount(v.value.weight));
+    case "var":
+      return seen + pathSize(v.path) + defaultWeight(v.default);
+    case "varAt":
+      return seen + 1 + defaultWeight(v.default);
+    case "map":
+      return named(v.fields.keys(), seen + 1);
+    case "arr":
+    case "apply":
+    case "spread":
+      return seen + 1;
+  }
+}
+
+/** Siblings still to visit from `next`, each at `depth`. */
+interface Pending {
+  readonly items: readonly Expr[];
+  next: number;
+  readonly depth: number;
+}
+
+/**
+ * The size and depth bounds, before anything else reads the tree: each node counts as it is reached, in evaluation
+ * order, and the walk stops as soon as a bound is exceeded. Arguments are visited where they are, never copied into the
+ * worklist, and a map's fields are ordered once their keys fit.
  */
 function measure(root: Expr): JlvmError | undefined {
-  const todo: (readonly [Expr, number])[] = [[root, 0]];
+  const todo: Pending[] = [{ items: [root], next: 0, depth: 0 }];
   let seen = 0;
-  for (let top = todo.pop(); top !== undefined; top = todo.pop()) {
-    const [e, d] = top;
-    if (d > MAX_PROGRAM_DEPTH) return limit({ kind: "ProgramDepth", max: MAX_PROGRAM_DEPTH });
-    seen = Math.min(seen + size(e), Number.MAX_SAFE_INTEGER);
+  for (let top = todo.at(-1); top !== undefined; top = todo.at(-1)) {
+    const e = top.items[top.next];
+    if (e === undefined) {
+      todo.pop();
+      continue;
+    }
+    if (top.depth > MAX_PROGRAM_DEPTH) return limit({ kind: "ProgramDepth", max: MAX_PROGRAM_DEPTH });
+    top.next += 1;
+    seen = counted(e, seen);
     if (seen > MAX_PROGRAM_SIZE) return limit({ kind: "ProgramSize", max: MAX_PROGRAM_SIZE });
-    // a map's fields are read without sorting them: their order does not change the size or the depth
-    const v = view(e);
-    if (v.t === "map") for (const x of v.fields.values()) todo.push([x, d + 1]);
-    else for (const x of children(e)) todo.push([x, d + 1]);
+    todo.push({ items: children(e), next: 0, depth: top.depth + 1 });
   }
   return undefined;
 }

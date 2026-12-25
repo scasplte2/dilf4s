@@ -14,7 +14,7 @@ use dilf4s_core::{CanonicalError, Preview, Value, cbor};
 
 use crate::error::{JlvmError, LimitReason, MalformedReason as M, PathRefusal, Raise};
 use crate::op::{Op, OpClass, call_name};
-use crate::values::utf16_len;
+use crate::values::{usize_u64, utf16_len};
 
 /// A `var` path: `$name.path` reads a binding (host, `let` or callback); any other path reads the data.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,7 +122,7 @@ impl Expr {
     }
 
     /// The sub-expressions, fields included.
-    fn each_child(&self) -> impl Iterator<Item = &Self> {
+    pub(crate) fn each_child(&self) -> impl Iterator<Item = &Self> {
         let fields: &[(String, Self)] = if let Self::Obj(fs) = self { fs } else { &[] };
         self.children().iter().chain(fields.iter().map(|(_, x)| x))
     }
@@ -155,25 +155,42 @@ pub const MAX_CANONICAL_WEIGHT: u64 = dilf4s_core::generated::limits::JLVM_MAX_C
 /// The tag of a program's identity.
 pub const PROGRAM_TAG: &str = "dilf4s/jlvm/program/v1";
 
-fn path_size(p: &[String]) -> u64 {
-    p.iter().fold(0u64, |n, s| n.saturating_add(utf16_len(s)).saturating_add(1))
+/// The UTF-16 length of `s`, or a number past `left` if it is longer than that. Three bytes hold at least one unit, so
+/// what is read of `s` is bounded by `left`, not by `s`.
+fn units_within(s: &str, left: u64) -> u64 {
+    if usize_u64(s.len()) / 3 > left { left.saturating_add(1) } else { utf16_len(s) }
+}
+
+/// `seen` and one more than each name's length, counted until the sum is past [`MAX_SIZE`]: a wider node is not read
+/// on.
+fn named<'a>(mut names: impl Iterator<Item = &'a str>, seen: u64) -> u64 {
+    let total = names.try_fold(seen, |n, name| match MAX_SIZE.checked_sub(n) {
+        Some(left) => Ok(n.saturating_add(1).saturating_add(units_within(name, left))),
+        None => Err(n),
+    });
+    match total {
+        Ok(n) | Err(n) => n,
+    }
 }
 
 fn default_weight(d: Option<&Value>) -> u64 {
     d.map_or(0, Value::weight)
 }
 
-/// One node's contribution to the size (`Program.size`); saturating.
-pub(crate) fn size(e: &Expr) -> u64 {
+/// `seen` and one node's size (`Program.size`), or a number past [`MAX_SIZE`] once the two are larger than that;
+/// saturating.
+pub(crate) fn counted(e: &Expr, seen: u64) -> u64 {
+    let segments = |p: &[String], seen| named(p.iter().map(String::as_str), seen);
     match e {
-        Expr::Lit(v) => v.weight().saturating_add(1),
-        Expr::Var(VarRef::Data(p), d) => path_size(p).saturating_add(1).saturating_add(default_weight(d.as_ref())),
+        Expr::Lit(v) => seen.saturating_add(1).saturating_add(v.weight()),
+        Expr::Var(VarRef::Data(p), d) => segments(p, seen.saturating_add(1)).saturating_add(default_weight(d.as_ref())),
         Expr::Var(VarRef::Bound(n, p), d) => {
-            utf16_len(n).saturating_add(2).saturating_add(path_size(p)).saturating_add(default_weight(d.as_ref()))
+            segments(p, seen.saturating_add(2).saturating_add(units_within(n, MAX_SIZE.saturating_sub(seen))))
+                .saturating_add(default_weight(d.as_ref()))
         }
-        Expr::VarAt(_, d) => default_weight(d.as_ref()).saturating_add(1),
-        Expr::Obj(fs) => fs.iter().fold(1u64, |n, (k, _)| n.saturating_add(1).saturating_add(utf16_len(k))),
-        Expr::Arr(_) | Expr::Apply(_, _) | Expr::Spread(_, _) => 1,
+        Expr::VarAt(_, d) => seen.saturating_add(1).saturating_add(default_weight(d.as_ref())),
+        Expr::Obj(fs) => named(fs.iter().map(|(k, _)| k.as_str()), seen.saturating_add(1)),
+        Expr::Arr(_) | Expr::Apply(_, _) | Expr::Spread(_, _) => seen.saturating_add(1),
     }
 }
 
@@ -260,7 +277,7 @@ fn measure(root: &Expr) -> Result<(), JlvmError> {
         todo.push((items, i.saturating_add(1), d, fields));
         let own: &[(String, Expr)] = if let Expr::Obj(fs) = e { fs } else { &[] };
         todo.push((e.children(), 0, d.saturating_add(1), own));
-        seen = seen.saturating_add(size(e));
+        seen = counted(e, seen);
     }
 }
 
@@ -434,5 +451,28 @@ fn to_wire(e: &Expr) -> w::JlvmExpr {
         Expr::Obj(fields) => w::JlvmExpr::JlvmMap(w::JlvmMap {
             map: fields.iter().map(|(k, x)| (k.clone(), to_wire(x))).collect::<BTreeMap<_, _>>(),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_counted_until_the_size_bound_and_no_further() {
+        assert_eq!(named(["ab", "c"].into_iter(), 1), 6);
+        // names without end: one unit left takes one more name, and none once past the bound
+        let mut read = 0u64;
+        let names = core::iter::repeat("k").inspect(|_| read += 1);
+        assert_eq!(named(names, MAX_SIZE), MAX_SIZE + 2);
+        assert_eq!(read, 2, "the name that passes the bound, and the one it stops at");
+        // a name far past what is left is not counted out: its length is taken as one more than that
+        assert_eq!(named(["k".repeat(1 << 20).as_str()].into_iter(), MAX_SIZE - 1), MAX_SIZE + 2);
+        // the units of every width of character, at what is left and one past it
+        for s in ["kkkk", "éé", "€€", "😀😀"] {
+            let units = utf16_len(s);
+            assert_eq!(units_within(s, units), units, "{s}");
+            assert!(units_within(s, units - 1) > units - 1, "{s}");
+        }
     }
 }

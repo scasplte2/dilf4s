@@ -161,8 +161,9 @@ async fn ed25519() {
         .collect();
     assert_eq!(rows, 639, "ed25519: verification rows under the three rules");
     assert_eq!(committed, [3, 3, 3], "ed25519: committed signatures per key");
+    assert_eq!(v.ed25519_bip32.signatures.len(), 3, "ed25519: BIP32-Ed25519 signatures");
     let cases = vectors::signatures(is_ed25519).unwrap();
-    assert_eq!(cases.len(), 648, "ed25519: every verification row and committed signature is a case");
+    assert_eq!(cases.len(), 651, "ed25519: every verification row and committed signature is a case");
     check("ed25519", cases, &[SyscallCode::ED_ADD, SyscallCode::ED_DECOMPRESS]).await;
 }
 

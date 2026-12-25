@@ -195,8 +195,8 @@ the evaluator and the proof verifiers, so the changes above move its ELF and its
 
 The one proved call, `contract multisig_wallet: 2 of 3 owners sign`, is proved again (6,433,074 cycles), under:
 
-- `programVKey` `0x003ae93d89975dd09db06bb24abd0a300aea87ce352afc2635bc5db7f1572d19`;
-- `elfSha256` `58c7f622102943329a8024819bf30a730002a75958e703f9e2f4c06cc544301d`.
+- `programVKey` `0x000c04953fab3a6485689bd4e3675fec0f33ad5ffc45a82fbde12b59a09f591a`;
+- `elfSha256` `9db1baa4d99397c6837e874b99f7cd54294d42ffe75b81383b1309bc3432d2bc`.
 
 ## `canonical_encoding_v5.json`: 2 added rows
 
