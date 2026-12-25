@@ -39,7 +39,7 @@ fn point(r: Result<[u8; 64], ZkError>) -> ZkPointResult {
 #[test]
 fn add() {
     let v = vectors();
-    assert_eq!(v.add.len(), 23);
+    assert_eq!(v.add.len(), 24);
     for c in v.add {
         assert_eq!(point(zk::add(&bytes(&c.a), &bytes(&c.b))), c.result, "{}", c.name);
     }
@@ -57,7 +57,7 @@ fn mul() {
 #[test]
 fn pairing() {
     let v = vectors();
-    assert_eq!(v.pairing.len(), 27);
+    assert_eq!(v.pairing.len(), 30);
     for c in v.pairing {
         let owned: Vec<(Vec<u8>, Vec<u8>)> = c.pairs.iter().map(|p| (bytes(&p.g1), bytes(&p.g2))).collect();
         let pairs: Vec<(&[u8], &[u8])> = owned.iter().map(|(a, b)| (a.as_slice(), b.as_slice())).collect();
@@ -100,7 +100,7 @@ fn word(x: &ZkWord) -> [u8; 32] {
 fn groth16_under_a_key_built_from_its_points() {
     use dilf4s_proofs::zk::groth16::{VerifyingKey, verify};
     let v = vectors();
-    assert_eq!(v.groth16.len(), 20);
+    assert_eq!(v.groth16.len(), 23);
     for c in v.groth16 {
         let ic: Vec<Vec<u8>> = c.key.ic.iter().map(|p| bytes(p)).collect();
         let inputs: Vec<[u8; 32]> = c.inputs.iter().map(word).collect();

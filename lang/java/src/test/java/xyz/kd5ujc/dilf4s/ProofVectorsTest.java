@@ -707,6 +707,7 @@ public class ProofVectorsTest {
     Map.entry("input 2 not in Fr", w("error", w("kind", "InvalidProof", "reason", w("kind", "InputNotInField", "index", 2L)))),
     Map.entry("inputs 1 and 3 not in Fr: the first by its position", w("error", w("kind", "InvalidProof", "reason", w("kind", "InputNotInField", "index", 1L)))),
     Map.entry("an empty IC", groth16Malformed(w("kind", "EmptyIc"))),
+    Map.entry("a 255-byte proof and four inputs: the proof's width first", groth16Malformed(w("kind", "Width", "subject", "proof", "expected", 256L, "actual", 255L))),
     Map.entry("alpha the identity", groth16Malformed(w("kind", "KeyIdentity", "point", "alpha"))),
     Map.entry("delta the identity", groth16Malformed(w("kind", "KeyIdentity", "point", "delta"))),
     Map.entry("IC_3 the identity", groth16Malformed(w("kind", "KeyIdentity", "point", "ic", "index", 3L))),
@@ -715,14 +716,16 @@ public class ProofVectorsTest {
     Map.entry("an empty IC and alpha 63 bytes: alpha's width first", groth16Malformed(w("kind", "Width", "subject", "alpha", "expected", 64L, "actual", 63L))),
     Map.entry("IC_2 65 bytes and alpha the identity: every width first", groth16Malformed(w("kind", "Width", "subject", "ic", "index", 2L, "expected", 64L, "actual", 65L))),
     Map.entry("delta 127 bytes and IC_1 63 bytes: delta first", groth16Malformed(w("kind", "Width", "subject", "delta", "expected", 128L, "actual", 127L))),
-    Map.entry("gamma 129 bytes and delta 127 bytes: gamma first", groth16Malformed(w("kind", "Width", "subject", "gamma", "expected", 128L, "actual", 129L)))
+    Map.entry("gamma 129 bytes and delta 127 bytes: gamma first", groth16Malformed(w("kind", "Width", "subject", "gamma", "expected", 128L, "actual", 129L))),
+    Map.entry("beta 127 bytes and gamma 129 bytes: beta first", groth16Malformed(w("kind", "Width", "subject", "beta", "expected", 128L, "actual", 127L))),
+    Map.entry("gamma and delta the identity: gamma first", groth16Malformed(w("kind", "KeyIdentity", "point", "gamma")))
   );
 
   @Test
   void zk() throws IOException {
     final Value.Map z = file("zk_v4.json");
     assertEquals(
-      List.of(23, 25, 27, 32, 20),
+      List.of(24, 25, 30, 32, 23),
       Stream.of("add", "mul", "pairing", "sp1Groth16", "groth16").map(s -> rows(z, s).size()).toList()
     );
     assertEquals(

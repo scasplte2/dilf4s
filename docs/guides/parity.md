@@ -318,13 +318,13 @@ also run natively (`lang/scala/accumulators/t/versioned/VersionedTrieVectors.sca
 
 | Section | Scala | Rust | TS |
 |---|---|---|---|
-| `add` (23), `mul` (25), `pairing` (27): EIP-196/197, each refusal whole | gated, `lang/scala/crypto/t/zk/ZkVectors.scala:670` | gated, `rs/proofs/tests/zk.rs:40`, `:49`, `:58`. Coverage: `:147`. Guest: yes (`rs/zk/cases/src/vectors.rs:605`) | gated, `ts/proofs/test/zk.test.ts:33`, `:38`, `:43` |
-| `sp1Groth16` (32): SP1 Groth16 with tamperings, and a row for each neighbouring pair of SP1's refusal order (`zk.md` §2) | gated, `lang/scala/crypto/t/zk/ZkVectors.scala:670` | gated, `rs/proofs/tests/zk.rs:80`. Guest: yes | gated, `ts/proofs/test/groth16.test.ts:70`. Coverage: `:80` |
-| `groth16` (20): Groth16 under a key given as its points (SP1's key, the premium proof): the inputs' count, a key point's width, `EmptyIc` and `KeyIdentity`, which SP1's wrapper cannot reach, and the pairs across them | gated, 11 rows (the reference's own outcomes); the 9 whose key holds a point of the wrong width or the identity are not run, the exact set and refusals at `lang/scala/crypto/t/zk/ZkVectors.scala:632` (its typed points cannot hold either) | gated, `rs/proofs/tests/zk.rs:100`. Guest: yes (`rs/zk/host/tests/guest_matches_native.rs:302`) | gated, `ts/proofs/test/groth16.test.ts:99` |
+| `add` (24), `mul` (25), `pairing` (30): EIP-196/197, each refusal whole | gated, `lang/scala/crypto/t/zk/ZkVectors.scala:670` | gated, `rs/proofs/tests/zk.rs:40`, `:49`, `:58`. Coverage: `:147`. Guest: yes (`rs/zk/cases/src/vectors.rs:605`) | gated, `ts/proofs/test/zk.test.ts:33`, `:38`, `:43` |
+| `sp1Groth16` (32): SP1 Groth16 with tamperings, and a row for each neighbouring pair of SP1's refusal order (`zk.md` §2) | gated, `lang/scala/crypto/t/zk/ZkVectors.scala:710` | gated, `rs/proofs/tests/zk.rs:80`. Guest: yes | gated, `ts/proofs/test/groth16.test.ts:70`. Coverage: `:80` |
+| `groth16` (23): Groth16 under a key given as its points (SP1's key, the premium proof): the proof's width, the inputs' count, a key point's width, `EmptyIc` and `KeyIdentity`, which SP1's wrapper cannot reach, and the pairs across them | gated, 12 rows (the reference's own outcomes); the 11 whose key holds a point of the wrong width or the identity are not run, the exact set and refusals at `lang/scala/crypto/t/zk/ZkVectors.scala:669` (its typed points cannot hold either) | gated, `rs/proofs/tests/zk.rs:100`. Guest: yes (`rs/zk/host/tests/guest_matches_native.rs:302`) | gated, `ts/proofs/test/groth16.test.ts:99` |
 
 The Python binding runs every `groth16` row (`lang/python/tests/test_proofs_vectors.py:1160`). The Java binding has
 no call that builds a Groth16 key from its points (it verifies SP1's proofs under SP1's key, as the reference's typed
-key is built): it runs none of the 20 rows and pins each by its exact name, in file order, with its row's whole outcome
+key is built): it runs none of the 23 rows and pins each by its exact name, in file order, with its row's whole outcome
 (`lang/java/src/test/java/xyz/kd5ujc/dilf4s/ProofVectorsTest.java:698`).
 
 

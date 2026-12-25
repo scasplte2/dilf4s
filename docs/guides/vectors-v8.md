@@ -25,7 +25,7 @@ The rule is the one in `vectors-v2.md`. A file whose rows changed takes the next
 | `refusals_v3.json` | `refusals_v4.json` | `cases` 123 to 143 (below) |
 | `signing_v3.json` | `signing_v4.json` | 27 rows (below) |
 | `vrf_v3.json` | `vrf_v4.json` | 12 rows (below) |
-| `zk_v3.json` | `zk_v4.json` | 12 rows (below) |
+| `zk_v3.json` | `zk_v4.json` | 19 rows (below) |
 | `sigma_refusals_v3.json` | `sigma_refusals_v4.json` | 7 rows (below) |
 | every other file | unchanged | |
 
@@ -252,15 +252,15 @@ row holds it (`bls-fast-aggregate-case` in `signing-vectors.cddl`).
 | `gamma-order-8` | a Gamma of small order decodes: `ChallengeMismatch`, not `InvalidGamma` |
 | `gamma-not-a-point-s-is-l` | Gamma is decoded before `s` is compared with `L`: `InvalidGamma` |
 
-## `zk_v4.json`: 12 added rows
+## `zk_v4.json`: 19 added rows
 
 | Section | Rows |
 |---|---|
-| `add` | 21 to 23 |
+| `add` | 21 to 24 |
 | `mul` | 24 to 25 |
-| `pairing` | 22 to 27 |
+| `pairing` | 22 to 30 |
 | `sp1Groth16` | 31 to 32: `public values whose SHA-256 has bit 253 set`, whose digest an implementation that clears two bits and not three gets wrong |
-| `groth16` | 17 to 20: `A.y equal to p`, `B and C the identity: B first`, `gamma 129 bytes and delta 127 bytes: gamma first` |
+| `groth16` | 17 to 23: `A.y equal to p`, `B and C the identity: B first`, `gamma 129 bytes and delta 127 bytes: gamma first`, `a 255-byte proof and four inputs: the proof's width first`, `beta 127 bytes and gamma 129 bytes: beta first`, `gamma and delta the identity: gamma first` |
 
 ## `sigma_refusals_v4.json`: 7 added rows
 

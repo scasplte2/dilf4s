@@ -1134,13 +1134,13 @@ def point_result(r: Ok[bytes] | Err[object]) -> Json:
 
 
 def test_bn254_add_mul_and_pairing() -> None:
-    assert len(ZK["add"]) == 23
+    assert len(ZK["add"]) == 24
     for c in ZK["add"]:
         assert point_result(bn254_add(bytes.fromhex(c["a"]), bytes.fromhex(c["b"]))) == c["result"], c["name"]
     assert len(ZK["mul"]) == 25
     for c in ZK["mul"]:
         assert point_result(bn254_mul(bytes.fromhex(c["point"]), bytes.fromhex(c["scalar"]))) == c["result"], c["name"]
-    assert len(ZK["pairing"]) == 27
+    assert len(ZK["pairing"]) == 30
     for c in ZK["pairing"]:
         got = bn254_pairing([(bytes.fromhex(p["g1"]), bytes.fromhex(p["g2"])) for p in c["pairs"]])
         assert ({"value": got.value} if isinstance(got, Ok) else refusal(got.error)) == c["result"], c["name"]
@@ -1158,7 +1158,7 @@ def test_sp1_groth16() -> None:
 
 
 def test_groth16_under_a_key_built_from_its_points() -> None:
-    assert len(ZK["groth16"]) == 20
+    assert len(ZK["groth16"]) == 23
     for c in ZK["groth16"]:
         k = c["key"]
         alpha, beta, gamma, delta = (bytes.fromhex(k[f]) for f in ("alpha", "beta", "gamma", "delta"))

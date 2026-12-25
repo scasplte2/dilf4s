@@ -348,7 +348,7 @@ fails, in every file but `zk_jlvm_v8.json`, whose other fields describe the gues
   modelled.
 - `vrf_v4.json`: the 9 proofs and 16 rejections of the try-and-increment suite. The two Elligator 2 suites and
   the signing keys are left out.
-- `zk_v4.json`: every row (127).
+- `zk_v4.json`: every row (134).
 - `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v4.json`: every verification, with Ergo's verdict where it
   must agree.
 - `zk_jlvm_v8.json`: the guest's pinned proof verifies through `groth16_verify`, and does not for other public values or

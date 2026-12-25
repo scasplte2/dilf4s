@@ -115,7 +115,8 @@ object ZkVectors {
         word(Bn254.P) ++ word(Bn254.P),
         g1,
         malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1X))
-      )
+      ),
+      add("a y equal to p", g1.take(32) ++ word(Bn254.P), g1, malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G1Y)))
     )
 
   def muls: List[Json] =
@@ -192,6 +193,21 @@ object ZkVectors {
         "a G2 point whose x has both parts equal to p: the imaginary part first",
         Vector(g1 -> (word(Bn254.P) ++ word(Bn254.P) ++ g2.drop(64))),
         malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G2XImag))
+      ),
+      pairing(
+        "a G2 point whose x has a real part equal to p",
+        Vector(g1 -> (g2.patch(32L, word(Bn254.P)))),
+        malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G2XReal))
+      ),
+      pairing(
+        "a G2 point whose y has both parts equal to p: the imaginary part first",
+        Vector(g1 -> (g2.take(64) ++ word(Bn254.P) ++ word(Bn254.P))),
+        malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G2YImag))
+      ),
+      pairing(
+        "a G2 point whose y has a real part equal to p",
+        Vector(g1 -> (g2.patch(96L, word(Bn254.P)))),
+        malformed(ZkError.MalformedReason.NonCanonical(ZkError.Coordinate.G2YReal))
       ),
       pairing("G and the identity of G2", Vector(g1 -> ByteVector.low(128)), Right(true))
     )
@@ -541,6 +557,13 @@ object ZkVectors {
         ByReference(Left(Groth16Error.InvalidProof(InvalidReason.InputNotInField(1))))
       ),
       Keyed("an empty IC", key.copy(ic = Vector.empty), proof, inputs, malformed(MalformedReason.EmptyIc)),
+      Keyed(
+        "a 255-byte proof and four inputs: the proof's width first",
+        key,
+        proof.take(255),
+        inputs.take(4),
+        malformed(MalformedReason.Width(Groth16Error.Subject.Proof, 256, 255))
+      ),
       Keyed("alpha the identity", key.copy(alpha = g1Identity), proof, inputs, keyIdentity(wire.Groth16KeyPoint.Alpha)),
       Keyed("delta the identity", key.copy(delta = g2Identity), proof, inputs, keyIdentity(wire.Groth16KeyPoint.Delta)),
       Keyed(
@@ -591,6 +614,20 @@ object ZkVectors {
         proof,
         inputs,
         wrongWidth(wire.Groth16Subject.Gamma, None, 128, 129)
+      ),
+      Keyed(
+        "beta 127 bytes and gamma 129 bytes: beta first",
+        key.copy(beta = key.beta.take(127), gamma = key.gamma :+ 0.toByte),
+        proof,
+        inputs,
+        wrongWidth(wire.Groth16Subject.Beta, None, 128, 127)
+      ),
+      Keyed(
+        "gamma and delta the identity: gamma first",
+        key.copy(gamma = g2Identity, delta = g2Identity),
+        proof,
+        inputs,
+        keyIdentity(wire.Groth16KeyPoint.Gamma)
       )
     )
   }
@@ -629,7 +666,7 @@ object ZkVectorGen extends IOApp {
 }
 
 object ZkVectorsSuite extends SimpleIOSuite {
-  pureTest("the reference runs exactly eleven groth16 rows; the nine whose key it cannot hold follow the key order") {
+  pureTest("the reference runs exactly twelve groth16 rows; the eleven whose key it cannot hold follow the key order") {
     import xyz.kd5ujc.models.crypto_errors.{Groth16Error => W, Groth16KeyPoint => P, Groth16MalformedReason => R, Groth16Subject => S}
     def identity(p: P, i: Option[Long] = scala.None): W = W.Malformed(R.KeyIdentity(p, i))
     expect
@@ -643,7 +680,9 @@ object ZkVectorsSuite extends SimpleIOSuite {
           "an empty IC and alpha 63 bytes: alpha's width first"     -> W.Malformed(R.Width(S.Alpha, None, 64L, 63L)),
           "IC_2 65 bytes and alpha the identity: every width first" -> W.Malformed(R.Width(S.Ic, Some(2L), 64L, 65L)),
           "delta 127 bytes and IC_1 63 bytes: delta first"          -> W.Malformed(R.Width(S.Delta, None, 128L, 127L)),
-          "gamma 129 bytes and delta 127 bytes: gamma first"        -> W.Malformed(R.Width(S.Gamma, None, 128L, 129L))
+          "gamma 129 bytes and delta 127 bytes: gamma first"        -> W.Malformed(R.Width(S.Gamma, None, 128L, 129L)),
+          "beta 127 bytes and gamma 129 bytes: beta first"          -> W.Malformed(R.Width(S.Beta, None, 128L, 127L)),
+          "gamma and delta the identity: gamma first"               -> identity(P.Gamma)
         ),
         ZkVectors.heldByType
       )
@@ -660,7 +699,8 @@ object ZkVectorsSuite extends SimpleIOSuite {
             "four inputs and B.x.imag equal to p: the count first",
             "input 2 not in Fr",
             "inputs 1 and 3 not in Fr: the first by its position",
-            "an empty IC"
+            "an empty IC",
+            "a 255-byte proof and four inputs: the proof's width first"
           ),
           ZkVectors.byReference
         )

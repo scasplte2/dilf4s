@@ -295,16 +295,16 @@ async fn bn254_and_groth16() {
     let cases = vectors::bn254().unwrap();
     // each section of zk_v4.json counted apart, by the case it becomes
     let count = |pick: fn(&Case) -> bool| cases.iter().filter(|n| pick(&n.case)).count();
-    assert_eq!(count(|c| matches!(c, Case::Bn254Add { .. })), 23, "bn254: additions");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Add { .. })), 24, "bn254: additions");
     assert_eq!(count(|c| matches!(c, Case::Bn254Mul { .. })), 25, "bn254: multiplications");
-    assert_eq!(count(|c| matches!(c, Case::Bn254Pairing { .. })), 27, "bn254: pairings");
+    assert_eq!(count(|c| matches!(c, Case::Bn254Pairing { .. })), 30, "bn254: pairings");
     assert_eq!(count(|c| matches!(c, Case::Sp1Groth16 { .. })), 32, "bn254: SP1 Groth16 rows");
     assert_eq!(
         count(|c| matches!(c, Case::Groth16 { .. })),
-        20,
+        23,
         "bn254: groth16 rows under a key built from its points"
     );
-    assert_eq!(cases.len(), 127, "bn254: every row of those sections is a case");
+    assert_eq!(cases.len(), 134, "bn254: every row of those sections is a case");
     check("bn254", cases, &[SyscallCode::BN254_FP_ADD, SyscallCode::BN254_FP_MUL, SyscallCode::BN254_FP2_MUL]).await;
 }
 

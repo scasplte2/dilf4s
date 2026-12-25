@@ -424,7 +424,7 @@ Every family of these tables has generated kinds in every language (below), so t
 generated models and checks every row of `refusals_v4.json` is of its check's family. The Rust tests check that every kind of the generated kind enum (`ALL`) has a row, but the exempt ones, which have none;
 the TypeScript tests list each error's kinds in a `Record` keyed by its `kind` union, so a kind added to the schema does
 not compile until it is listed, and check its row. The SP1 guest harness runs every verification call of these files in
-the guest, but `blsFastAggregate`'s, a call the guest does not have (the host pins those rows whole), and checks each refusal by its exact kind: signatures, VRF verification, KES verification and parameters,
+the guest, but `blsFastAggregate`'s, a call the guest does not have (the host pins those rows by name and whole outcome), and checks each refusal by its exact kind: signatures, VRF verification, KES verification and parameters,
 sigma (its refusal calls, and every case of the Ergo-checked files) and zk. The guest builds the signing SDK without
 its `sign` feature, so key derivation (`KeyError`), VRF signing-key decoding (`KeyMismatch`) and KES generation,
 loading and evolution (`Exhausted`, `InconsistentKey`) are checked natively only.
@@ -671,7 +671,7 @@ the reference, Rust, TypeScript, the Java binding and the Python binding compare
 their names, none after the first refusal, which is the outcome, with no gas; a row with two bindings that do not parse
 pins it. It then gives the program and the data to the evaluation as the row does, as text or as canonical CBOR
 (`programCbor`, `dataCbor`), and the evaluation charges and reads them in `jlvm.md` §7's order (`jlvm-vectors.cddl`). The rows are the reference's with the pure BN254 engine, as
-`zk_v4.json`'s are, but for 9 of its 20 `groth16` rows: the reference runs the other 11, and those 9, whose key holds a
+`zk_v4.json`'s are, but for 11 of its 23 `groth16` rows: the reference runs the other 12, and those 11, whose key holds a
 point of the wrong width or the identity, which its typed points cannot hold, take their refusals from the key order
 of `zk.md` §2 (the reference's `ZkVectorsSuite` pins both sets by name; `docs/guides/parity.md` gives the split).
 The reference's production engine, gnark, gives every JLVM row but one, a pairing's off-curve G1 point,

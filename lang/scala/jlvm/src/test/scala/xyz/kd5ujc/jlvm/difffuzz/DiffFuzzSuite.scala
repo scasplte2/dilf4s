@@ -868,7 +868,7 @@ object DiffFuzzSuite extends IOSuite {
         (CaseSource.Text, JlvmErrorKind.Malformed)         -> 147,
         (CaseSource.Text, JlvmErrorKind.Limit)             -> 1,
         // 32 of them hold a literal with no JSON surface form (jlvm.md section 1), each named below
-        (CaseSource.Form, JlvmErrorKind.Malformed) -> 275,
+        (CaseSource.Form, JlvmErrorKind.Malformed) -> 276,
         (CaseSource.Form, JlvmErrorKind.Limit)     -> 32
       )
       // each refusal for a literal with no surface form, by the index of its case and its whole reason: the generator

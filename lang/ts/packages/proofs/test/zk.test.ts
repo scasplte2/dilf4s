@@ -31,7 +31,7 @@ const ZERO128 = new Uint8Array(128);
 
 describe("zk_v4.json", { timeout: 120_000 }, () => {
   it("every add row", () => {
-    expect(vectors.add.length).toBe(23);
+    expect(vectors.add.length).toBe(24);
     for (const c of vectors.add) expect(outcome(zk.add(bytes(c.a), bytes(c.b))), c.name).toEqual(c.result);
   });
 
@@ -41,7 +41,7 @@ describe("zk_v4.json", { timeout: 120_000 }, () => {
   });
 
   it("every pairing row", () => {
-    expect(vectors.pairing.length).toBe(27);
+    expect(vectors.pairing.length).toBe(30);
     for (const c of vectors.pairing) {
       const pairs = c.pairs.map((p) => [bytes(p.g1), bytes(p.g2)] as const);
       expect(outcome(zk.pairing(pairs)), c.name).toEqual(c.result);

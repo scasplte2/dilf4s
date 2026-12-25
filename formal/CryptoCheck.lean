@@ -1557,11 +1557,11 @@ def checkZk (dir : String) : Run Bool := do
     match ← fieldIf (m := Option) result "point" hexOf with
     | some point => pure (Value.mapOf [("point", .bytes point)])
     | none => recorded r
-  let a ← report "zk_v4.json add" 23 <| each "add" fun r => do
+  let a ← report "zk_v4.json add" 24 <| each "add" fun r => do
     pure (answered "point" .bytes (Bn254.add (← bytes r "a") (← bytes r "b")), ← recordedPoint r)
   let b ← report "zk_v4.json mul" 25 <| each "mul" fun r => do
     pure (answered "point" .bytes (Bn254.mul (← bytes r "point") (← bytes r "scalar")), ← recordedPoint r)
-  let c ← report "zk_v4.json pairing" 27 <| each "pairing" fun r => do
+  let c ← report "zk_v4.json pairing" 30 <| each "pairing" fun r => do
     let pairs ← (← rows r "pairs").mapM fun p => do pure (← bytes p "g1", ← bytes p "g2")
     pure (answered "value" .bool (Bn254.pairing pairs), ← recorded r)
   let verified (r : Except Groth16.Groth16Error Unit) : Value :=
@@ -1571,7 +1571,7 @@ def checkZk (dir : String) : Run Bool := do
   let d ← report "zk_v4.json sp1Groth16" 32 <| each "sp1Groth16" fun r => do
     let got := Groth16.verifySp1 (← bytes r "programVKey") (← bytes r "publicValues") (← bytes r "proofBytes")
     pure (verified got, ← recorded r)
-  let e ← report "zk_v4.json groth16" 20 <| each "groth16" fun r => do
+  let e ← report "zk_v4.json groth16" 23 <| each "groth16" fun r => do
     let key ← field r "key"
     let ic ← (← rows key "ic").mapM fun b => do pure (← hexOf b)
     let inputs ← (← rows r "inputs").mapM fun b => do pure (← hexOf b)
