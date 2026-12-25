@@ -481,8 +481,15 @@ dependencies = [
 name = "dilf4s-zk-guest"
 version = "0.1.0"
 dependencies = [
- "dilf4s-zk-call",
  "dilf4s-zk-cases",
+ "sp1-zkvm",
+]
+
+[[package]]
+name = "dilf4s-zk-jlvm-call"
+version = "0.1.0"
+dependencies = [
+ "dilf4s-zk-call",
  "sp1-zkvm",
 ]
 

@@ -493,7 +493,7 @@ const EXEMPT_VT: [VersionedTrieErrorKind; 5] = [
     VersionedTrieErrorKind::Store,
 ];
 const EXEMPT_TRIE: [TrieErrorKind; 2] = [TrieErrorKind::MissingNode, TrieErrorKind::InvalidNode];
-/// `DepthMismatch` is a verifier's, which `poseidon-proof` (a decoding) never reaches: `jlvm_v8.json`'s `pmt_verify`
+/// `DepthMismatch` is a verifier's, which `poseidon-proof` (a decoding) never reaches: `jlvm_v9.json`'s `pmt_verify`
 /// rows pin it.
 const EXEMPT_POSEIDON: [PoseidonMerkleErrorKind; 3] =
     [PoseidonMerkleErrorKind::Depth, PoseidonMerkleErrorKind::OccupiedPosition, PoseidonMerkleErrorKind::DepthMismatch];

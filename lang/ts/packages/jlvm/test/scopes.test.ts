@@ -8,13 +8,13 @@ import { MapValue, Preview, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import type { GasSchedule } from "../src/gas.js";
-import { SCHEDULE_V5, parse, parseValue, type JlvmError } from "../src/index.js";
+import { SCHEDULE_V6, parse, parseValue, type JlvmError } from "../src/index.js";
 import { run } from "../src/machine.js";
 import { ACCUMULATOR, compile, CURRENT, INDEX, type Node } from "../src/node.js";
 import { expectOk, refused as refusedView, valued as valuedView, type Compared } from "./vectors.js";
 
-/** Schedule v5's operation costs without its input and result charges, as Rust's test runs it. */
-const S: GasSchedule = { ...SCHEDULE_V5, io: undefined };
+/** Schedule v6's operation costs without its input and result charges, as Rust's test runs it. */
+const S: GasSchedule = { ...SCHEDULE_V6, io: undefined };
 
 const json = (text: string): V => expectOk(parseValue(text), text);
 const text = (s: string): V => expectOk(Value.text(s), s);

@@ -112,7 +112,7 @@ def Fault.committed (f : Fault) : Value :=
 
 /-- The language version, and the gas schedule `Eval.lean` charges by. -/
 def language : Nat := 1
-def schedule : Nat := 5
+def schedule : Nat := 6
 
 structure Statement where
   program : Crypto.Digest

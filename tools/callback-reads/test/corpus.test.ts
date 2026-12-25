@@ -45,7 +45,7 @@ describe("this repository's programs", () => {
 });
 
 describe("the shared vectors' programs", () => {
-  const texts = [...new Set((JSON.parse(readFileSync(`${repository}shared/vectors/jlvm_v8.json`, "utf8")) as { readonly cases: readonly { readonly program: string }[] }).cases.map((c) => c.program))];
+  const texts = [...new Set((JSON.parse(readFileSync(`${repository}shared/vectors/jlvm_v9.json`, "utf8")) as { readonly cases: readonly { readonly program: string }[] }).cases.map((c) => c.program))];
   const read = texts.filter((t) => json.parse(t).ok);
 
   it("a program is refused here exactly when the JLVM refuses it", { timeout: 60_000 }, () => {

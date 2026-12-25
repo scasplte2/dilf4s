@@ -685,7 +685,7 @@ object OpCoverageCases extends IOApp {
   }
 
   /**
-   * The charges of schedule v5 that grow with more than one argument, or with a number's limbs, pinned across languages
+   * The charges of schedule v6 that grow with more than one argument, or with a number's limbs, pinned across languages
    * (docs/specs/jlvm.md §7): map searches over maps of 0 to 1000 entries with keys sharing a 300-unit prefix, merging maps,
    * rational arithmetic and comparison (the gcd's fixed cost), a substring search at KMP's worst, and a verified
    * `ecvrf_verify`. `set` and `unset` of the 1000-entry map return it, and its data and result charges are past the
@@ -846,7 +846,7 @@ object OpCoverageCases extends IOApp {
       computed("a computed segment that is neither text nor an integer is Type", Json.arr(true.asJson)),
       Case("dilf4s op: the innermost operation that refuses is the op", """{"+": [1, {"abs": "x"}]}""", CNull), {
         val (program, data) = ("""{"+": {"var": "xs"}}""", m("xs" -> a((1 to 8).map(i => int(i))*)))
-        val s = GasSchedule.V5
+        val s = GasSchedule.V6
         val into = s.varAccess.value + s.perPathSegment.value + PathSearch.of(s, 1) + 136L
         Case(
           s"dilf4s spread: out of gas while its elements are sized, $into gas into its run",
@@ -930,7 +930,7 @@ object OpCoverageCases extends IOApp {
    * (#298): those rows pass a proof as a map, so they are now refused for its kind. Each proposition here is a metakit
    * row's (named in each), with that row's proof as the bytes of its fields and its message, so the proposition is what
    * is refused: a 64-byte (BN254 G1) key or `g` is `InvalidPoint` of its width, `xor` and a third field are
-   * `InvalidProposition`. The first is a proved call (`zk_jlvm_v8.json`): its `Crypto` error commits a cause.
+   * `InvalidProposition`. The first is a proved call (`zk_jlvm_v9.json`): its `Crypto` error commits a cause.
    */
   val sigmaReasons: List[Case] = {
     val message = "0x617574686f72697a65207369676d61"
@@ -1567,7 +1567,7 @@ object OpCoverageCases extends IOApp {
    * gas short of the last of them, so the refusal's `required` is that search's own sum and never the whole path's.
    */
   val pathSearches: List[Case] = {
-    val s = GasSchedule.V5
+    val s = GasSchedule.V6
     def filled(n: Int, more: (String, CanonicalValue)*): CanonicalValue =
       m((0 until n - more.size).map(i => f"filler$i%04d" -> int(i)) ++ more*)
     def row(name: String, program: String, data: CanonicalValue): Case = Case(s"dilf4s path search: $name", program, data)

@@ -16,9 +16,9 @@ use dilf4s_jlvm::{
     Outcome, PathRefusal, Role, Site, TypeReason, Value, ValueKind, parse, parse_value,
 };
 
-/// Schedule v5's operation costs without its input and result charges.
+/// Schedule v6's operation costs without its input and result charges.
 const S: GasSchedule = {
-    let mut s = GasSchedule::V5;
+    let mut s = GasSchedule::V6;
     s.io = None;
     s
 };

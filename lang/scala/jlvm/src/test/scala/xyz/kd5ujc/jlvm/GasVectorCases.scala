@@ -148,7 +148,7 @@ object GasVectorCases extends IOApp {
     ).map {
       case (name, program, nodes, bytes) =>
         val row = Row(s"dilf4s path search: one gas short, $name", program, data)
-        row.copy(gasLimit = Some(cost(jlvm, row) - IoCharges.V5.result(nodes, bytes).value - 1L))
+        row.copy(gasLimit = Some(cost(jlvm, row) - IoCharges.V6.result(nodes, bytes).value - 1L))
     }
   }
 

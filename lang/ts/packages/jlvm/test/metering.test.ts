@@ -17,7 +17,7 @@ import {
   messageOf,
   parse,
   parseValue,
-  SCHEDULE_V5,
+  SCHEDULE_V6,
   siteOf,
   toWire,
   type JlvmError,
@@ -26,11 +26,11 @@ import {
 import { expectOk } from "./vectors.js";
 
 /**
- * Schedule v5's operation costs without its input and result charges: these tests pin what the operations charge,
+ * Schedule v6's operation costs without its input and result charges: these tests pin what the operations charge,
  * which the inputs' and the result's charges (io-charges.test.ts, and the vectors) only add to. No published schedule
  * is this one, so the machine runs it directly, after the program is compiled.
  */
-const S: GasSchedule = { ...SCHEDULE_V5, io: undefined };
+const S: GasSchedule = { ...SCHEDULE_V6, io: undefined };
 
 const t = (s: string): V => expectOk(Value.text(s), "text");
 const int = (n: number | bigint): V => expectOk(Value.int(BigInt(n)), "an integer");
@@ -154,7 +154,7 @@ describe("metering", { timeout: 120_000 }, () => {
 
   it("unique and intersect cost the same for colliding strings", () => {
     // both within the default limit: intersect keys both arrays of 2^13 strings, each string one node and 27 units of
-    // weight, about 9.7 million gas at schedule v5's rates (past the limit at schedule v2's 24 per unit of weight)
+    // weight, about 9.7 million gas at schedule v6's rates (past the limit at schedule v2's 24 per unit of weight)
     const same = arr(colliding(13).map(t));
     const other = arr(control(13).map(t));
     const unique = '{"unique": {"var": "xs"}}';

@@ -11,18 +11,8 @@ publish = false
 # the JLVM call's verifying key) does not depend on where the checkout is.
 workspace = "../.."
 
-# the harness the host tests execute over the shared vectors
-[[bin]]
-name = "dilf4s-zk-guest"
-path = "src/main.rs"
-
-# one JLVM call and its statement (docs/specs/zk-jlvm.md): the program that is proved
-[[bin]]
-name = "dilf4s-zk-jlvm-call"
-path = "src/bin/jlvm_call.rs"
-
+# the harness the host tests execute over the shared vectors; the proved program is ../guest-call
 [dependencies]
-dilf4s-zk-call = { path = "../call" }
 dilf4s-zk-cases = { path = "../cases" }
 sp1-zkvm = "=6.10.0"
 

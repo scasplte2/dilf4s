@@ -12,7 +12,7 @@ and `fail` build one, and each is proved sound once. So every evaluation is soun
 
 namespace Jlvm
 
-/-! ### Gas schedule v5 -/
+/-! ### Gas schedule v6 -/
 
 def literalGas : Nat := 10
 def elementGas : Nat := 11
@@ -59,11 +59,11 @@ def cryptoBase : Crypto.CryptoOp → Nat
   | .curve .ecrecover => 32500
   | .curve .blsVerify => 290000
   | .curve .blsAggregateVerify => 250000
-  | .curve .groth16Verify => 480000
+  | .curve .groth16Verify => 240000
   | .curve .ecvrfVerify => 130000
-  | .curve .bn254Add => 700
-  | .curve .bn254Mul => 14500
-  | .curve .bn254Pairing => 135000
+  | .curve .bn254Add => 600
+  | .curve .bn254Mul => 9700
+  | .curve .bn254Pairing => 56000
   | .curve .schnorrVerify | .curve .sigmaVerify => 5000
 
 /-- A strict operation's base charge. -/
@@ -150,7 +150,7 @@ def cryptoRates (op : Crypto.CryptoOp) (argument : Nat) : List (Nat × SizeUnit)
   | .curve .blsVerify | .curve .groth16Verify | .curve .ecvrfVerify => [(1, .weight)]
   | .curve .ecrecover | .curve .bn254Add | .curve .bn254Mul => []
   | .curve .blsAggregateVerify => if argument = 1 then [(1, .weight)] else [(33000, .elements)]
-  | .curve .bn254Pairing => [(470, .weight)]
+  | .curve .bn254Pairing => [(170, .weight)]
   | .curve .schnorrVerify => [(if argument = 1 then 1 else 450, .weight)]
   | .curve .sigmaVerify => [(if argument = 2 then 1 else 450, .weight)]
 
@@ -863,7 +863,7 @@ def evaluate (root : Node) (data : Value) (env : List (String × Value)) (limit 
 
 /-! ### Inputs and results (jlvm.md section 7) -/
 
-/-- Schedule v5's rates for what an evaluation reads and returns: a literal's exponents are charged in text, and a
+/-- Schedule v6's rates for what an evaluation reads and returns: a literal's exponents are charged in text, and a
 rational's limbs in canonical CBOR. The result pays
 `resultNode` per node from its count, then `resultByte` per byte: two charges, which have the reference's outcome and
 gas, since `OutOfGas` uses the whole limit whichever of them crosses it. -/

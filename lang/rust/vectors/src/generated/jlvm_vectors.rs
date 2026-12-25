@@ -428,9 +428,9 @@ impl c::Model for JlvmVectors {
         let inner = at.nested()?;
         inner.record([
             c::field("spec", &c::LiteralText("docs/specs/jlvm.md"), &(), inner)?,
-            c::field("version", &c::LiteralInt(8), &(), inner)?,
+            c::field("version", &c::LiteralInt(9), &(), inner)?,
             c::field("language", &c::LiteralInt(1), &(), inner)?,
-            c::field("schedule", &c::LiteralInt(5), &(), inner)?,
+            c::field("schedule", &c::LiteralInt(6), &(), inner)?,
             c::field("gasLimit", &c::UINT, &self.gas_limit, inner)?,
             c::field("source", &c::Text, &self.source, inner)?,
             c::field("cases", &c::VecOf { element: c::ModelOf::<JlvmCase>::NEW, min: 0, max: None }, &self.cases, inner)?,
@@ -442,9 +442,9 @@ impl c::Model for JlvmVectors {
     fn from_value(value: &c::Value) -> Result<Self, c::DecodeFailure> {
         let fields = c::Fields::of(value, &["spec", "version", "language", "schedule", "gasLimit", "source", "cases", "aliases", "decodings"])?;
         fields.required("spec", &c::LiteralText("docs/specs/jlvm.md"))?;
-        fields.required("version", &c::LiteralInt(8))?;
+        fields.required("version", &c::LiteralInt(9))?;
         fields.required("language", &c::LiteralInt(1))?;
-        fields.required("schedule", &c::LiteralInt(5))?;
+        fields.required("schedule", &c::LiteralInt(6))?;
         let f4 = fields.required("gasLimit", &c::UINT)?;
         let f5 = fields.required("source", &c::Text)?;
         let f6 = fields.required("cases", &c::VecOf { element: c::ModelOf::<JlvmCase>::NEW, min: 0, max: None })?;

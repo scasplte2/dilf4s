@@ -32,7 +32,7 @@ import GasCases.{GasCase, op, pair, prefixed, prefixedMap, word}
  */
 object UncountedCases {
 
-  private val schedule = GasSchedule.V5
+  private val schedule = GasSchedule.V6
   private def get[E <: FixtureFailure.Cause, A](e: Either[E, A]): A = FixtureFailure.get(e)
   private def t(s:                                 String): CanonicalValue = get(CanonicalValue.text(s))
   private def a(vs:                                Vector[CanonicalValue]): CanonicalValue = get(CanonicalValue.array(vs))

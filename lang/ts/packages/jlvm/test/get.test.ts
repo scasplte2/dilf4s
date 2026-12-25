@@ -6,13 +6,13 @@ import { ArrayValue, MapValue, Value, type Value as V, type ValueKind } from "@k
 import { describe, expect, it } from "vitest";
 
 import type { GasSchedule } from "../src/gas.js";
-import { parse, parseValue, SCHEDULE_V5, type JlvmError } from "../src/index.js";
+import { parse, parseValue, SCHEDULE_V6, type JlvmError } from "../src/index.js";
 import { run } from "../src/machine.js";
 import { compile } from "../src/node.js";
 import { expectOk, valued } from "./vectors.js";
 
-/** Schedule v5's operation costs without its input and result charges. */
-const S: GasSchedule = { ...SCHEDULE_V5, io: undefined };
+/** Schedule v6's operation costs without its input and result charges. */
+const S: GasSchedule = { ...SCHEDULE_V6, io: undefined };
 
 const json = (text: string): V => expectOk(parseValue(text), text);
 

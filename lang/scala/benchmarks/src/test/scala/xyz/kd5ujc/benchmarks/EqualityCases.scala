@@ -35,7 +35,7 @@ import GasCases.GasCase
  */
 object EqualityCases {
 
-  private val schedule = GasSchedule.V5
+  private val schedule = GasSchedule.V6
 
   /** An array expression of `n` reads, which a baseline evaluates in place of an operation over `n` arguments. */
   private def array(n: Int): Long = schedule.literal.value + schedule.element.value * n

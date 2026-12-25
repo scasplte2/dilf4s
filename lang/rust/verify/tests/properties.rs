@@ -103,10 +103,10 @@ fn canonical_vectors() {
 
 #[test]
 fn jlvm_vectors() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v8.json");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v9.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v8.json: {e}"));
-    let v = JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v8.json: {e}"));
+    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v9.json: {e}"));
+    let v = JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v9.json: {e}"));
     let mut parsed = 0;
     for case in &v.cases {
         check("program_parse", &case.name, program::program_parse(&case.program));

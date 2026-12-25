@@ -1709,14 +1709,14 @@ def checkSigma (dir : String) : Run Bool := do
         Json.toCanonical (← field r "outcome"))
   pure (ok && refusals)
 
-/-! ### zk_jlvm_v8.json -/
+/-! ### zk_jlvm_v9.json -/
 
 /-- The calls whose proof is pinned. -/
 def provedCalls : List String := ["contract multisig_wallet: 2 of 3 owners sign"]
 
 /-- Each pinned proof of the guest verifies under the guest's key, and only for its own public values. -/
 def checkZkJlvm (dir : String) : Run Bool := do
-  let file ← readFile s!"{dir}/zk_jlvm_v8.json"
+  let file ← readFile s!"{dir}/zk_jlvm_v9.json"
   let calls := (rows file "calls").getD []
   let proved := calls.filter fun c => (field c "proofBytes").isSome
   let named ← exactNames "calls with a proof" (proved.map fun c => (text c "name").getD "(unnamed)") provedCalls
@@ -1729,7 +1729,7 @@ def checkZkJlvm (dir : String) : Run Bool := do
       pure (outcome id id got, wanted "value" (.bool holds))
     [verify "the guest's proof" id id true, verify "other public values" id flipped false,
       verify "another key" flipped id false]
-  let a ← report "zk_jlvm_v8.json groth16_verify" 3 checks
+  let a ← report "zk_jlvm_v9.json groth16_verify" 3 checks
   pure (named && count && a)
 
 /-! ### Sections left out -/
@@ -1742,7 +1742,7 @@ structure Sections where
   leftOut : List String
   digest : String
 
-/-- Every file read here but `zk_jlvm_v8.json`, whose other fields describe the guest's build. Left out are each file's
+/-- Every file read here but `zk_jlvm_v9.json`, whose other fields describe the guest's build. Left out are each file's
 heading, the typed encoders' and the registry's rows, key derivation and the VRF's signing keys. -/
 def allSections : List Sections := [
   ⟨"canonical_encoding_v5.json",

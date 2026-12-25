@@ -27,7 +27,7 @@ object VectorSchemasSuite extends SimpleIOSuite {
     "trie_v4.json"               -> trie_vectors.TrieVectors.codec,
     "poseidon_v1.json"           -> poseidon_vectors.PoseidonVectors.codec,
     "refusals_v4.json"           -> refusal_vectors.RefusalVectors.codec,
-    "jlvm_v8.json"               -> jlvm_vectors.JlvmVectors.codec,
+    "jlvm_v9.json"               -> jlvm_vectors.JlvmVectors.codec,
     "signing_v4.json"            -> signing_vectors.SigningVectors.codec,
     "vrf_v4.json"                -> vrf_vectors.VrfVectors.codec,
     "kes_v2.json"                -> kes_vectors.KesVectors.codec,
@@ -35,7 +35,7 @@ object VectorSchemasSuite extends SimpleIOSuite {
     "sigma_dilf4s_v2.json"       -> sigma_dilf4s_vectors.SigmaDilf4sVectors.codec,
     "sigma_refusals_v4.json"     -> sigma_refusal_vectors.SigmaRefusalVectors.codec,
     "versioned_trie_v3.json"     -> versioned_trie_vectors.VersionedTrieVectors.codec,
-    "zk_jlvm_v8.json"            -> zk_jlvm_vectors.ZkJlvmVectors.codec,
+    "zk_jlvm_v9.json"            -> zk_jlvm_vectors.ZkJlvmVectors.codec,
     "zk_v4.json"                 -> zk_vectors.ZkVectors.codec
   )
 

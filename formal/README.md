@@ -30,7 +30,7 @@ lake exe cryptocheck ../shared/vectors  # the same for the cryptography on its o
 | `Jlvm/Program.lean` | Operations are read from text only here, at the surface, where a name or an alias becomes an `Op`. How each is evaluated is one exhaustive match (`Op.form`), with closed types for the strict (the cryptographic ones among them), logic, callback and lookup operations; an error names its site as the schema does (`Site`: an operation, or `var`). The program surface (jlvm.md section 1) for every operation name, keyword, alias and removed name; the bounds on size, nesting, and the depths of the surface and canonical forms; which literals have a surface form; a program's canonical form, written and read; compilation, with `let`'s scope and the shapes of `if`, `let` and the callbacks. |
 | `Jlvm/Identity.lean` | A program's identity (section 1): the tagged hash of its canonical CBOR, under any of the four 32-byte hashes modelled. |
 | `Jlvm/Ops.lean` | What each strict operation and lookup computes on evaluated arguments, with its bounds and the order of its refusals (sections 2, 3 and 5). Nothing here is metered. |
-| `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7): literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths), control flow and `let`, the callbacks (`map`, `filter`, `reduce`, `all`, `some`, `none`, `find`, `count`), `missing` and `missing_some`, every comparison, arithmetic, array, map, text and byte operation, and the cryptographic operations of `Jlvm/Crypto`. Gas schedule v5 for these, and an evaluation of a program and data, each given as text or as canonical CBOR (`evaluateInputs`), in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent or encoded rational charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
+| `Jlvm/Eval.lean` | Metered evaluation (sections 2, 4, 5 and 7): literals, arrays and map expressions, `var` (data paths, bindings, defaults, computed paths), control flow and `let`, the callbacks (`map`, `filter`, `reduce`, `all`, `some`, `none`, `find`, `count`), `missing` and `missing_some`, every comparison, arithmetic, array, map, text and byte operation, and the cryptographic operations of `Jlvm/Crypto`. Gas schedule v6 for these, and an evaluation of a program and data, each given as text or as canonical CBOR (`evaluateInputs`), in the order of section 7: the limit, each input's bytes, the program read and then the data, each literal's exponent or encoded rational charged, compilation, the run, and the result's charge per node and then per byte of its canonical CBOR. |
 | `Jlvm/Statement.lean` | What a proved call commits (zk-jlvm.md section 2): the digests of the program, data, bindings and result, the gas, and of an error its kind, `op` and cause. |
 | `Jlvm/Theorems.lean` | The theorems about the evaluator and its measures. |
 | `Jlvm/NameTheorems.lean` | The theorems about what a name reads: a plain path the data, and a callback's body only what it reads of its element. |
@@ -132,11 +132,11 @@ accepted limit lies below the saturation point. So both theorems hold for every 
   64-bit limbs of each number part beyond its first. Both saturate at `2^63 - 1`, as the weight does. Every value is
   at least one node and at most its weight. Its weight is its node count plus its payload units, added as weights add
   (saturating), so exactly that sum below `2^63 - 1`. An array's or map's count is the saturating sum, from 1, of its
-  parts' counts, as its weight is (`Value.weight_arr`, `Value.weight_map`). Schedule 5 charges equality and the
+  parts' counts, as its weight is (`Value.weight_arr`, `Value.weight_map`). Schedule 6 charges equality and the
   result per node (`rates`, `inputEv`).
 - **Theorem 4, a split charge is a lowering** (`mixed_le`). Charging `rn` per node and `rw` per unit of weight never
   exceeds `rn + rw` per unit of weight, and never falls below `rw` per unit of weight, since a value weighs at least
-  its node count. `eq_size_le` applies it to schedule 5's equality, 14 per node and 1 per unit of weight, with
+  its node count. `eq_size_le` applies it to schedule 6's equality, 14 per node and 1 per unit of weight, with
   saturation: no argument pays more than 15 per unit of weight, the sum of the two rates.
 - **Theorem 5, the encoded length** (`encoded_length`). The length the result charge measures (`Cbor.encodedLength`) is
   exactly that of the value's canonical CBOR, which the model therefore never writes to charge for it, and no encoding is
@@ -292,7 +292,7 @@ member is refused, here and in `cryptocheck`: none has one, and comparing record
 Not checked: the 12 rows of `limits` that bound a JSON rendering, since the model writes no JSON text. `cryptocheck`
 counts them.
 
-**`jlvm_v8.json`**, every case, run as every harness runs it: each binding's text first, the first refusal
+**`jlvm_v9.json`**, every case, run as every harness runs it: each binding's text first, the first refusal
 the outcome with no gas, then one evaluation of the program and the data as given (`evaluateInputs`):
 - the outcome: the result's canonical CBOR, or the error whole, the model's rendered as the schema writes it and equal
   to the row's record in every field: kind, `op`, typed reason, payload and cause, and an `OutOfGas`'s `available`;
@@ -306,7 +306,7 @@ Every `decodings` row is read as a program from its canonical form, and gives th
 refusal, whole. Every `aliases` row's two programs have the row's canonical form and its identity. And every program of the
 file that reads from text is written as its canonical form and read back.
 
-**`zk_jlvm_v8.json`**, every call, its program and data given as canonical CBOR, as the guest reads them: the whole
+**`zk_jlvm_v9.json`**, every call, its program and data given as canonical CBOR, as the guest reads them: the whole
 statement (the language and schedule, the digests of the program, the data and the bindings, the gas limit, the gas
 used, and the result's digest or the error's kind, `op` and cause), and its canonical CBOR, the public values. An error's
 typed reason is not in a statement, so these rows do not check them.
@@ -314,7 +314,7 @@ typed reason is not in a statement, so these rows do not check them.
 Current shared-corpus checks:
 - encoding: all 138 JSON rows, 67 of them refusals, the 71 accepted encodings decoded back, all 89 CBOR refusals and the
   3 rendering refusals pass;
-- `jlvm_v8.json`: all 3764 cases pass, with none left out: 1283 expect a value and 2481 an error, every one compared
+- `jlvm_v9.json`: all 3764 cases pass, with none left out: 1283 expect a value and 2481 an error, every one compared
   whole: 249 `Malformed`, 780 `Type`, 1185 `Arity`, 17 `Arithmetic`, 43 `Domain`, 130 `Crypto`, 36 `Limit` and 41
   `OutOfGas`. 836 of them are a cryptographic operation's; 22 programs are refused as JSON text; 22 cases give an input
   as canonical CBOR and 35 have `built` bindings. The number of cases that call each of the 25 cryptographic operations
@@ -322,7 +322,7 @@ Current shared-corpus checks:
   version, language, schedule and gas limit are compared too;
 - its 38 `decodings` (5 programs, 26 `Malformed` and 7 `Limit`) and 6 `aliases` pass, with 12 identities compared (both
   programs of each alias), and all 3685 programs that read from text read back from their canonical form;
-- `zk_jlvm_v8.json`: all 10 calls pass.
+- `zk_jlvm_v9.json`: all 10 calls pass.
 
 The run takes 15 to 20 seconds and 300 MB.
 
@@ -331,8 +331,8 @@ The run takes 15 to 20 seconds and 300 MB.
 `cryptocheck` runs `Jlvm/Crypto` against published digests, against rules stated directly, and against the
 vectors that call it outside a program. It compares each value and each whole refusal, typed reason included.
 The rows and sections it leaves out are pinned whole, by a digest or by name and outcome, and a section no list names
-fails, in every file but `zk_jlvm_v8.json`, whose other fields describe the guest's build.
-`vectorcheck` alone runs `jlvm_v8.json`.
+fails, in every file but `zk_jlvm_v9.json`, whose other fields describe the guest's build.
+`vectorcheck` alone runs `jlvm_v9.json`.
 
 - `canonical_encoding_v5.json`: the 32-byte digests, tagged hashes and content hashes, the domain tags, and the
   encodings and content hashes within a limit. The 64-byte functions' rows and the JSON renderings within a limit are
@@ -351,7 +351,7 @@ fails, in every file but `zk_jlvm_v8.json`, whose other fields describe the gues
 - `zk_v4.json`: every row (134).
 - `sigma_v1.json`, `sigma_dilf4s_v2.json` and `sigma_refusals_v4.json`: every verification, with Ergo's verdict where it
   must agree.
-- `zk_jlvm_v8.json`: the guest's pinned proof verifies through `groth16_verify`, and does not for other public values or
+- `zk_jlvm_v9.json`: the guest's pinned proof verifies through `groth16_verify`, and does not for other public values or
   another key. The other nine calls have no proof.
 
 The standards' own values run too: BIP-340's, RFC 8032's, RFC 9381's and RFC 9380's, and Ethereum's for decoding BLS

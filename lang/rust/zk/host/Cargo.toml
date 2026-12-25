@@ -31,7 +31,7 @@ sp1-sdk = "=6.10.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [build-dependencies]
-# builds ../guest with the succinct toolchain, --locked to its Cargo.lock
+# builds ../guest and ../guest-call with the succinct toolchain, --locked to their Cargo.lock
 sp1-build = "=6.10.0"
 
 [lints.rust]

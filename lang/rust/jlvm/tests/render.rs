@@ -21,10 +21,10 @@ use dilf4s_jlvm::{JlvmError, JlvmErrorView, MalformedReason, Program, Value, fro
 use dilf4s_vectors::generated::jlvm_vectors::JlvmVectors;
 
 fn load() -> JlvmVectors {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v8.json");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v9.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v8.json is not canonical JSON: {e}"));
-    JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v8.json does not fit its schema: {e}"))
+    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v9.json is not canonical JSON: {e}"));
+    JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v9.json does not fit its schema: {e}"))
 }
 
 /// Every program of the vectors that parses (the refused ones exactly `jlvm_parse_refusals_v4.tsv`'s, and each alias

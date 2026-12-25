@@ -207,6 +207,20 @@ final class RustEmitter(
     }
   }
 
+  /** The first of `modules` in [[RustCrate.Core]] that names a [[RustCrate.Vectors]] module, if any: core cannot import it. */
+  def crossesCrates(modules: Vector[String]): Option[GenError] =
+    modules
+      .filter(RustCrate.of(_) == RustCrate.Core)
+      .view
+      .flatMap { m =>
+        val named = models.toVector.collect { case (q, r) if q.module == m => r -> refersTo.getOrElse(q, Set.empty) }.flatMap {
+          case (ModelRule.ErrorFamily(kinds, _), refs) => refs + kinds
+          case (_, refs)                               => refs
+        }.map(_.module).distinct.filter(RustCrate.of(_) == RustCrate.Vectors).sorted
+        Option.when(named.nonEmpty)(outside(QName(m, "*"), ProfileRefusal.VectorReferences(named)))
+      }
+      .headOption
+
   /** The rules each rule reaches through one reference or more. */
   private lazy val reached: Map[QName, Set[QName]] = {
     @scala.annotation.tailrec

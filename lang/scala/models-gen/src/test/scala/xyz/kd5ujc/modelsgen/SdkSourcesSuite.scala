@@ -633,6 +633,30 @@ object SdkSourcesSuite extends SimpleIOSuite {
       )
   }
 
+  pureTest("a wire module that names a vector schema is refused: Rust's core crate cannot import the vectors crate") {
+    val refused = Left(
+      GenError.Unsupported(
+        "wire:*",
+        UnsupportedFeature.OutsideProfile(
+          ProfileRefusal.ForLanguage(Language.Rust, ProfileRefusal.VectorReferences(Vector("item-vectors")))
+        )
+      )
+    )
+    val vector = "item-vectors" -> "item = { \"x\": uint }\n"
+    def wire(rule: String) = SdkSources.generate(Vector(vector, "wire" -> s";# import item-vectors as v\n$rule\n"))
+    expect
+      .same(refused, wire("again = v.item"))
+      .and(expect.same(refused, wire("r = { \"items\": [* v.item] }")))
+      .and(
+        expect(
+          SdkSources
+            .generate(Vector(vector, "other-vectors" -> ";# import item-vectors as v\nagain = v.item\n"))
+            .exists(_.rustVectors.map(_._1) == Vector("item_vectors.rs", "mod.rs", "other_vectors.rs")),
+          "a vector schema names another"
+        )
+      )
+  }
+
   pureTest("Scala and the shared profile: a clash lists only the rules or keys that collide") {
     expect
       .same(

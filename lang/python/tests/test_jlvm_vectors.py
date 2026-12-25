@@ -1,4 +1,4 @@
-"""`shared/vectors/jlvm_v8.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
+"""`shared/vectors/jlvm_v9.json` through the Python API, as the reference's `JlvmVectors.run` runs it.
 
 Each case: parse the host bindings (the first failure is the outcome, with no gas), add the bindings built with shared
 parts, then evaluate the program and the data as the case gives them (text, or `programCbor` and `dataCbor`), which the
@@ -49,16 +49,16 @@ from tests.support import VECTORS as VECTOR_DIR
 from tests.support import Json, Mismatch, argument, built, err, failures, load, ok, untyped, wire
 from tests.support import mismatch as type_mismatch
 
-VECTORS: Final = load("jlvm_v8.json")
+VECTORS: Final = load("jlvm_v9.json")
 
 PROGRAM_BYTE: Final = 208
-"""Schedule v5's charge per byte of a program (jlvm.md section 7)."""
+"""Schedule v6's charge per byte of a program (jlvm.md section 7)."""
 DATA_BYTE: Final = 53
-"""Schedule v5's charge per byte of data."""
+"""Schedule v6's charge per byte of data."""
 RESULT_NODE: Final = 25
-"""Schedule v5's charge per node of a result."""
+"""Schedule v6's charge per node of a result."""
 RESULT_BYTE: Final = 2
-"""Schedule v5's charge per byte of a result's encoding."""
+"""Schedule v6's charge per byte of a result's encoding."""
 
 
 def failed(error: JlvmError | TypeMismatch) -> Outcome:
@@ -130,7 +130,7 @@ def test_every_case_gives_its_outcome_and_gas() -> None:
 
 
 def test_the_file_is_the_version_and_schedule_this_sdk_runs() -> None:
-    assert VECTORS["version"] == 8, "vector version"
+    assert VECTORS["version"] == 9, "vector version"
     assert VECTORS["language"] == jlvm.VERSION, "language version"
     assert VECTORS["schedule"] == jlvm.GAS_SCHEDULE, "gas schedule"
 

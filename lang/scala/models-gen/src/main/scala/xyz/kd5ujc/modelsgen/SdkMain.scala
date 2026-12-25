@@ -107,13 +107,15 @@ object SdkSources {
                     .fold(GenError.NameClash("generated files", f, owners))(l => GenError.ReservedName(owners.mkString(", "), l, f))
                     .asLeft
                 }
-          }.flatMap { out =>
-            // Go last, so the TypeScript and Rust refusals of a schema stay what they were
-            go(models, profile.schema.doc, modules, GoEmitter.DefaultRoot).map(g => out.copy(go = g))
-          }.flatMap { out =>
-            // then Python, whose families the others have already accepted, in schema order (its aliases' homes)
-            new PythonEmitter(models, profile.schema.doc, modules.flatMap(profile.schema.declared)).files.map(p => out.copy(python = p))
-          }
+          }.flatMap(out => rs.crossesCrates(modules).toLeft(out))
+            .flatMap { out =>
+              // Go last, so the TypeScript and Rust refusals of a schema stay what they were
+              go(models, profile.schema.doc, modules, GoEmitter.DefaultRoot).map(g => out.copy(go = g))
+            }
+            .flatMap { out =>
+              // then Python, whose families the others have already accepted, in schema order (its aliases' homes)
+              new PythonEmitter(models, profile.schema.doc, modules.flatMap(profile.schema.declared)).files.map(p => out.copy(python = p))
+            }
         }
     }
 

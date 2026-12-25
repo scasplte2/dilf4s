@@ -18,10 +18,10 @@ use dilf4s_jlvm::{
     MAX_DEDUP_ELEMENTS, MAX_WEIGHT, Native, Op, Outcome, Role, Site, TypeReason, Value, ValueKind, parse, parse_value,
 };
 
-/// Schedule v5's operation costs without its input and result charges: these tests pin what the operations charge,
+/// Schedule v6's operation costs without its input and result charges: these tests pin what the operations charge,
 /// which the inputs' and the result's charges (`io_charges.rs` and the vectors) only add to.
 const S: GasSchedule = {
-    let mut s = GasSchedule::V5;
+    let mut s = GasSchedule::V6;
     s.io = None;
     s
 };
@@ -179,7 +179,7 @@ fn min_and_max_pay_one_per_unit_of_the_accumulators_weight_for_each_comparison_a
     assert_eq!(run("max", 1) - run("max", 0), S.literal.value() + S.sized(Op::Max, [&int(1)]).value());
 }
 
-/// Schedule v5's walks (jlvm.md section 7, "Walks"): each argument pays per node at the slowest layout and per unit of
+/// Schedule v6's walks (jlvm.md section 7, "Walks"): each argument pays per node at the slowest layout and per unit of
 /// weight for its payload, so a value without payload pays the sum of the two per node, and a text's bytes pay the weight rate alone. `merkle_verify` charges its claim (argument 1) so, and its head
 /// and proof at the sum per unit of weight.
 #[test]
@@ -922,7 +922,7 @@ fn a_path_pays_for_each_map_it_is_looked_up_in() {
 fn a_missing_key_pays_for_its_segments_before_its_searches() {
     const SEGMENT: u64 = 69;
     // the base, then per key a literal, its element, and a unit of split for each of its text's weight
-    let s = GasSchedule::V5;
+    let s = GasSchedule::V6;
     let split = s.cost(Op::Split).per_unit;
     let up_to = |keys: &[&str]| keys.iter().fold(65, |n, k| n + 10 + 20 + split * t(k).weight());
     let lookup = |keys: &[&str]| {

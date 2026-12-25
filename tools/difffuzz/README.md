@@ -65,7 +65,7 @@ the whole limit.
 | Lean (the model) | `formal/DiffRunner.lean` (`difffuzz`), over `evaluateInputs`, the function the theorems are about | child processes, only with `--lean` |
 
 Every runner reads JSON lines and writes one record line per case, in order. It flushes after each record, so the
-driver streams to it. A case line is a `jlvm_v8.json` input case with every text written as the hex of its UTF-8, so
+driver streams to it. A case line is a `jlvm_v9.json` input case with every text written as the hex of its UTF-8, so
 no transport parser reads the program before the JLVM's own parser does:
 
 ```
@@ -143,10 +143,10 @@ case by `--seed s --case i`. The sources, by weight in parts of 1,110:
   indices and the accumulator. Plain paths meet a name in scope (`BindingShadow`) or just miss one. Computed texts
   start with `$`. The aliases `===` and `!==` are called at every argument count.
 - **crypto** (140): each cryptographic operation on vector rows' arguments: `signing_v4`, `sigma_v1`, `zk_v4`,
-  `vrf_v4` and `poseidon_v1`, the `jlvm_v8` cases' own, and Ethereum signatures for `ecrecover`. They are used as they are (true, or a
+  `vrf_v4` and `poseidon_v1`, the `jlvm_v9` cases' own, and Ethereum signatures for `ecrecover`. They are used as they are (true, or a
   value), with a byte flipped, cut or added anywhere (false, or a refusal), with another row's argument (false), with
   an argument of another kind, or reordered.
-- **corpus** (275) and **vector** (50): the `jlvm_v8.json` cases, mutated or not. A mutation swaps an operation for
+- **corpus** (275) and **vector** (50): the `jlvm_v9.json` cases, mutated or not. A mutation swaps an operation for
   another of its arity group, an alias or a removed name, perturbs or respells a literal, drops, duplicates or swaps
   arguments, or changes the data. Cases with built bindings or raised limits are drawn rarely.
 - **form** (152): canonical forms, edited at the value level (an unknown operation, a wrong version, a malformed path,
@@ -198,7 +198,7 @@ Planted bugs show what this finds. Each was found within a few thousand cases, a
 | `--case i` | only case `i` of the seed, printed with every runner's record (with the run's other generator options) |
 | `--source name` | only one source: `grammar`, `rules`, `crypto`, `corpus`, `vector`, `deep`, `bulk`, `weight`, `text`, `form` |
 | `--replay file` | run the cases of a file: `findings.jsonl` (its `shrunk` rows), `late.jsonl`, JSON lines of case rows, or a file with `cases` |
-| `--vectors` | every `jlvm_v8.json` case, each record also checked against its row |
+| `--vectors` | every `jlvm_v9.json` case, each record also checked against its row |
 | `--dump file` | write every case, its reference record and message (for inspecting coverage) |
 | `--out dir` | where findings, the late cases, the summary and the runners' standard error go (default `target/difffuzz`) |
 | `--batch n`, `--ts-workers n`, `--rust-workers n`, `--lean-workers n` | throughput |

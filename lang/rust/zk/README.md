@@ -20,11 +20,11 @@ There are three cargo roots, each with its own `[workspace]` and `Cargo.lock`:
 |---|---|
 | `call/` | `dilf4s-zk-call`, a `no_std` crate: a JLVM call read from its canonical CBOR, its statement computed by `dilf4s_jlvm::proved`. Both the proved program and the host build it. It is a member of the `lang/rust/native` workspace, whose checks cover it. |
 | `cases/` | `dilf4s-zk-cases`, a `no_std` crate for the harness. It holds what is computed (`run` and the issue #33 leaf forms). With the `vectors` feature it also reads each case and its expected outcome from `shared/vectors`. Both the guest and the host build it. |
-| `guest/` | The SP1 programs, `src/main.rs` (the harness) and `src/bin/jlvm_call.rs`. Its workspace root is `lang/rust/` (`lang/rust/Cargo.toml`), which holds the `[patch.crates-io]` section, so the patches reach only the guest, and its lock, `lang/rust/Cargo.lock`. |
+| `guest/`, `guest-call/` | The SP1 programs: the harness, and the one that is proved. Each is a package of its own, built by its own command, so a feature the harness enables in a shared crate does not reach the proved program. Their workspace root is `lang/rust/` (`lang/rust/Cargo.toml`), which holds the `[patch.crates-io]` section, so the patches reach only the guests, and their lock, `lang/rust/Cargo.lock`. |
 | `host/` | Builds the guest with `sp1-build`, `--locked`, from `build.rs`. Executes it with `sp1-sdk`'s light prover, and proves a JLVM call (`src/bin/dilf4s-zk-jlvm.rs`). Has no patches, so its native side builds the same crates.io releases that `lang/rust` uses. |
 
 **The guest's ELF is reproducible.** The JLVM call's verifying key is a hash of its ELF, and
-`shared/vectors/zk_jlvm_v8.json` pins it, so CI, a developer and the prover must build the same bytes wherever they
+`shared/vectors/zk_jlvm_v9.json` pins it, so CI, a developer and the prover must build the same bytes wherever they
 check out the repository and whatever their `CARGO_HOME`:
 
 - `host/build.rs` remaps the checkout to `/dilf4s` and `CARGO_HOME` to `/cargo` in the paths the ELF embeds (panic
@@ -33,10 +33,10 @@ check out the repository and whatever their `CARGO_HOME`:
   `call/` and `cases/`). Cargo hashes a path package into its symbol names by its path relative to the workspace root when it
   is inside it, and by its absolute path otherwise, which made the ELF differ between checkouts.
 
-**What moves the key.** The proved program compiles `lang/rust/{core,proofs,signing,jlvm}` and `call/`, and a change to
+**What moves the key.** The proved program compiles `lang/rust/{core,proofs,signing,jlvm}`, `call/` and `guest-call/`, and a change to
 any of them can move its ELF, even one that changes no behaviour: a type nothing uses is enough. The harness (`cases/`,
-`guest/src/main.rs`) and the vector files' models (`lang/rust/vectors`) are crates it does not use, so adding vectors, or
-kinds of case for the harness, does not move it.
+`guest/`) and the vector files' models (`lang/rust/vectors`) are packages it neither uses nor is built with, so adding
+vectors, kinds of case for the harness, or features the harness needs does not move it.
 
 Two checkouts at different paths, one with a fresh `CARGO_HOME`, built byte-identical ELFs.
 
@@ -96,7 +96,7 @@ CI runs the same commands in the `sp1-guest` job of `.github/workflows/ci.yml`.
 | BN254 and Groth16 | Every add, mul, pairing, `sp1Groth16` and `groth16` case (a key built from its points) |
 | Poseidon | Hashes and Merkle roots |
 | VRF (TAI, ELL2, draft-03) | Every committed proof and rejection row of `vrf_v4.json`, one family per suite; also prints the guest's cycles and gas per verification |
-| JLVM | 821 of the 3764 rows of `jlvm_v8.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
+| JLVM | 821 of the 3764 rows of `jlvm_v9.json`, picked by operation so every operation runs ("The JLVM rows" below); one family per operation that reaches an SP1 patch (22), and one of the rest |
 
 For each family the test asserts four things:
 
@@ -117,7 +117,7 @@ For each family the test asserts four things:
 
 ### The JLVM rows
 
-`vectors::jlvm` (in `cases/`) picks the `jlvm_v8.json` rows the guest runs. It picks them by operation, from the
+`vectors::jlvm` (in `cases/`) picks the `jlvm_v9.json` rows the guest runs. It picks them by operation, from the
 closed list `JlvmOp` (generated from `jlvm-op`), and never by matching names in a program's text.
 
 Each row shows something of at most one operation, and the pick reads it from typed data:
@@ -176,8 +176,8 @@ of it one bounds test that builds 508,399 digests.
 
 `host/tests/jlvm_call.rs` checks the JLVM call guest (`docs/specs/zk-jlvm.md`), in execute mode:
 
-- **Guest against native.** For each call of `shared/vectors/zk_jlvm_v8.json`, the guest exits 0 and commits exactly
-  the canonical CBOR of the statement native code computes, and that statement agrees with the call's `jlvm_v8.json`
+- **Guest against native.** For each call of `shared/vectors/zk_jlvm_v9.json`, the guest exits 0 and commits exactly
+  the canonical CBOR of the statement native code computes, and that statement agrees with the call's `jlvm_v9.json`
   row: the same outcome, and the row's texts evaluated natively use the row's gas, while the statement uses the gas
   of the call's canonical CBOR evaluated natively (the inputs' charges differ, `docs/specs/zk-jlvm.md` section 1). The calls are a success that calls `ecrecover` twice (the one proved), a `Crypto` error from
   `ecrecover`, `OutOfGas` with a host binding, a sigma threshold, a binding read, a `Type` and an `Arithmetic` error,
@@ -188,9 +188,9 @@ of it one bounds test that builds 508,399 digests.
 - **Injectivity.** A binding to null and an unbound name, two names, the bytes `0x6161` and the text `"a"`, and two
   gas limits all give different statements; a program written with other whitespace gives the same one.
 - **The vector file is current, strictly** (the policy, user decision 2026-11-08):
-  - the guest's verifying key (SP1 `setup` on the light prover, about 20 s) must be the key `zk_jlvm_v8.json` pins.
-    Any change to the code the guest links (`lang/rust/{core,proofs,signing,jlvm}`, `cases/`, `guest/`,
-    `lang/rust/Cargo.lock`) changes it, and the gate fails with both keys and the command that proves the call again. Give
+  - the guest's verifying key (SP1 `setup` on the light prover, about 20 s) must be the key `zk_jlvm_v9.json` pins.
+    A change to the code the proved program links (`lang/rust/{core,proofs,signing,jlvm}`, `call/`, `guest-call/` and
+    what they resolve to in `lang/rust/Cargo.lock`) changes it, and the gate fails with both keys and the command that proves the call again. Give
     each checkout its own `CARGO_TARGET_DIR`: the host's build script watches the guest's sources by absolute path,
     so a target dir shared with another checkout can hand back that checkout's guest, and its key;
   - the pinned proof of the proved call must verify under the pinned key, with `dilf4s-proofs`' SP1 Groth16 verifier.
@@ -210,7 +210,7 @@ nothing else); both fail if there is none. So the `rust` and `scala` CI jobs che
 **Proving is not CI's job.** euler proves on its GPU, or cavendish on its CPU (both below). GitHub's free hosted
 runner cannot: a core proof of `{"+": [1, 2]}` was OOM-killed there at a 15 GB cap, with every SP1 worker pool at 1
 (measured 2026-11-08); on cavendish it peaks at 24 GB (core) and 30 GB (compressed). A change that moves the key is
-therefore proved again on one of the two, and its PR carries the new `zk_jlvm_v8.json`. When two such PRs are open, the one that merges second proves
+therefore proved again on one of the two, and its PR carries the new `zk_jlvm_v9.json`. When two such PRs are open, the one that merges second proves
 again after its rebase.
 
 ## Proving a JLVM call
@@ -224,7 +224,7 @@ cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- prov
 cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- vector [--proof "<name>=<dir>/proof-groth16.bin"]
 ```
 
-- **A call** is a `zk_jlvm_v8.json` call by name, or a JSON file `{"program": text, "data": text, "env": {name: text},
+- **A call** is a `zk_jlvm_v9.json` call by name, or a JSON file `{"program": text, "data": text, "env": {name: text},
   "gasLimit": n}` of JLVM surface texts. The host parses the texts and writes the guest's stdin in canonical form
   (`Call::of_surface`, `docs/specs/zk-jlvm.md` §1): the guest reads no surface text.
 - **`prove`** writes `proof-<mode>.bin` (`SP1ProofWithPublicValues::save`), `public-values.hex`, `vkey.txt`,
@@ -245,7 +245,7 @@ cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- vect
     provides in `/usr/lib/wsl/lib`. The runbook checks for it first.
 - **The CPU prover** runs gnark in Docker, or, with `--features native-gnark`, built from Go with cgo and bindgen
   (which needs libclang) (`sp1-recursion-gnark-ffi` `build.rs`, `src/ffi/`).
-- **`vector`** rewrites `shared/vectors/zk_jlvm_v8.json`: each call's native statement and public values, the
+- **`vector`** rewrites `shared/vectors/zk_jlvm_v9.json`: each call's native statement and public values, the
   guest's key, and each `--proof` (checked to verify under that key and to state its call) or the committed proof.
   It refuses to write the file without a proof of the proved call that verifies. A `--proof` with an empty name or
   file, for a call the file does not hold, or for a call already given one is refused before anything runs, and so is
@@ -309,7 +309,7 @@ cd lang/rust/zk && ./check-toolchain.sh || { echo "the toolchain is not SP1 v6.1
 
 # 4. euler must build the guest CI builds, or the proof is of another program. EXPECT is that key without 0x: after a
 #    change to the guest, the one the failing gate names as "the guest built here"; otherwise the pinned programVKey
-EXPECT=${EXPECT:-$(sed -n 's/.*"programVKey": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v8.json)}
+EXPECT=${EXPECT:-$(sed -n 's/.*"programVKey": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v9.json)}
 V=$(timeout 7200 cargo run --release --features cuda --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- vkey \
   | sed -n 's/^vkey 0x//p')
 echo "vkey $V, expected $EXPECT"
@@ -326,7 +326,7 @@ DILF4S_ZK_PROOF=/tmp/dilf4s-out/proof-groth16.bin timeout 3600 cargo test --rele
 # 6. the vector; copy it back, and commit it on cavendish
 timeout 3600 cargo run --release --features cuda --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- \
   vector --proof "$C=/tmp/dilf4s-out/proof-groth16.bin" || { echo "the vector was not written: stop (and run step 7)"; exit 1; }
-#    on cavendish: scp "euler:repos/dilf4s/shared/vectors/zk_jlvm_v8.json" shared/vectors/
+#    on cavendish: scp "euler:repos/dilf4s/shared/vectors/zk_jlvm_v9.json" shared/vectors/
 
 # 7. clean up: nothing may keep running. sp1-cuda starts its server as a child that is killed when the prover exits
 #    (kill_on_drop, server.rs); stop a leftover only if it is this run's binary. The toolchains, the checkout and its
@@ -364,8 +364,8 @@ OUT=${OUT:-/tmp/dilf4s-out}
 C="contract multisig_wallet: 2 of 3 owners sign"
 # the guest must be the one CI builds: EXPECT and EXPECT_ELF are the key (without 0x) and ELF digest the failing gate
 # names as the guest built there, or else the pinned ones
-EXPECT=${EXPECT:-$(sed -n 's/.*"programVKey": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v8.json)}
-EXPECT_ELF=${EXPECT_ELF:-$(sed -n 's/.*"elfSha256": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v8.json)}
+EXPECT=${EXPECT:-$(sed -n 's/.*"programVKey": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v9.json)}
+EXPECT_ELF=${EXPECT_ELF:-$(sed -n 's/.*"elfSha256": "\([0-9a-f]*\)".*/\1/p' ../../../shared/vectors/zk_jlvm_v9.json)}
 K=$(cargo run --release --manifest-path host/Cargo.toml --bin dilf4s-zk-jlvm -- vkey) || { echo "no key: stop"; exit 1; }
 V=$(printf '%s\n' "$K" | sed -n 's/^vkey 0x//p')
 E=$(printf '%s\n' "$K" | sed -n 's/^elf sha256 //p')
@@ -566,7 +566,7 @@ diverged:
 
 The guest now equals native code on every row. The challenge still hashes `R` and `A` as given.
 
-`jlvm_v8.json` pins the same encodings through `ed25519_verify` ("non-canonical" cases), which the `jlvm ed25519_verify` family runs, every one.
+`jlvm_v9.json` pins the same encodings through `ed25519_verify` ("non-canonical" cases), which the `jlvm ed25519_verify` family runs, every one.
 
 ## Issue #33: one linear combination or two multiplications per sigma leaf
 
