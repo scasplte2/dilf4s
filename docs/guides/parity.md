@@ -183,7 +183,7 @@ reading the proved-call guest's canonical CBOR input).
 | `decodings` (38, 33 refused): refusal order of a canonical form (competing faults included), each refusal whole; the surface depth bound on each side, an empty array or map innermost; and the literals and defaults with no surface form (`0x`-hex text, a non-terminating rational, a rational past the JSON scale or digit bound), refused in the text's order and after every earlier step (`jlvm.md` §1, "Every program has a surface form"). Each of the 5 forms that read as a program renders, and its rendering reads back as it, the 2 at the bound and a `0x` key included | gated, `lang/scala/jlvm/t/JlvmVectors.scala:909`, rendered at `:850`; the Java binding, `lang/java/src/test/java/xyz/kd5ujc/dilf4s/JlvmVectorsTest.java:62` | gated, `rs/jlvm/tests/vectors.rs:272`; the Python binding, `lang/python/tests/test_jlvm_vectors.py:191`. Guest: not run | gated, `ts/jlvm/test/conformance.test.ts:59` |
 
 Every one of the 92 operations has at least 28 case rows. `"language"` names the JLVM language
-version the cases run under (1), and `"schedule"` the gas schedule (5), apart from the file's own `"version"` (8). 22
+version the cases run under (1), and `"schedule"` the gas schedule (6), apart from the file's own `"version"` (9). 22
 rows give the program or the data as canonical CBOR (`programCbor`, `dataCbor`): every SDK's harness gives the
 evaluation those bytes, as the Lean model's does, and the MCP server, whose tool takes text, excludes exactly those 22. The 2,300 rows of the operation sweep (each
 operation on no arguments, and on 1 to 3 copies of one sample of each of 8 kinds) carry a typed `"sweep"` field, its

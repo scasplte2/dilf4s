@@ -155,7 +155,7 @@ describe("the tools", { timeout: 60_000 }, () => {
     expect((all.structured["ops"] as readonly unknown[]).length).toBe(92);
     expect(all.structured["gas"]).toMatchObject({ defaultLimit: DEFAULT_GAS_LIMIT, cap: DEFAULT_GAS_CAP, literal: 10 });
     const io = IO_CHARGES_V6;
-    expect(all.structured["schedule"]).toBe(5);
+    expect(all.structured["schedule"]).toBe(6);
     expect(all.structured["gas"], "the schedule's input and result charges").toMatchObject({ programByte: io.programByte, dataByte: io.dataByte, resultNode: io.resultNode, resultByte: io.resultByte, literalExponent: io.literalExponent, inputRationalLimbs2: io.inputRationalLimbs2 });
     const one = await call("jlvm_ops", { op: "size" });
     expect((one.structured["ops"] as readonly { readonly op: string }[]).map((e) => e.op)).toEqual(["length"]);

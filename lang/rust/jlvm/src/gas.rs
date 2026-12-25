@@ -260,7 +260,7 @@ pub struct GasSchedule {
 }
 
 impl GasSchedule {
-    /// Version 5 (`GasSchedule.V6`): the operations' costs, and the charges for what an evaluation reads and returns.
+    /// Version 6 (`GasSchedule.V6`): the operations' costs, and the charges for what an evaluation reads and returns.
     pub const V6: Self = Self {
         version: 6,
         costs: v6,

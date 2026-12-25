@@ -97,6 +97,14 @@ class Proof(enum.Enum):
     TRIE_RANGE = 'trie_range_verify'
 
 
+class Pairing(enum.Enum):
+    """A BN254 operation, as a case's group names it: the bn254 suite holds every case of each, and REST none."""
+    GROTH16 = 'groth16_verify'
+    ADD = 'bn254_add'
+    MUL = 'bn254_mul'
+    PAIRING = 'bn254_pairing'
+
+
 class Work(enum.Enum):
     """What a case times, its cases-file seventh field (`GasCases.Work`)."""
     EVALUATE = 'evaluate'
@@ -1086,7 +1094,8 @@ def selftest():
         ('groth16_verify: SP1 proof', Outcome.OK), ('bn254_add: two points', Outcome.OK),
         ('bn254_mul: a point and a scalar', Outcome.OK), ('bn254_mul: G1 times a 250-bit scalar', Outcome.OK),
         *((f'bn254_pairing: {n} pairs', Outcome.FALSE) for n in (1, 2, 8, 64))]
-    assert not [e for e in REST if e.case.group.startswith('bn254_') or e.case.group == 'groth16_verify']
+    assert not [e for e in REST if e.case.group in {op.value for op in Pairing}]
+    assert {e.case.group for e in SUITES[Suite.BN254]} == {op.value for op in Pairing}
     # the exclusions: exactly these seven, by suite, each a case of its suite, none of REST's
     one_key = 'get: 65,536 lookups of one key in 1048576 keys, 1-character prefix'
     assert {s.value: {n: r.value for n, r in out.items()} for s, out in EXCLUDED.items()} == {

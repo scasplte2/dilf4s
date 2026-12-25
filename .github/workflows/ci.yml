@@ -518,6 +518,10 @@ jobs:
         run: cargo fmt --check --manifest-path host/Cargo.toml
       - if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: cargo clippy --locked --manifest-path cases/Cargo.toml --all-targets --all-features -- -D warnings
+      - if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: cargo clippy --locked --manifest-path guest/Cargo.toml -- -D warnings
+      - if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: cargo clippy --locked --manifest-path guest-call/Cargo.toml -- -D warnings
       # host/build.rs refuses a stale lang/rust/Cargo.lock, then builds the guest with the succinct toolchain, --locked
       - id: build
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}

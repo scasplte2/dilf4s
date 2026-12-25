@@ -356,7 +356,7 @@ export interface IoCharges {
 export const IO_CHARGES_V6: IoCharges = Object.freeze({ programByte: 208, dataByte: 53, inputRationalLimbs2: 5, literalExponent: 6, resultNode: 25, resultByte: 2 });
 
 /**
- * Version 5 (`GasSchedule.V6`): the operations' costs, and the charges for what an evaluation reads and returns.
+ * Version 6 (`GasSchedule.V6`): the operations' costs, and the charges for what an evaluation reads and returns.
  * Frozen throughout, its costs, rates, searches and merges included. `evaluate` takes only a published schedule, by
  * identity, so a schedule a caller builds, or copies, is refused.
  */

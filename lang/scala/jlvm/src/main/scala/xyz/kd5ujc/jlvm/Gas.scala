@@ -292,8 +292,8 @@ object GasSchedule {
   import SizeUnit.{Arguments, Elements, Limbs2, Nodes, RationalLimbs2, RationalWeight, Weight}
 
   /**
-   * Version 5: version 4 without the charges for the frames a plain path searched inside callbacks, and without `===` and
-   * `!==`, which are `==` and `!=`; every rate is version 4's (docs/specs/jlvm.md §7). Each rate follows its work: reading content pays by weight (ordering, arithmetic, text, bytes, hashing,
+   * Version 6: version 5 with the charges of `groth16_verify`, `bn254_add`, `bn254_mul` and `bn254_pairing` lowered; every
+   * other rate is version 5's (docs/specs/jlvm.md §7). Each rate follows its work: reading content pays by weight (ordering, arithmetic, text, bytes, hashing,
    * signature messages), a callback over a collection pays per element (`map`, `filter`, `find`), a structural walk pays
    * per node besides its weight (equality, `in`, the keys of `unique` and `intersect`), and `pow` is priced at its worst
    * case.
