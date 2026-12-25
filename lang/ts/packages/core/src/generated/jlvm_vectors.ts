@@ -201,11 +201,11 @@ export const JlvmValue: c.Codec<JlvmValue> = c.record<JlvmValue>({
 /** `jlvm-vectors` (`shared/schemas/jlvm-vectors.cddl`). */
 export interface JlvmVectors {
   readonly spec: "docs/specs/jlvm.md";
-  readonly version: 8n;
+  readonly version: 9n;
   /** the JLVM language version the cases run under (jlvm.md) */
   readonly language: 1n;
   /** the gas schedule version the cases run under (jlvm.md section 7) */
-  readonly schedule: 5n;
+  readonly schedule: 6n;
   readonly gasLimit: bigint;
   readonly source: string;
   readonly cases: readonly JlvmCase[];
@@ -215,9 +215,9 @@ export interface JlvmVectors {
 
 export const JlvmVectors: c.Codec<JlvmVectors> = c.record<JlvmVectors>({
   spec: c.required("spec", c.literalText("docs/specs/jlvm.md")),
-  version: c.required("version", c.literalInt(8n)),
+  version: c.required("version", c.literalInt(9n)),
   language: c.required("language", c.literalInt(1n)),
-  schedule: c.required("schedule", c.literalInt(5n)),
+  schedule: c.required("schedule", c.literalInt(6n)),
   gasLimit: c.required("gasLimit", c.uint),
   source: c.required("source", c.text),
   cases: c.required("cases", c.vector(c.defer(() => JlvmCase), 0, null)),

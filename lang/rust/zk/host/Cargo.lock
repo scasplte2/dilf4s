@@ -1091,6 +1091,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "dilf4s-vectors"
+version = "0.1.0"
+dependencies = [
+ "dilf4s-core",
+]
+
+[[package]]
+name = "dilf4s-zk-call"
+version = "0.1.0"
+dependencies = [
+ "dilf4s-core",
+ "dilf4s-jlvm",
+ "serde",
+]
+
+[[package]]
 name = "dilf4s-zk-cases"
 version = "0.1.0"
 dependencies = [
@@ -1098,6 +1114,7 @@ dependencies = [
  "dilf4s-jlvm",
  "dilf4s-proofs",
  "dilf4s-signing",
+ "dilf4s-vectors",
  "k256",
  "num-bigint 0.5.1",
  "serde",
@@ -1110,6 +1127,8 @@ dependencies = [
  "dilf4s-core",
  "dilf4s-jlvm",
  "dilf4s-proofs",
+ "dilf4s-vectors",
+ "dilf4s-zk-call",
  "dilf4s-zk-cases",
  "sp1-build",
  "sp1-core-executor",

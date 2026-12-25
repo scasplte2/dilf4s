@@ -21,12 +21,13 @@ use common::{read_vectors, vectors_dir};
 use dilf4s_core::cbor::TooLarge;
 use dilf4s_core::codec::{DEFAULT_ENCODING_WEIGHT, Model, ToCborError};
 use dilf4s_core::error::PathSegment;
-use dilf4s_core::generated::{
-    bloom_vectors, canonical_vectors, crypto, diagnostic_vectors, jlvm, jlvm_vectors, kes_vectors, merkle,
-    merkle_vectors, poseidon_vectors, refusal_vectors, sigma_dilf4s_vectors, sigma_refusal_vectors, sigma_vectors,
-    signing_vectors, trie_vectors, versioned_trie_vectors, vrf_vectors, zk_jlvm_vectors, zk_vectors,
-};
+use dilf4s_core::generated::{crypto, jlvm, merkle};
 use dilf4s_core::{DecodeFailure, Preview, Value, json};
+use dilf4s_vectors::generated::{
+    bloom_vectors, canonical_vectors, diagnostic_vectors, jlvm_vectors, kes_vectors, merkle_vectors, poseidon_vectors,
+    refusal_vectors, sigma_dilf4s_vectors, sigma_refusal_vectors, sigma_vectors, signing_vectors, trie_vectors,
+    versioned_trie_vectors, vrf_vectors, zk_jlvm_vectors, zk_vectors,
+};
 
 /// Why a vector file does not round-trip through its model: the model's own refusal, kept whole. Each is reached from a
 /// file: one off its schema (`a_schema_violation_names_the_failing_path`), and one past the encoder's weight budget,
@@ -49,7 +50,7 @@ const SCHEMAS: [(&str, Check); 17] = [
     ("bloom_v1.json", round_trip::<bloom_vectors::BloomVectors>),
     ("canonical_encoding_v5.json", round_trip::<canonical_vectors::CanonicalVectors>),
     ("diagnostics_v1.json", round_trip::<diagnostic_vectors::DiagnosticVectors>),
-    ("jlvm_v8.json", round_trip::<jlvm_vectors::JlvmVectors>),
+    ("jlvm_v9.json", round_trip::<jlvm_vectors::JlvmVectors>),
     ("kes_v2.json", round_trip::<kes_vectors::KesVectors>),
     ("merkle_v3.json", round_trip::<merkle_vectors::MerkleVectors>),
     ("poseidon_v1.json", round_trip::<poseidon_vectors::PoseidonVectors>),
@@ -61,7 +62,7 @@ const SCHEMAS: [(&str, Check); 17] = [
     ("trie_v4.json", round_trip::<trie_vectors::TrieVectors>),
     ("versioned_trie_v3.json", round_trip::<versioned_trie_vectors::VersionedTrieVectors>),
     ("vrf_v4.json", round_trip::<vrf_vectors::VrfVectors>),
-    ("zk_jlvm_v8.json", round_trip::<zk_jlvm_vectors::ZkJlvmVectors>),
+    ("zk_jlvm_v9.json", round_trip::<zk_jlvm_vectors::ZkJlvmVectors>),
     ("zk_v4.json", round_trip::<zk_vectors::ZkVectors>),
 ];
 

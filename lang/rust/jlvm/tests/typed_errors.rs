@@ -1,6 +1,6 @@
 //! The evaluator's and the proved call's errors are typed (AGENTS.md): every failure is a closed reason with structured
 //! payloads and its typed cause, and a message exists only as a reason's `Display`. The source guard parses `src/` and
-//! the proved call (`zk/cases/src/call.rs`), resolves every type by its full path, and refuses string-valued errors; the
+//! the proved call (`zk/call/src/lib.rs`), resolves every type by its full path, and refuses string-valued errors; the
 //! cases below assert exact reasons, payloads and retained causes.
 //!
 //! The guard is a regression tripwire for these sources, not a proof. Its accepted limits, where it does not look:
@@ -965,7 +965,7 @@ fn sources() -> Vec<PathBuf> {
         .map(|entry| entry.unwrap_or_else(|e| panic!("src: {e}")).path())
         .filter(|p| p.extension().is_some_and(|x| x == "rs"))
         .collect();
-    files.push(root.join("../zk/cases/src/call.rs"));
+    files.push(root.join("../zk/call/src/lib.rs"));
     files.sort();
     files
 }
@@ -973,8 +973,8 @@ fn sources() -> Vec<PathBuf> {
 /// The module a scanned file is: `src/lib.rs` the evaluator's root, `src/name.rs` its `name`, and the proved call.
 fn module_of(file: &Path) -> String {
     let stem = file.file_stem().and_then(|stem| stem.to_str()).unwrap_or_else(|| panic!("{}", file.display()));
-    match (file.ends_with("zk/cases/src/call.rs"), stem) {
-        (true, _) => String::from("dilf4s_zk_cases::call"),
+    match (file.ends_with("zk/call/src/lib.rs"), stem) {
+        (true, _) => String::from("dilf4s_zk_call"),
         (false, "lib") => String::from("dilf4s_jlvm"),
         (false, name) => format!("dilf4s_jlvm::{name}"),
     }

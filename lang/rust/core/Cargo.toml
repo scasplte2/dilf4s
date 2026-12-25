@@ -16,5 +16,8 @@ num-traits.workspace = true
 sha2.workspace = true
 sha3.workspace = true
 
+[dev-dependencies]
+dilf4s-vectors = { path = "../vectors" }
+
 [lints]
 workspace = true

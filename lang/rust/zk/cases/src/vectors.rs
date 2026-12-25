@@ -19,21 +19,10 @@ use dilf4s_core::generated::crypto_errors::{
 use dilf4s_core::generated::hash_errors::HashErrorKind;
 use dilf4s_core::generated::jlvm::{JlvmExpr, JlvmOp, JlvmProgram};
 use dilf4s_core::generated::jlvm_errors::{JlvmError as JlvmErrorView, JlvmErrorKind, JlvmSite};
-use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmOutcome, JlvmVectors};
-use dilf4s_core::generated::kes_vectors::{
-    KesCheck, KesConstruction, KesOutcome, KesParameters, KesRefusal, KesVectors,
-};
-use dilf4s_core::generated::poseidon_vectors::PoseidonVectors;
 use dilf4s_core::generated::proofs_errors::{
     MerkleErrorKind, PoseidonErrorKind, PoseidonMerkleErrorKind, TrieErrorKind,
 };
-use dilf4s_core::generated::sigma_dilf4s_vectors::SigmaDilf4sVectors;
-use dilf4s_core::generated::sigma_refusal_vectors::{SigmaOutcome, SigmaRefusalVectors};
-use dilf4s_core::generated::sigma_vectors::{SigmaCase, SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
-use dilf4s_core::generated::signing_vectors::{EcrecoverRecovered, SigningScheme, SigningVectors, VerificationResult};
-use dilf4s_core::generated::vrf_vectors::{VrfResult, VrfVectors};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmError};
-use dilf4s_core::generated::zk_vectors::{ZkBoolResult, ZkGroth16Result, ZkPointResult, ZkVectors, ZkWord};
 use dilf4s_core::hash::{HashAlgorithm, HashError, Hasher as _, Sha256};
 use dilf4s_core::{CanonicalError, DecodeFailure, Preview, Value, cbor, hex, json};
 use dilf4s_proofs::poseidon::merkle::{PoseidonMerkleError, PoseidonMerkleProof};
@@ -42,6 +31,19 @@ use dilf4s_signing::CryptoError;
 use dilf4s_signing::ecrecover::address_of_key;
 /// The closed types the readers take a scheme and a suite as, for callers without `dilf4s-signing`.
 pub use dilf4s_signing::{SchemeId, vrf::SuiteId};
+use dilf4s_vectors::generated::jlvm_vectors::{JlvmCase, JlvmOutcome, JlvmVectors};
+use dilf4s_vectors::generated::kes_vectors::{
+    KesCheck, KesConstruction, KesOutcome, KesParameters, KesRefusal, KesVectors,
+};
+use dilf4s_vectors::generated::poseidon_vectors::PoseidonVectors;
+use dilf4s_vectors::generated::sigma_dilf4s_vectors::SigmaDilf4sVectors;
+use dilf4s_vectors::generated::sigma_refusal_vectors::{SigmaOutcome, SigmaRefusalVectors};
+use dilf4s_vectors::generated::sigma_vectors::{SigmaCase, SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
+use dilf4s_vectors::generated::signing_vectors::{
+    EcrecoverRecovered, SigningScheme, SigningVectors, VerificationResult,
+};
+use dilf4s_vectors::generated::vrf_vectors::{VrfResult, VrfVectors};
+use dilf4s_vectors::generated::zk_vectors::{ZkBoolResult, ZkGroth16Result, ZkPointResult, ZkVectors, ZkWord};
 use num_bigint::{BigInt, BigUint};
 
 use crate::leaves::Leaf;
@@ -105,11 +107,11 @@ pub enum VectorError {
     Encode(cbor::TooLarge),
     /// A committed secp256k1 key that has no address.
     Address(CryptoError),
-    /// No `jlvm_v8.json` row has this error kind (the coverage gate, conformance.md section 6).
+    /// No `jlvm_v9.json` row has this error kind (the coverage gate, conformance.md section 6).
     UncoveredKind(JlvmErrorKind),
-    /// No `jlvm_v8.json` row has an error whose `op` is `var`.
+    /// No `jlvm_v9.json` row has an error whose `op` is `var`.
     UncoveredVar,
-    /// A picked `jlvm_v8.json` row past the file's end.
+    /// A picked `jlvm_v9.json` row past the file's end.
     NoRow(usize),
     /// A refusal or view a row expects that its family's codec does not encode, so it cannot be compared with what
     /// crosses the guest's boundary.
@@ -150,9 +152,9 @@ impl fmt::Display for VectorError {
             Self::PoseidonProof(e) => write!(f, "a Poseidon Merkle proof of poseidon_v1.json: {e}"),
             Self::Encode(e) => write!(f, "a vector's value: {e}"),
             Self::Address(e) => write!(f, "a committed secp256k1 key has no address: {e}"),
-            Self::UncoveredKind(k) => write!(f, "jlvm_v8.json: no row has error {k}"),
-            Self::UncoveredVar => f.write_str("jlvm_v8.json: no row has op var"),
-            Self::NoRow(i) => write!(f, "jlvm_v8.json: no row {i}"),
+            Self::UncoveredKind(k) => write!(f, "jlvm_v9.json: no row has error {k}"),
+            Self::UncoveredVar => f.write_str("jlvm_v9.json: no row has op var"),
+            Self::NoRow(i) => write!(f, "jlvm_v9.json: no row {i}"),
             Self::Unencodable(e) => write!(f, "a row's expected outcome: {e}"),
             Self::Program(e) => write!(f, "a value row's program: {e}"),
             Self::ProgramForm(e) => write!(f, "a program's canonical form: {e}"),
@@ -820,7 +822,7 @@ fn root_op(program: &str) -> Result<Option<JlvmOp>, VectorError> {
     })
 }
 
-/// What a `jlvm_v8.json` row shows of one operation, read exactly: from the typed site of the row's error, or from the
+/// What a `jlvm_v9.json` row shows of one operation, read exactly: from the typed site of the row's error, or from the
 /// operation at the root of its program and the value it returned. A row shows nothing of an operation called deeper
 /// down, which may not have run (a branch not taken), nor of one whose name is only text in the row. Ordered by the
 /// schema's order of its kinds and causes ([`Shows::rank`]).
@@ -917,7 +919,7 @@ fn sweep(c: &JlvmCase) -> bool {
     c.sweep.is_some()
 }
 
-/// A `jlvm_v8.json` row the guest runs.
+/// A `jlvm_v9.json` row the guest runs.
 #[derive(Debug, Clone)]
 pub struct JlvmRow {
     /// What it shows, of which operation ([`shows`]).
@@ -926,7 +928,7 @@ pub struct JlvmRow {
     pub named: Named,
 }
 
-/// The `jlvm_v8.json` rows the SP1 guest runs ([`jlvm`]), and what they show of each operation.
+/// The `jlvm_v9.json` rows the SP1 guest runs ([`jlvm`]), and what they show of each operation.
 #[derive(Debug, Clone)]
 pub struct JlvmSample {
     /// The rows, in file order.
@@ -966,7 +968,7 @@ struct Rows {
 /// - every 50th row, whatever it calls;
 /// - the first row of each error kind, of the `var` site and of each cause ([`first_errors`]).
 pub fn jlvm(real: impl Fn(JlvmOp) -> usize) -> Result<JlvmSample, VectorError> {
-    let v: JlvmVectors = load("jlvm_v8.json")?;
+    let v: JlvmVectors = load("jlvm_v9.json")?;
     let shown = v.cases.iter().map(shows).collect::<Result<Vec<_>, VectorError>>()?;
     let mut groups: BTreeMap<&(JlvmOp, Shows), Rows> = BTreeMap::new();
     for (i, (c, s)) in v.cases.iter().zip(&shown).enumerate() {
@@ -1028,8 +1030,8 @@ fn jlvm_named(v: &JlvmVectors, c: &JlvmCase) -> Result<Named, VectorError> {
 }
 
 /// A `built` binding's recipe, its leaf and templates decoded from hex: built where the case runs.
-fn recipe(b: &dilf4s_core::generated::jlvm_vectors::BuiltValue) -> Result<Recipe, VectorError> {
-    use dilf4s_core::generated::jlvm_vectors::BuiltStep;
+fn recipe(b: &dilf4s_vectors::generated::jlvm_vectors::BuiltValue) -> Result<Recipe, VectorError> {
+    use dilf4s_vectors::generated::jlvm_vectors::BuiltStep;
     let steps = b
         .steps
         .iter()

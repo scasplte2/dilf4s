@@ -25,13 +25,7 @@ use num_bigint::BigInt;
 
 use common::{Step, build, bytes, load};
 use dilf4s_core::codec::Model;
-use dilf4s_core::generated::refusal_vectors::{
-    BuiltStep, BuiltValue, MerkleRefusal, PoseidonRefusal, RefusalCase, RefusalCheck, RefusalMode, RefusalOutcome,
-    RefusalVectors, TrieRefusal, VtRefusal,
-};
 use dilf4s_core::generated::versioned_trie as w;
-use dilf4s_core::generated::versioned_trie_vectors::{VersionedTrieVectors, VtVersionError};
-use dilf4s_core::generated::{merkle_vectors::MerkleVectors, trie_vectors::TrieVectors};
 use dilf4s_core::hash::{Digest, Sha256};
 use dilf4s_core::value::Value;
 use dilf4s_proofs::MAX_PROOF_WEIGHT;
@@ -45,6 +39,12 @@ use dilf4s_proofs::versioned::{
     MAX_VALUE_BYTES, MAX_VALUE_DEPTH, Replica, StateKey, U64Key, VersionedTrie, VersionedTrieError,
     VersionedTrieErrorKind, VtDigestSubject, VtLimitSubject, VtMalformedReason, check_value,
 };
+use dilf4s_vectors::generated::refusal_vectors::{
+    BuiltStep, BuiltValue, MerkleRefusal, PoseidonRefusal, RefusalCase, RefusalCheck, RefusalMode, RefusalOutcome,
+    RefusalVectors, TrieRefusal, VtRefusal,
+};
+use dilf4s_vectors::generated::versioned_trie_vectors::{VersionedTrieVectors, VtVersionError};
+use dilf4s_vectors::generated::{merkle_vectors::MerkleVectors, trie_vectors::TrieVectors};
 
 type H = Sha256;
 type Vt = VersionedTrie<U64Key, H>;
@@ -493,7 +493,7 @@ const EXEMPT_VT: [VersionedTrieErrorKind; 5] = [
     VersionedTrieErrorKind::Store,
 ];
 const EXEMPT_TRIE: [TrieErrorKind; 2] = [TrieErrorKind::MissingNode, TrieErrorKind::InvalidNode];
-/// `DepthMismatch` is a verifier's, which `poseidon-proof` (a decoding) never reaches: `jlvm_v8.json`'s `pmt_verify`
+/// `DepthMismatch` is a verifier's, which `poseidon-proof` (a decoding) never reaches: `jlvm_v9.json`'s `pmt_verify`
 /// rows pin it.
 const EXEMPT_POSEIDON: [PoseidonMerkleErrorKind; 3] =
     [PoseidonMerkleErrorKind::Depth, PoseidonMerkleErrorKind::OccupiedPosition, PoseidonMerkleErrorKind::DepthMismatch];

@@ -46,7 +46,7 @@ final case class Generated(c: FuzzCase, source: CaseSource, boundary: Boolean, r
  *   - programs at the naming rules and at an array's ends: names in nested callbacks, plain paths that a name shadows,
  *     computed paths, the aliases, and `get` of an array;
  *   - cryptographic calls on the vector rows' arguments, as they are and mutated;
- *   - mutations of the `jlvm_v8.json` programs (operations swapped within their arity group, literals perturbed and
+ *   - mutations of the `jlvm_v9.json` programs (operations swapped within their arity group, literals perturbed and
  *     respelled, arguments dropped or duplicated, the data and gas changed), and the rows unchanged;
  *   - programs nested around the depth bound, and surface text edited as text (whitespace, cuts, a BOM);
  *   - canonical forms, edited at the value and the byte level, read by `decode`.

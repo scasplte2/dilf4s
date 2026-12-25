@@ -120,6 +120,15 @@ object SdkSourcesSuite extends SimpleIOSuite {
     generated.flatMap(g => compare("Rust", SdkSources.RustDir, ".rs", g.rust))
   }
 
+  test("committed Rust vector models match shared/schemas, and core holds none of them") {
+    generated.flatMap(g =>
+      compare("Rust vector", SdkSources.RustVectorsDir, ".rs", g.rustVectors).map(
+        _.and(expect.same(18, g.rustVectors.size))
+          .and(expect.same(Vector.empty[String], g.rust.map(_._1).filter(_.endsWith("_vectors.rs"))))
+      )
+    )
+  }
+
   test("committed Python error modules match shared/schemas: a module per family and the package's __init__.py") {
     generated.flatMap(g => compare("Python", SdkSources.PythonDir, ".py", g.python).map(_.and(expect.same(80, g.python.size))))
   }
@@ -620,6 +629,30 @@ object SdkSourcesSuite extends SimpleIOSuite {
         expect.same(
           Left(GenError.NameClash("generated files", "a_b.rs", Vector("a-b", "a_b"))),
           SdkSources.generate(Vector("a-b" -> "r = uint\n", "a_b" -> "s = uint\n"))
+        )
+      )
+  }
+
+  pureTest("a wire module that names a vector schema is refused: Rust's core crate cannot import the vectors crate") {
+    val refused = Left(
+      GenError.Unsupported(
+        "wire:*",
+        UnsupportedFeature.OutsideProfile(
+          ProfileRefusal.ForLanguage(Language.Rust, ProfileRefusal.VectorReferences(Vector("item-vectors")))
+        )
+      )
+    )
+    val vector = "item-vectors" -> "item = { \"x\": uint }\n"
+    def wire(rule: String) = SdkSources.generate(Vector(vector, "wire" -> s";# import item-vectors as v\n$rule\n"))
+    expect
+      .same(refused, wire("again = v.item"))
+      .and(expect.same(refused, wire("r = { \"items\": [* v.item] }")))
+      .and(
+        expect(
+          SdkSources
+            .generate(Vector(vector, "other-vectors" -> ";# import item-vectors as v\nagain = v.item\n"))
+            .exists(_.rustVectors.map(_._1) == Vector("item_vectors.rs", "mod.rs", "other_vectors.rs")),
+          "a vector schema names another"
         )
       )
   }

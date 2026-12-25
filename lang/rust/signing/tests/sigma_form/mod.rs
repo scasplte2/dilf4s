@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "tests fail by panicking")]
 
 use dilf4s_core::Value;
-use dilf4s_core::generated::sigma_vectors::{SigmaProposition, SigmaType};
+use dilf4s_vectors::generated::sigma_vectors::{SigmaProposition, SigmaType};
 
 use crate::common::bytes;
 

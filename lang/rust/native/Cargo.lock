@@ -378,6 +378,7 @@ name = "dilf4s-core"
 version = "0.1.0"
 dependencies = [
  "blake2",
+ "dilf4s-vectors",
  "num-bigint 0.5.1",
  "num-integer",
  "num-traits",
@@ -391,6 +392,7 @@ version = "0.1.0"
 dependencies = [
  "dilf4s-core",
  "dilf4s-jlvm",
+ "dilf4s-vectors",
 ]
 
 [[package]]
@@ -407,6 +409,7 @@ dependencies = [
  "dilf4s-core",
  "dilf4s-proofs",
  "dilf4s-signing",
+ "dilf4s-vectors",
  "num-bigint 0.5.1",
  "num-integer",
  "num-traits",
@@ -421,6 +424,7 @@ dependencies = [
  "ark-ec",
  "ark-ff",
  "dilf4s-core",
+ "dilf4s-vectors",
  "num-bigint 0.5.1",
  "num-traits",
  "substrate-bn",
@@ -434,6 +438,7 @@ dependencies = [
  "bls12_381",
  "curve25519-dalek",
  "dilf4s-core",
+ "dilf4s-vectors",
  "ed25519-dalek",
  "fiat-crypto",
  "hkdf",
@@ -450,11 +455,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "dilf4s-vectors"
+version = "0.1.0"
+dependencies = [
+ "dilf4s-core",
+]
+
+[[package]]
 name = "dilf4s-verify"
 version = "0.1.0"
 dependencies = [
  "dilf4s-core",
  "dilf4s-jlvm",
+ "dilf4s-vectors",
+]
+
+[[package]]
+name = "dilf4s-zk-call"
+version = "0.1.0"
+dependencies = [
+ "dilf4s-core",
+ "dilf4s-jlvm",
+ "serde",
 ]
 
 [[package]]

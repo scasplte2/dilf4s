@@ -5,7 +5,7 @@
 import { cbor, models, Preview, Value, type HostType, type TypeMismatch } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
-import { Bindings, compile, decode, evaluate, fromCanonical, IO_CHARGES_V5, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V5, type JlvmError, type Program } from "../src/index.js";
+import { Bindings, compile, decode, evaluate, fromCanonical, IO_CHARGES_V6, MAX_GAS_LIMIT, parse, parseValue, SCHEDULE_V6, type JlvmError, type Program } from "../src/index.js";
 import { Spans, parseProgram } from "../src/surface.js";
 import { expectErr, expectOk, hex, wireView } from "./vectors.js";
 
@@ -14,7 +14,7 @@ const data = expectOk(parseValue('{"x": 2}'), "data");
 
 /** What reading `p` and `d` as values charges (jlvm.md section 7): their encodings' bytes, neither holding a rational. */
 const inputs = (p: Program, d: Value): number =>
-  IO_CHARGES_V5.programByte * expectOk(p.encode(), "encodes").length + IO_CHARGES_V5.dataByte * expectOk(cbor.encode(d), "encodes").length;
+  IO_CHARGES_V6.programByte * expectOk(p.encode(), "encodes").length + IO_CHARGES_V6.dataByte * expectOk(cbor.encode(d), "encodes").length;
 
 /** The refusal of the argument at `position` (of its element `element`, when given) that is not `expected`. */
 const argument = (expected: HostType, position: number, element?: number): TypeMismatch => ({
@@ -44,11 +44,11 @@ describe("arguments of the wrong type are TypeMismatch", () => {
   it("for evaluation options: a gas limit not whole, an unpublished schedule, options that are no object", () => {
     const p = program("1");
     // the literal's 10, the inputs' bytes and the one-node, one-byte result's
-    const charged = 10 + inputs(p, data) + IO_CHARGES_V5.resultNode + IO_CHARGES_V5.resultByte;
+    const charged = 10 + inputs(p, data) + IO_CHARGES_V6.resultNode + IO_CHARGES_V6.resultByte;
     for (const gasLimit of [1.5, -1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, "5", null, Object(5n)]) {
       expect(expectErr(evaluate(p, data, { gasLimit: gasLimit as never }), `gas limit ${String(gasLimit)}`)).toStrictEqual(argument("wholeNumber", 2));
     }
-    expect(expectErr(evaluate(p, data, { schedule: { ...SCHEDULE_V5 } }), "a copied schedule")).toStrictEqual(argument("gasSchedule", 2));
+    expect(expectErr(evaluate(p, data, { schedule: { ...SCHEDULE_V6 } }), "a copied schedule")).toStrictEqual(argument("gasSchedule", 2));
     expect(expectErr(evaluate(p, data, null as never), "null options")).toStrictEqual(argument("options", 2));
     // a revoked Proxy as the options, or options a getter revokes while they are read, are refused, never thrown on
     const revoked = Proxy.revocable({}, {});

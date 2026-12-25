@@ -158,7 +158,7 @@ object PathWalkSuite extends IOSuite with Checkers {
   }
 
   private def outcome(json: String, data: String)(using jlvm: Jlvm): Outcome =
-    jlvm.evaluate(Parser.parse(json).fixture, JsonSurface.parse(data).fixture, Map.empty, Config(schedule = GasSchedule.V5.copy(io = None)))
+    jlvm.evaluate(Parser.parse(json).fixture, JsonSurface.parse(data).fixture, Map.empty, Config(schedule = GasSchedule.V6.copy(io = None)))
 
   private def result(json: String, data: String)(using Jlvm): Either[JlvmError, CanonicalValue] = outcome(json, data).result
 
@@ -247,12 +247,12 @@ object PathWalkSuite extends IOSuite with Checkers {
         expect
           .same[Walk | Unpaid](
             Walk(paid(searchesBefore(d, path)), reference(d, path.toList)),
-            Values.walk(d, path, 0, Gas.Zero, limit, GasSchedule.V5)
+            Values.walk(d, path, 0, Gas.Zero, limit, GasSchedule.V6)
           )
           .and(
             expect.same[Walk | Unpaid](
               Walk(paid(searchesBefore(d, segments)), reference(d, segments.map(rendered).toList)),
-              Values.walk(d, segments, 0, Gas.Zero, limit, GasSchedule.V5)
+              Values.walk(d, segments, 0, Gas.Zero, limit, GasSchedule.V6)
             )
           )
     }
@@ -265,8 +265,8 @@ object PathWalkSuite extends IOSuite with Checkers {
         val sums = searchesBefore(d, path).scanLeft(Gas.Zero)(_ + _).drop(1)
         sums.zipWithIndex.map {
           case (sum, i) =>
-            val short = Values.walk(d, path, 0, Gas.Zero, sum - Gas(1L), GasSchedule.V5)
-            val enough = Values.walk(d, path, 0, Gas.Zero, sum, GasSchedule.V5)
+            val short = Values.walk(d, path, 0, Gas.Zero, sum - Gas(1L), GasSchedule.V6)
+            val enough = Values.walk(d, path, 0, Gas.Zero, sum, GasSchedule.V6)
             // paid for exactly, the walk ends there or stops at the next search
             val reached = enough match {
               case Walk(cost, _)  => (cost, true)
@@ -320,7 +320,7 @@ object PathWalkSuite extends IOSuite with Checkers {
       spoiled.fold(values) { case (at, bad) => values.patch(at, Vector(bad), if (at < n) 1 else 0) }
     }
 
-  private def config = Config(schedule = GasSchedule.V5.copy(io = None))
+  private def config = Config(schedule = GasSchedule.V6.copy(io = None))
 
   private def array(vs: Vector[CanonicalValue]): CanonicalValue = CanonicalValue.array(vs).fixture
 

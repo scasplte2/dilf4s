@@ -5,7 +5,7 @@
 
 #![no_main]
 
-use dilf4s_zk_cases::call::{Call, jlvm, public_values, statement};
+use dilf4s_zk_call::{Call, jlvm, public_values, statement};
 
 sp1_zkvm::entrypoint!(main);
 

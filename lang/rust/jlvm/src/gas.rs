@@ -260,21 +260,21 @@ pub struct GasSchedule {
 }
 
 impl GasSchedule {
-    /// Version 5 (`GasSchedule.V5`): the operations' costs, and the charges for what an evaluation reads and returns.
-    pub const V5: Self = Self {
-        version: 5,
-        costs: v5,
+    /// Version 6 (`GasSchedule.V6`): the operations' costs, and the charges for what an evaluation reads and returns.
+    pub const V6: Self = Self {
+        version: 6,
+        costs: v6,
         literal: Gas::new(10),
         element: Gas::new(11),
         var_access: Gas::new(70),
         per_path_segment: Gas::new(69),
         callback_run: Gas::new(18),
         rendering: Gas::new(2),
-        io: Some(IoCharges::V5),
+        io: Some(IoCharges::V6),
     };
 
     /// The latest schedule.
-    pub const LATEST: Self = Self::V5;
+    pub const LATEST: Self = Self::V6;
 
     /// What `op` costs.
     pub fn cost(&self, op: Op) -> OpCost {
@@ -394,11 +394,11 @@ impl<'v> Sizing<'v> {
     }
 }
 
-/// Schedule version 5, operation by operation (`Gas.scala` `GasSchedule.V5`). An exhaustive match: every operation
+/// Schedule version 6, operation by operation (`Gas.scala` `GasSchedule.V6`). An exhaustive match: every operation
 /// has a cost, so the reference's fallback (`OpCost(1, 0, None)` for an operation missing from the table) is never
 /// used.
 #[allow(clippy::match_same_arms, reason = "one row per operation, as in the reference table")]
-const fn v5(op: Op) -> OpCost {
+const fn v6(op: Op) -> OpCost {
     use SizeUnit::{Arguments, Elements, Limbs2, Nodes, None, RationalLimbs2, RationalWeight, Weight};
     let c = OpCost::new;
     match op {
@@ -493,11 +493,11 @@ const fn v5(op: Op) -> OpCost {
         Op::Poseidon => c(1800, 3900, Elements),
         // the depth is a scalar compared once, which the base pays for: it has no size charge
         Op::PmtVerify => c(1000, 11000, Elements).at(4, 0, None),
-        Op::Groth16Verify => c(480_000, 1, Weight),
+        Op::Groth16Verify => c(240_000, 1, Weight),
         Op::EcvrfVerify => c(130_000, 1, Weight),
-        Op::Bn254Add => c(700, 0, None),
-        Op::Bn254Mul => c(14500, 0, None),
-        Op::Bn254Pairing => c(135_000, 470, Weight),
+        Op::Bn254Add => c(600, 0, None),
+        Op::Bn254Mul => c(9700, 0, None),
+        Op::Bn254Pairing => c(56_000, 170, Weight),
         // the message is only hashed: it pays the hashing rate, not the curve rate
         Op::SchnorrVerify => c(5000, 450, Weight).at(1, 1, Weight),
         Op::SigmaVerify => c(5000, 450, Weight).at(2, 1, Weight),
@@ -511,12 +511,12 @@ const fn v5(op: Op) -> OpCost {
     }
 }
 
-/// Every row of [`v5`], evaluated at compile time: a row that names more extra rates than [`OpCost`] holds fails the
+/// Every row of [`v6`], evaluated at compile time: a row that names more extra rates than [`OpCost`] holds fails the
 /// build here (`OpCost::plus`), instead of losing a rate at run time.
 const EVERY_ROW_FITS: () = {
     let mut ops: &[Op] = &Op::ALL;
     while let [op, rest @ ..] = ops {
-        let _ = v5(*op);
+        let _ = v6(*op);
         ops = rest;
     }
 };

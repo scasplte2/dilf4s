@@ -23,7 +23,6 @@ mod common;
 use std::path::PathBuf;
 
 use common::bytes;
-use dilf4s_core::generated::vrf_vectors::{VrfKeyResult, VrfRefusal, VrfResult};
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::hex;
 #[cfg(feature = "sign")]
@@ -32,6 +31,7 @@ use dilf4s_signing::error::VrfSubject;
 use dilf4s_signing::vrf;
 use dilf4s_signing::vrf::{SuiteId, internals};
 use dilf4s_signing::{VrfError, VrfErrorKind};
+use dilf4s_vectors::generated::vrf_vectors::{VrfKeyResult, VrfRefusal, VrfResult};
 
 fn docs(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../docs/test-vectors").join(path)
@@ -86,7 +86,7 @@ fn prove(suite: SuiteId, seed: &[u8], alpha: &[u8]) -> (Vec<u8>, Vec<u8>, [u8; 8
 
 #[test]
 fn vrf_v4_keys_proofs_and_outputs() {
-    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
+    let v: dilf4s_vectors::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
     let mut count = 0;
     for suite in &v.suites {
         let id = SuiteId::from_name(&suite.suite).unwrap_or_else(|| panic!("unknown suite {}", suite.suite));
@@ -111,7 +111,7 @@ fn vrf_v4_keys_proofs_and_outputs() {
 
 #[test]
 fn vrf_v4_rejections() {
-    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
+    let v: dilf4s_vectors::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
     let failures: Vec<String> = v
         .rejections
         .iter()
@@ -136,7 +136,7 @@ fn vrf_v4_signing_key_decoding() {
     fn decode<S: vrf::Suite>(b: &[u8]) -> Result<(), VrfError> {
         vrf::SigningKey::<S>::from_bytes(b).map(|_| ())
     }
-    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
+    let v: dilf4s_vectors::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
     let failures: Vec<String> = v
         .key_decoding
         .iter()
@@ -210,7 +210,7 @@ fn measuring_refuses_the_widths_verification_refuses_first() {
 /// SDK's `VrfError` is generated with those kinds, so a kind added to the schema is a variant here, and needs a row.
 #[test]
 fn every_vrf_error_kind_has_a_row() {
-    let v: dilf4s_core::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
+    let v: dilf4s_vectors::generated::vrf_vectors::VrfVectors = common::load("vrf_v4.json");
     let rejected = |r: &VrfResult| match r {
         VrfResult::VrfRefusal(VrfRefusal { error }) => Some(error.kind()),
         VrfResult::Valid => None,

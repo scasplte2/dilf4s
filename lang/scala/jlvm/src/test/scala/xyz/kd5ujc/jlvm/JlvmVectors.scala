@@ -27,7 +27,7 @@ import weaver.IOSuite
  */
 object JlvmVectors {
 
-  val path: Path = Paths.get("shared", "vectors", "jlvm_v8.json")
+  val path: Path = Paths.get("shared", "vectors", "jlvm_v9.json")
   val parseRefusalsPath: Path = Paths.get("shared", "vectors", "jlvm_parse_refusals_v4.tsv")
 
   def renderParseRefusals(in: Inputs): String =
@@ -166,7 +166,7 @@ object JlvmVectors {
   /** An error's view as JSON, through its generated codec. */
   def wire(e: JlvmError): Json = views.JlvmError.codec.encode(view(e)).flatMap(CanonicalCirce.toCirce).fixture
 
-  /** A committed error as `zk_jlvm_v8.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
+  /** A committed error as `zk_jlvm_v9.json` writes it: `{"error": kind, "op": site, "cause": {family: kind}}`. */
   def committedJson(c: zkModel.ZkJlvmError): Json =
     Json.fromFields(
       List("error" -> c.error.wire.asJson) ++ c.op.map(s => "op" -> s.wire.asJson) ++ c.cause.map(x => "cause" -> committedCause(x))
@@ -356,7 +356,7 @@ object JlvmVectors {
     Json
       .obj(
         "spec"     -> "docs/specs/jlvm.md".asJson,
-        "version"  -> 8.asJson,
+        "version"  -> 9.asJson,
         "language" -> Program.Version.asJson,
         "schedule" -> GasSchedule.Latest.version.asJson,
         "gasLimit" -> GasLimit.Default.amount.value.asJson,
@@ -690,7 +690,7 @@ object JlvmVectorsSuite extends IOSuite {
           "dilf4s gas boundary: var lookup of an unbound host name, refused after its charge: at its cost, refused",
           "dilf4s gas boundary: map callback, the fifth refused after its spread's element and size charges: at its cost, refused"
         )
-        val read = GasSchedule.V5.varAccess.value + GasSchedule.V5.perPathSegment.value
+        val read = GasSchedule.V6.varAccess.value + GasSchedule.V6.perPathSegment.value
         def named(name: String): Option[(JlvmVectors.Input, Outcome)] =
           in.cases.find(_.name == name).map(i => (i, JlvmVectors.run(jlvm, i)))
         // each metakit row's limit is metakit's offset by the row's input charges, so it runs out where metakit's did
@@ -754,7 +754,7 @@ object JlvmVectorsSuite extends IOSuite {
   test("a run its own refusal ends pays no result charge: its last charge is the machine's, exactly at the limit") {
     case (jlvm, in) =>
       IO {
-        val s = GasSchedule.V5
+        val s = GasSchedule.V6
         val notANumber = JlvmError.Type(Op.Add, TypeReason.Expected(Vector(ValueKind.Int, ValueKind.Rational), ValueKind.Text))
         val a = CanonicalValue.text("a").fixture
         // each pair's refusal; the charge that ends its run; and what that charge asks of a limit it leaves no gas

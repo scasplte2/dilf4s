@@ -7,13 +7,13 @@ import { MapValue, Preview, Value, type Value as V } from "@kd5ujc/dilf4s-core";
 import { describe, expect, it } from "vitest";
 
 import type { GasSchedule } from "../src/gas.js";
-import { evaluate, fromCanonical, Input, IO_CHARGES_V5, parse, parseValue, render, SCHEDULE_V5, type JlvmError } from "../src/index.js";
+import { evaluate, fromCanonical, Input, IO_CHARGES_V6, parse, parseValue, render, SCHEDULE_V6, type JlvmError } from "../src/index.js";
 import { run } from "../src/machine.js";
 import { compile } from "../src/node.js";
 import { expectOk, valued } from "./vectors.js";
 
-/** Schedule v5's operation costs without its input and result charges. */
-const S: GasSchedule = { ...SCHEDULE_V5, io: undefined };
+/** Schedule v6's operation costs without its input and result charges. */
+const S: GasSchedule = { ...SCHEDULE_V6, io: undefined };
 
 const json = (text: string): V => expectOk(parseValue(text), text);
 
@@ -30,7 +30,7 @@ function gives(program: string, data: string, value: string, gas: number): void 
 /** The program is refused with `error` when it is compiled, its text and the data `null` charged and nothing else. */
 function refuses(program: string, error: JlvmError): void {
   const o = expectOk(evaluate(expectOk(Input.text(program), program), expectOk(Input.text("null"), "null")), program);
-  expect(o, program).toStrictEqual({ gasUsed: IO_CHARGES_V5.programByte * program.length + IO_CHARGES_V5.dataByte * 4, result: { ok: false, error } });
+  expect(o, program).toStrictEqual({ gasUsed: IO_CHARGES_V6.programByte * program.length + IO_CHARGES_V6.dataByte * 4, result: { ok: false, error } });
 }
 
 const shadow = (path: string, name: string): JlvmError => ({ kind: "Malformed", reason: { kind: "BindingShadow", path: Preview.of(path), name: Preview.of(name) } });

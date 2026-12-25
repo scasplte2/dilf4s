@@ -31,11 +31,6 @@ use dilf4s_core::codec::{DecodeReason, Model, TextPattern, ValueKind};
 use dilf4s_core::generated::codec_errors::DecodeRefusal;
 use dilf4s_core::generated::limits::as_usize::STATE_KEY_MAX_LENGTH;
 use dilf4s_core::generated::trie::TrieRecord;
-use dilf4s_core::generated::versioned_trie_vectors::{
-    VersionedTrieVectors, VtBudgetOutcome, VtInvalidVersion, VtKind, VtOverBudget, VtProof, VtSchemaOutcome,
-    VtStateKeyOutcome, VtStateKeyRefusal, VtUnknownVersion, VtVersionCheck, VtVersionError, VtVersionErrorCase,
-    VtVersionKeyOutcome, VtVersionNotIncreasing,
-};
 use dilf4s_core::hash::{Digest, HashAlgorithm, HashError, Hasher, Sha256};
 use dilf4s_core::value::Value;
 use dilf4s_core::{Preview, hex};
@@ -46,6 +41,11 @@ use dilf4s_proofs::versioned::{
     TrustedRoot, U64Key, VersionKey, VersionKeyFormat, VersionRefusal, VersionedTrie, VersionedTrieError,
     VersionedTrieProof, VtDigestSubject, VtLimitSubject, VtMalformedReason, VtProofPart, VtProofQuery, VtRootComponent,
     VtSnapshotPart, VtSnapshotRefusal, version_hex,
+};
+use dilf4s_vectors::generated::versioned_trie_vectors::{
+    VersionedTrieVectors, VtBudgetOutcome, VtInvalidVersion, VtKind, VtOverBudget, VtProof, VtSchemaOutcome,
+    VtStateKeyOutcome, VtStateKeyRefusal, VtUnknownVersion, VtVersionCheck, VtVersionError, VtVersionErrorCase,
+    VtVersionKeyOutcome, VtVersionNotIncreasing,
 };
 
 type H = Sha256;

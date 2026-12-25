@@ -6,13 +6,14 @@ generates Scala types and codecs from them into `core` (`xyz.kd5ujc.models.<modu
 models, which are committed:
 
 - TypeScript: `lang/ts/packages/core/src/generated/` (`TsEmitter`);
-- Rust: `lang/rust/core/src/generated/` (`RustEmitter`);
+- Rust: `lang/rust/core/src/generated/` (`RustEmitter`), and the `-vectors` schemas' models apart, in
+  `lang/rust/vectors/src/generated/`, a crate for tests and tooling that the SP1 guest does not compile;
 - Go: `lang/go/core/generated/`, a package per schema, and the core's own in `lang/go/core/` (`GoEmitter`);
 - Python: the error families alone, a module each, in `lang/python/python/dilf4s/errors/` (`PythonEmitter`), since
   the binding's values come from Rust.
 
 After changing a schema, regenerate them with
-`tools/sbt "modelsGen/runMain xyz.kd5ujc.modelsgen.SdkMain shared/schemas lang/ts/packages/core/src/generated lang/rust/core/src/generated lang/go lang/python/python/dilf4s/errors"`.
+`tools/sbt "modelsGen/runMain xyz.kd5ujc.modelsgen.SdkMain shared/schemas lang/ts/packages/core/src/generated lang/rust/core/src/generated lang/go lang/python/python/dilf4s/errors lang/rust/vectors/src/generated"`.
 `SdkSourcesSuite` and `GoEmitterSuite` fail while the committed SDK models are stale.
 
 | Schema | Defines | Normative text |
@@ -39,7 +40,7 @@ After changing a schema, regenerate them with
 
 Every vector file in `shared/vectors/` must have a schema here. `VectorSchemasSuite` checks this, and checks that each
 file round-trips through its schema without loss. A vector schema's `"version"` literal is its file's version, the
-number in the file's name (`jlvm_v8.json`, `"version": 8`); each file counts its own versions.
+number in the file's name (`jlvm_v9.json`, `"version": 8`); each file counts its own versions.
 `docs/guides/vectors-v2.md`, `-v3.md`, `-v4.md`, `-v5.md` and `-v6.md` say what versions 2 to 6
 change.
 

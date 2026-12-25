@@ -16,7 +16,7 @@ use sp1_sdk::{
     SP1VerificationError,
 };
 
-use dilf4s_zk_cases::call::Call;
+use dilf4s_zk_call::Call;
 
 use crate::{Foreign, GuestKey, JLVM_CALL, elf_sha256, stdin};
 

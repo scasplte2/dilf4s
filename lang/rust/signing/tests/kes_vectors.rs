@@ -24,14 +24,14 @@ mod common;
 use std::path::PathBuf;
 
 use common::{bytes, load};
-use dilf4s_core::generated::kes_vectors::{
-    KesCheck, KesConstruction, KesFailure, KesOutcome, KesParameters, KesRefusal, KesVector, KesVectors,
-};
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::hex;
 use dilf4s_signing::error::{KesMalformedReason, KesSubject};
 use dilf4s_signing::kes::{CardanoSumKes, KesProduct, KesSum};
 use dilf4s_signing::{KesError, KesErrorKind};
+use dilf4s_vectors::generated::kes_vectors::{
+    KesCheck, KesConstruction, KesFailure, KesOutcome, KesParameters, KesRefusal, KesVector, KesVectors,
+};
 
 enum Kes {
     Sum(KesSum),

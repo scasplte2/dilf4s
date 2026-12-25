@@ -123,7 +123,7 @@ theorem node_count :
     Value.weight_eq_nodes_add_payload, Value.nodes_arr, Value.nodes_map⟩
 
 /-- **Theorem 4 (a split charge is a lowering).** Charging `rn` per node and `rw` per unit of weight never exceeds
-charging `rn + rw` per unit of weight, and never falls below `rw` per unit of weight. Schedule 5 charges equality
+charging `rn + rw` per unit of weight, and never falls below `rw` per unit of weight. Schedule 6 charges equality
  14 per node and 1 per unit of weight (`rates`), so no value pays more for `==` or `!=` than 15 per
 unit of weight (`eq_size_le`). -/
 theorem mixed_le (rn rw : Nat) (v : Value) :

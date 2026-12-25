@@ -12,7 +12,7 @@ publish = false
 
 [features]
 # The cases read from `shared/vectors`, with what each vector says: off the guest only (std).
-vectors = ["dep:num-bigint"]
+vectors = ["dep:dilf4s-vectors", "dep:num-bigint"]
 
 [dependencies]
 dilf4s-core = { path = "../../core" }
@@ -20,6 +20,7 @@ dilf4s-proofs = { path = "../../proofs" }
 # verification only, as the guest builds it
 dilf4s-signing = { path = "../../signing", default-features = false }
 dilf4s-jlvm = { path = "../../jlvm" }
+dilf4s-vectors = { path = "../../vectors", optional = true }
 # the issue #33 measurement: k256 as dilf4s-signing has it
 k256 = { version = "=0.13.4", default-features = false, features = ["arithmetic"] }
 num-bigint = { version = "0.5", default-features = false, optional = true }

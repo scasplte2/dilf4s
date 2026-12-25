@@ -24,13 +24,13 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use common::{bytes, load};
 use dilf4s_core::Value;
-use dilf4s_core::generated::sigma_dilf4s_vectors::SigmaDilf4sVectors;
-use dilf4s_core::generated::sigma_refusal_vectors::{SigmaFailure, SigmaOutcome, SigmaRefusalVectors};
-use dilf4s_core::generated::sigma_vectors::SigmaKind;
 use dilf4s_core::hash::{Hasher as _, Sha256};
 use dilf4s_signing::error::{SigmaPropositionReason, SigmaPropositionType};
 use dilf4s_signing::sigma::{self, Proposition, ProveError};
 use dilf4s_signing::{SigmaError, SigmaErrorKind, SigmaProverError};
+use dilf4s_vectors::generated::sigma_dilf4s_vectors::SigmaDilf4sVectors;
+use dilf4s_vectors::generated::sigma_refusal_vectors::{SigmaFailure, SigmaOutcome, SigmaRefusalVectors};
+use dilf4s_vectors::generated::sigma_vectors::SigmaKind;
 use k256::elliptic_curve::bigint::Encoding as _;
 use k256::elliptic_curve::sec1::ToEncodedPoint as _;
 use k256::{ProjectivePoint, Scalar, U256};

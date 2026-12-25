@@ -1,7 +1,7 @@
 //! A proved call's statement (`docs/specs/zk-jlvm.md` sections 2 and 3): what the SP1 guest `dilf4s-zk-jlvm-call`
 //! commits for a call, computed natively by [`statement`], and the check a verifier makes after `groth16_verify`,
 //! [`check_statement`], of a proof's public values against the call it has in mind. The guest computes its statement
-//! with this same code (`lang/rust/zk/cases`).
+//! with this same code (`lang/rust/zk/call`).
 //!
 //! A statement holds digests, never the call's bytes: the program's identity, and SHA-256 tagged hashes of the input
 //! data's, each binding's and the result's value commitment (`merkle.md` section 2). Each digest is within the encoding

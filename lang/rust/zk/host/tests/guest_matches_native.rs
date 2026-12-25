@@ -29,15 +29,15 @@ use dilf4s_core::generated::jlvm::JlvmOp;
 use dilf4s_core::generated::jlvm_errors::{
     JlvmError as JlvmErrorView, JlvmErrorKind, JlvmRole, JlvmSite, JlvmTypeReason,
 };
-use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmOutcome, JlvmValue};
-use dilf4s_core::generated::kes_vectors::KesCheck;
-use dilf4s_core::generated::signing_vectors::{
-    SigningVectors, VerificationPart, VerificationRefusal, VerificationResult,
-};
 use dilf4s_core::hash::HashError;
 use dilf4s_core::json;
 use dilf4s_core::{BigInt, CanonicalError, DecodeFailure};
 use dilf4s_jlvm::{ArithmeticReason, JlvmError as NativeJlvmError, LimitReason, MalformedReason};
+use dilf4s_vectors::generated::jlvm_vectors::{JlvmCase, JlvmError, JlvmOutcome, JlvmValue};
+use dilf4s_vectors::generated::kes_vectors::KesCheck;
+use dilf4s_vectors::generated::signing_vectors::{
+    SigningVectors, VerificationPart, VerificationRefusal, VerificationResult,
+};
 use dilf4s_zk_cases::vectors::{self, Expect, Named, SchemeId, Shows, SigmaFile, SignerPairMiss, SuiteId, VectorError};
 use dilf4s_zk_cases::{
     Body, Case, Failure, Family, Informative, JlvmRefusal, Outcome, Output, Refusal, Request, Response, Unwired,
@@ -634,7 +634,7 @@ async fn jlvm() {
 }
 
 /// Every operation of the closed list runs in the guest: with a value, with a negative verdict where it gives one, and
-/// with a refusal where it refuses (`gives`); with every outcome `jlvm_v8.json` has of it; and an operation said never
+/// with a refusal where it refuses (`gives`); with every outcome `jlvm_v9.json` has of it; and an operation said never
 /// to refuse has no refusal in the file.
 #[test]
 fn every_operation_runs_in_the_guest() {
@@ -652,7 +652,7 @@ fn every_operation_runs_in_the_guest() {
     assert!(failures.is_empty(), "{} failures:\n{failures:#?}", failures.len());
 }
 
-/// What the rows run in the guest lack of an operation, beside what it gives and what `jlvm_v8.json` shows of it.
+/// What the rows run in the guest lack of an operation, beside what it gives and what `jlvm_v9.json` shows of it.
 #[derive(Debug, PartialEq)]
 enum Uncovered {
     /// No row run in the guest returns a value.
@@ -661,9 +661,9 @@ enum Uncovered {
     NoNegativeVerdict,
     /// It refuses, and no row run in the guest refuses.
     NoRefusal,
-    /// It is said never to refuse, yet `jlvm_v8.json` has these refusals at its site.
+    /// It is said never to refuse, yet `jlvm_v9.json` has these refusals at its site.
     RefusesInFile { refusals: Vec<Shows> },
-    /// `jlvm_v8.json` shows this of it, and no row run in the guest does.
+    /// `jlvm_v9.json` shows this of it, and no row run in the guest does.
     Unrun(Shows),
 }
 
@@ -674,7 +674,7 @@ struct CoverageMiss {
     uncovered: Uncovered,
 }
 
-/// What the rows run in the guest (`run`) lack of `op`, given what it gives and what `jlvm_v8.json` shows of it
+/// What the rows run in the guest (`run`) lack of `op`, given what it gives and what `jlvm_v9.json` shows of it
 /// (`file`), each counted by what it shows.
 fn coverage(
     op: JlvmOp,
@@ -731,7 +731,7 @@ fn an_operation_the_guest_rows_miss_is_a_typed_miss() {
     );
 }
 
-/// The rows the guest runs of `jlvm_v8.json`, exactly (`README.md`, "The JLVM rows"): a row the picks gain or
+/// The rows the guest runs of `jlvm_v9.json`, exactly (`README.md`, "The JLVM rows"): a row the picks gain or
 /// lose shows here, and the README's count moves with this one.
 #[test]
 fn the_jlvm_sample_is_exact() {
@@ -828,7 +828,7 @@ fn a_jlvm_refusal_keeps_what_its_view_leaves_out() {
     assert_eq!(JlvmRefusal::of(&shallow).unwrap().informative, Informative::DecodePath(Vec::new()));
 }
 
-/// A row as `jlvm_v8.json` has it, of the given program and data texts.
+/// A row as `jlvm_v9.json` has it, of the given program and data texts.
 fn row(program: &str, data: &str, outcome: JlvmOutcome) -> JlvmCase {
     JlvmCase {
         name: String::from("a row"),

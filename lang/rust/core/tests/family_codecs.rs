@@ -13,10 +13,10 @@ use dilf4s_core::error::{CanonicalErrorKind, CodecMisuse, ProfilePattern};
 use dilf4s_core::error::{
     DecodeReason, DecodeRefusal, IntegerBound, NumberBound, PathSegment, PreviewRefusal, ValueKind,
 };
-use dilf4s_core::generated::refusal_vectors::{RefusalMode, RefusalOutcome};
 use dilf4s_core::generated::trie::TrieChildren;
 use dilf4s_core::preview::MAX_DECODED_LENGTH;
 use dilf4s_core::{BigInt, CanonicalError, DecodeFailure, Preview, Value, json};
+use dilf4s_vectors::generated::refusal_vectors::{RefusalMode, RefusalOutcome};
 
 /// The canonical value of canonical JSON text.
 fn value(text: &str) -> Value {

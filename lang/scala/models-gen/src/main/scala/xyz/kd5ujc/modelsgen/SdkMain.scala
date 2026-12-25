@@ -11,20 +11,39 @@ import scala.jdk.CollectionConverters._
 /**
  * The generated SDK sources: file name to content, for each language's `generated` directory; for Go, path under
  * `lang/go` to content (a package per module, [[GoEmitter.pathOf]]); for Python, file name to content in the package
- * `dilf4s.errors` (the error families alone, [[PythonEmitter]]).
+ * `dilf4s.errors` (the error families alone, [[PythonEmitter]]). Rust's are two crates': the vector files' models
+ * ([[RustCrate.Vectors]]) apart from the rest.
  */
 final case class SdkSources(
-  typescript: Vector[(String, String)],
-  rust:       Vector[(String, String)],
-  go:         Vector[(String, String)] = Vector.empty,
-  python:     Vector[(String, String)] = Vector.empty
+  typescript:  Vector[(String, String)],
+  rust:        Vector[(String, String)],
+  go:          Vector[(String, String)] = Vector.empty,
+  python:      Vector[(String, String)] = Vector.empty,
+  rustVectors: Vector[(String, String)] = Vector.empty
 )
+
+/** The Rust crate a schema's models are generated into. */
+enum RustCrate {
+
+  /** `dilf4s-core`: what the SDK and the SP1 guest compile. */
+  case Core
+
+  /** `dilf4s-vectors`: the models of the files in `shared/vectors`, for tests and tooling alone. */
+  case Vectors
+}
+
+object RustCrate {
+
+  /** A vector file's schema is named for it (`jlvm-vectors.cddl`). */
+  def of(module: String): RustCrate = if (module.endsWith("-vectors")) Vectors else Core
+}
 
 object SdkSources {
 
   /** Where the committed output lives, relative to the repository root. */
   val TypeScriptDir: Path = Paths.get("lang", "ts", "packages", "core", "src", "generated")
   val RustDir: Path = Paths.get("lang", "rust", "core", "src", "generated")
+  val RustVectorsDir: Path = Paths.get("lang", "rust", "vectors", "src", "generated")
   val GoDir: Path = Paths.get("lang", "go")
   val PythonDir: Path = Paths.get("lang", "python", "python", "dilf4s", "errors")
 
@@ -46,7 +65,7 @@ object SdkSources {
 
   /** The command that rewrites the committed output. */
   val Regenerate: String =
-    "tools/sbt \"modelsGen/runMain xyz.kd5ujc.modelsgen.SdkMain shared/schemas lang/ts/packages/core/src/generated lang/rust/core/src/generated lang/go lang/python/python/dilf4s/errors\""
+    "tools/sbt \"modelsGen/runMain xyz.kd5ujc.modelsgen.SdkMain shared/schemas lang/ts/packages/core/src/generated lang/rust/core/src/generated lang/go lang/python/python/dilf4s/errors lang/rust/vectors/src/generated\""
 
   /** The file each language's generated directory keeps for its module list, which no module may be written to. */
   private val IndexFiles: Map[String, Language] = Map("index.ts" -> Language.TypeScript, "mod.rs" -> Language.Rust)
@@ -68,27 +87,57 @@ object SdkSources {
             modules.traverse(m => ts.module(m).map(s"${CanonicalEmitter.packageSegment(m)}.ts" -> _)),
             modules.traverse(m => rs.module(m).map(s"${CanonicalEmitter.packageSegment(m)}.rs" -> _))
           ).mapN((t, r) =>
-            SdkSources((t :+ ("index.ts" -> ts.index(modules))).sortBy(_._1), (r :+ ("mod.rs" -> rs.index(modules))).sortBy(_._1))
-          ).flatMap { out =>
-            // two modules (or a module and an index) writing the same file would silently overwrite one another
-            val files = out.typescript.map(_._1) ++ out.rust.map(_._1)
-            files.groupBy(identity).toVector.sortBy(_._1).collectFirst { case (f, fs) if fs.size > 1 => f }.fold(out.asRight[GenError]) {
-              f =>
-                val owners = modules.filter(m => f.startsWith(CanonicalEmitter.packageSegment(m) + "."))
-                IndexFiles
-                  .get(f)
-                  .fold(GenError.NameClash("generated files", f, owners))(l => GenError.ReservedName(owners.mkString(", "), l, f))
-                  .asLeft
+            (
+              SdkSources((t :+ ("index.ts" -> ts.index(modules))).sortBy(_._1), (r :+ ("mod.rs" -> rs.index(modules))).sortBy(_._1)),
+              rustCrates(rs, modules, r)
+            )
+          ).flatMap {
+            case (out, crates) =>
+              // two modules (or a module and an index) writing the same file would silently overwrite one another
+              val files = out.typescript.map(_._1) ++ out.rust.map(_._1)
+              files
+                .groupBy(identity)
+                .toVector
+                .sortBy(_._1)
+                .collectFirst { case (f, fs) if fs.size > 1 => f }
+                .fold(crates(out).asRight[GenError]) { f =>
+                  val owners = modules.filter(m => f.startsWith(CanonicalEmitter.packageSegment(m) + "."))
+                  IndexFiles
+                    .get(f)
+                    .fold(GenError.NameClash("generated files", f, owners))(l => GenError.ReservedName(owners.mkString(", "), l, f))
+                    .asLeft
+                }
+          }.flatMap(out => rs.crossesCrates(modules).toLeft(out))
+            .flatMap { out =>
+              // Go last, so the TypeScript and Rust refusals of a schema stay what they were
+              go(models, profile.schema.doc, modules, GoEmitter.DefaultRoot).map(g => out.copy(go = g))
             }
-          }.flatMap { out =>
-            // Go last, so the TypeScript and Rust refusals of a schema stay what they were
-            go(models, profile.schema.doc, modules, GoEmitter.DefaultRoot).map(g => out.copy(go = g))
-          }.flatMap { out =>
-            // then Python, whose families the others have already accepted, in schema order (its aliases' homes)
-            new PythonEmitter(models, profile.schema.doc, modules.flatMap(profile.schema.declared)).files.map(p => out.copy(python = p))
-          }
+            .flatMap { out =>
+              // then Python, whose families the others have already accepted, in schema order (its aliases' homes)
+              new PythonEmitter(models, profile.schema.doc, modules.flatMap(profile.schema.declared)).files.map(p => out.copy(python = p))
+            }
         }
     }
+
+  /**
+   * Splits the Rust sources `files` (one per module, in `modules`' order) into their crates, each with its own `mod.rs`.
+   * With no vector module there is no vectors crate.
+   */
+  private def rustCrates(rs: RustEmitter, modules: Vector[String], files: Vector[(String, String)])(out: SdkSources): SdkSources = {
+    val (vectors, core) = modules.zip(files).partition {
+      case (m, _) =>
+        RustCrate.of(m) match {
+          case RustCrate.Vectors => true
+          case RustCrate.Core    => false
+        }
+    }
+    out.copy(
+      rust = (core.map(_._2) :+ ("mod.rs" -> rs.index(core.map(_._1)))).sortBy(_._1),
+      rustVectors =
+        if (vectors.isEmpty) Vector.empty
+        else (vectors.map(_._2) :+ ("mod.rs" -> rs.vectorsIndex(vectors.map(_._1)))).sortBy(_._1)
+    )
+  }
 
   /** The Go sources of `modules`, under `root`: each module's package, and the test listing every model. */
   private def go(
@@ -174,14 +223,15 @@ object SdkSources {
 }
 
 /**
- * `SdkMain <schemaDir> <tsOutDir> <rustOutDir> [<goDir> [<pythonDir>]]`: writes the TypeScript and Rust models of every
+ * `SdkMain <schemaDir> <tsOutDir> <rustOutDir> [<goDir> [<pythonDir> [<rustVectorsDir>]]]`: writes the TypeScript and Rust models of every
  * `<module>.cddl` in `schemaDir`, given `goDir` (`lang/go`) the Go models under it, and given `pythonDir`
- * (`lang/python/python/dilf4s/errors`) the Python error modules there; and removes generated files of modules that no
+ * (`lang/python/python/dilf4s/errors`) the Python error modules there, and given `rustVectorsDir`
+ * (`lang/rust/vectors/src/generated`) the Rust models of the vector files ([[RustCrate.Vectors]]); and removes generated files of modules that no
  * longer exist. A `tsOutDir` of `-` writes Rust only (the Rust emitter fixtures).
  * `SdkMain <schemaDir> - - <goDir> <goRoot>` writes Go only, its packages under `goDir/goRoot` (the Go emitter
  * fixtures). Any parse error or profile violation fails. Except in the Go-only form, every run emits every SDK's
- * sources, so a schema one SDK refuses fails even where that SDK's output is not written (TypeScript under `-`, Go and
- * Python when their directories are omitted): the schemas, fixtures included, are those every SDK accepts.
+ * sources, so a schema one SDK refuses fails even where that SDK's output is not written (TypeScript under `-`, Go,
+ * Python and the Rust vector models when their directories are omitted): the schemas, fixtures included, are those every SDK accepts.
  */
 object SdkMain extends IOApp {
 
@@ -223,18 +273,19 @@ object SdkMain extends IOApp {
           out     <- IO.fromEither(SdkSources.generateGo(schemas, goRoot, schemaDir.stripSuffix("/")).leftMap(failed))
           _       <- writeGo(Paths.get(goDir), goRoot, out)
         } yield ExitCode.Success
-      case schemaDir :: tsDir :: rustDir :: more if more.size <= 2 =>
+      case schemaDir :: tsDir :: rustDir :: more if more.size <= 3 =>
         for {
           schemas <- SdkSources.readSchemas(Paths.get(schemaDir))
           out     <- IO.fromEither(SdkSources.generate(schemas, schemaDir.stripSuffix("/")).leftMap(failed))
           _       <- write(Paths.get(tsDir), ".ts", out.typescript).unlessA(tsDir == "-")
           _       <- write(Paths.get(rustDir), ".rs", out.rust)
           _       <- more.headOption.traverse_(d => writeGo(Paths.get(d), GoEmitter.DefaultRoot, out.go))
-          _       <- more.drop(1).traverse_(d => write(Paths.get(d), ".py", out.python))
+          _       <- more.lift(1).traverse_(d => write(Paths.get(d), ".py", out.python))
+          _       <- more.lift(2).traverse_(d => write(Paths.get(d), ".rs", out.rustVectors))
         } yield ExitCode.Success
       case _ =>
         IO.println(
-          "usage: SdkMain <schemaDir> <tsOutDir | -> <rustOutDir> [<goDir> [<pythonDir>]], or SdkMain <schemaDir> - - <goDir> <goRoot>"
+          "usage: SdkMain <schemaDir> <tsOutDir | -> <rustOutDir> [<goDir> [<pythonDir> [<rustVectorsDir>]]], or SdkMain <schemaDir> - - <goDir> <goRoot>"
         ).as(ExitCode.Error)
     }
 }

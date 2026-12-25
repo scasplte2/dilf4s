@@ -18,6 +18,7 @@ num-integer.workspace = true
 num-traits.workspace = true
 
 [dev-dependencies]
+dilf4s-vectors = { path = "../vectors" }
 # tests/typed_errors.rs parses the evaluator's sources to refuse string-valued errors
 syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
 

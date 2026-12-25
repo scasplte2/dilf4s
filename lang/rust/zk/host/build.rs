@@ -2,7 +2,7 @@
 //! v6.10.0`), locked to `lang/rust/Cargo.lock` so the SP1 patches and `sp1-lib` resolve exactly as committed.
 //!
 //! The ELFs must not depend on where the build ran: the JLVM call's verifying key is pinned in
-//! `shared/vectors/zk_jlvm_v8.json`, and CI, a developer's machine and the prover must all derive the same one. Panic
+//! `shared/vectors/zk_jlvm_v9.json`, and CI, a developer's machine and the prover must all derive the same one. Panic
 //! locations embed source paths, so the checkout and `CARGO_HOME` (crates.io sources and git patch checkouts) are
 //! remapped to fixed prefixes; and the guest's workspace root, `lang/rust/`, contains every path dependency, so their crate
 //! hashes do not depend on the checkout's path either.
@@ -50,8 +50,12 @@ fn main() {
     if let Some(home) = cargo_home() {
         rustflags.push(remap(&home, "/cargo"));
     }
-    sp1_build::build_program_with_args(
-        "../guest",
-        sp1_build::BuildArgs { locked: true, rustflags, ..Default::default() },
-    );
+    // one build each: a build's features are unified over everything in it, and what the harness enables must not reach
+    // the proved program
+    for guest in ["../guest", "../guest-call"] {
+        sp1_build::build_program_with_args(
+            guest,
+            sp1_build::BuildArgs { locked: true, rustflags: rustflags.clone(), ..Default::default() },
+        );
+    }
 }

@@ -190,10 +190,10 @@ const searching = (cost: OpCost, perLevel: number, perBlock: number): OpCost => 
 const mergingMaps = (cost: OpCost, perLevel: number, perBlock: number): OpCost => ({ ...cost, merging: { perLevel, perBlock } });
 
 /**
- * Schedule version 5, operation by operation (`Gas.scala` `GasSchedule.V5`, jlvm.md section 7's table). Keyed by
+ * Schedule version 6, operation by operation (`Gas.scala` `GasSchedule.V6`, jlvm.md section 7's table). Keyed by
  * every generated operation, so an operation without a cost does not compile.
  */
-const V5: Readonly<Record<JlvmOp, OpCost>> = {
+const V6: Readonly<Record<JlvmOp, OpCost>> = {
   if: c(20, 0, "None"),
   and: c(15, 0, "None"),
   or: c(15, 0, "None"),
@@ -284,11 +284,11 @@ const V5: Readonly<Record<JlvmOp, OpCost>> = {
   poseidon: c(1800, 3900, "Elements"),
   // the depth is a scalar compared once, with no size charge: the base pays for it
   pmt_verify: at(c(1000, 11000, "Elements"), 4, 0, "None"),
-  groth16_verify: c(480_000, 1, "Weight"),
+  groth16_verify: c(240_000, 1, "Weight"),
   ecvrf_verify: c(130_000, 1, "Weight"),
-  bn254_add: c(700, 0, "None"),
-  bn254_mul: c(14500, 0, "None"),
-  bn254_pairing: c(135_000, 470, "Weight"),
+  bn254_add: c(600, 0, "None"),
+  bn254_mul: c(9700, 0, "None"),
+  bn254_pairing: c(56_000, 170, "Weight"),
   // the message is only hashed: it pays the hashing rate, not the curve rate
   schnorr_verify: at(c(5000, 450, "Weight"), 1, 1, "Weight"),
   sigma_verify: at(c(5000, 450, "Weight"), 2, 1, "Weight"),
@@ -352,28 +352,28 @@ export interface IoCharges {
   readonly resultByte: number;
 }
 
-/** Schedule v5's (`IoCharges.V5`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, `inputRationalLimbs2` in those of 2026-12-10, rounded up (the JVM is the higher backend for each); the result's 27 a byte of 2026-12-05 split into `resultNode` and `resultByte`, so a result of one byte per node pays as before (jlvm.md section 7, "Inputs and results"). */
-export const IO_CHARGES_V5: IoCharges = Object.freeze({ programByte: 208, dataByte: 53, inputRationalLimbs2: 5, literalExponent: 6, resultNode: 25, resultByte: 2 });
+/** Schedule v6's (`IoCharges.V6`): the highest JVM process's gas per unit in the hosted-runner campaign of 2026-12-02, `inputRationalLimbs2` in those of 2026-12-10, rounded up (the JVM is the higher backend for each); the result's 27 a byte of 2026-12-05 split into `resultNode` and `resultByte`, so a result of one byte per node pays as before (jlvm.md section 7, "Inputs and results"). */
+export const IO_CHARGES_V6: IoCharges = Object.freeze({ programByte: 208, dataByte: 53, inputRationalLimbs2: 5, literalExponent: 6, resultNode: 25, resultByte: 2 });
 
 /**
- * Version 5 (`GasSchedule.V5`): the operations' costs, and the charges for what an evaluation reads and returns.
+ * Version 6 (`GasSchedule.V6`): the operations' costs, and the charges for what an evaluation reads and returns.
  * Frozen throughout, its costs, rates, searches and merges included. `evaluate` takes only a published schedule, by
  * identity, so a schedule a caller builds, or copies, is refused.
  */
-export const SCHEDULE_V5: GasSchedule = frozen({
-  version: 5,
-  costs: V5,
+export const SCHEDULE_V6: GasSchedule = frozen({
+  version: 6,
+  costs: V6,
   literal: 10,
   element: 11,
   varAccess: 70,
   perPathSegment: 69,
   callbackRun: 18,
   rendering: 2,
-  io: IO_CHARGES_V5,
+  io: IO_CHARGES_V6,
 });
 
 /** The latest schedule. */
-export const LATEST_SCHEDULE: GasSchedule = SCHEDULE_V5;
+export const LATEST_SCHEDULE: GasSchedule = SCHEDULE_V6;
 
 /** The rate of argument `position`. */
 function rate(cost: OpCost, position: number): Rate {

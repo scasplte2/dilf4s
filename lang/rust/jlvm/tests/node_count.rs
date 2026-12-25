@@ -1,4 +1,4 @@
-//! The node count cached beside the weight ([`Value::nodes`]) over every value `shared/vectors/jlvm_v8.json` gives the
+//! The node count cached beside the weight ([`Value::nodes`]) over every value `shared/vectors/jlvm_v9.json` gives the
 //! evaluator, read as `vectors.rs` reads it: each case's data (its canonical CBOR when given, else its text), host
 //! bindings (text, and those built with shared parts) and value result (canonical CBOR). Each is checked against the
 //! count from its definition (`core/tests/common/nodes.rs`): equal to it, never over the weight, and the weight less it
@@ -12,8 +12,8 @@ mod common;
 use common::nodes::agrees;
 use common::{Step, build, bytes, load};
 use dilf4s_core::cbor;
-use dilf4s_core::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmOutcome, JlvmVectors};
 use dilf4s_jlvm::{Value, parse_value};
+use dilf4s_vectors::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmOutcome, JlvmVectors};
 
 /// A `built-value` binding, built with sharing, as `vectors.rs` builds it.
 fn built(b: &BuiltValue) -> Value {
@@ -51,7 +51,7 @@ impl Read {
 
 #[test]
 fn every_vector_value_counts_as_its_definition() {
-    let vectors: JlvmVectors = load("jlvm_v8.json");
+    let vectors: JlvmVectors = load("jlvm_v9.json");
     let (mut text, mut encoded, mut bound, mut shared, mut results) =
         (Read::default(), Read::default(), Read::default(), Read::default(), Read::default());
     for case in &vectors.cases {

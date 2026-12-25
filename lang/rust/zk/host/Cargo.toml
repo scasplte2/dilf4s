@@ -18,18 +18,20 @@ cuda = ["sp1-sdk/cuda"]
 native-gnark = ["sp1-sdk/native-gnark"]
 
 [dependencies]
+dilf4s-zk-call = { path = "../call" }
 dilf4s-zk-cases = { path = "../cases", features = ["vectors"] }
 # the statement's types and digests, and dilf4s's own SP1 Groth16 verifier
 dilf4s-core = { path = "../../core" }
 dilf4s-jlvm = { path = "../../jlvm" }
 dilf4s-proofs = { path = "../../proofs" }
+dilf4s-vectors = { path = "../../vectors" }
 # its syscall codes
 sp1-core-executor = "=6.10.0"
 sp1-sdk = "=6.10.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [build-dependencies]
-# builds ../guest with the succinct toolchain, --locked to its Cargo.lock
+# builds ../guest and ../guest-call with the succinct toolchain, --locked to their Cargo.lock
 sp1-build = "=6.10.0"
 
 [lints.rust]

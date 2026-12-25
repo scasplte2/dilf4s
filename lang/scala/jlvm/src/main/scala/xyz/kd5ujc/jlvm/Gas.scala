@@ -292,8 +292,8 @@ object GasSchedule {
   import SizeUnit.{Arguments, Elements, Limbs2, Nodes, RationalLimbs2, RationalWeight, Weight}
 
   /**
-   * Version 5: version 4 without the charges for the frames a plain path searched inside callbacks, and without `===` and
-   * `!==`, which are `==` and `!=`; every rate is version 4's (docs/specs/jlvm.md §7). Each rate follows its work: reading content pays by weight (ordering, arithmetic, text, bytes, hashing,
+   * Version 6: version 5 with the charges of `groth16_verify`, `bn254_add`, `bn254_mul` and `bn254_pairing` lowered; every
+   * other rate is version 5's (docs/specs/jlvm.md §7). Each rate follows its work: reading content pays by weight (ordering, arithmetic, text, bytes, hashing,
    * signature messages), a callback over a collection pays per element (`map`, `filter`, `find`), a structural walk pays
    * per node besides its weight (equality, `in`, the keys of `unique` and `intersect`), and `pow` is priced at its worst
    * case.
@@ -303,8 +303,8 @@ object GasSchedule {
    * JVM's and Rust's), measured with `benchmarks` GasRatios (docs/specs/jlvm.md §7). A per-unit rate of 1 is the floor
    * for work that grows with its input, even where the measured rate is lower.
    */
-  val V5: GasSchedule = GasSchedule(
-    version = 5,
+  val V6: GasSchedule = GasSchedule(
+    version = 6,
     ops = scala.collection.immutable.Map(
       If      -> c(20),
       And     -> c(15),
@@ -402,18 +402,17 @@ object GasSchedule {
       BlsVerify           -> c(290000, 1, Weight),
       // a key is an element; the message is hashed to G2, so it pays the hashing rate by weight, as bls_verify's does
       BlsAggregateVerify -> c(250000, 33000, Elements).at(1, 1, Weight),
-      // BN254 and Groth16: gnark (JNI) on the JVM, and on Rust substrate-bn when they were priced, a pairing about 2.3 times
-      // the JVM's; Rust now runs arkworks, which is faster (jlvm.md §7). Well above EIP-1108. Poseidon is convex in the width, so the linear
+      // BN254 and Groth16: gnark (JNI) on the JVM, the slower backend, and arkworks on Rust (jlvm.md §7). Poseidon is convex in the width, so the linear
       // fit bounds two and three inputs; pmt_verify's elements are its siblings plus three, and its depth (a scalar
       // compared twice before any hashing) is paid for by the base. ecvrf_verify's base pays for 64 hash-to-curve
       // counters: an alpha whose first k counters fail takes about 2^k tries to find (jlvm.md §7)
       Poseidon      -> c(1800, 3900, Elements),
       PmtVerify     -> c(1000, 11000, Elements).at(4, 0, SizeUnit.None),
-      Groth16Verify -> c(480000, 1, Weight),
+      Groth16Verify -> c(240000, 1, Weight),
       EcvrfVerify   -> c(130000, 1, Weight),
-      Bn254Add      -> c(700),
-      Bn254Mul      -> c(14500),
-      Bn254Pairing  -> c(135000, 470, Weight),
+      Bn254Add      -> c(600),
+      Bn254Mul      -> c(9700),
+      Bn254Pairing  -> c(56000, 170, Weight),
       // BouncyCastle on the JVM; a leaf of proposition and proof weighs ~105, a DH tuple ~215 (4 muls). The message is
       // only hashed: it pays the hashing rate (as blake2b256), not the curve rate
       SchnorrVerify -> c(5000, 450, Weight).at(1, 1, Weight),
@@ -440,10 +439,10 @@ object GasSchedule {
     // per unit of (6 + bits/64)^2 of a decimal expansion: about 1 gas a unit for the widest numbers (Rust's 1/5^1700
     // the most), and the 6 limbs pay for a small integer's ~100
     rendering = Gas(2),
-    io = Some(IoCharges.V5)
+    io = Some(IoCharges.V6)
   )
 
-  val Latest: GasSchedule = V5
+  val Latest: GasSchedule = V6
 }
 
 /**

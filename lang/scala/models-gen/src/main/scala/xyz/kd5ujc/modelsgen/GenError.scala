@@ -201,6 +201,9 @@ enum ProfileRefusal {
   case CoreReferences(modules: Vector[String])
   case ImportCycle(modules: Vector[String])
 
+  /** A module of the SDK's crate naming vector schemas (`modules`), whose models are a crate that depends on it. */
+  case VectorReferences(modules: Vector[String])
+
   /** A declaration (a field by its wire key, or a kind) whose line takes `columns` columns, beyond the `width` its formatter keeps. */
   case LineWidth(name: String, columns: Int, width: Int)
   case ForLanguage(language: Language, reason: ProfileRefusal)
@@ -266,6 +269,7 @@ enum ProfileRefusal {
     case InvalidAlternativeName(source)  => s"choice alternative $source has no identifier form"
     case CoreReferences(modules)         => s"a core module naming ${modules.mkString(", ")} (core cannot import a generated package)"
     case ImportCycle(modules)            => s"an import cycle ${modules.mkString(" -> ")}"
+    case VectorReferences(modules) => s"a wire module naming ${modules.mkString(", ")} (only a vector schema, *-vectors, names another)"
     case LineWidth(name, columns, width) => s"$name takes a line of $columns columns, beyond the formatter's $width (name it shorter)"
     case ForLanguage(language, reason)   => s"${reason.message} ($language)"
     case RecursionThroughSeveral(rules) =>

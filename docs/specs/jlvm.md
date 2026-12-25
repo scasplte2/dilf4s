@@ -1,9 +1,9 @@
-# dilf4s JLVM (language v1, gas schedule v5)
+# dilf4s JLVM (language v1, gas schedule v6)
 
 Status: normative. Every operation of language version 1 is specified and available.
-Conformance vectors: `shared/vectors/jlvm_v8.json` (schema `shared/schemas/jlvm-vectors.cddl`). Each case is a program
+Conformance vectors: `shared/vectors/jlvm_v9.json` (schema `shared/schemas/jlvm-vectors.cddl`). Each case is a program
 and its data, each given as its text or, where the case says so, its canonical CBOR, with the outcome (a value's
-canonical CBOR, or the whole error of §3) and the gas used under schedule v5. Most run each operation over arguments of
+canonical CBOR, or the whole error of §3) and the gas used under schedule v6. Most run each operation over arguments of
 each kind. Those named `metakit` are metakit's own test programs, rewritten into this surface; they agree with metakit's
 results, except where §8 says otherwise.
 Refusals (their kinds, normative fields and the work allowed before them) follow `conformance.md`.
@@ -63,7 +63,7 @@ string's or a number's span is read, so reading costs at most twice the text how
   - Any other single-key object is a parse error.
   - Any other object is a map expression, whose fields are evaluated.
 - **Aliases.** `getKey`, `setKey`, `deleteKey`, `size`, `===` and `!==` are accepted for `get`, `set`, `unset`,
-  `length`, `==` and `!=`. There is one equality (§2), so it has one name. The canonical form records the operation's own name, so an alias never changes a program's identity. `jlvm_v8.json`'s
+  `length`, `==` and `!=`. There is one equality (§2), so it has one name. The canonical form records the operation's own name, so an alias never changes a program's identity. `jlvm_v9.json`'s
   `aliases` pin each one: the program it writes, the same program with the own name, their one canonical form and
   its identity.
 - **Arrays** are evaluated element-wise. There are no array-form operations.
@@ -171,7 +171,7 @@ that form's CBOR (`Parser.decode`). The refusals come in this order, which is no
    the text writes (above). This is the costliest check, since it factors every rational's denominator (above), so
    it comes last.
 
-`jlvm_v8.json`'s `decodings` pin the order, each a form built with shared parts.
+`jlvm_v9.json`'s `decodings` pin the order, each a form built with shared parts.
 
 **Compilation.** Before evaluation, a program is checked into its evaluation form. These are parse errors
 (`Malformed`), reported with the gas the inputs' charges took (§7, "The order of an evaluation"); compilation itself is
@@ -313,7 +313,7 @@ An evaluation ends with a value or one of the following errors. **Either way it 
 | `OutOfGas` | The gas limit was reached. |
 
 **What conformance compares** (`conformance.md` §1-3). The whole error, as `shared/schemas/jlvm-errors.cddl` types
-it and `jlvm_v8.json` records it: its kind, and for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto` its
+it and `jlvm_v9.json` records it: its kind, and for `Type`, `Arity`, `Arithmetic`, `Domain` and `Crypto` its
 **`op`**: where it arose, the wire name of the operation that refused (its own name, never an alias), or `var` for the
 read of a computed path (§4.1: a path that is neither text nor an array, text that does not parse as a path, or a
 segment of the wrong kind or wider than 64 bits). The innermost operation that refuses names it:
@@ -343,7 +343,7 @@ wherever a vector records it, and never free text:
   or a gas limit that is negative or over the maximum (`GasRange`, by its bit length).
 
 Every reason, role, construct, path refusal, call name and argument count a program's text or canonical form can
-reach has a row of `jlvm_v8.json`. The other reasons no input reaches, and no row holds them:
+reach has a row of `jlvm_v9.json`. The other reasons no input reaches, and no row holds them:
 - the evaluator's own faults: `NotJson`, `MissingSubexpression` and `UnsupportedOperation` (`Malformed`), which a
   parsed program never reaches, `Unavailable` (`Crypto`), a cryptographic operation the evaluator has no
   implementation of, and `IndexFault` (`Malformed`), an operation's deduplicating index found inconsistent (the Rust
@@ -360,7 +360,7 @@ reach has a row of `jlvm_v8.json`. The other reasons no input reaches, and no ro
 
 **Which refusal comes first.** An operation checks its evaluated arguments in a fixed order, and where more than one
 check fails, the first is reported. The order is per operation, and part of the language; in particular (these
-examples are normative, and `jlvm_v8.json` pins each, in its `dilf4s refusal order` and `dilf4s rules` rows and, for a
+examples are normative, and `jlvm_v9.json` pins each, in its `dilf4s refusal order` and `dilf4s rules` rows and, for a
 cryptographic operation, in the rows named after it):
 - `+`, `-` and `*` check every operand's kind and width, left to right, before any arithmetic, and `-` then checks
   its arity: `{"+": [8e9999, "a"]}` is `Limit` (the first operand is too wide), not `Type`, and
@@ -480,7 +480,7 @@ path:
 - A name bound to null is bound, whether a host or a `let` binds it: it reads as null, and so does a path into it,
   and a default replaces that null as it replaces a null in the data. Only a name with no binding at all is
   `Malformed`. So a host passes a binding to null as it passes any other, never drops it, and `zk-jlvm.md` §2
-  commits it with the rest. The `dilf4s host bindings:` rows of `jlvm_v8.json` pin each case.
+  commits it with the rest. The `dilf4s host bindings:` rows of `jlvm_v9.json` pin each case.
 - The host supplies its context this way (decision B): for example, the ottochain adapter binds `ordinal`,
   `epochProgress` and `lastSnapshotHash`, rather than putting them in the data.
 - Host bindings must be identical on every node that evaluates the program: consensus context such as the snapshot
@@ -827,13 +827,23 @@ A versioned trie (`versioned-trie.md`) is verified with these same trie ops. Its
 
 ## 7. Gas
 
-**Schedules.** A schedule is versioned data (`Gas.scala`, `GasSchedule.V5`). It holds:
+**Schedules.** A schedule is versioned data (`Gas.scala`, `GasSchedule.V6`). It holds:
 - for every operation, a base charge, a per-unit charge and a size unit;
 - optionally, a rate of their own for particular argument positions, and further rates charged on every argument;
 - the scalar charges `literal`, `element`, `varAccess`, `perPathSegment`, `callbackRun` and `rendering`.
 - the rates for what an evaluation reads and returns (`IoCharges`, "Inputs and results" below).
 
-Schedule v5 is schedule v4 without two kinds of charge. A plain path always reads the data (§4.1), so a path inside
+Schedule v6 is schedule v5 with four charges lowered, to the readings of the backends that now run BN254's curve
+("Campaign prices"):
+
+| Charge | Schedule v5 | Schedule v6 |
+|---|---|---|
+| `groth16_verify` | 480,000, and 1 per unit of weight | 240,000, and 1 per unit of weight |
+| `bn254_add` | 700 | 600 |
+| `bn254_mul` | 14,500 | 9,700 |
+| `bn254_pairing` | 135,000, and 470 per unit of weight | 56,000, and 170 per unit of weight |
+
+Schedule v5 was schedule v4 without two kinds of charge. A plain path always reads the data (§4.1), so a path inside
 callbacks no longer pays for the callbacks around it, nor for a search of their elements; and `===` and `!==` are
 aliases (§1), so they have no rows of their own. Every rate is schedule v4's.
 
@@ -1112,7 +1122,7 @@ a 4096-bit rational result.
   A collection's encoding is built once, within 32 bytes per unit of its weight (no encoding is longer) and never
   past 2^31 - 9 bytes (the encoding ceiling, `conformance.md` §4): on every backend, a collection whose
   encoding would be longer is a `Limit`, refused from its weight when the weight is over 2^31 - 9. `intersect` keys
-  its second array whole, then its first only up to the first element missing from the second. `jlvm_v8.json` pins
+  its second array whole, then its first only up to the first element missing from the second. `jlvm_v9.json` pins
   both, past the ceiling.
 
 GasCalibration measures these with the argument `metering`.
@@ -1301,13 +1311,13 @@ Xeon Platinum 8370C, on code whose Rust arrays did not yet keep their node count
 same model, the JVM's other Xeon Platinum 8573C VM read the level-built chains at 0.91 and 0.37. `resultNode` stays 25,
 by the exception the pricing rules then made for this case.
 
-<!-- io-charges: generated from IoCharges.V5 by IoChargesGen; do not edit -->
+<!-- io-charges: generated from IoCharges.V6 by IoChargesGen; do not edit -->
 
-Schedule v5, inputs and results: `programByte` 208, `dataByte` 53, `inputRationalLimbs2` 5, `literalExponent` 6, `resultNode` 25, `resultByte` 2.
+Schedule v6, inputs and results: `programByte` 208, `dataByte` 53, `inputRationalLimbs2` 5, `literalExponent` 6, `resultNode` 25, `resultByte` 2.
 
 <!-- io-charges: end -->
 
-**The table.** Every operation's charges in schedule v5 (the charge points above say when each is taken).
+**The table.** Every operation's charges in schedule v6 (the charge points above say when each is taken).
 
 **Campaign prices.** The dedup rates per element (`unique` and `intersect`), `min`'s and
 `max`'s per-operand rate and accumulator charge, `map`'s per-element rate and `ed25519_verify_strict`'s base come from
@@ -1367,23 +1377,23 @@ The JVM is the higher backend for each case below:
   is itself unconverged. The `paths` suite holds the four cases and their twins, so the next hosted run of it measures
   them.
 
-**BN254 and Groth16.** `bn254_add`, `bn254_mul`, `bn254_pairing` and `groth16_verify` were priced, and last measured on
-hosted runners, while Rust ran them on substrate-bn. Rust's native build now runs arkworks, and the prices are unchanged.
-What that does to each differs. The highest readings of run 51232901623, in gas (Rust on substrate-bn), and arkworks'
-time as a share of substrate-bn's:
+**BN254 and Groth16.** Schedule v6 lowered `bn254_add`, `bn254_mul`, `bn254_pairing` and `groth16_verify` ("Changing a
+rate", rule 4). They had been priced while Rust ran them on substrate-bn, up to about twice the JVM's time; Rust's native
+build now runs arkworks. Run 51830299339 timed both backends, 16 jobs each of 2 processes and 201 rounds. The JVM (gnark)
+is the higher backend in every case's reading (rule 1: 4 JVM and 3 Rust jobs on the AMD EPYC 7763). In gas:
 
-| Case | Charge | JVM | Rust, on substrate-bn | arkworks' share |
-|---|---|---|---|---|
-| `bn254_add` | 720 | 563 | 353 | 0.83 to 0.94 |
-| `bn254_mul`, a 250-bit scalar | 14,500 | 10,468 | 10,263 | 0.44 to 0.49 |
-| `bn254_pairing`, 64 pairs | 6,005,112 | 2,407,555 | 4,339,398 | 0.41 |
-| `groth16_verify` | 480,549 | 235,051 | 289,973 | 0.47 to 0.49 |
+| Case | Schedule v5 | JVM | Rust | Highest process of any model | Schedule v6 |
+|---|---|---|---|---|---|
+| `groth16_verify` | 480,549 | 215,015 | 141,067 | 239,631 (JVM, Xeon 6973P-C) | 240,549 |
+| `bn254_add` | 720 | 481 | 321 | 577 (JVM, EPYC 7763, unconverged) | 620 |
+| `bn254_mul`, a 250-bit scalar | 14,500 | 8,756 | 4,615 | 9,637 (JVM, EPYC 9V74) | 9,700 |
+| `bn254_pairing`, 1 pair | 227,193 | 80,567 | 71,194 | 87,577 (Rust, Xeon Platinum 8573C) | 89,393 |
+| `bn254_pairing`, 2 pairs | 318,906 | 113,040 | 98,026 | 121,991 (JVM, EPYC 9V74) | 122,606 |
+| `bn254_pairing`, 8 pairs | 869,184 | 306,132 | 265,219 | 320,994 (JVM, Xeon Platinum 8370C) | 321,884 |
+| `bn254_pairing`, 64 pairs | 6,005,112 | 2,035,866 | 1,813,797 | 2,142,593 (JVM, Xeon 6975P-C) | 2,181,812 |
 
-The shares are medians of five processes on one developer's laptop, both crates side by side: no hosted run has measured
-arkworks. If one confirms them, the JVM is the higher backend for all four. It already was for `bn254_add` and
-`bn254_mul`, whose charges then lie as far above the higher reading as before; Rust was for `bn254_pairing` and
-`groth16_verify`, whose charges then lie further above it. A later schedule may lower them, from hosted runs of
-both backends ("Changing a rate", rule 4).
+Rule 4 stops a lowering above the reading. These stop above every process of either backend on any model, so no machine
+of that run reads one of them over its charge.
 
 The dedup
 rates cover only arrays within the bound: at 2^23 integers the same follow-up measured about 1,770 an element for
@@ -1484,9 +1494,9 @@ two arrays of 8000 integers, which lie in memory in the order a walk visits them
 at 1 per unit of weight (13,130 gas, run 49000598006, at 12 GiB; `==` 0.70 at 4 GiB, run 48983300312), about 0.05 at
 14 and 1.
 
-<!-- gas-table: generated from GasSchedule.V5 by GasTableGen; do not edit -->
+<!-- gas-table: generated from GasSchedule.V6 by GasTableGen; do not edit -->
 
-Schedule v5. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPathSegment` 69, `callbackRun` 18, `rendering` 2.
+Schedule v6. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPathSegment` 69, `callbackRun` 18, `rendering` 2.
 
 | Operation | Base | Per unit | Other rates |
 |---|---|---|---|
@@ -1570,11 +1580,11 @@ Schedule v5. Scalar charges: `literal` 10, `element` 11, `varAccess` 70, `perPat
 | `bls_aggregate_verify` | 250000 | 33000 per `Elements` | argument 1: 1 per `Weight` |
 | `poseidon` | 1800 | 3900 per `Elements` |  |
 | `pmt_verify` | 1000 | 11000 per `Elements` | argument 4: 0 per none |
-| `groth16_verify` | 480000 | 1 per `Weight` |  |
+| `groth16_verify` | 240000 | 1 per `Weight` |  |
 | `ecvrf_verify` | 130000 | 1 per `Weight` |  |
-| `bn254_add` | 700 |  |  |
-| `bn254_mul` | 14500 |  |  |
-| `bn254_pairing` | 135000 | 470 per `Weight` |  |
+| `bn254_add` | 600 |  |  |
+| `bn254_mul` | 9700 |  |  |
+| `bn254_pairing` | 56000 | 170 per `Weight` |  |
 | `schnorr_verify` | 5000 | 450 per `Weight` | argument 1: 1 per `Weight` |
 | `sigma_verify` | 5000 | 450 per `Weight` | argument 2: 1 per `Weight` |
 | `merkle_verify` | 1000 | 5 per `Weight` | argument 1: 5 per `Nodes`; plus 8 per `Weight` |

@@ -1,4 +1,4 @@
-//! The conformance vectors `shared/vectors/jlvm_v8.json`, run as the reference's `JlvmVectors.run` runs them: parse the
+//! The conformance vectors `shared/vectors/jlvm_v9.json`, run as the reference's `JlvmVectors.run` runs them: parse the
 //! host bindings (the first failure is the outcome, with no gas), add the bindings built with shared parts (`built`,
 //! which no JSON text could carry), then evaluate the program and the data as given (text, or the canonical CBOR of
 //! `programCbor` and `dataCbor`) with the case's gas limit (the file's when absent), the latest schedule and the native
@@ -24,7 +24,6 @@ use std::path::PathBuf;
 use common::{Step, build};
 use dilf4s_core::codec::Model;
 use dilf4s_core::generated::jlvm_errors::{self as views, JlvmErrorKind};
-use dilf4s_core::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmCase, JlvmOutcome, JlvmSweep, JlvmVectors};
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{cbor, hex, json};
 use dilf4s_jlvm::{
@@ -32,12 +31,13 @@ use dilf4s_jlvm::{
     MAX_CANONICAL_WEIGHT, Native, Op, OpClass, Outcome, Site, Value, decode, from_canonical, parse, parse_value,
     render,
 };
+use dilf4s_vectors::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmCase, JlvmOutcome, JlvmSweep, JlvmVectors};
 
 fn load() -> JlvmVectors {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v8.json");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v9.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v8.json is not canonical JSON: {e}"));
-    JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v8.json does not fit its schema: {e}"))
+    let value = json::parse(&text).unwrap_or_else(|e| panic!("jlvm_v9.json is not canonical JSON: {e}"));
+    JlvmVectors::from_value(&value).unwrap_or_else(|e| panic!("jlvm_v9.json does not fit its schema: {e}"))
 }
 
 /// A `built-value` binding, built with sharing.
@@ -230,7 +230,7 @@ fn every_jlvm_error_kind_has_a_row() {
     assert_eq!(cases.len(), 2481, "case error rows");
     assert_eq!(decodings.len(), 33, "decoding error rows");
     for k in JlvmErrorKind::ALL {
-        assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v8.json row has error {k:?}");
+        assert!(cases.iter().any(|(_, e)| e.kind() == k), "no jlvm_v9.json row has error {k:?}");
     }
     for (name, e) in cases.iter().chain(&decodings) {
         assert_eq!(has_site(e.kind()), e.site().is_some(), "{name}: {:?} with op {:?}", e.kind(), e.site());

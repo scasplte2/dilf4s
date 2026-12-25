@@ -43,7 +43,7 @@ func schemas() map[string]string {
 		"bloom_v1.json":              "bloom-vectors:bloom-vectors",
 		"canonical_encoding_v5.json": "canonical-vectors:canonical-vectors",
 		"diagnostics_v1.json":        "diagnostic-vectors:diagnostic-vectors",
-		"jlvm_v8.json":               "jlvm-vectors:jlvm-vectors",
+		"jlvm_v9.json":               "jlvm-vectors:jlvm-vectors",
 		"kes_v2.json":                "kes-vectors:kes-vectors",
 		"merkle_v3.json":             "merkle-vectors:merkle-vectors",
 		"poseidon_v1.json":           "poseidon-vectors:poseidon-vectors",
@@ -55,7 +55,7 @@ func schemas() map[string]string {
 		"trie_v4.json":               "trie-vectors:trie-vectors",
 		"versioned_trie_v3.json":     "versioned-trie-vectors:versioned-trie-vectors",
 		"vrf_v4.json":                "vrf-vectors:vrf-vectors",
-		"zk_jlvm_v8.json":            "zk-jlvm-vectors:zk-jlvm-vectors",
+		"zk_jlvm_v9.json":            "zk-jlvm-vectors:zk-jlvm-vectors",
 		"zk_v4.json":                 "zk-vectors:zk-vectors",
 	}
 }
@@ -397,7 +397,7 @@ func jlvmRecipe(t *testing.T, b jlvmvectors.BuiltValue) recipe {
 	return r
 }
 
-// The core rows of refusals_v4.json and jlvm_v8.json: every built value (conformance.md section 6) builds with core's
+// The core rows of refusals_v4.json and jlvm_v9.json: every built value (conformance.md section 6) builds with core's
 // one builder, with sharing, within the depth limit, its weight read from its cache, never by expanding it. The
 // verifier checks that refuse them are the proofs' and the JLVM's.
 func TestEveryBuiltValueBuilds(t *testing.T) {
@@ -431,7 +431,7 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 			refused++
 		}
 	}
-	value, err = core.ParseJSON(readVectors(t, "jlvm_v8.json"))
+	value, err = core.ParseJSON(readVectors(t, "jlvm_v9.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,8 +454,8 @@ func TestEveryBuiltValueBuilds(t *testing.T) {
 		got, want int
 	}{
 		{"refusals_v4.json values", refused, 215},
-		{"jlvm_v8.json bindings", bindings, 36},
-		{"jlvm_v8.json decodings", decodings, 38},
+		{"jlvm_v9.json bindings", bindings, 36},
+		{"jlvm_v9.json decodings", decodings, 38},
 	} {
 		if n.got != n.want {
 			t.Errorf("%d %s built, not %d", n.got, n.what, n.want)

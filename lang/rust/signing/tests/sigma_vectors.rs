@@ -25,12 +25,12 @@ mod sigma_form;
 use common::{bytes, load};
 use dilf4s_core::Value;
 use dilf4s_core::generated::codec_errors::ValueKind;
-use dilf4s_core::generated::sigma_dilf4s_vectors::SigmaDilf4sVectors;
-use dilf4s_core::generated::sigma_refusal_vectors::{SigmaFailure, SigmaOutcome, SigmaRefusalVectors};
-use dilf4s_core::generated::sigma_vectors::{SigmaCase, SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
 use dilf4s_signing::error::{GroupDecodeReason, SigmaPointRole, SigmaPropositionReason, SigmaPropositionType};
 use dilf4s_signing::sigma::{self, MAX_DEPTH, MAX_WEIGHT, Proposition};
 use dilf4s_signing::{SigmaError, SigmaErrorKind};
+use dilf4s_vectors::generated::sigma_dilf4s_vectors::SigmaDilf4sVectors;
+use dilf4s_vectors::generated::sigma_refusal_vectors::{SigmaFailure, SigmaOutcome, SigmaRefusalVectors};
+use dilf4s_vectors::generated::sigma_vectors::{SigmaCase, SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
 use sigma_form::{hex0x, to_value};
 
 /// The same proposition through the constructors.

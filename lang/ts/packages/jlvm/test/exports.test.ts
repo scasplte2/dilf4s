@@ -48,7 +48,7 @@ describe("the package's exports", () => {
     const exported: unknown[] = Object.values(jlvm);
     const objects = exported.flatMap((e): object[] => ((typeof e === "object" && e !== null) || typeof e === "function" ? reachable(e) : []));
     // each export's objects are counted from it: pmt_verify's depth rate (its byArgument pair and rate) and
-    // IO_CHARGES_V5, schedule v5's `io`, are reachable from SCHEDULE_V5 and LATEST_SCHEDULE alike, and IO_CHARGES_V5 is
+    // IO_CHARGES_V6, schedule v6's `io`, are reachable from SCHEDULE_V6 and LATEST_SCHEDULE alike, and IO_CHARGES_V6 is
     // exported too; programCharge, dataCharge and rationalUnits are one function each; Input is four (it, its
     // prototype, Input.text and Input.cbor); committedError, a function declaration, is two (it and its prototype), as
     // are statement, checkStatement, decodeStatement and publicValues. Each schedule export
@@ -67,7 +67,7 @@ describe("the package's exports", () => {
 
   it("cannot be changed by push, index assignment, length = 0 or defineProperty, strict or sloppy", () => {
     const before = behaviour();
-    const lists: unknown[][] = [jlvm.ALL_OPS, jlvm.FORM_OPS, jlvm.CRYPTO_OPS, jlvm.SCHEDULE_V5.costs["+"].extra].map((l) => l as unknown[]);
+    const lists: unknown[][] = [jlvm.ALL_OPS, jlvm.FORM_OPS, jlvm.CRYPTO_OPS, jlvm.SCHEDULE_V6.costs["+"].extra].map((l) => l as unknown[]);
     for (const l of lists) {
       expect(() => l.push("evil")).toThrow(TypeError);
       expect(() => {

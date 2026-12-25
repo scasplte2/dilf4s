@@ -28,10 +28,10 @@ object EvaluatorSuite extends IOSuite with Checkers {
   private def value(json:   String): CanonicalValue = JsonSurface.parse(json).fixture
 
   /**
-   * Schedule v5's operation costs without its input and result charges: this suite pins what the operations charge,
+   * Schedule v6's operation costs without its input and result charges: this suite pins what the operations charge,
    * which the inputs' and the result's charges (IoChargesSuite, and the vectors) would only add to.
    */
-  private val OpsOnly = GasSchedule.V5.copy(io = None)
+  private val OpsOnly = GasSchedule.V6.copy(io = None)
 
   private def eval(
     json:   String,
@@ -615,7 +615,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
 
   // ---- gas
 
-  private val S = GasSchedule.V5
+  private val S = GasSchedule.V6
   private def add = S.cost(Op.Add)
 
   /** `+`'s size charge on these arguments: per unit of weight, and per operand. */
@@ -839,8 +839,8 @@ object EvaluatorSuite extends IOSuite with Checkers {
       JlvmVectors.run(summon[Jlvm], JlvmVectors.Input("deep", bracketed(128), "null", scala.None, scala.None, Some(limit), scala.None))
     // jlvm.md section 7: the program's and the data's lengths are charged before either is read, so a limit short of
     // them is OutOfGas, the whole limit used; within them the text is read and refused, with no operation's charge
-    val programBytes = IoCharges.V5.program(bracketed(128).length.toLong)
-    val lengths = programBytes + IoCharges.V5.data("null".length.toLong)
+    val programBytes = IoCharges.V6.program(bracketed(128).length.toLong)
+    val lengths = programBytes + IoCharges.V6.data("null".length.toLong)
     expect(Program.from(mapBody(126)).isRight, "a callback body at the bound")
       .and(expect(isLimit(Program.from(mapBody(127))), "one deeper"))
       .and(expect(Program.from(letBinding(124)).isRight, "a let binding at the bound"))
@@ -851,7 +851,7 @@ object EvaluatorSuite extends IOSuite with Checkers {
       .and(expect(isLimit(Parser.parse(bracketed(128))), "128: the canonical form does not fit"))
       .and(expect(isLimit(Parser.parse(bracketed(200))), "200: the text itself is too deep"))
       // a length is measured only as far as the gas left pays for: `required` names one byte past it, 208 at 1 gas
-      .and(expect.same(Outcome(Gas(1L), Left(JlvmError.OutOfGas(IoCharges.V5.programByte.value, 1L))), deep(1L)))
+      .and(expect.same(Outcome(Gas(1L), Left(JlvmError.OutOfGas(IoCharges.V6.programByte.value, 1L))), deep(1L)))
       .and(
         expect.same(Outcome(Gas(lengths.value - 1L), Left(JlvmError.OutOfGas(lengths.value, lengths.value - 1L))), deep(lengths.value - 1L))
       )
