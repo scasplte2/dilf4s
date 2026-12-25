@@ -29,7 +29,7 @@ object SchemaFeaturesSuite extends FunSuite {
         .generate(modules.toVector)
         .map(s =>
           (
-            s.rust.toMap.getOrElse(s"${CanonicalEmitter.packageSegment(module)}.rs", ""),
+            (s.rust ++ s.rustVectors).toMap.getOrElse(s"${CanonicalEmitter.packageSegment(module)}.rs", ""),
             s.typescript.toMap.getOrElse(s"${CanonicalEmitter.packageSegment(module)}.ts", "")
           )
         )
