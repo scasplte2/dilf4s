@@ -9,11 +9,11 @@ use common::{bytes, load};
 use dilf4s_core::bloom::{BloomError, BloomErrorKind, BloomFilter, BloomParams, TAG, item_digest, value_digest};
 use dilf4s_core::built::{Step, build};
 use dilf4s_core::cbor::TooLarge;
-use dilf4s_core::generated::bloom_vectors::{
-    BloomCombinationOutcome, BloomCombined, BloomOutcome, BloomRefused, BloomVectors,
-};
 use dilf4s_core::hash::{DomainTag, Sha256, TaggedHash};
 use dilf4s_core::{Value, cbor, hex};
+use dilf4s_vectors::generated::bloom_vectors::{
+    BloomCombinationOutcome, BloomCombined, BloomOutcome, BloomRefused, BloomVectors,
+};
 
 /// A typed value whose encoding is past the encoding ceiling is `TooLarge` with it, as every SDK refuses it, and a
 /// filter it was refused from is unchanged (docs/specs/conformance.md section 4).

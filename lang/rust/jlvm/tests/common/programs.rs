@@ -1,7 +1,7 @@
 use alloc::{collections::BTreeMap, vec::Vec};
 use dilf4s_core::codec::Model as _;
 use dilf4s_core::generated::jlvm_errors::JlvmErrorKind;
-use dilf4s_core::generated::jlvm_vectors::JlvmVectors;
+use dilf4s_vectors::generated::jlvm_vectors::JlvmVectors;
 
 pub fn read<P>(vectors: &JlvmVectors, parse: impl Fn(&str) -> Result<P, JlvmErrorKind>) -> Vec<P> {
     assert_eq!(vectors.cases.len(), 3764, "conformance corpus");

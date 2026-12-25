@@ -16,9 +16,9 @@ use dilf4s_core::error::NotJson;
 use dilf4s_core::generated::codec_errors::RenderError;
 use dilf4s_core::generated::jlvm::{JlvmArray, JlvmExpr, JlvmLit, JlvmProgram, JlvmVarAt};
 use dilf4s_core::generated::jlvm_errors::{JlvmMalformedReason, JlvmMalformedReasonKind};
-use dilf4s_core::generated::jlvm_vectors::JlvmVectors;
 use dilf4s_core::{BigInt, CanonicalError, json};
 use dilf4s_jlvm::{JlvmError, JlvmErrorView, MalformedReason, Program, Value, from_canonical, parse, render};
+use dilf4s_vectors::generated::jlvm_vectors::JlvmVectors;
 
 fn load() -> JlvmVectors {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v8.json");

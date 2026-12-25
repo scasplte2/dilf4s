@@ -25,7 +25,6 @@ use dilf4s_core::cbor;
 use dilf4s_core::codec::{Codec, DecodeReason, Model, ValueKind};
 use dilf4s_core::generated::codec_errors::{DecodeRefusal, PathSegment};
 use dilf4s_core::generated::trie::{TRIE_PROOF, TrieBranch, TrieChildren, TrieLeaf, TrieRecord, TrieSegment, TrieStub};
-use dilf4s_core::generated::trie_vectors::{TrieLookupResult, TrieMode, TrieRangeResult, TrieVectors};
 use dilf4s_core::hash::{Digest, DomainTag, HashAlgorithm, HashError, Sha256, TaggedHash};
 use dilf4s_core::value::Value;
 use dilf4s_proofs::Bits;
@@ -34,6 +33,7 @@ use dilf4s_proofs::trie::{
     TrieKeyReason, TrieProof, TrieProofReason, TrieQuery, TrieRecordField, root_from_entries, trie_prefix_verify,
     trie_range_verify, trie_verify,
 };
+use dilf4s_vectors::generated::trie_vectors::{TrieLookupResult, TrieMode, TrieRangeResult, TrieVectors};
 
 type H = Sha256;
 
@@ -93,7 +93,7 @@ const fn index(i: u64) -> PathSegment {
     PathSegment::Index { index: i }
 }
 
-fn listing(entries: &[dilf4s_core::generated::trie_vectors::TrieListed]) -> Vec<(Vec<u8>, Digest<H>)> {
+fn listing(entries: &[dilf4s_vectors::generated::trie_vectors::TrieListed]) -> Vec<(Vec<u8>, Digest<H>)> {
     entries.iter().map(|e| (bytes(&e.key), d(&e.value_hash))).collect()
 }
 
@@ -228,7 +228,7 @@ fn fixtures() {
 }
 
 /// The proof the prover makes of `f`'s queries over `f`'s entries, as CBOR hex.
-fn produced(t: &TrieHashing<H>, mode: KeyMode, f: &dilf4s_core::generated::trie_vectors::TrieFixture) -> String {
+fn produced(t: &TrieHashing<H>, mode: KeyMode, f: &dilf4s_vectors::generated::trie_vectors::TrieFixture) -> String {
     let keys: Vec<Vec<u8>> = f.entries.iter().map(|e| bytes(&e.key)).collect();
     let trie = Trie::from_entries(t, mode, keys.iter().zip(&f.entries).map(|(k, e)| (k.as_slice(), d(&e.value_hash))))
         .unwrap();

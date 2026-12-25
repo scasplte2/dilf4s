@@ -457,6 +457,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dilf4s-zk-call"
+version = "0.1.0"
+dependencies = [
+ "dilf4s-core",
+ "dilf4s-jlvm",
+ "serde",
+]
+
+[[package]]
 name = "dilf4s-zk-cases"
 version = "0.1.0"
 dependencies = [
@@ -472,6 +481,7 @@ dependencies = [
 name = "dilf4s-zk-guest"
 version = "0.1.0"
 dependencies = [
+ "dilf4s-zk-call",
  "dilf4s-zk-cases",
  "sp1-zkvm",
 ]

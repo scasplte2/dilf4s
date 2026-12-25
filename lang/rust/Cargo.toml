@@ -5,7 +5,7 @@
 # native side builds the crates.io releases.
 [workspace]
 members = ["zk/guest"]
-exclude = ["native", "core", "difffuzz", "fixtures", "jlvm", "proofs", "signing", "verify", "zk/cases", "zk/host"]
+exclude = ["native", "core", "difffuzz", "fixtures", "jlvm", "proofs", "signing", "vectors", "verify", "zk/call", "zk/cases", "zk/host"]
 resolver = "3"
 
 # Every SP1 v6.10.0 patch of a crate in the graph (README.md lists them and what each changes). The host test checks

@@ -26,7 +26,6 @@ use std::sync::LazyLock;
 use common::load;
 use dilf4s_core::codec::{DecodeReason, ValueKind};
 use dilf4s_core::generated::codec_errors::{DecodeRefusal, IntegerBound, PathSegment};
-use dilf4s_core::generated::poseidon_vectors::PoseidonVectors;
 use dilf4s_core::hash::{Digest, Hasher, Sha256};
 use dilf4s_core::value::Value;
 use dilf4s_proofs::poseidon::merkle::{
@@ -37,6 +36,7 @@ use dilf4s_proofs::poseidon::{
     self, FULL_ROUNDS, Fr, Params, PoseidonError, compress, constants, fr_from_be_bytes, fr_from_int, fr_to_be_bytes,
     fr_to_int, hash,
 };
+use dilf4s_vectors::generated::poseidon_vectors::PoseidonVectors;
 use num_bigint::{BigInt, BigUint};
 
 fn fr(s: &str) -> Fr {

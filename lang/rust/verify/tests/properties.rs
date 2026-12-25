@@ -16,11 +16,11 @@ use std::path::PathBuf;
 
 use common::{bytes, load};
 use dilf4s_core::codec::Model;
-use dilf4s_core::generated::canonical_vectors::{CanonicalJsonCase, CanonicalVectors};
-use dilf4s_core::generated::jlvm_vectors::JlvmVectors;
 use dilf4s_core::json::DEFAULT_MAX_SCALE;
 use dilf4s_core::{BigInt, Value, cbor, json};
 use dilf4s_jlvm::{Gas, Op, OpClass};
+use dilf4s_vectors::generated::canonical_vectors::{CanonicalJsonCase, CanonicalVectors};
+use dilf4s_vectors::generated::jlvm_vectors::JlvmVectors;
 use dilf4s_verify::{Broken, canonical, gas, helpers, program};
 
 /// Every byte string of at most two bytes.

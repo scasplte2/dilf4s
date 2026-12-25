@@ -1,0 +1,18 @@
+[package]
+workspace = "../../native"
+name = "dilf4s-zk-call"
+description = "One JLVM call as the SP1 guest dilf4s-zk-jlvm-call reads it, and its statement"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Apart from the harness (../cases), so that a change to what the harness runs does not change the proved program.
+[dependencies]
+dilf4s-core = { path = "../../core" }
+dilf4s-jlvm = { path = "../../jlvm" }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+
+[lints]
+workspace = true

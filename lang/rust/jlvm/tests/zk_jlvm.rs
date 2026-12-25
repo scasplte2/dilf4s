@@ -25,14 +25,14 @@ use dilf4s_core::generated::jlvm_errors::{JlvmErrorKind, JlvmSite};
 use dilf4s_core::generated::zk_jlvm::{
     ZkJlvmCause, ZkJlvmError, ZkJlvmHashCause, ZkJlvmOutcome, ZkJlvmResult, ZkJlvmStatement,
 };
-use dilf4s_core::generated::zk_jlvm_vectors::{
-    ZkJlvmCall, ZkJlvmOutcomeHex, ZkJlvmResultHex, ZkJlvmStatementHex, ZkJlvmVectors,
-};
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{DecodeFailure, Preview, Value, hex, json};
 use dilf4s_jlvm::proved::{self, CheckRefusal, Mismatch, NoStatement, StatementField, Undecodable};
 use dilf4s_jlvm::{Config, Jlvm, JlvmError, Native, decode, parse, parse_value};
 use dilf4s_proofs::zk::groth16;
+use dilf4s_vectors::generated::zk_jlvm_vectors::{
+    ZkJlvmCall, ZkJlvmOutcomeHex, ZkJlvmResultHex, ZkJlvmStatementHex, ZkJlvmVectors,
+};
 
 fn load() -> ZkJlvmVectors {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../shared/vectors/zk_jlvm_v8.json");

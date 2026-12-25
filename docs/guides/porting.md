@@ -52,11 +52,11 @@ The reference loaders to copy are `rs/core/tests/common/mod.rs:24` and `ts/core/
 - The committed output (for Go, `lang/go/core/generated/`) equals the emitter's. This is a new `SdkSourcesSuite`
   case, like "committed Rust models match shared/schemas"
   (`lang/scala/models-gen/src/test/scala/xyz/kd5ujc/modelsgen/SdkSourcesSuite.scala:119`). `SdkSources` gains a field, and
-  `SdkMain` (`lang/scala/models-gen/src/main/scala/xyz/kd5ujc/modelsgen/SdkMain.scala:218`) gains an output directory.
+  `SdkMain` (`lang/scala/models-gen/src/main/scala/xyz/kd5ujc/modelsgen/SdkMain.scala:266`) gains an output directory.
 - A fixture module compiles every profile feature, like `lang/rust/fixtures` (`SdkSources.RustFixtureSchemas`).
 - The emitter refuses the same schemas the others refuse (`SchemaFeaturesSuite`, `CanonicalEmitterSuite`). For
   example, a name that collides after case conversion is an error in every language
-  (`lang/scala/models-gen/src/test/scala/xyz/kd5ujc/modelsgen/SdkSourcesSuite.scala:277`).
+  (`lang/scala/models-gen/src/test/scala/xyz/kd5ujc/modelsgen/SdkSourcesSuite.scala:286`).
 
 **CI.** The staleness check runs in the `scala` job, which runs on every change. The fixture module compiles in the
 new language's job.
@@ -90,7 +90,7 @@ before its hash absorbs a byte. The Bloom filter of `bloom.md`, on core's tagged
   `typedMaps`) and the `schema` outcomes of `stateKeys` hold the whole typed error: compare each whole to the SDK's own
   refusal, with each section's exact row count (`conformance.md` §2 and §6). `diagnostics_v1.json` holds a
   `DuplicateKey`'s preview with its `truncated` flag, and is compared as its schema reads.
-- Every vector file round-trips through its generated type (`rs/core/tests/vector_schemas.rs:80`).
+- Every vector file round-trips through its generated type (`rs/core/tests/vector_schemas.rs:81`).
 - Kind coverage: `CanonicalError`, `HashError`, the expansion refusals and `BloomError`.
 
 **CI job shape.** One job per language, behind the `changes` filter in `.github/workflows/ci.yml`. For Go:

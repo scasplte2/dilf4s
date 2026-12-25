@@ -16,9 +16,9 @@ mod common;
 use std::time::Instant;
 
 use common::{bytes, load, read_vectors, vectors_dir};
-use dilf4s_core::generated::canonical_vectors::{CanonicalJsonCase, CanonicalVectors};
 use dilf4s_core::generated::codec_errors::NotJson;
 use dilf4s_core::{BigInt, CanonicalError, MAX_DEPTH, MAX_WEIGHT, Map, Text, Value, cbor, json};
+use dilf4s_vectors::generated::canonical_vectors::{CanonicalJsonCase, CanonicalVectors};
 
 /// Java's `BigInteger.bitLength`, computed differently from core: a negative `n` has the bit length of `-n - 1`.
 fn java_bit_length(n: &BigInt) -> BigInt {

@@ -2,6 +2,10 @@
 //! (`docs/specs/zk-jlvm.md`, `shared/schemas/zk-jlvm.cddl`). The guest and the host decode a call with this same code,
 //! and compute its statement with the JLVM SDK's (`dilf4s_jlvm::proved`), which every verifier's check uses too.
 
+#![no_std]
+
+extern crate alloc;
+
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::String;

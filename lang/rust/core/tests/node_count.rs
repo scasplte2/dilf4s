@@ -24,9 +24,9 @@ use common::nodes::{Counted, agrees};
 use common::{bytes, load};
 use dilf4s_core::built::{Step, build};
 use dilf4s_core::codec::{Any, BigInt, Codec, TextMapOf, VecOf};
-use dilf4s_core::generated::canonical_vectors::{CanonicalJsonCase, CanonicalTypedMapRow, CanonicalVectors};
 use dilf4s_core::value::{Array, MAX_DEPTH, MAX_INTEGER_BITS, MAX_RATIONAL_BITS, MAX_WEIGHT, Map, Text, Value};
 use dilf4s_core::{cbor, json};
+use dilf4s_vectors::generated::canonical_vectors::{CanonicalJsonCase, CanonicalTypedMapRow, CanonicalVectors};
 
 /// xorshift64*: deterministic, no dependency.
 struct Rng(u64);

@@ -21,12 +21,13 @@ use common::{read_vectors, vectors_dir};
 use dilf4s_core::cbor::TooLarge;
 use dilf4s_core::codec::{DEFAULT_ENCODING_WEIGHT, Model, ToCborError};
 use dilf4s_core::error::PathSegment;
-use dilf4s_core::generated::{
-    bloom_vectors, canonical_vectors, crypto, diagnostic_vectors, jlvm, jlvm_vectors, kes_vectors, merkle,
-    merkle_vectors, poseidon_vectors, refusal_vectors, sigma_dilf4s_vectors, sigma_refusal_vectors, sigma_vectors,
-    signing_vectors, trie_vectors, versioned_trie_vectors, vrf_vectors, zk_jlvm_vectors, zk_vectors,
-};
+use dilf4s_core::generated::{crypto, jlvm, merkle};
 use dilf4s_core::{DecodeFailure, Preview, Value, json};
+use dilf4s_vectors::generated::{
+    bloom_vectors, canonical_vectors, diagnostic_vectors, jlvm_vectors, kes_vectors, merkle_vectors, poseidon_vectors,
+    refusal_vectors, sigma_dilf4s_vectors, sigma_refusal_vectors, sigma_vectors, signing_vectors, trie_vectors,
+    versioned_trie_vectors, vrf_vectors, zk_jlvm_vectors, zk_vectors,
+};
 
 /// Why a vector file does not round-trip through its model: the model's own refusal, kept whole. Each is reached from a
 /// file: one off its schema (`a_schema_violation_names_the_failing_path`), and one past the encoder's weight budget,

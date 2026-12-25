@@ -15,13 +15,13 @@
 mod common;
 
 use common::{bytes, load};
-use dilf4s_core::generated::zk_vectors::{
-    ZkBoolResult, ZkFailure, ZkGroth16Failure, ZkGroth16Result, ZkPointResult, ZkVectors, ZkWord,
-};
 use dilf4s_proofs::zk::groth16::{
     Groth16Error, Groth16ErrorKind, Groth16KeyPoint, Groth16MalformedReason, Groth16Subject, sp1, wrong_width,
 };
 use dilf4s_proofs::zk::{self, ZkError, ZkErrorKind};
+use dilf4s_vectors::generated::zk_vectors::{
+    ZkBoolResult, ZkFailure, ZkGroth16Failure, ZkGroth16Result, ZkPointResult, ZkVectors, ZkWord,
+};
 
 fn vectors() -> ZkVectors {
     load("zk_v4.json")
@@ -29,9 +29,9 @@ fn vectors() -> ZkVectors {
 
 fn point(r: Result<[u8; 64], ZkError>) -> ZkPointResult {
     match r {
-        Ok(p) => {
-            ZkPointResult::ZkPoint(dilf4s_core::generated::zk_vectors::ZkPoint { point: dilf4s_core::hex::encode(&p) })
-        }
+        Ok(p) => ZkPointResult::ZkPoint(dilf4s_vectors::generated::zk_vectors::ZkPoint {
+            point: dilf4s_core::hex::encode(&p),
+        }),
         Err(error) => ZkPointResult::ZkFailure(ZkFailure { error }),
     }
 }
@@ -62,7 +62,7 @@ fn pairing() {
         let owned: Vec<(Vec<u8>, Vec<u8>)> = c.pairs.iter().map(|p| (bytes(&p.g1), bytes(&p.g2))).collect();
         let pairs: Vec<(&[u8], &[u8])> = owned.iter().map(|(a, b)| (a.as_slice(), b.as_slice())).collect();
         let got = match zk::pairing(&pairs) {
-            Ok(value) => ZkBoolResult::ZkBool(dilf4s_core::generated::zk_vectors::ZkBool { value }),
+            Ok(value) => ZkBoolResult::ZkBool(dilf4s_vectors::generated::zk_vectors::ZkBool { value }),
             Err(error) => ZkBoolResult::ZkFailure(ZkFailure { error }),
         };
         assert_eq!(got, c.result, "{}", c.name);
@@ -118,8 +118,8 @@ fn groth16_under_a_key_built_from_its_points() {
 fn a_groth16_input_is_a_32_byte_word_in_the_schema() {
     use dilf4s_core::codec::Model;
     use dilf4s_core::error::{DecodeReason, PathSegment};
-    use dilf4s_core::generated::zk_vectors::ZkGroth16;
     use dilf4s_core::{DecodeFailure, Preview, Value};
+    use dilf4s_vectors::generated::zk_vectors::ZkGroth16;
     let row = vectors().groth16.into_iter().next().unwrap();
     let Value::Map(fields) = row.to_value().unwrap() else { panic!("a row is a map") };
     for digits in [2u64, 62, 66] {

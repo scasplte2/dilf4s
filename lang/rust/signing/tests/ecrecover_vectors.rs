@@ -18,12 +18,12 @@ use common::{bytes, load};
 use dilf4s_core::generated::crypto_errors::{
     CryptoEncodingReason, CryptoKeyReason, EcrecoverErrorKind, EcrecoverKeyFaultKind,
 };
-use dilf4s_core::generated::signing_vectors::{
-    CryptoRefusal, EcrecoverAddress, EcrecoverKeyResult, EcrecoverRecovered, SigningVectors,
-};
 use dilf4s_core::hex;
 use dilf4s_signing::ecrecover::{ADDRESS_BYTES, address_of_key, recover};
 use dilf4s_signing::{CryptoError, EcrecoverError};
+use dilf4s_vectors::generated::signing_vectors::{
+    CryptoRefusal, EcrecoverAddress, EcrecoverKeyResult, EcrecoverRecovered, SigningVectors,
+};
 
 fn address(a: &[u8; ADDRESS_BYTES]) -> EcrecoverAddress {
     EcrecoverAddress { address: hex::encode(a) }

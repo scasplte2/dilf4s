@@ -24,7 +24,6 @@ use std::path::PathBuf;
 use common::{Step, build};
 use dilf4s_core::codec::Model;
 use dilf4s_core::generated::jlvm_errors::{self as views, JlvmErrorKind};
-use dilf4s_core::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmCase, JlvmOutcome, JlvmSweep, JlvmVectors};
 use dilf4s_core::hash::HashAlgorithm;
 use dilf4s_core::{cbor, hex, json};
 use dilf4s_jlvm::{
@@ -32,6 +31,7 @@ use dilf4s_jlvm::{
     MAX_CANONICAL_WEIGHT, Native, Op, OpClass, Outcome, Site, Value, decode, from_canonical, parse, parse_value,
     render,
 };
+use dilf4s_vectors::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmCase, JlvmOutcome, JlvmSweep, JlvmVectors};
 
 fn load() -> JlvmVectors {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../shared/vectors/jlvm_v8.json");

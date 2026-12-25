@@ -191,7 +191,9 @@ argument.
 ## `zk_jlvm_v8.json`: the guest
 
 The same 10 calls, with the same programs, data, gas limits, statements and outcomes as in version 7. The guest links
-the evaluator and the proof verifiers, so the changes above move its ELF and its key.
+the evaluator and the proof verifiers, so the changes above move its ELF and its key. It was then proved once more, when the
+vector files' models and the harness moved out of what the proved program compiles (`lang/rust/zk/README.md`): the same
+statements, under the key below.
 
 The one proved call, `contract multisig_wallet: 2 of 3 owners sign`, is proved again (6,417,213 cycles), under:
 

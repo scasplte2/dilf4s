@@ -25,12 +25,14 @@ use std::process::ExitCode;
 
 use dilf4s_core::built::{self, BuildError, Step};
 use dilf4s_core::codec::{Model, ToCborError};
-use dilf4s_core::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmError as VectorError, JlvmOutcome, JlvmValue};
 use dilf4s_core::hash::HashError;
 use dilf4s_core::json::RenderError;
 use dilf4s_core::{CanonicalError, DecodeFailure, cbor, hex, json};
 use dilf4s_jlvm::{
     Config, Gas, GasLimit, GasSchedule, Input, Jlvm, JlvmError, Native, Outcome, Value, decode, parse, parse_value,
+};
+use dilf4s_vectors::generated::jlvm_vectors::{
+    BuiltStep, BuiltValue, JlvmError as VectorError, JlvmOutcome, JlvmValue,
 };
 
 /// A field of a case line.

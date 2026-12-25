@@ -23,7 +23,7 @@ use dilf4s_core::hash::HashError;
 use dilf4s_core::{DecodeFailure, Preview};
 use dilf4s_jlvm::proved::{decode_statement, public_values};
 use dilf4s_jlvm::{JlvmError, MalformedReason};
-use dilf4s_zk_cases::call::{Call, Rejected, jlvm, statement};
+use dilf4s_zk_call::{Call, Rejected, jlvm, statement};
 use dilf4s_zk_host::vector::ProofBytesError;
 use dilf4s_zk_host::{GuestKey, JLVM_CALL, execute_call, guest_key, vector};
 use sp1_core_executor::SyscallCode;

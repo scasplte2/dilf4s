@@ -16,15 +16,15 @@
 mod common;
 
 use common::{bytes, load};
-use dilf4s_core::generated::signing_vectors::{
-    BlsFastAggregateCase, CryptoRefusal, KeyDecodingCase, KeyDecodingResult, KeyPart, KeyRefusalError, PathIndices,
-    PathResult, SigningVectors, VerificationCase, VerificationPart, VerificationRefusal, VerificationResult,
-};
 use dilf4s_signing::keys::path;
 use dilf4s_signing::scheme::BlsPop;
 use dilf4s_signing::{
     CryptoBackendOperation, CryptoError, CryptoErrorKind, CryptoSubject, KeyError, PathRefusal, Scheme, SchemeId, bls,
     ecdsa, ed25519, ristretto255, schnorr,
+};
+use dilf4s_vectors::generated::signing_vectors::{
+    BlsFastAggregateCase, CryptoRefusal, KeyDecodingCase, KeyDecodingResult, KeyPart, KeyRefusalError, PathIndices,
+    PathResult, SigningVectors, VerificationCase, VerificationPart, VerificationRefusal, VerificationResult,
 };
 
 /// A verification refusal as the row records it: the part and the whole error.

@@ -120,6 +120,15 @@ object SdkSourcesSuite extends SimpleIOSuite {
     generated.flatMap(g => compare("Rust", SdkSources.RustDir, ".rs", g.rust))
   }
 
+  test("committed Rust vector models match shared/schemas, and core holds none of them") {
+    generated.flatMap(g =>
+      compare("Rust vector", SdkSources.RustVectorsDir, ".rs", g.rustVectors).map(
+        _.and(expect.same(18, g.rustVectors.size))
+          .and(expect.same(Vector.empty[String], g.rust.map(_._1).filter(_.endsWith("_vectors.rs"))))
+      )
+    )
+  }
+
   test("committed Python error modules match shared/schemas: a module per family and the package's __init__.py") {
     generated.flatMap(g => compare("Python", SdkSources.PythonDir, ".py", g.python).map(_.and(expect.same(80, g.python.size))))
   }

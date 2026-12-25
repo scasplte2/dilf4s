@@ -178,6 +178,7 @@ jobs:
               - 'lang/rust/signing/**'
               - 'lang/rust/proofs/**'
               - 'lang/rust/jlvm/**'
+              - 'lang/rust/vectors/**'
               - 'lang/rust/difffuzz/**'
               - 'lang/ts/package*.json'
               - 'lang/ts/tsconfig.base.json'

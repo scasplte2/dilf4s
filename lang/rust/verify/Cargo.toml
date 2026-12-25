@@ -15,5 +15,8 @@ publish.workspace = true
 dilf4s-core = { path = "../core" }
 dilf4s-jlvm = { path = "../jlvm" }
 
+[dev-dependencies]
+dilf4s-vectors = { path = "../vectors" }
+
 [lints]
 workspace = true

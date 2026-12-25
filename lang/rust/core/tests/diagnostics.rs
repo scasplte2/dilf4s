@@ -9,11 +9,11 @@ use dilf4s_core::codec::{
     Codec, Fields, LiteralText, Matching, Model, ModelError, TextMapOf, TextPattern, UINT, select_alternative,
 };
 use dilf4s_core::error::{DecodeReason, PathSegment};
-use dilf4s_core::generated::diagnostic_vectors::DiagnosticVectors;
-use dilf4s_core::generated::merkle_vectors::MerkleVectors;
 use dilf4s_core::hash::{DomainTag, HashAlgorithm, HashError, HashErrorKind};
 use dilf4s_core::preview::MAX_CODE_POINTS;
 use dilf4s_core::{CanonicalError, DecodeFailure, Preview, Value, json};
+use dilf4s_vectors::generated::diagnostic_vectors::DiagnosticVectors;
+use dilf4s_vectors::generated::merkle_vectors::MerkleVectors;
 
 /// A preview renders as at most 32 code points, each escaped to at most 6 characters, quotes, a mark and a length.
 const PREVIEW_BOUND: usize = 32 * 6 + 64;

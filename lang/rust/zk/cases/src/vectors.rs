@@ -19,21 +19,21 @@ use dilf4s_core::generated::crypto_errors::{
 use dilf4s_core::generated::hash_errors::HashErrorKind;
 use dilf4s_core::generated::jlvm::{JlvmExpr, JlvmOp, JlvmProgram};
 use dilf4s_core::generated::jlvm_errors::{JlvmError as JlvmErrorView, JlvmErrorKind, JlvmSite};
-use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmOutcome, JlvmVectors};
-use dilf4s_core::generated::kes_vectors::{
+use dilf4s_vectors::generated::jlvm_vectors::{JlvmCase, JlvmOutcome, JlvmVectors};
+use dilf4s_vectors::generated::kes_vectors::{
     KesCheck, KesConstruction, KesOutcome, KesParameters, KesRefusal, KesVectors,
 };
-use dilf4s_core::generated::poseidon_vectors::PoseidonVectors;
+use dilf4s_vectors::generated::poseidon_vectors::PoseidonVectors;
 use dilf4s_core::generated::proofs_errors::{
     MerkleErrorKind, PoseidonErrorKind, PoseidonMerkleErrorKind, TrieErrorKind,
 };
-use dilf4s_core::generated::sigma_dilf4s_vectors::SigmaDilf4sVectors;
-use dilf4s_core::generated::sigma_refusal_vectors::{SigmaOutcome, SigmaRefusalVectors};
-use dilf4s_core::generated::sigma_vectors::{SigmaCase, SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
-use dilf4s_core::generated::signing_vectors::{EcrecoverRecovered, SigningScheme, SigningVectors, VerificationResult};
-use dilf4s_core::generated::vrf_vectors::{VrfResult, VrfVectors};
+use dilf4s_vectors::generated::sigma_dilf4s_vectors::SigmaDilf4sVectors;
+use dilf4s_vectors::generated::sigma_refusal_vectors::{SigmaOutcome, SigmaRefusalVectors};
+use dilf4s_vectors::generated::sigma_vectors::{SigmaCase, SigmaKind, SigmaProposition, SigmaType, SigmaVectors};
+use dilf4s_vectors::generated::signing_vectors::{EcrecoverRecovered, SigningScheme, SigningVectors, VerificationResult};
+use dilf4s_vectors::generated::vrf_vectors::{VrfResult, VrfVectors};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmCause, ZkJlvmError};
-use dilf4s_core::generated::zk_vectors::{ZkBoolResult, ZkGroth16Result, ZkPointResult, ZkVectors, ZkWord};
+use dilf4s_vectors::generated::zk_vectors::{ZkBoolResult, ZkGroth16Result, ZkPointResult, ZkVectors, ZkWord};
 use dilf4s_core::hash::{HashAlgorithm, HashError, Hasher as _, Sha256};
 use dilf4s_core::{CanonicalError, DecodeFailure, Preview, Value, cbor, hex, json};
 use dilf4s_proofs::poseidon::merkle::{PoseidonMerkleError, PoseidonMerkleProof};
@@ -1028,8 +1028,8 @@ fn jlvm_named(v: &JlvmVectors, c: &JlvmCase) -> Result<Named, VectorError> {
 }
 
 /// A `built` binding's recipe, its leaf and templates decoded from hex: built where the case runs.
-fn recipe(b: &dilf4s_core::generated::jlvm_vectors::BuiltValue) -> Result<Recipe, VectorError> {
-    use dilf4s_core::generated::jlvm_vectors::BuiltStep;
+fn recipe(b: &dilf4s_vectors::generated::jlvm_vectors::BuiltValue) -> Result<Recipe, VectorError> {
+    use dilf4s_vectors::generated::jlvm_vectors::BuiltStep;
     let steps = b
         .steps
         .iter()

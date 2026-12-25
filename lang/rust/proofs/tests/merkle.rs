@@ -23,7 +23,6 @@ use common::{bytes, load};
 use dilf4s_core::codec::{BigInt, DecodeReason, ValueKind};
 use dilf4s_core::commitment::value_commitment;
 use dilf4s_core::generated::codec_errors::{DecodeRefusal, PathSegment};
-use dilf4s_core::generated::merkle_vectors::{MerkleProofKind, MerkleVectors};
 use dilf4s_core::hash::{Digest, DomainTag, HashAlgorithm, HashError, Sha256, TaggedHash};
 use dilf4s_core::value::Value;
 use dilf4s_core::{cbor, hex};
@@ -32,6 +31,7 @@ use dilf4s_proofs::merkle::{
     MerkleHead, MerkleProofForm, MerkleProofReason, MerkleTree, Rfc6962, Tagged, TreeHead, merkle_consistency_verify,
     merkle_verify, verify_consistency, verify_inclusion,
 };
+use dilf4s_vectors::generated::merkle_vectors::{MerkleProofKind, MerkleVectors};
 
 type H = Sha256;
 
@@ -201,7 +201,7 @@ fn value_leaves_through_the_jlvm_helper() {
     }
 }
 
-fn first_tree_with_size(v: &MerkleVectors, n: u64) -> &dilf4s_core::generated::merkle_vectors::MerkleVectorTree {
+fn first_tree_with_size(v: &MerkleVectors, n: u64) -> &dilf4s_vectors::generated::merkle_vectors::MerkleVectorTree {
     v.trees.iter().find(|t| t.size == n).unwrap()
 }
 

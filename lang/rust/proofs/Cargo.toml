@@ -30,6 +30,7 @@ bn = { package = "substrate-bn", version = "=0.6.0", default-features = false }
 # crates.io: off the zkVM it multiplies by schoolbook and long division rather than Montgomery, which made the zk vectors
 # 34x slower natively (issue #67).
 [dev-dependencies]
+dilf4s-vectors = { path = "../vectors" }
 bn = { package = "substrate-bn", version = "=0.6.0", default-features = false }
 
 [lints]

@@ -21,13 +21,13 @@
 mod common;
 
 use common::{bytes, load};
-use dilf4s_core::generated::signing_vectors::{
-    CryptoRefusal, KeyCheck, KeyDecodingResult, KeyPart, KeyRefusal, SigningVectors,
-};
 use dilf4s_core::hex;
 use dilf4s_signing::keys::{bip32, bip39, icarus, path, slip10};
 use dilf4s_signing::{
     CryptoError, KeyError, KeyErrorKind, SchemeId, bls, ecdsa, ed25519, ed25519_bip32, ristretto255, schnorr,
+};
+use dilf4s_vectors::generated::signing_vectors::{
+    CryptoRefusal, KeyCheck, KeyDecodingResult, KeyPart, KeyRefusal, SigningVectors,
 };
 
 /// What a row's value is compared as.
@@ -94,7 +94,7 @@ fn same(compared: Compared, expected: &str, actual: &str) -> Result<(), Miss> {
 /// One key of one scheme: the derived key pair, then every signature re-signed and verified.
 fn check_key(
     scheme: &str,
-    key: &dilf4s_core::generated::signing_vectors::SigningKey,
+    key: &dilf4s_vectors::generated::signing_vectors::SigningKey,
     aux: &[u8; 32],
 ) -> Result<(), Miss> {
     let seed = bytes(&key.seed);
@@ -360,7 +360,8 @@ fn the_harness_names_its_misses_by_type() {
     assert_eq!(check_key("Ed448", key, &aux), Err(Miss::UnknownScheme { name: String::from("Ed448") }));
     let strict = SchemeId::Ed25519Strict;
     assert_eq!(check_key(strict.name(), key, &aux), Err(Miss::NoSigner { scheme: strict }));
-    let other = dilf4s_core::generated::signing_vectors::SigningKey { signing_key: String::from("00"), ..key.clone() };
+    let other =
+        dilf4s_vectors::generated::signing_vectors::SigningKey { signing_key: String::from("00"), ..key.clone() };
     let differs =
         Miss::Differs { compared: Compared::SigningKey, expected: "00".to_owned(), actual: key.signing_key.clone() };
     assert_eq!(check_key(scheme, &other, &aux), Err(differs));
@@ -422,7 +423,7 @@ fn every_key_error_kind_has_a_row() {
     assert!(
         v.paths
             .iter()
-            .any(|c| !matches!(c.result, dilf4s_core::generated::signing_vectors::PathResult::PathIndices(_))),
+            .any(|c| !matches!(c.result, dilf4s_vectors::generated::signing_vectors::PathResult::PathIndices(_))),
         "the paths rows pin InvalidPath"
     );
 }

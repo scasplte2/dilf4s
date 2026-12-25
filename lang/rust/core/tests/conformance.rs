@@ -19,19 +19,19 @@ use common::{bytes, load};
 use dilf4s_core::built::{Step, build};
 use dilf4s_core::codec::{Any, Codec, TextMapOf, ToCborError, U64In};
 use dilf4s_core::commitment::{value_commitment, value_commitment_into, value_commitment_within};
-use dilf4s_core::generated::canonical_vectors::{
-    CanonicalJsonCase, CanonicalLimitEncodeRefusal, CanonicalLimitEncoding, CanonicalLimitOutcome,
-    CanonicalLimitRenderRefusal, CanonicalTypedMapOutcome, CanonicalTypedMapRefusal, CanonicalTypedMapRow,
-    CanonicalVectors, HashOutcome,
-};
 use dilf4s_core::generated::codec_errors::{CanonicalErrorKind, EncodeError};
-use dilf4s_core::generated::merkle_vectors::{MerkleCommitmentOutcome, MerkleCommitmentRefusal, MerkleVectors};
 use dilf4s_core::generated::versioned_trie::STATE_KEY;
-use dilf4s_core::generated::versioned_trie_vectors::{VersionedTrieVectors, VtSchemaOutcome, VtSchemaRefusal};
 use dilf4s_core::hash::{
     Digest, DomainTag, ExpansionRefusal, HashAlgorithm, HashError, HashErrorKind, Hasher, Sha256, TaggedHash,
 };
 use dilf4s_core::{cbor, hex, json};
+use dilf4s_vectors::generated::canonical_vectors::{
+    CanonicalJsonCase, CanonicalLimitEncodeRefusal, CanonicalLimitEncoding, CanonicalLimitOutcome,
+    CanonicalLimitRenderRefusal, CanonicalTypedMapOutcome, CanonicalTypedMapRefusal, CanonicalTypedMapRow,
+    CanonicalVectors, HashOutcome,
+};
+use dilf4s_vectors::generated::merkle_vectors::{MerkleCommitmentOutcome, MerkleCommitmentRefusal, MerkleVectors};
+use dilf4s_vectors::generated::versioned_trie_vectors::{VersionedTrieVectors, VtSchemaOutcome, VtSchemaRefusal};
 
 /// A case that does not hold: the case, the check, and what was expected and found, kept as values until the run's
 /// report renders them.

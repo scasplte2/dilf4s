@@ -12,8 +12,8 @@ mod common;
 use common::nodes::agrees;
 use common::{Step, build, bytes, load};
 use dilf4s_core::cbor;
-use dilf4s_core::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmOutcome, JlvmVectors};
 use dilf4s_jlvm::{Value, parse_value};
+use dilf4s_vectors::generated::jlvm_vectors::{BuiltStep, BuiltValue, JlvmOutcome, JlvmVectors};
 
 /// A `built-value` binding, built with sharing, as `vectors.rs` builds it.
 fn built(b: &BuiltValue) -> Value {

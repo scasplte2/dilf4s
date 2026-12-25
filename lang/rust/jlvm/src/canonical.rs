@@ -357,8 +357,8 @@ mod tests {
 
     use dilf4s_core::generated::jlvm as w;
     use dilf4s_core::generated::jlvm_errors::JlvmErrorKind;
-    use dilf4s_core::generated::jlvm_vectors::JlvmVectors;
     use dilf4s_core::json;
+    use dilf4s_vectors::generated::jlvm_vectors::JlvmVectors;
 
     use super::*;
 

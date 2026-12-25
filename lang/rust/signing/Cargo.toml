@@ -36,6 +36,7 @@ unicode-normalization = { version = "0.1.26", default-features = false, optional
 rand_core = { version = "0.6", default-features = false, optional = true }
 
 [dev-dependencies]
+dilf4s-vectors = { path = "../vectors" }
 # An independent RFC 8032 implementation to cross-check signing and the strict/ZIP-215 difference
 ed25519-dalek = { version = "2", default-features = false, features = ["alloc"] }
 # Big-integer test helpers, and the VRF field's previous BigUint implementation, kept as its reference

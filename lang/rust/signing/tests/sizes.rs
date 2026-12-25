@@ -22,11 +22,11 @@ use dilf4s_core::DecodeFailure;
 use dilf4s_core::codec::Codec;
 use dilf4s_core::error::DecodeReason;
 use dilf4s_core::generated::crypto;
-use dilf4s_core::generated::zk_jlvm_vectors::ZkJlvmVectors;
 use dilf4s_core::value::Value;
 use dilf4s_signing::kes::CardanoSumKes;
 use dilf4s_signing::keys::{bip39, icarus};
 use dilf4s_signing::{bls, ecdsa, ed25519, ristretto255, schnorr, vrf};
+use dilf4s_vectors::generated::zk_jlvm_vectors::ZkJlvmVectors;
 
 /// The refusal of `actual` bytes where `lower` to `upper` fit.
 fn byte_length(actual: usize, lower: usize, upper: usize) -> DecodeFailure {

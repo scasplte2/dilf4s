@@ -22,6 +22,7 @@ name = "dilf4s-zk-jlvm-call"
 path = "src/bin/jlvm_call.rs"
 
 [dependencies]
+dilf4s-zk-call = { path = "../call" }
 dilf4s-zk-cases = { path = "../cases" }
 sp1-zkvm = "=6.10.0"
 

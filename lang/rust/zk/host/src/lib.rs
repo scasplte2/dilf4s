@@ -7,7 +7,7 @@ pub mod vector;
 use core::fmt;
 
 use dilf4s_core::hash::{HashError, Hasher as _, Sha256};
-use dilf4s_zk_cases::call::Call;
+use dilf4s_zk_call::Call;
 use dilf4s_zk_cases::{Request, Response};
 use sp1_core_executor::ExecutionError;
 use sp1_sdk::{Elf, ExecutionReport, HashableKey as _, ProverClient, ProvingKey as _, SP1Stdin, include_elf};

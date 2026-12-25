@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use dilf4s_core::codec::{Model, ToCborError};
-use dilf4s_core::generated::jlvm_vectors::{JlvmCase, JlvmOutcome, JlvmVectors};
+use dilf4s_vectors::generated::jlvm_vectors::{JlvmCase, JlvmOutcome, JlvmVectors};
 use dilf4s_core::generated::zk_jlvm::{ZkJlvmOutcome, ZkJlvmStatement};
-use dilf4s_core::generated::zk_jlvm_vectors::{
+use dilf4s_vectors::generated::zk_jlvm_vectors::{
     ZkJlvmCall, ZkJlvmOutcomeHex, ZkJlvmResultHex, ZkJlvmStatementHex, ZkJlvmVectors,
 };
 use dilf4s_core::hash::HashError;
@@ -19,7 +19,7 @@ use dilf4s_core::{CanonicalError, DecodeFailure, hex, json};
 use dilf4s_jlvm::proved::{NoStatement, Undecodable, decode_statement, public_values, result_digest};
 use dilf4s_jlvm::{Config, CryptoFailure, GasLimit, GasSchedule, Input, Jlvm, Native, Value, parse_value};
 use dilf4s_proofs::zk::groth16::{self, Groth16Error};
-use dilf4s_zk_cases::call::{Call, Rejected, Unparsed, statement};
+use dilf4s_zk_call::{Call, Rejected, Unparsed, statement};
 use sp1_sdk::{SP1Proof, SP1ProofMode, SP1ProofWithPublicValues};
 
 use crate::GuestKey;
@@ -621,7 +621,7 @@ pub fn expected(
     if let Some(name) = proofs.keys().find(|n| !CALLS.iter().any(|c| c.name == n.as_str())) {
         return Err(VectorError::NoCall(name.clone()));
     }
-    let jlvm = dilf4s_zk_cases::call::jlvm().map_err(VectorError::Backend)?;
+    let jlvm = dilf4s_zk_call::jlvm().map_err(VectorError::Backend)?;
     let calls = calls()?
         .into_iter()
         .map(|(covered, row, call)| {
@@ -768,7 +768,7 @@ mod tests {
         let name = "dilf4s input charges: a program and data both given as encodings";
         let row = v.cases.iter().find(|c| c.name == name).unwrap().clone();
         assert!(row.program_cbor.is_some() && row.data_cbor.is_some(), "the row gives both as canonical CBOR");
-        let jlvm = dilf4s_zk_cases::call::jlvm().unwrap();
+        let jlvm = dilf4s_zk_call::jlvm().unwrap();
         let call = call_of(&row, v.gas_limit).unwrap();
         let texts =
             given_gas(&jlvm, &BTreeMap::new(), call.gas_limit, Input::Text(&row.program), Input::Text(&row.data));
